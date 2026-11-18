@@ -51,7 +51,7 @@ status: approved 2026-11-18; implementation not started
 
 The app's in-app type is the last placeholder. The launcher icon, LiveArea page,
 gate thumbnail, and boot frame were replaced in b83 (D103, D104). The file list
-still uses the 5×7 display stencil for filenames: it folds case, drops nineteen
+still uses the 5×7 display stencil for filenames: it folds case, drops eighteen
 marks, has no lowercase or accents, and advances silently over anything it does
 not carry. That is a correctness problem before it is a taste problem, and it is
 visible in the one place a file manager must be exact.
@@ -80,13 +80,13 @@ The proof is in the sheet:
 
 - `README.md` and `readme.md` render as the same row, because `lookup()` folds
   lowercase away. A remote Unix server can hold both in one folder.
-- Nineteen characters ordinary filenames use are absent: `! # $ ' ( ) * ? @ =
-  \ ^ ` { } ~ ; "`. The renderer advances without drawing, so `Holiday (2019)`
-  becomes `HOLIDAY  2019 ` with invisible holes.
+- Eighteen characters ordinary filenames use are absent:
+  ``! # $ ' ( ) * ? @ = \ ^ ` { } ~ ; "``. The renderer advances without
+  drawing, so `Holiday (2019)` becomes `HOLIDAY  2019 ` with invisible holes.
 - `Pokémon` loses its accent; a CJK name draws nothing and consumes three cells
   per character.
-- The name column truncates around 26 cells, so a normal Vita backup name gets
-  an ellipsis.
+- The name column keeps 26 characters (28 cells with the ellipsis), so a normal
+  Vita backup name gets an ellipsis.
 
 The row budget is hard. The name sits at `y+8` in a 30 px row, leaving 22 px
 for the whole glyph box. That is why most open bitmap faces do not fit: a
@@ -95,21 +95,25 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
 ### Key Decisions
 
 - **Two faces, two jobs.** The stencil keeps the app's voice: labels, titles,
-  values, buttons, the wordmark, and the legend. A reading face takes data:
-  filenames, paths, site names, hosts, and transfer subjects. A face is chosen
-  by role, never by screen or taste. Governs R1, R7, R8, R11.
+  values, buttons, the wordmark, and the legend. A reading face takes the
+  micro-step data: filenames, paths, hosts, and transfer subjects (the dock
+  subject and confirm items move to 1.5 in U4). A name or readout at 2.0 or
+  above stays stencil. A face is chosen by role, never by screen or taste.
+  Governs R1, R7, R8, R11.
 - **Spleen 6×12 at 1.5.** Measured from `spleen-6x12.bdf`: 548 glyphs, 544
-  inked, BSD-2-Clause, eight-row capitals, six-row x-height, two-row
-  descenders, six-pixel advance. At the micro step it gives a 12 px cap, a
-  9 px x-height, a 9 px advance, and 37 cells beside `4.0 MB`. Governs R1-R6.
+  inked, BSD-2-Clause, one leading row, eight-row capitals, six-row x-height,
+  three-row descenders, a nine-row ascent, six-pixel advance. At the micro step
+  it gives a 12 px cap, a 9 px x-height, a 9 px advance, and 37 cells (35 kept
+  + `..`) beside `4.0 MB`. Governs R1-R6.
 - **The name drops one ladder step, deliberately.** Names move from
   `PX_LABEL` 2.0 to `PX_MICRO` 1.5. The baseline stays at 22 px; the name's top
-  moves from `y+8` to `y+10`. That is the accepted cost for full coverage and
-  eleven more characters. Governs R1, R7, R9.
+  moves from `y+8` to `y+10` at the cap top; the draw origin is `y+8.5`. That
+  is the accepted cost for full coverage and nine more characters (eleven more
+  cells: 26 kept in 28 cells today, 35 kept in 37 cells). Governs R1, R7, R9.
 - **Spleen 5×8 is rejected as-is.** It fits at 2.0 with integer scaling and 33
   cells, but every accented Latin letter is an empty placeholder (99 empty
   slots in all): `é` draws nothing. It stays as the fallback only with a composed accent block. Governs
-  R4, R15.
+  R4, R21.
 - **The stencil's metrics do not move.** `FONT_GLYPH_H` stays 7, so `LINE_H`,
   `READOUT_STRIDE`, panel rhythm, and every label keep their positions. The
   reading face is a separate table with its own height and advance. Governs
@@ -168,8 +172,8 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
 - R5. An unsupported codepoint renders one tofu box, not one silent cell per
   UTF-8 byte. Names are decoded as UTF-8 at the renderer, and a truncated name
   is never cut mid-codepoint.
-- R6. `font_fit` truncates at the reading face's 9 px advance and appends `..`;
-  the result never overlaps the size column or the pane edge.
+- R6. `font_fit_face` truncates at the reading face's 9 px advance and appends
+  `..`; the result never overlaps the size column or the pane edge.
 - R7. Paths (local and remote) use the reading face at 1.5, top `y+24.5`,
   baseline 36.5, so sighted names in a path are cased and accented too.
 - R8. Values (`3.2 GB`, `DIR`, `DRIVE RO`, `UP`, `ASIDE`), labels, titles,
@@ -183,10 +187,13 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
 **The rest of the surfaces**
 
 - R11. The other data surfaces are reviewed one at a time and take the reading
-  face only where a filename or path is the content: sites list, site editor
-  host, server client path, dock subject and path, confirm item names, actions
-  destination and selected name. Readouts at `PX_VALUE` and above (address,
-  counts, site name) stay stencil.
+  face only at `PX_MICRO` 1.5 where the field is user data: the sites list host,
+  the site editor host, the server client path, the actions panel path, the
+  actions target path, the actions destination, the dock subject and path, and
+  the confirm item names and context. A name or readout at 2.0 or above — the
+  site name, the editor's selected site name, the server address, the counts,
+  the actions selected name — stays stencil. The dock subject and the confirm
+  item names move from 2.0 to 1.5 in this review; the site names do not.
 - R12. A surface that takes the face is positioned by baseline, not by a
   guessed top; its baseline and the stencil text beside it must agree.
 - R13. A surface that keeps the stencil records why in the plan's unit notes.
@@ -210,7 +217,7 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
 - R18. Host tests cover case, every mark, accented names, tofu, truncation at
   9 px, the reading baseline, and the updated render traces.
 - R19. The full host gate is green: layering, worker stack, assets, art drift,
-  docs, and every suite.
+  font drift, docs, and every suite.
 - R20. The console run records the 1.5 verdict on the PCH-1000: a name, a
   selected row, a long name, an accented name, a CJK name, and a path. The
   project is not `verified` without that run.
@@ -223,15 +230,22 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
 - R22. Every row draws a 16×16 icon: a folder for a directory, an up arrow for
   the `..` row, a plugin for a taiHEN module, and a type for every other file.
   A mount draws its storage class: card, drive, or game card.
-- R23. A file's icon comes from its name: case-insensitive, the last extension;
-  a dotfile with no other dot, a trailing dot, and an absent or unknown
-  extension are generic. Categories: text, image, audio, video, archive, code,
-  binary, plugin, package, game, disc, exe, generic. Archive covers `zip`, `7z`,
-  `rar`, `tar`, `gz`, `tgz`, `bz2`, `xz`, `zst`, `lz`, `cab`; plugin covers
-  `skprx`, `suprx`, `prx`; game covers the console/handheld list plus `pbp`,
-  `wbfs`, `wad`, `gcm`; disc covers `iso`, `cso`, `img`, `mdf`, `nrg`, `dmg`,
-  `cue`, `chd`, `gdi`, `cdi`; audio adds `at9`, `vag`, `oma`; video adds `pmf`;
-  exe covers `exe`, `msi`, `bat`, `cmd`, `com`. `.bin` stays binary. `..` and
+- R23. A file's icon comes from its name: case-insensitive, the last extension.
+  A dotfile with no other dot, a trailing dot, or an absent extension is
+  `generic`; an unrecognised extension is `unknown`. Categories: text, image,
+  audio, video, archive, code, binary, plugin, package, game, disc, exe, generic,
+  unknown. Text: `txt`, `md`, `log`, `pdf`, `doc`, `docx`, `rtf`, `csv`, `nfo`;
+  image: `png`, `jpg`, `jpeg`, `gif`, `bmp`, `webp`, `tif`, `tiff`, `heic`,
+  `avif`; audio: `mp3`, `wav`, `ogg`, `flac`, `m4a`, `aac`, `at3`, `opus`,
+  `mid`, `at9`, `vag`, `oma`; video: `mp4`, `mkv`, `avi`, `mov`, `webm`,
+  `m2ts`, `mpg`, `wmv`, `pmf`; archive: `zip`, `7z`, `rar`, `tar`, `gz`, `tgz`,
+  `bz2`, `xz`, `zst`, `lz`, `cab`; code: `c`, `h`, `cpp`, `py`, `js`, `ts`,
+  `json`, `xml`, `html`, `css`, `sh`, `lua`; binary: `bin`, `elf`, `self`,
+  `velf`, `sfo`; plugin: `skprx`, `suprx`, `prx`; package: `vpk`, `pkg`; game:
+  `gba`, `gb`, `gbc`, `nes`, `sfc`, `smc`, `nds`, `n64`, `z64`, `md`, `gen`,
+  `sms`, `gg`, `pce`, `ws`, `ngp`, `3ds`, `cia`, `pbp`, `wbfs`, `wad`, `gcm`;
+  disc: `iso`, `cso`, `img`, `mdf`, `nrg`, `dmg`, `cue`, `chd`, `gdi`, `cdi`;
+  exe: `exe`, `msi`, `bat`, `cmd`, `com`. `.bin` stays binary. `..` and
   directories never use the extension table. A volume's icon comes from its
   name: `ux0:` and `imc0:` card, `ur0:`, `uma0:`, and `app0:` drive, `gro0:` and
   `grw0:` game card; any other mount is the drive.
@@ -241,8 +255,8 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
 - R25. The icon sits at x 14, y+7. The batch mark is the 6×6 square at x 31,
   y+18; the risk diamond is 8×8 at x 31, y+4 and is `C_RED`. The name moves from
   x 40 to x 42 so the rail has clearance; the value column and the 30 px row do
-  not move. The name still fits 37 Spleen cells. The star is not shipped; it is
-  a future favorite.
+  not move. The name keeps 35 characters in 37 cells (with `..`). The star is
+  not shipped; it is a future favorite.
 - R26. File icons use `C_DIM`; folder, volume, and up use `C_WHITE`; the
   selected row uses `C_FIELD`. The numeric sizes stay white. The risk diamond is
   `C_RED`; the batch square stays `C_YELLOW`; no file type gets a colour.
@@ -254,15 +268,16 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
   vendored; `docs/THIRD_PARTY.md` names each set, its version, and the exact
   files.
 - R28. The mapping is a pure core function with host tests: case, dotfile, no
-  extension, multi-dot, unknown, every category, every mount, and row-type
-  precedence.
+  extension, multi-dot, the generic/unknown split, every category, every mount,
+  and row-type precedence.
 - R29. The mask table is tested for 19 categories × 16 rows, at least one bit
   each, and the draw placement is asserted on a sample row; the selected row
   uses the field knockout and the square's cutout.
-- R30. The console run covers the seven mounts (three classes), a folder, the up
-  row, a text, image, audio, video, archive, code, binary, plugin, package,
-  game, disc, and exe file, a marked row (square), a red risk row, and a
-  selected row, judged at 1×.
+- R30. The console run covers every mount the console presents (the PCH-1000
+  proves the card class with `ux0:`; the `imc0:` card row is host-tested), a
+  folder, the up row, a text, image, audio, video, archive, code, binary,
+  plugin, package, game, disc, and exe file, a marked row (square), a red risk
+  row, and a selected row, judged at 1×.
 
 ### Key Technical Decisions
 
@@ -278,22 +293,23 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
   "current face" is rejected: it makes a render depend on call order.
 - **KTD3 — Position the reading face by baseline.** Add
   `font_text_face_baseline(...)` (or a `baseline` parameter) and derive the
-  glyph top from the face's cap height. The row's invariant is the 22 px
-  baseline, not the top pixel; a face change should not repeat the arithmetic
-  at every call site. The path line's baseline is 36.5.
+  draw origin from the face's nine-row ascent, not its cap height. The row's
+  invariant is the 22 px baseline; a face change should not repeat the
+  arithmetic at every call site. The name's cap top is `y+10`, its draw origin
+  `y+8.5`; the path's baseline is 36.5.
 - **KTD4 — Decode UTF-8 at the renderer.** The stencil walks bytes today; the
   reading face walks codepoints. One unsupported codepoint is one tofu. The
   logic lives in `src/gfx/font.c` (no platform header) and is unit-tested with
   a mixed ASCII/2-byte/3-byte/4-byte string.
 - **KTD5 — Two tables, two metrics, one ladder.** The reading face has
-  `FONT_SPLEEN_ROWS 12`, `FONT_SPLEEN_ADVANCE 6`, cap 8, x-height 6, descender
-  2. `FONT_GLYPH_H` 7 and the stencil advance 6 stay. `LINE_H` is a stencil
-  concept and is not reused for a name row.
+  `FONT_SPLEEN_ROWS 12`, `FONT_SPLEEN_ASCENT 9`, `FONT_SPLEEN_ADVANCE 6`, one
+  leading row, cap 8, x-height 6, descender 3, and `FONT_SPLEEN_MAX_RUNS 32`
+  (the largest glyph needs 25). `FONT_GLYPH_H` 7 and the stencil advance 6 stay.
+  `LINE_H` is a stencil concept and is not reused for a name row.
 - **KTD6 — Explicit table markers for tools.** The art generator must keep
   reading `GLYPHS[]`; the new table is `SPLEEN_GLYPHS[]` and the generator's
-  split marker stays unique to the stencil. Add an assertion in the art script
-  that it loaded the expected glyph count (51 today) so a wrong table fails
-  loudly instead of drawing the wrong wordmark.
+  split marker stays unique to the stencil. The art drift check, already in the
+  host gate, catches a mis-parsed table and a wrong wordmark.
 - **KTD7 — Two families by role, three drawn shapes.** Heroicons 16/solid (MIT)
   carries content; Bootstrap Icons (MIT) carries the storage pair
   (`sd-card-fill`, `device-ssd-fill`), because Heroicons has no card or drive
@@ -318,9 +334,9 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
 **U1 — Import the face.**
 Vendor `spleen-6x12.bdf`, add the generator and the C table, the BSD-2 notice,
 and `docs/THIRD_PARTY.md` entries. No call site changes. Tests: table count
-(548), inked count (544), cap/x-height/descender/advance metrics, `--check`
-drift, and the art generator's 51-glyph assertion. Exit: the host gate is green
-and nothing on screen has changed.
+(548), inked count (544), ascent/cap/x-height/descender/advance metrics, the
+generated table's maximum run count, `--check` drift, and the font drift gate.
+Exit: the host gate is green and nothing on screen has changed.
 
 **U2 — Face-aware text and measure.**
 Add the `FontFace` enum, the `_face` text/width/fit functions, the baseline
@@ -338,11 +354,15 @@ name. Exit: the pane reads as a file list, no geometry moves, and the size
 column still aligns.
 
 **U4 — The other surfaces, one at a time.**
-Review, decide, and record: sites list, site editor host, server client path,
-dock subject and path, confirm item names, actions destination and selected
-name. For each: take the face or keep the stencil (R13), position by baseline
-(R12), and add a screenshot. Exit: every data surface has a recorded decision;
-no screen is half-converted.
+Review, decide, and record the micro-step strings: the sites list host, the site
+editor host, the server client path, the actions panel path, the actions target
+path, the actions destination, the dock subject and path, and the confirm item
+names and context. The dock subject and the confirm item names move from 2.0 to
+1.5; the site name, the editor's selected site name, the server address, the
+counts, and the actions selected name stay stencil at 2.0 or above. For each:
+take the face or keep the stencil (R13), position by baseline (R12), and add a
+screenshot. Exit: every surface in this review has a recorded decision; the dock
+and the confirm are converted at 1.5; no screen is half-converted.
 
 **U5 — UTF-8, tofu, and truncation.**
 Decode codepoints in the reading renderer, map the fallback, decode only
@@ -351,16 +371,25 @@ name is seven boxes, not twenty-one blanks; a truncated name never ends in a
 broken byte.
 
 **U6 — Documentation and assets.**
-Record D105 (the two-face rule, the name's step, the baseline, the icon family,
-the mask pipeline, the row rail, the red risk, the deferred star), update
-`DESIGN.md`'s type constraint and the workspace row spec, add the design sheet
-with the before/after and the icon set, add the three licences, update
-`THIRD_PARTY.md`, `PROJECTS.md`, the plan index, and `FIXES.md` if the case and
-mark failures are recorded as a fixed defect. Exit: the docs gate is green.
+Verify D105, `DESIGN.md`'s type/row spec, and the plan index as landed. Fix the
+DESIGN band's path line from `y+26` to `y+24.5`, drop site names from its type
+section, and add the design sheet with the before/after and the icon set,
+`THIRD_PARTY.md` entries, `PROJECTS.md`, and `FIXES.md` if the case and mark
+failures are a fixed defect. Add only the licence files not already landed by U1
+and U8. Update the live risk-colour references to red — AGENTS.md Safety 4,
+DESIGN's unsafe-row section, ARCHITECTURE.md, VERIFICATION.md M23, and the v1
+plan's R71 — and add a D105 superseding note to the v1 plan's KTD24. Correct
+D105's two counts (eighteen absent marks, nine characters (eleven cells), not
+nineteen and eleven) and split generic/unknown in its extension-map line. Add a
+semantic read of the row baseline and the risk colour. Exit: the docs gate is
+green and the semantic read passes.
 
 **U7 — Build and console.**
-Build one VPK, confirm the font and icon tables and notices are packaged, run
-the console matrix for the new type and the icons, and record the 1.5 verdict.
+Build one VPK, confirm the font and icon tables are linked into the eboot and the
+three notices are present in `LICENSES/` and named by `THIRD_PARTY.md` (do not
+add licence files to the VPK), run the console matrix for the new type and the
+icons — covering every mount the console presents (the `imc0:` card row is
+host-tested) and the dock and confirm at 1.5 — and record the 1.5 verdict.
 Exit: the new artifact is named, the matrix rows are written, and `verified` is
 claimed only with the hardware run.
 
@@ -375,14 +404,12 @@ are in place.
 
 **U9 — The extension and mount mapping.**
 Add `src/core/fileicon.c` with `FileIcon file_icon_for(const char *name,
-UiRowType type)`, the extension table, including plugin (`skprx`, `suprx`,
-`prx`), game (the console/handheld list plus `pbp`, `wbfs`, `wad`, `gcm`), disc
-(`iso`, `cso`, `img`, `mdf`, `nrg`, `dmg`, `cue`, `chd`, `gdi`, `cdi`), audio
-(`at9`, `vag`, `oma`), video (`pmf`), exe (`exe`, `msi`, `bat`, `cmd`, `com`),
-and the archive list; and the mount table (`ux0:`/`imc0:` card, `ur0:`/`uma0:`/
-`app0:` drive, `gro0:`/`grw0:` game card). `.bin` stays binary. Tests: every
-extension category, case, dotfile, no extension, trailing dot, multi-dot,
-unknown, every mount, and the type precedence. Exit: the mapping is proven
+UiRowType type)`, the extension table from R23, including the generic/unknown
+split and the full text, image, audio, video, archive, code, binary, plugin,
+package, game, disc, and exe sets; and the mount table (`ux0:`/`imc0:` card,
+`ur0:`/`uma0:`/`app0:` drive, `gro0:`/`grw0:` game card). `.bin` stays binary.
+Tests: every extension category, case, dotfile, no extension, trailing dot,
+multi-dot, the generic/unknown split, every mount, and the type precedence. Exit: the mapping is proven
 without touching the renderer.
 
 **U10 — Draw the icon rail.**
@@ -390,7 +417,7 @@ Draw the icon at x 14, y+7 in `workspace.c`; draw the 6×6 square and the red
 risk at the x 31 rail; move the name to x 42; set folder, volume, and up to
 white and files to dim; add the layout constants. Update the render traces and
 the design sheet. Capture 1:1 and 2× renders of the ALL DRIVES root with the
-seven mounts in three classes, both panes with a folder, the up row, every
+mounts the console presents in three classes, both panes with a folder, the up row, every
 category, a plugin, a game, a disc, an exe, a marked row, a red risk row, and a
 selected row. Exit: the type reads, the storage classes are distinguishable,
 the square does not crowd the name, and the host suite is green.
@@ -452,27 +479,29 @@ enters this table.
 ### Deferred
 
 - The star/favorite feature; the mask is not shipped.
-- The confirm/dock type review and its mocks.
-- The 1.5 hardware verdict; the Spleen 5×8 fallback.
+- The Spleen 5×8 fallback; it needs its own row spec, accent block, and unit if
+  1.5 fails.
 
 ### Verification Contract
 
 **Host.** `./tools/test/run.sh` must be green after every unit: the layering
-guard, the worker stack check, the asset guard, the art drift check, the docs
-gate, and every suite. New coverage: the Spleen table and metrics, case, marks,
+guard, the worker stack check, the asset guard, the art drift check, the font
+drift check, the docs gate, and every suite. New coverage: the Spleen table and metrics, case, marks,
 accents, tofu, truncation at 9 px, the reading baseline, the icon mapping, the
 19 mask shapes, the mount mapping, the icon rail placement, and
 the updated render traces.
 
 **Visual.** 1:1 and 2× renders for the workspace (local, remote, selected, long
-name, accented, CJK), the path line, every surface that takes the face, and the
-icon rows (the seven mounts in three classes, folder, up, every category,
-plugin, game, disc, exe, marked, red risk, selected). The screenshots live beside the plan
-and in `docs/design/` once approved.
+name, accented, CJK), the path line, the sites list, the editor, the server, the
+actions, the dock and confirm at 1.5, and the icon rows (the mounts the console
+presents in three classes, folder, up, every category, plugin, game, disc, exe,
+marked, red risk, selected). The screenshots live beside the plan and in
+`docs/design/` once approved.
 
 **Console.** One VPK, one run on the PCH-1000: the workspace names, the selected
 row, a long name, an accented name, a CJK name, a path, the sites list, the
-dock, a confirm, and the icon rows (the seven mounts in ALL DRIVES, folder, up,
+editor, the server, the actions, the dock and confirm at 1.5, and the icon rows
+(the mounts the console presents — the `imc0:` row is host-tested — folder, up,
 every category, plugin, game, disc, exe, marked, red risk, selected). Record the
 1.5 verdict, the icon legibility, the storage classes, and any softness in
 `docs/VERIFICATION.md`. `[C]` claims stay in adapters; this is a rendering
@@ -488,7 +517,7 @@ ELF kept. The project stays `building` until the console rows exist.
 | 1.5 reads soft for primary text on the panel | The U7 console check; Spleen 5×8 at 2.0 plus accents is the fallback (R21) |
 | Spleen's lowercase is less legible at 12 px than the survey suggests | The 2× pane and the console run; Gohu 11 is the taller alternative |
 | The lighter name weight beside the stencil sizes | Numeric sizes stay white; the 1× console run checks the balance |
-| A second glyph table breaks the art generator's parser | KTD6: a unique marker and a 51-glyph assertion |
+| A second glyph table breaks the art generator's parser | KTD6: a unique marker and the art drift check |
 | The two faces are mixed by taste, screen by screen | Role rules R8/R11 and the U4 decision record |
 | Licence or provenance drift | The vendored BDF, the licence file, and `THIRD_PARTY.md` |
 | Scope creep in the additions | One unit per row, each with a screenshot and acceptance |
@@ -523,8 +552,11 @@ sessions.
 
 - **Decision entry:** the two faces and their roles; Spleen 6×12 at 1.5; the
   name's step and baseline; the fallback; the icon family, the 1-bit mask
-  pipeline, and the x 42 rail. It supersedes only the single-face rule and the
-  name x in `DESIGN.md`, not the palette, the ladder, or any screen.
+  pipeline, and the x 42 rail. It supersedes the single-face rule, the name x,
+  the row rail, the batch square's position, and the risk mark's colour and
+  position in `DESIGN.md`, plus the live risk-colour references in `AGENTS.md`,
+  `ARCHITECTURE.md`, `VERIFICATION.md`, and the v1 plan. The D105 note on KTD24
+  records the risk shift.
 - **`docs/DESIGN.md`:** the type constraint, the workspace row spec (name 1.5,
   top `y+10`, baseline 22), the icon column (16×16 at x 14, y+7), the rail at
   x 31, the name at x 42, the path line, and the surfaces that stay stencil.
