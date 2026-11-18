@@ -181,7 +181,7 @@ The cost is not one slow transfer. It is the habit of leaving the console to do 
 - R71. The local manager may modify files inside `ur0:tai` and `ux0:tai`; the retired high-risk confirmation no longer opens (D87). The yellow risk mark still names the path class. R34 still denies `ur0:tai/boot_config.txt` outright.
 - R72. Rows for high-risk paths carry a warning mark, and ACTIONS names the risk on its target panel, so the risk is visible before an action is chosen.
 - R73. Every started transfer records an outcome and a cause class — app, server, network, storage, or user — in the session log.
-- R74. In ACTIONS, COPY, MOVE, DELETE, UPLOAD, and DOWNLOAD act on the marked set when it is non-empty, otherwise on the row under the cursor. COPY and MOVE put that set on the clipboard; PASTE applies it to the folder in view. A folder under the cursor is a valid COPY or MOVE source; UPLOAD and DOWNLOAD still refuse folders.
+- R74. In ACTIONS, COPY, MOVE, DELETE, UPLOAD, and DOWNLOAD act on the marked set when it is non-empty, otherwise on the row under the cursor. COPY on either pane freezes that set on one origin-tagged clipboard; MOVE arms only from a local pane. PASTE on a local pane applies the set to the folder in view: a local set runs COPY or MOVE, a remote set downloads, and a folder recurses either way. A remote MOVE stays the one-shot verified move to the left local view and never arms. A folder under the cursor is a valid COPY, MOVE, UPLOAD, or DOWNLOAD source. The ledger order, the refusals, and the per-pane row counts are in [the remote clipboard plan](2026-11-18-0745-feat-remote-clipboard-plan.md) and D106-D112.
 
 **HUD and screens**
 

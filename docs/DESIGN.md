@@ -142,7 +142,8 @@ neither the mode nor the right local folder is persisted (D97). The seven
 mounts, the right local view, and the local seven-row ACTIONS are drawn in
 [`design/2026-11-17-local-workspace-states.html`](design/2026-11-17-local-workspace-states.html).
 The remote ledger gains MOVE and becomes eight rows, scrolling in place
-(R10, KTD6).
+(R10, KTD6); with COPY and the armed order it is nine at rest and ten armed
+(D111).
 
 ### Header
 
@@ -481,10 +482,13 @@ The header repeats the server state on every screen: `SERVER OFF`,
 
 ## ACTIONS
 
-Direction A: the action ledger with the target panel (D26). Local COPY/MOVE
-freeze the marks on a clipboard; PASTE runs them into the folder the user
-navigated to (D60), and a same-folder paste asks CANCEL or SAVE DUPLICATES
-(D98). Remote row actions run over the FTP session; the remote ledger adds
+Direction A: the action ledger with the target panel (D26). COPY/MOVE on
+either pane freeze the marks on one origin-tagged clipboard (D106, D107);
+PASTE runs them into the folder the user navigated to (D60), and a same-folder
+paste asks CANCEL or SAVE DUPLICATES (D98). A remote set pastes as a download
+into a local view and is refused on the remote pane (D108); a COPY set survives
+its paste and a MOVE set clears (D109); a remote set dies with its session
+(D110). Remote row actions run over the FTP session; the remote ledger adds
 REFRESH and DISCONNECT (D64/D65). The four early states are in
 [`design/2026-11-08-actions-a-states.html`](design/2026-11-08-actions-a-states.html);
 the both-local state and the seven-row panel are in
@@ -506,14 +510,17 @@ the both-local state and the seven-row panel are in
   `n MARKED`, `COPY n`, `MOVE n`, `NO SELECTION`, `VOLUME ROOT`, or
   `PROTECTED PATH`.
 - A hairline at 119; rows from 124 at 44 px. Seven whole rows fit inside the
-  panel. The local ledgers show six rows (seven in the right local view, whose
-  switch is last); the remote ledger has eight and scrolls in place by whole
-  rows. The window starts at the top and follows the selection, and a 2 px
-  scroll indicator at the panel's right edge appears when the set overflows.
-  The 44 px pitch never changes.
+  panel. At rest the local ledgers show six rows (seven in the right local view,
+  whose switch is last) and the remote ledger nine. While a set is armed the
+  order is PASTE, COPY, MOVE, CLEAR, then the pane's remaining rows, so the
+  left local ledger is eight rows, the right local view nine, and the remote
+  ten. Every armed ledger scrolls in place by whole rows; at rest only the
+  remote one does. The window starts at the top and follows the selection, and
+  a 2 px scroll indicator at the panel's right edge appears when the set
+  overflows. The 44 px pitch never changes.
 - Each row: label at 50 (px 2), description at 50 (micro, `y+23`). Disabled rows
   are dim and carry the reason (`NO SELECTION`, `PROTECTED PATH`, `VOLUME ROOT`,
-  `READ ONLY`, `READ-ONLY MOUNT`, `TRANSFER IN PROGRESS`).
+  `READ ONLY`, `READ-ONLY MOUNT`, `SAME SERVER`, `TRANSFER IN PROGRESS`).
   A destructive row’s description is yellow (`CANNOT BE UNDONE`). The selected
   row is a cyan slab from `x+1` to `x+w-1`; its label, description, and disabled
   reason are near-black.
@@ -533,9 +540,10 @@ the both-local state and the seven-row panel are in
   `NO SELECTION` at 178 (px 2, dim). PASTE: the clipboard count at 148 (px 5)
   and `CLIPBOARD` at 169 (micro).
 - A hairline at 210; `DESTINATION` at 224 with the value right-aligned at 928.
-  Local COPY and MOVE show `CLIPBOARD`; PASTE and the other actions show the
-  current folder (or the remote pane for upload). A remote MOVE shows the left
-  local view's path, like DOWNLOAD. REFRESH shows `--` at 148 and `FOLDER`
+  COPY on either pane, and a local MOVE, show `CLIPBOARD`; PASTE shows the
+  current folder, whatever the origin; the other actions show the current
+  folder (or the remote pane for upload). A remote MOVE shows the left local
+  view's path, like DOWNLOAD. REFRESH shows `--` at 148 and `FOLDER`
   at 178; DISCONNECT shows `--` at 148 and `SESSION` at 178; the switch shows
   `--` at 148 and `PANE` at 178, with `--` as the destination.
 - The selected action at 300 and its consequence at 320 (micro); the remote
@@ -546,57 +554,73 @@ the both-local state and the seven-row panel are in
 ### States
 
 - **No selection:** the cursor is on `..` or the folder has no rows. Copy, move,
-  upload, rename, and delete are dim with `NO SELECTION`; the target panel says
-  `NO SELECTION`. New folder is the only live action and creates in the current
-  folder. Marks count as a selection for copy, move, and delete.
+  upload, rename, and delete are dim with `NO SELECTION`, and so is a remote
+  COPY; the target panel says `NO SELECTION`. New folder is the only live
+  action and creates in the current folder. Marks count as a selection for
+  copy, move, and delete.
 - **Local single, no marks:** copy and move use the cursor row; upload, new
   folder, rename, and delete use the cursor; the upload destination is the
   remote pane.
 - **Local multi:** copy and move put the marks on the clipboard (`TO
   CLIPBOARD`); rename is dim (`ONE ITEM ONLY`); delete is flagged; the marks
   stay after the operation (D18).
-- **Clipboard armed:** on a local pane PASTE and CLEAR replace COPY and MOVE
-  in the first two rows. The target reads `n CLIPBOARD`; the destination is the
-  current folder. PASTE executes one COPY or MOVE per clipboard path into that
-  folder. A same-folder MOVE is dim (`ALREADY HERE`). A same-folder COPY is
-  allowed and asks `ITEMS ALREADY HERE` with CANCEL / SAVE DUPLICATES; SAVE
-  DUPLICATES uses the free copy name (`A copy.TXT`, then `A copy 2.TXT`) and
-  never touches the original. CLEAR discards the clipboard. On the remote pane
-  PASTE takes DOWNLOAD's first slot while the clipboard is armed and uploads the
-  items into the current remote folder; CLEAR, reached from the local ledger,
-  restores DOWNLOAD (R10, R11, R19).
+- **Clipboard armed:** the order is PASTE, COPY, MOVE, CLEAR, then the pane's
+  remaining rows, on both panes (D111). COPY and MOVE stay live and replace the
+  set silently (D112). The target reads `n CLIPBOARD`; the destination is the
+  current folder.
+  - **Local origin:** PASTE executes one COPY or MOVE per clipboard path into
+    that folder. A same-folder MOVE is dim (`ALREADY HERE`). A same-folder COPY
+    is allowed and asks `ITEMS ALREADY HERE` with CANCEL / SAVE DUPLICATES; SAVE
+    DUPLICATES uses the free copy name (`A copy.TXT`, then `A copy 2.TXT`) and
+    never touches the original. On the remote pane PASTE uploads the set into
+    the current remote folder and holds DOWNLOAD's slot, so DOWNLOAD is absent
+    while a set is armed. A COPY paste leaves the set armed; a MOVE paste
+    clears it (D109).
+  - **Remote origin:** PASTE downloads every frozen entry into the current local
+    folder, recursing a folder and merging an existing destination (D108). On
+    the remote pane PASTE is dim with `SAME SERVER`; that reason is applied last,
+    so it wins over `READ ONLY` and `TRANSFER IN PROGRESS`. CLEAR discards the
+    set from either pane. A disconnect, a session loss, or a reconnect clears a
+    remote set (D110).
 - **Remote single:** DOWNLOAD copies to the left local view; MOVE downloads,
-  verifies the copy, and then deletes the source (R12). RENAME, DELETE, NEW
-  FOLDER, REFRESH, and DISCONNECT follow. The MOVE row reads `TO LOCAL PANE`,
-  names the left local view as its destination (`actions->other`), and its
-  consequence is `DELETES THE SOURCE AFTER THE COPY VERIFIES.` Row actions are
-  dim while the pane is disconnected or reading. DISCONNECT stays live while
-  reading and closes the session; it is the escape from a listing that is taking
-  too long. While `READING` the ledger's row actions read `READING`, and a
-  disconnected pane reads `NOT CONNECTED`.
+  verifies the copy, and then deletes the source (R12). COPY freezes the row on
+  the clipboard as a remote set, and a later PASTE in a local pane downloads it
+  (D106-D108). RENAME, DELETE, NEW FOLDER, REFRESH, and DISCONNECT follow. The
+  MOVE row reads `TO LOCAL PANE`, names the left local view as its destination
+  (`actions->other`), and its consequence is `DELETES THE SOURCE AFTER THE COPY
+  VERIFIES.` Row actions are dim while the pane is disconnected or reading.
+  DISCONNECT stays live while reading and closes the session; it is the escape
+  from a listing that is taking too long. While `READING` the ledger's row
+  actions read `READING`, and a disconnected pane reads `NOT CONNECTED`.
 - **Remote folder:** DOWNLOAD recurses the whole subtree under a folder of the
   same name in the left local view; MOVE does the same and deletes the source
-  after verification (R1, R12). A marked set may mix files and folders and
-  becomes one plan, so one job and one conflict question cover it. The one
-  folder job owns the network lane from SCANNING to its terminal, and a second
-  folder transfer is dim (`TRANSFER IN PROGRESS`).
+  after verification (R1, R12). COPY arms the folder as one remote entry, and
+  the paste walks it into the local destination. A marked set may mix files and
+  folders and becomes one plan, so one job and one conflict question cover it.
+  The one folder job owns the network lane from SCANNING to its terminal, and a
+  second folder transfer is dim (`TRANSFER IN PROGRESS`).
 - **Remote read-only folder:** when the current folder's `perm` facts grant no
   write, UPLOAD, PASTE, MOVE, NEW FOLDER, RENAME, and DELETE are dim with
-  `READ ONLY`; DOWNLOAD and REFRESH stay live while the clipboard is empty. With
-  a local clipboard armed, PASTE holds DOWNLOAD's row and reads `READ ONLY`, and
-  CLEAR restores DOWNLOAD (R19).
+  `READ ONLY`; DOWNLOAD, COPY, and REFRESH stay live while the clipboard is
+  empty, because arming writes nothing and the paste's destination is chosen
+  later. With a local clipboard armed, PASTE holds DOWNLOAD's row and reads
+  `READ ONLY`, and CLEAR restores DOWNLOAD (R19). With a remote clipboard armed,
+  PASTE reads `SAME SERVER`, applied after the `READ ONLY` block so it wins.
 - **Folder job running:** while the dock carries a folder phase, a remote folder
   open, NEW FOLDER, RENAME, DELETE, REFRESH, MOVE, PASTE, and a folder DOWNLOAD
   are dim with `TRANSFER IN PROGRESS`. The cursor, the marks, the view switch,
-  and a file DOWNLOAD stay live; a file download queues behind the job (R3).
-- **Unsafe remote name:** the row keeps the yellow risk diamond; DOWNLOAD, MOVE,
-  RENAME, and DELETE are dim (`UNSAFE NAME`), and Square refuses marking. Cross
-  refuses an unsafe **file** without building a local path, but an unsafe
+  COPY, and a file DOWNLOAD stay live; a file download queues behind the job
+  (R3).
+- **Unsafe remote name:** the row keeps the yellow risk diamond; DOWNLOAD, COPY,
+  MOVE, RENAME, and DELETE are dim (`UNSAFE NAME`), and Square refuses marking.
+  Cross refuses an unsafe **file** without building a local path, but an unsafe
   **directory** still opens: the Vita server's own volume roots are `UX0:`,
   `UR0:`, and `UMA0:`, and navigation builds no local path (D67). A name is
-  unsafe when it is empty, `.`/`..`, or contains `/`, `\`, or `:`.
+  unsafe when it is empty, `.`/`..`, or contains `/`, `\`, or `:`. The COPY
+  refusal is load-bearing: splitting a frozen name such as `UX0:` for the local
+  destination would canonicalize the paste onto that Vita volume root.
 - **Protected root:** copy, move, rename, and delete are dim with their reasons;
-  new folder is the only action.
+  new folder is the only action. The remote root dims COPY with `REMOTE ROOT`.
 - **Both panes local:** the right pane is a second local browser with the same
   actions and marks as the left. UPLOAD is dim on both with `NO REMOTE VIEW`,
   and that reason wins over `NO SELECTION`; the switch row stays live. The idle
@@ -611,8 +635,9 @@ the both-local state and the seven-row panel are in
 - Running an action returns to WORKSPACE so the transfer dock shows its progress
   and result. A confirmation also returns to WORKSPACE after its run.
 - The workspace idle dock shows `COPY n - TRIANGLE TO PASTE` or `MOVE n -
-  TRIANGLE TO PASTE` while a clipboard is armed. A local delete runs as
-  `DELETE`, not `MOVE`.
+  TRIANGLE TO PASTE` while a clipboard is armed. With a remote set armed on the
+  remote pane it reads `COPY n - PASTE IN A LOCAL PANE`, because that pane's
+  PASTE row is the refused one. A local delete runs as `DELETE`, not `MOVE`.
 - Legend: `[X] RUN  [O] CLOSE  UP/DOWN ACTION`.
 
 ## CONFIRM

@@ -2578,3 +2578,163 @@ decision. The icon rail is x 14 / x 31 / x 42; the name still fits 37 cells. The
 two icon families are divided by role (content versus storage), both MIT and
 filled 16 px. The plan's units are not started; the console rows for the 1.5 verdict and
 the icons are PENDING, so the project stays `building`.
+
+## D106. One clipboard with an origin, and the remote pane can arm it
+
+**Date:** 2026-11-18
+**Status:** accepted; the units are not started. The console row is PENDING.
+
+**Context:** The clipboard held local paths only (D60). Every remote action
+decided its destination before the user acted: DOWNLOAD and MOVE both landed in
+the left local view. A user who wanted a server folder in the right local view
+had to park the left pane there first, walk back to the server, and download.
+The remote pane offered no COPY, so the verb that already solved this for local
+files did not exist across the network boundary. A second clipboard for the
+server was the obvious alternative, and it would have meant two frozen sets, two
+band states, and two CLEARs on one screen.
+
+**Decision:** The clipboard stays one set. It carries an origin — local or
+remote — plus, per entry, the row type, the size, and whether the size was
+known. COPY on either pane arms it. The dock band and the target panel keep
+their existing words; the armed order is D111's.
+
+**Consequences:** There is one CLEAR and one PUSH of state, so a local set and a
+remote set can never both be armed. The frozen facts cost three arrays beside
+`clip_paths` (under 1 KiB at `UI_CLIP_MAX` 64). A remote folder can be armed
+because its type is frozen with it; without that fact the paste would plan a
+folder as a file. The clipboard is no longer described as "local" anywhere.
+
+## D107. A remote COPY arms; a remote MOVE stays the one-shot verified move
+
+**Date:** 2026-11-18
+**Status:** accepted; the units are not started. The console row is PENDING.
+
+**Context:** A local MOVE arms the clipboard because the destination is chosen
+later. A remote MOVE cannot work that way: it already has a destination (the
+left local view), and its contract is R12's — copy, re-list, match, delete
+bottom-up, and write `skipped.txt` (D101). Arming it would turn a one-press
+verified delete into a two-step one and would leave a destructive set on the
+clipboard that a later paste could apply to a different folder.
+
+**Decision:** COPY on the remote pane arms the clipboard. MOVE on the remote
+pane keeps its current path exactly: it emits the move-flagged download to the
+left local view and never touches the clipboard.
+
+**Consequences:** A remote clip is always a COPY set, so no remote entry can
+delete its source. Repeat-paste is therefore safe. The remote MOVE row keeps
+`TO LOCAL PANE` as its label and the left local path as its destination.
+
+## D108. A remote set pastes as a download, and the remote pane refuses it
+
+**Date:** 2026-11-18
+**Status:** accepted; the units are not started. The console row is PENDING.
+
+**Context:** A paste is one command per entry into the active folder. For a
+local origin that command is COPY or MOVE. For a remote origin the source is
+on the server and the destination is a Vita folder, which is a download. The
+alternative — a server-side copy or an FXP relay — needs a second session or a
+temporary local copy, and neither exists in v1.
+
+**Decision:** A remote-origin paste emits the existing download command shape,
+one per entry, with the frozen type and size, the issuing pane as the pane, and
+the active folder as the destination. The worker derives the direction from the
+command rather than the pane, so a download issued from a local pane stays a
+download. PASTE on the remote pane with a remote origin is dim with `SAME
+SERVER`, applied after every other refusal so it always wins.
+
+**Consequences:** The folder job, the conflict question, the free-space
+preflight, the protection table, the read-only refusal, and the one-folder-job
+rule apply unchanged. Remote-to-remote copy and move do not exist, and the
+refusal is visible. `ALREADY HERE` stays local-only because it compares Vita
+parent paths.
+
+## D109. A COPY set survives its paste; a MOVE set clears
+
+**Date:** 2026-11-18
+**Status:** accepted; supersedes D60's implicit one-shot paste. The console row
+is PENDING.
+
+**Context:** D60 cleared the clipboard after every paste. For a move that is
+right: a second paste would target sources the first one deleted. For a copy it
+costs the user the set, so copying one folder into three destinations meant
+re-arming three times. A remote set is always a copy (D107), so the case the
+change exists for is exactly the one D60 handled worst.
+
+**Decision:** A paste of a COPY set leaves the clipboard armed with the same
+entries. A paste of a MOVE set clears mode and count after the emit.
+
+**Consequences:** One clip can feed several folders. A kept clip can outlive its
+source; the paste then fails per item with `SOURCE NOT FOUND`, which is the
+existing D60 behaviour, and no prune watches another writer's changes. Two
+existing test assertions that expect a copy paste to empty the clipboard are
+updated.
+
+## D110. A remote clip dies with its session
+
+**Date:** 2026-11-18
+**Status:** accepted; the units are not started. The console row is PENDING.
+
+**Context:** A frozen remote path names bytes on a server. After a disconnect or
+a session loss the path still looks valid but means something else, or nothing:
+a reconnect can land in a different folder, and a server can reuse a name. The
+alternative was to keep the set across a reconnect, which would let a paste copy
+the wrong bytes or, with a move, delete them.
+
+**Decision:** A disconnect, a session loss, or a reconnect attempt clears a
+remote-origin clipboard. A user disconnect reads `DISCONNECTED - CLIPBOARD
+CLEARED` when a set was armed and `DISCONNECTED` when none was. A session loss
+adds no status of its own; the pane's error and the band's return to idle are
+the record. A local-origin clip is untouched by either funnel.
+
+**Consequences:** The two existing session funnels — `clear_remote_session` and
+the `UI_EVT_SESSION_LOST` handler — clear the clip beside the marks, so no
+consumer can see a stale remote path. A reconnect always starts empty. When
+ACTIONS is open on a local pane holding a remote set, the session-loss handler
+leaves the ledger, because its enabled flags describe a dead session.
+
+## D111. The armed ledger order is PASTE, COPY, MOVE, CLEAR
+
+**Date:** 2026-11-18
+**Status:** accepted; supersedes D60's "PASTE first and CLEAR second instead of
+COPY/MOVE" sentence and D100 item 2's eight-row figure and PASTE-slot clause.
+The console row is PENDING.
+
+**Context:** D60 hid COPY and MOVE while a set was armed, so re-arming a set took
+a CLEAR and a second trip through ACTIONS. With a remote origin that cost is
+paid on the pane where COPY is the new verb. The alternative was to hide COPY
+and MOVE while armed, which keeps the ledger short but makes re-arming two
+presses and one screen.
+
+**Decision:** While a set is armed the order is PASTE, COPY, MOVE, CLEAR, then
+the pane's remaining rows, on both panes. COPY and MOVE stay live and replace the
+armed set (D112). The counts: the remote pane has nine rows at rest and ten
+armed — PASTE holds DOWNLOAD's slot, so DOWNLOAD is absent while armed. The left
+local pane has eight armed rows and the right local view nine, because the
+switch row exists only on the right. All three armed ledgers scroll in whole
+rows at the 44 px pitch with the indicator; this retires the "a local ledger
+never scrolls" note.
+
+**Consequences:** Below the seven-row viewport sit DELETE on the armed left
+pane; DELETE and SWITCH on the armed right local view; REFRESH, DISCONNECT, and
+SWITCH on the armed remote pane. Cross still downloads a remote row while the
+clipboard is armed, so the action is reachable even though its row is not
+shown. `docs/DESIGN.md` owns the row lists, the per-state lists, and the
+target-panel strings.
+
+## D112. Arming replaces the armed set silently
+
+**Date:** 2026-11-18
+**Status:** accepted; the units are not started. The console row is PENDING.
+
+**Context:** With COPY live while a set is armed, a second COPY has to do
+something with the first set. Confirming the replacement would add a prompt to
+the one action that changes nothing on disk, and refusing until CLEAR would
+re-create the two-step D111 removes.
+
+**Decision:** COPY or MOVE on either pane replaces the armed set without a
+confirmation, whatever its origin or mode. The dock band and the target panel
+announce the new set.
+
+**Consequences:** Arming is a single press from any pane. A replaced set is
+gone; the user re-arms the old one if they wanted both. No undo exists, and none
+is needed because nothing has been written yet.
