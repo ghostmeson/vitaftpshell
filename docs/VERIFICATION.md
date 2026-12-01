@@ -1,12 +1,13 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b86.vpk (packaged 2026-12-01)
-**SHA-256:** 8bc45c5f4ae57a223f85fb7512ff499c0aad35bcaeaf5b5e2b0676ff6246cd09
-**ELF:** build/vitaftpshell, 590,688 bytes
-**Commit:** `798354a` on `feat/remote-clipboard` (the remote clipboard)
+**Build:** vitaftpshell-v01.00-b87.vpk (packaged 2026-12-01)
+**SHA-256:** a7b25f4ef7f40481ccf1352dfefc6484ca14519a3a2e5a07b3d1a4dd20e43079
+**ELF:** build/vitaftpshell, 591,520 bytes
+**Commit:** `9b17ab7` on `feat/remote-clipboard` (the remote clipboard and its
+review fixes)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-01
-**Status:** b86 is the current host-tested artifact; b77 is the latest
+**Status:** b87 is the current host-tested artifact; b77 is the latest
 hardware-observed build and ran on a PCH-1000 on 2026-11-17. The operator report
 confirms both local panes' file operations, the ACTIONS menu, the local/remote
 switch with its state preserved, the SITES connect return, and the remote client
@@ -22,12 +23,12 @@ its pass condition and the evidence is recorded here; a row that cannot be run
 is BLOCKED, never PASS. The matrix runs once on the v1 code-freeze build
 (D95), and `verified` requires every row PASS.
 
-## Remote clipboard (b86, host)
+## Remote clipboard (b87, host)
 
 **Date:** 2026-12-01
-**Build:** `vitaftpshell-v01.00-b86.vpk`, 302,734 bytes, SHA-256
-`8bc45c5f4ae57a223f85fb7512ff499c0aad35bcaeaf5b5e2b0676ff6246cd09`
-**Commit:** `798354a` on `feat/remote-clipboard`
+**Build:** `vitaftpshell-v01.00-b87.vpk`, 303,202 bytes, SHA-256
+`a7b25f4ef7f40481ccf1352dfefc6484ca14519a3a2e5a07b3d1a4dd20e43079`
+**Commit:** `9b17ab7` on `feat/remote-clipboard`
 
 **Scope:** the remote clipboard planned in
 `docs/plans/2026-11-18-0745-feat-remote-clipboard-plan.md`. COPY arms the shared
@@ -44,7 +45,7 @@ only.
 
 **Matrix effect:** M31's COPY clause and M32's ledger are amended, M25's row
 count is corrected, and M35 is added. **M35 and M28-M34 stay PENDING.** No
-console run of b86 exists, so no row is advanced and the project stays
+console run of b87 exists, so no row is advanced and the project stays
 `building`.
 
 ## b77 hardware pass (PCH-1000)

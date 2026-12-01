@@ -62,11 +62,13 @@ PASTE, and CLEAR already existed for local work.
 
 ## Evidence
 
-The current host build passes 24 suites with a clean ASan/UBSan run, the docs gate
-reports OK, and the preview renders `actions-remote-armed`. The reducer suite
-covers both origins, the five COPY refusals, `SAME SERVER` against the
-read-only and job-busy blocks, and a session drop; the integration suite pastes
-a remote file and a remote folder into a local view through the real worker,
-asks the conflict question once, and pastes twice without a re-arm. The console
-row M35 and the amended ledger row M32 are recorded in `../VERIFICATION.md`;
-until they pass, this feature is implemented on the host only.
+The current host build passes 24 suites with a clean ASan/UBSan run, the docs
+gate reports OK, and the preview renders `actions-remote-armed`. The reducer
+suite covers both origins, the COPY refusals, `SAME SERVER` against the
+read-only and job-busy blocks, the session funnels, and the PASTE gates a
+remote set inherits from the session and the lane; the integration suite
+pastes a remote file into the left and right local views and a remote folder
+through the real worker, asks the conflict question once, and pastes twice
+without a re-arm. The console row M35 and the amended ledger row M32 are
+recorded in `../VERIFICATION.md`; until they pass, this feature is implemented
+on the host only.

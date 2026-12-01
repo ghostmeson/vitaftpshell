@@ -2582,7 +2582,7 @@ the icons are PENDING, so the project stays `building`.
 ## D106. One clipboard with an origin, and the remote pane can arm it
 
 **Date:** 2026-11-18
-**Status:** accepted; implemented on the host (b86). The console row is PENDING.
+**Status:** accepted; implemented on the host (b87). The console row is PENDING.
 
 **Context:** The clipboard held local paths only (D60). Every remote action
 decided its destination before the user acted: DOWNLOAD and MOVE both landed in
@@ -2607,7 +2607,7 @@ folder as a file. The clipboard is no longer described as "local" anywhere.
 ## D107. A remote COPY arms; a remote MOVE stays the one-shot verified move
 
 **Date:** 2026-11-18
-**Status:** accepted; implemented on the host (b86). The console row is PENDING.
+**Status:** accepted; implemented on the host (b87). The console row is PENDING.
 
 **Context:** A local MOVE arms the clipboard because the destination is chosen
 later. A remote MOVE cannot work that way: it already has a destination (the
@@ -2627,7 +2627,7 @@ delete its source. Repeat-paste is therefore safe. The remote MOVE row keeps
 ## D108. A remote set pastes as a download, and the remote pane refuses it
 
 **Date:** 2026-11-18
-**Status:** accepted; implemented on the host (b86). The console row is PENDING.
+**Status:** accepted; implemented on the host (b87). The console row is PENDING.
 
 **Context:** A paste is one command per entry into the active folder. For a
 local origin that command is COPY or MOVE. For a remote origin the source is
@@ -2672,7 +2672,7 @@ updated.
 ## D110. A remote clip dies with its session
 
 **Date:** 2026-11-18
-**Status:** accepted; implemented on the host (b86). The console row is PENDING.
+**Status:** accepted; implemented on the host (b87). The console row is PENDING.
 
 **Context:** A frozen remote path names bytes on a server. After a disconnect or
 a session loss the path still looks valid but means something else, or nothing:
@@ -2724,7 +2724,7 @@ target-panel strings.
 ## D112. Arming replaces the armed set silently
 
 **Date:** 2026-11-18
-**Status:** accepted; implemented on the host (b86). The console row is PENDING.
+**Status:** accepted; implemented on the host (b87). The console row is PENDING.
 
 **Context:** With COPY live while a set is armed, a second COPY has to do
 something with the first set. Confirming the replacement would add a prompt to

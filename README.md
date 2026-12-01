@@ -239,8 +239,9 @@ row-by-row record.
   never modal and never covers a row.
 - **Context actions.** A seven-row local ledger and a nine-row remote ledger
   that reaches ten while a set is armed. The remote rows are DOWNLOAD, COPY,
-  MOVE, NEW FOLDER, RENAME, DELETE, REFRESH, DISCONNECT, and SWITCH. Every disabled row carries its reason, and the target
-  panel always shows where the action goes.
+  MOVE, NEW FOLDER, RENAME, DELETE, REFRESH, DISCONNECT, and SWITCH. Every
+  disabled row carries its reason, and the target panel always shows where the
+  action goes.
 - **One confirmation surface.** Delete, batch conflict, items already here,
   move, cancel a transfer, stop the server during a write, and discard editor
   changes. The safe option is focused first. The destructive or committing
