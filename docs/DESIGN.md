@@ -28,11 +28,18 @@ settled value is a design change and needs a numbered decision.
 - **Type:** two faces with two jobs (D105). The 5×7 stencil carries uppercase
   labels, titles, values, buttons, and the wordmark; it has no `?` or `!`, so a
   UI title is a statement (`DELETE 3 ITEMS`, `DISCARD CHANGES`). Spleen 6×12 at
-  `PX_MICRO` 1.5 carries filenames, paths, hosts, and site names: a 12 px cap, a
-  9 px x-height, a 9 px advance, every ASCII mark, Latin-1 accents, and one tofu
-  per unsupported codepoint. Names sit at `y+10` on the 22 px baseline; paths
-  at `y+24.5`. Sizes come from the COCKPIT ladder; do not invent a size between
-  steps. Truncation is `..`.
+  `PX_MICRO` 1.5 carries filenames, paths, and hosts: a 12 px cap, a 9 px
+  x-height, a 9 px advance, every ASCII mark, Latin-1 accents, and one 7×10 px
+  hollow tofu box per unsupported codepoint. Names sit at `y+10` on the 22 px
+  baseline; paths at `y+24.5`. The 2.0 and above readouts stay stencil: site
+  names and selected names at 3.0, the ACTIONS target name, the dock's `LOCAL
+  n/m` badge (it repeats the 1.5 subject), the editor preview host, the field
+  values, the addresses, the counts, the explanations, and the clipboard labels.
+  Sizes come from the COCKPIT ladder; do not invent a size between steps.
+  Truncation is `..`.
+- **Provenance:** D105 landed before the code. U3 and U6 replaced the stencil
+  row, the yellow diamond, and the x 19/x 27 badges; the Spleen table and the
+  icon masks followed in the same plan.
 - **Spacing:** `SP_1`–`SP_6` from the COCKPIT theme. A gap off the scale is a
   bug.
 - **Panel language:** satellite panels get one chamfer; the hero treatment is
@@ -79,8 +86,10 @@ Margin 18; pane gutter 12; dock gap 12; legend gap 8. Panes are satellites: a
   allowed. Each volume row carries its storage class icon: a card for `ux0:`
   and `imc0:`, a drive for `ur0:`, `uma0:`, and `app0:`, and a game card for
   `gro0:` and `grw0:` (D105).
-- **Band:** title at `y+8` (px 2, tracked 2); path at `y+26` (px 1.5); a hairline
-  at `y+43`; rows from `y+48`.
+- **Band:** title at `y+8` (px 2, tracked 2); the reading path at `y+24.5`
+  (Spleen 1.5, draw origin 23.0, baseline 36.5); the error line, `FIRST 2000`,
+  and the mark counts stay stencil at `y+26`; a hairline at `y+43`; rows from
+  `y+48`.
 - **Row:** 30 px pitch; ten visible. A 16×16 icon at `x+14`, `y+7` (D105). Name
   at `x+42` in Spleen 1.5, top `y+10` on the 22 px baseline. Type, size, or the
   read-only value right-aligned at `x+w-14` (px 1.5): `DIR`, `UP`, `ASIDE`,
@@ -610,7 +619,7 @@ the both-local state and the seven-row panel are in
   are dim with `TRANSFER IN PROGRESS`. The cursor, the marks, the view switch,
   COPY, and a file DOWNLOAD stay live; a file download queues behind the job
   (R3).
-- **Unsafe remote name:** the row keeps the yellow risk diamond; DOWNLOAD, COPY,
+- **Unsafe remote name:** the row keeps the red risk diamond; DOWNLOAD, COPY,
   MOVE, RENAME, and DELETE are dim (`UNSAFE NAME`), and Square refuses marking.
   Cross refuses an unsafe **file** without building a local path, but an unsafe
   **directory** still opens: the Vita server's own volume roots are `UX0:`,
@@ -790,9 +799,9 @@ server foundation, and the local `tai` policy.
 
 Two amendments landed after the close, both user-directed:
 
-- **Risk marks (D31, amended by D87).** The local manager and the server may
-  write inside `ur0:tai` and `ux0:tai`; a high-risk row still draws its yellow
-  diamond. The extra high-risk confirmation was retired by D87.
+- **Risk marks (D31, amended by D87 and D105).** The local manager and the
+  server may write inside `ur0:tai` and `ux0:tai`; a high-risk row still draws
+  its red diamond. The extra high-risk confirmation was retired by D87.
   `ur0:tai/boot_config.txt` stays denied.
 - **`FIRST 2000` (KTD7).** A directory longer than the cap says so on the band
   instead of pretending the list is complete.

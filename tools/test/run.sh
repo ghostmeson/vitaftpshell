@@ -93,6 +93,7 @@ python3 "$ROOT/tools/test/check_icon_sources.py"
 # check fails here instead of passing silently.
 python3 "$ROOT/tools/check_docs.py" --self-test
 python3 "$ROOT/tools/check_docs.py" --root "$ROOT"
+python3 "$ROOT/tools/test/check_ui_semantics.py"
 
 # --- Host tests -------------------------------------------------------------
 mkdir -p "$OUT"

@@ -8,7 +8,7 @@ This file is an **index**, not the full evidence record:
 - [`VERIFICATION.md`](VERIFICATION.md) owns the hardware matrix, the logs, the
   core-dump analysis, and the host-test evidence.
 - [`DECISIONS.md`](DECISIONS.md) owns the numbered product and architecture
-  choices (D53–D104 for this period).
+  choices (D53–D112 for this period).
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) owns the layering and port rules.
 - [`DESIGN.md`](DESIGN.md) owns the settled layout, states, and input.
 
@@ -27,8 +27,8 @@ passes.
 
 ## Current state
 
-- **Current artifact:** `vitaftpshell-v01.00-b85.vpk`, 303,055 bytes,
-  SHA-256 `289e43950d3d045f5fcbde73965890c9bb27c04e2f0f4fa7247bef4f162b39b3`.
+- **Current artifact:** `vitaftpshell-v01.00-b87.vpk`, 303,202 bytes,
+  SHA-256 `a7b25f4ef7f40481ccf1352dfefc6484ca14519a3a2e5a07b3d1a4dd20e43079`.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -60,6 +60,17 @@ passes.
   PART only for a FileZilla rename/delete and the full three-volume browse;
   M10, M13, M14, M25, M26, and M27 are partly observed; every other row awaits
   the code-freeze pass (D95).
+
+## UI type and assets (b88, host)
+
+The reading face, the icon rail, and the red risk mark land in units U1 through
+U9 of the
+[UI type plan](plans/2026-11-18-0727-feat-ui-type-assets-plan.md). The host
+suites pass; M36-M38 run in the D95 freeze pass.
+
+| Build | Symptom | Cause | Fix | Evidence | Status |
+|---|---|---|---|---|---|
+| b88 | **Filenames folded case and dropped marks.** | The 5x7 stencil upper-cases every letter and carries 51 glyphs, so `README.md` and `readme.md` were one row and eighteen marks advanced silently; a CJK name drew nothing. | Rows, paths, and hosts use Spleen 6x12 at 1.5 with a UTF-8 decoder and one tofu box per unsupported codepoint; icons join the row on a shared rail and the risk diamond is red. | `test_gfx`, `test_fileicon`, `test_render_workspace`, `test_render_screens`; host run | `HOST b88` |
 
 ## Cross-pane review fixes (b85, host)
 

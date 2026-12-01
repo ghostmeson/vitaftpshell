@@ -2501,7 +2501,7 @@ return as additional LiveArea pages if the gate ever gets a second page.
 ## D105. The file list gets a reading face, a 19-mask icon set, and a red risk mark
 
 **Date:** 2026-11-18
-**Status:** accepted; the plan's units are not started. The console rows are PENDING.
+**Status:** accepted; implemented on the host; the console rows are PENDING.
 
 **Context:** The 5x7 stencil was drawn for labels. Used for filenames it folds
 case (`lookup()` upper-cases every letter), so `README.md` and `readme.md` are
@@ -2567,6 +2567,14 @@ batch mark, and a red risk diamond.
    point derives the top from the face's cap height; call sites pass 22 or 36.5,
    not a guessed top.
 
+**Amendment 2026-12-01.** Two figures in the context above were measured wrong,
+and item 7's map conflates two outcomes. The stencil misses **eighteen** marks,
+not nineteen. The row keeps **35 characters in 37 cells** beside `4.0 MB`; the
+old row kept 26 in 28, so the face frees **nine more characters and nine more
+cells**, not eleven. Item 7 splits **`generic`** (no extension: a dotfile with no
+other dot, a trailing dot, or an absent extension) from **`unknown`** (an
+unrecognised extension); the rest of the decision and its history stand.
+
 **Consequences:** The file list gains case, marks, accents, and eleven
 characters; `VitaShell-1.74-2026-11-17.vpk` fits without an ellipsis. Names lose
 two pixels of cap height (14 to 12) and move to the micro step; the 1.5 scale is
@@ -2576,8 +2584,8 @@ failure and refusal colour; yellow keeps network activity, waiting local work,
 and the batch square. The star is not shipped; a favorites feature needs its own
 decision. The icon rail is x 14 / x 31 / x 42; the name still fits 37 cells. The
 two icon families are divided by role (content versus storage), both MIT and
-filled 16 px. The plan's units are not started; the console rows for the 1.5 verdict and
-the icons are PENDING, so the project stays `building`.
+filled 16 px. The plan's units are implemented on the host; the console rows for
+the 1.5 verdict and the icons are PENDING, so the project stays `building`.
 
 ## D106. One clipboard with an origin, and the remote pane can arm it
 
