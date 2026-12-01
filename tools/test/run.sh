@@ -107,6 +107,7 @@ core_sources=("$ROOT"/src/core/*.c "$ROOT"/src/core/ftp/*.c)
 
 for test_src in "${tests[@]}"; do
   name="$(basename "$test_src" .c)"
+  echo "host test: $name"
 
   # The graphics test links the renderer against the software vita2d shim, not
   # the policy core. The render suites link the real ui and core as well.
