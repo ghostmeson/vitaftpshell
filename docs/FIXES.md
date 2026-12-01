@@ -27,8 +27,8 @@ passes.
 
 ## Current state
 
-- **Current artifact:** `vitaftpshell-v01.00-b90.vpk`, 310,901 bytes,
-  SHA-256 `fe689ad821be762c06269da391c97892e272698f1a6da0a2b68b2b0e0a90f857`.
+- **Current artifact:** `vitaftpshell-v01.00-b91.vpk`, 311,020 bytes,
+  SHA-256 `43d50d26594ab25c992e0e41da6628dffe70da49685a6b556abb75322f0e44ce`.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -70,7 +70,7 @@ suites pass; M36-M38 run in the D95 freeze pass.
 
 | Build | Symptom | Cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|
-| b90 | **Filenames folded case and dropped marks.** | The 5x7 stencil upper-cases every letter and carries 51 glyphs, so `README.md` and `readme.md` were one row and eighteen marks advanced silently; a CJK name drew nothing. | Rows, paths, and hosts use Spleen 6x12 at 1.5 with a UTF-8 decoder and one tofu box per unsupported codepoint; icons join the row on a shared rail and the risk diamond is red. | `test_gfx`, `test_fileicon`, `test_render_workspace`, `test_render_screens`; host run | `HOST b90` |
+| b91 | **Filenames folded case and dropped marks.** | The 5x7 stencil upper-cases every letter and carries 51 glyphs, so `README.md` and `readme.md` were one row and eighteen marks advanced silently; a CJK name drew nothing. | Rows, paths, and hosts use Spleen 6x12 at 1.5 with a UTF-8 decoder and one tofu box per unsupported codepoint; icons join the row on a shared rail and the risk diamond is red. | `test_gfx`, `test_fileicon`, `test_render_workspace`, `test_render_screens`; host run | `HOST b91` |
 
 ## Cross-pane review fixes (b85, host)
 

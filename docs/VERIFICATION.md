@@ -1,13 +1,13 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b90.vpk (packaged 2026-12-02)
-**SHA-256:** fe689ad821be762c06269da391c97892e272698f1a6da0a2b68b2b0e0a90f857
-**ELF:** build/vitaftpshell, 606,248 bytes
-**Commit:** `7999aac` on `feat/ui-type-assets` (the UI type and assets pass and
-its simplify fixes)
+**Build:** vitaftpshell-v01.00-b91.vpk (packaged 2026-12-02)
+**SHA-256:** 43d50d26594ab25c992e0e41da6628dffe70da49685a6b556abb75322f0e44ce
+**ELF:** build/vitaftpshell, 606,028 bytes
+**Commit:** `b403740` on `feat/ui-type-assets` (the UI type and assets pass,
+its simplify fixes, and the code-review fixes)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-01
-**Status:** b90 is the current host-tested artifact; b77 is the latest
+**Status:** b91 is the current host-tested artifact; b77 is the latest
 hardware-observed build and ran on a PCH-1000 on 2026-11-17. The operator report
 confirms both local panes' file operations, the ACTIONS menu, the local/remote
 switch with its state preserved, the SITES connect return, and the remote client
@@ -23,11 +23,11 @@ its pass condition and the evidence is recorded here; a row that cannot be run
 is BLOCKED, never PASS. The matrix runs once on the v1 code-freeze build
 (D95), and `verified` requires every row PASS.
 
-## UI type and assets (b90, host)
+## UI type and assets (b91, host)
 
 **Date:** 2026-12-02
-**Build:** `vitaftpshell-v01.00-b90.vpk`, 310,901 bytes, SHA-256
-`fe689ad821be762c06269da391c97892e272698f1a6da0a2b68b2b0e0a90f857`
+**Build:** `vitaftpshell-v01.00-b91.vpk`, 311,020 bytes, SHA-256
+`43d50d26594ab25c992e0e41da6628dffe70da49685a6b556abb75322f0e44ce`
 
 The reading face, the icon rail, and the red risk mark are linked into the
 eboot (`FONT_SPLEEN_GLYPHS`, `font_spleen_lookup`, `MASKS`, and
