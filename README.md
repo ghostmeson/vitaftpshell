@@ -74,7 +74,7 @@ hardware evidence is in [the evidence record](docs/VERIFICATION.md).
 <!-- status:end -->
 
 Every behavior on this page is implemented and covered by the host suites or
-the build-time guards. The 34-row console matrix (27 `PENDING`, 7 `PART`,
+the build-time guards. The 35-row console matrix (28 `PENDING`, 7 `PART`,
 0 `PASS`) is the remaining evidence gate. A host pass is never reported as a
 hardware result. See [`docs/VERIFICATION.md`](docs/VERIFICATION.md) for the
 row-by-row record.
@@ -237,9 +237,9 @@ row-by-row record.
   count, and phase counts. Folder jobs show `SCANNING`, `VERIFYING`, and
   `DELETING`; result words keep the operation and its reason. The dock is
   never modal and never covers a row.
-- **Context actions.** A seven-row local ledger and an eight-row remote ledger.
-  The remote rows are DOWNLOAD, MOVE, NEW FOLDER, RENAME, DELETE, REFRESH,
-  DISCONNECT, and SWITCH. Every disabled row carries its reason, and the target
+- **Context actions.** A seven-row local ledger and a nine-row remote ledger
+  that reaches ten while a set is armed. The remote rows are DOWNLOAD, COPY,
+  MOVE, NEW FOLDER, RENAME, DELETE, REFRESH, DISCONNECT, and SWITCH. Every disabled row carries its reason, and the target
   panel always shows where the action goes.
 - **One confirmation surface.** Delete, batch conflict, items already here,
   move, cancel a transfer, stop the server during a write, and discard editor

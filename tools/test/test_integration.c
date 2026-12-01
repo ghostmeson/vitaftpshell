@@ -1159,6 +1159,9 @@ static void test_clipboard_move(void)
     CHECK(!fake_fs_exists("ux0:data/SRC.TXT"));
     CHECK(fake_fs_exists("ux0:data/DEST/SRC.TXT"));
     CHECK(content_is("ux0:data/DEST/SRC.TXT", "HELLO"));
+    /* D109: the MOVE set clears after its paste. */
+    CHECK(app_state(app)->clip_mode == UI_CLIP_NONE);
+    CHECK(app_state(app)->clip_count == 0);
 
     app_destroy(app);
 }
@@ -4842,6 +4845,47 @@ static void test_remote_clipboard_download(void)
     app_destroy(app);
 }
 
+/* AE1: the remote set also pastes into the right local view, which is the slot
+ * where a pane-derived direction would silently upload. */
+static void test_remote_clipboard_right_view(void)
+{
+    App *app = make_app_ex(NULL, NULL, "ux0:data/R", NULL, NULL);
+    if (app == NULL)
+        return;
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
+
+    press(app, INPUT_BIT(INPUT_DOWN)); /* TEST.BIN */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_state(app)->clip_origin == UI_CLIP_ORIGIN_REMOTE);
+
+    switch_right_view(app, 1);
+    CHECK(app_state(app)->right_view == UI_PANE_LOCAL_RIGHT);
+    open_view_path(app, UI_PANE_LOCAL_RIGHT, "ux0:data/R");
+
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.pane == UI_PANE_LOCAL_RIGHT);
+    CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->dock.state == UI_DOCK_DONE)
+            break;
+    }
+
+    CHECK(app_state(app)->dock.state == UI_DOCK_DONE);
+    CHECK(app_state(app)->dock.direction == XFER_DIR_DOWNLOAD);
+    CHECK(content_is("ux0:data/R/TEST.BIN", "HELLO"));
+    CHECK(fake_peer_retr_count(peer) == 1);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
 /* D108: a remote folder arms as one entry and pastes as one folder job, with
  * no conflict question when the destination is empty. */
 static void test_remote_clipboard_folder(void)
@@ -6539,6 +6583,7 @@ int main(void)
     test_folder_upload_copy();
     test_folder_marked_set_one_job();
     test_remote_clipboard_download();
+    test_remote_clipboard_right_view();
     test_remote_clipboard_folder();
     test_remote_clipboard_conflict();
     test_remote_clipboard_read_only_destination();

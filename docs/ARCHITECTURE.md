@@ -549,7 +549,7 @@ asserts:
 - the folder job on the real worker and reducer: copy and move in both
   directions, SCANNING / VERIFYING / DELETING counts with no byte figure, the
   cancel terminal, a partial that keeps its verb, a read-only folder and
-  destination subtree, and the eight-row remote ledger;
+  destination subtree, and the nine-row remote ledger;
 - the input repeat decoder, every input-table row, the stick step, list wrapping,
   marks across CWD/L/R and a view switch, volume and connection clearing, dock
   focus, the SITES stick and window reset, confirm scrolling, IME cancel, and

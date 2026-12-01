@@ -98,7 +98,7 @@ static const char *action_consequence(const UiState *state, UiAction action,
                      : "DELETES THE SOURCE AFTER THE COPY VERIFIES.";
     case UI_ACTION_PASTE:
         if (remote_clip)
-            return "RECEIVES THE SERVER ITEMS INTO THIS FOLDER.";
+            return "RECEIVES THE SERVER ITEMS HERE.";
         return clip == UI_CLIP_MOVE
                    ? "MOVES THE CLIPBOARD INTO THIS FOLDER."
                    : "COPIES THE CLIPBOARD INTO THIS FOLDER.";

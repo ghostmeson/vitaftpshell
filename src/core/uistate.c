@@ -897,6 +897,18 @@ void ui_actions_prepare(UiState *state)
         if (state->clip_mode != UI_CLIP_NONE) {
             if (state->clip_count <= 0)
                 disable(actions, UI_ACTION_PASTE, "EMPTY CLIPBOARD");
+            /* D108: a remote set pastes as a download, so the session and the
+             * network lane gate it even from a local pane. The destination's
+             * own refusals below are applied last and win. */
+            if (ui_state_clip_is_remote(state)) {
+                const UiPaneState *session = &state->panes[remote_view];
+                if (!session->connected)
+                    disable(actions, UI_ACTION_PASTE, "NOT CONNECTED");
+                else if (session->loading)
+                    disable(actions, UI_ACTION_PASTE, "REMOTE READING");
+                else if (job_busy)
+                    disable(actions, UI_ACTION_PASTE, "TRANSFER IN PROGRESS");
+            }
             if (virtual_root)
                 disable(actions, UI_ACTION_PASTE, "ROOT");
             if (state->clip_mode == UI_CLIP_MOVE &&

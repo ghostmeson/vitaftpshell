@@ -428,6 +428,31 @@ static void test_actions(void)
     CHECK(trace_text_at("COPY", 50.0f, 174.0f));
     CHECK(trace_text_at("CLEAR", 50.0f, 262.0f));
 
+    /* D108: the same set on a local pane reads as a download and names the
+     * server as its source. */
+    setup();
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_LOCAL;
+    arm_clip(UI_CLIP_ORIGIN_REMOTE, "/FILE.BIN");
+    ui_actions_prepare(&s_state);
+    render();
+    CHECK(trace_text_at("DOWNLOAD HERE", 50.0f, 147.0f));
+    CHECK(trace_text_at("PASTE", 596.0f, 300.0f));
+    CHECK(trace_text_at("RECEIVES THE SERVER ITEMS HERE.", 596.0f, 320.0f));
+
+    /* D108: COPY on the server arms the set rather than copying into place. */
+    setup();
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_REMOTE;
+    s_state.panes[UI_PANE_REMOTE].selected = 1;
+    arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
+    ui_actions_prepare(&s_state);
+    s_state.actions.selected = UI_ACTION_COPY;
+    render();
+    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 191.0f));
+    CHECK(trace_text_at("ARMS THE SET. PASTE IN A LOCAL PANE.", 596.0f,
+                        320.0f));
+
     /* D111: the armed left local ledger is eight rows and scrolls for the
      * first time; the thumb is seven eighths of the track. */
     setup();

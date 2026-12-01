@@ -84,7 +84,7 @@ rows that prove them on hardware.
 | Phase 3: Protocol engines | Client and server machines against scripted peers — done |
 | Phase 4: Operations and state | Queue, planner, executor, reducer, handoff — done |
 | Phase 5: Screens and composition | Seven surfaces, adapters, runtime, host integration test — done |
-| Phase 6: v1 completion and verification | The code is host-complete: the local workspace, the cross-pane folder transfer, and its review remediation. The open work is the 34-row console matrix, which runs once on the code-freeze build (D95); M24's `imc0:` leg cannot be observed on a PCH-1000 |
+| Phase 6: v1 completion and verification | The code is host-complete: the local workspace, the cross-pane folder transfer, and its review remediation. The open work is the 35-row console matrix, which runs once on the code-freeze build (D95); M24's `imc0:` leg cannot be observed on a PCH-1000 |
 
 ## Failure policy
 

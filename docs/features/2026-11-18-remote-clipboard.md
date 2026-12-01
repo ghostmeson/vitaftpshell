@@ -62,7 +62,7 @@ PASTE, and CLEAR already existed for local work.
 
 ## Evidence
 
-The current host build passes 25 suites with a clean ASan/UBSan run, the docs gate
+The current host build passes 24 suites with a clean ASan/UBSan run, the docs gate
 reports OK, and the preview renders `actions-remote-armed`. The reducer suite
 covers both origins, the five COPY refusals, `SAME SERVER` against the
 read-only and job-busy blocks, and a session drop; the integration suite pastes
