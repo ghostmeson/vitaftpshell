@@ -5,6 +5,8 @@
 #ifndef VFTP_CORE_FILEICON_H
 #define VFTP_CORE_FILEICON_H
 
+#include "core/uistate.h"
+
 /*
  * The row's type mark (D105, R22-R28). The enum is policy: fileicon.c maps a
  * name and row type to one value, and the renderer draws the matching mask.
@@ -32,5 +34,12 @@ typedef enum {
     FILE_ICON_GAME_CARD,
     FILE_ICON_COUNT
 } FileIcon;
+
+/*
+ * The row's mark from its name and type (R23, R28). Case-insensitive, the last
+ * extension; `..`, directories, and volumes never consult the extension table.
+ * A kept `.vftp.old` aside with `debris` set uses the underlying name's icon.
+ */
+FileIcon file_icon_for(const char *name, UiRowType type, int debris);
 
 #endif
