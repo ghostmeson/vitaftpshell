@@ -202,12 +202,11 @@ static void test_risk_mark(void)
     s_state.panes[UI_PANE_LOCAL].selected = 1;
     render();
 
-    float risk_x = 18.0f + LAYOUT_ROW_RISK_X;
-    float risk_y = 154.0f + LAYOUT_ROW_RISK_Y;
-    CHECK(trace_has_rect_within(risk_x, risk_y, 8.0f, 8.0f, C_RED));
-    CHECK(!trace_has_rect_within(risk_x, risk_y, 8.0f, 8.0f, C_YELLOW));
+    CHECK(trace_has_rect_within(49.0f, 158.0f, 8.0f, 8.0f, C_RED));
+    CHECK(!trace_has_rect_within(49.0f, 158.0f, 8.0f, 8.0f, C_YELLOW));
+    CHECK(trace_has_rect_within(48.0f, 157.0f, 10.0f, 10.0f, C_FIELD));
     CHECK(trace_text_at("BOOT_CONFIG.TXT", 60.0f, 162.5f));
-    CHECK(!trace_has_rect_within(risk_x, 128.0f, 8.0f, 8.0f, C_RED));
+    CHECK(!trace_has_rect_within(49.0f, 128.0f, 8.0f, 8.0f, C_RED));
 }
 
 static void test_dock_states(void)

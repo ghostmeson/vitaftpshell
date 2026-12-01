@@ -156,34 +156,21 @@ static void body_draw(const UiConfirm *confirm)
         break;
     }
     case UI_CONFIRM_STOP_SERVER: {
-        const char *text = confirm->context[0] != '\0'
-                               ? confirm->context
-                               : "THE ACTIVE CLIENT";
-        const char *space = strchr(text, ' ');
-        size_t n = space != NULL ? (size_t)(space - text) : 0;
-        int transfer = (n == 6 && strncmp(text, "UPLOAD", 6) == 0) ||
-                       (n == 8 && strncmp(text, "DOWNLOAD", 8) == 0);
+        if (confirm->context_label[0] != '\0') {
+            font_text(confirm->context_label, CONFIRM_ITEM_X, y, PX_LABEL,
+                      C_WHITE);
 
-        if (transfer) {
-            char prefix[16];
-
-            if (n < sizeof(prefix)) {
-                memcpy(prefix, text, n);
-                prefix[n] = '\0';
-                font_text(prefix, CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
-
-                float x = CONFIRM_ITEM_X + font_width(prefix, PX_LABEL) +
-                          8.0f;
-                char fitted[PATH_NAME_MAX + 4];
-                font_fit_face(FONT_SPLEEN, space + 1, PX_MICRO,
-                              CONFIRM_INNER_RIGHT - x, fitted,
-                              sizeof(fitted));
-                font_text_face_baseline(FONT_SPLEEN, fitted, x, y + 14.0f,
-                                        PX_MICRO, C_WHITE);
-            } else {
-                font_text(text, CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
-            }
+            float x = CONFIRM_ITEM_X + font_width(confirm->context_label,
+                                                  PX_LABEL) + 8.0f;
+            char fitted[PATH_NAME_MAX + 4];
+            font_fit_face(FONT_SPLEEN, confirm->context, PX_MICRO,
+                          CONFIRM_INNER_RIGHT - x, fitted, sizeof(fitted));
+            font_text_face_baseline(FONT_SPLEEN, fitted, x, y + 14.0f,
+                                    PX_MICRO, C_WHITE);
         } else {
+            const char *text = confirm->context[0] != '\0'
+                                   ? confirm->context
+                                   : "THE ACTIVE CLIENT";
             font_text(text, CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
         }
         font_text("THE WRITE IS INTERRUPTED.", CONFIRM_ITEM_X, y + 24.0f,
@@ -387,7 +374,18 @@ void confirm_draw(const UiState *state)
 
     font_text(confirm->title, CONFIRM_ITEM_X, 140.0f, PX_VALUE, C_YELLOW);
 
-    if (confirm->context[0] != '\0') {
+    if (confirm->context_label[0] != '\0') {
+        font_text(confirm->context_label, CONFIRM_ITEM_X, 168.0f, PX_MICRO,
+                  C_CYAN_DIM);
+
+        float x = CONFIRM_ITEM_X + font_width(confirm->context_label,
+                                              PX_MICRO) + 8.0f;
+        char fitted[PATH_NAME_MAX + 4];
+        font_fit_face(FONT_SPLEEN, confirm->context, PX_MICRO,
+                      CONFIRM_INNER_RIGHT - x, fitted, sizeof(fitted));
+        font_text_face_baseline(FONT_SPLEEN, fitted, x, 178.5f, PX_MICRO,
+                                C_CYAN_DIM);
+    } else if (confirm->context[0] != '\0') {
         if (context_is_data(confirm->kind)) {
             char fitted[PATH_NAME_MAX + 4];
             font_fit_face(FONT_SPLEEN, confirm->context, PX_MICRO,

@@ -26,7 +26,7 @@ BDF = ROOT / "tools/font/spleen-6x12.bdf"
 OUT_C = ROOT / "src/gfx/font_spleen.c"
 OUT_H = ROOT / "src/gfx/font_spleen.h"
 
-# Capacity of the renderer's run buffer. The largest vendored glyph needs 18
+# Capacity of the renderer's run buffer. The largest vendored glyph needs 25
 # horizontal runs; the reserve leaves room for a later Spleen release without
 # moving the buffer.
 MAX_RUNS = 32

@@ -447,6 +447,8 @@ static void icon_rail_states(void)
     row(6, "gro0:", UI_ROW_VOLUME, 0, 0, 0);
     row(7, "grw0:", UI_ROW_VOLUME, 0, 0, 0);
     row(8, "GAMES", UI_ROW_DIR, 0, 0, 0);
+    s_rows[5].readonly = 1;
+    s_rows[6].readonly = 1;
     ui_state_set_rows(&state, UI_PANE_LOCAL, s_rows, 9, 0);
     snprintf(state.panes[UI_PANE_LOCAL].path,
              sizeof(state.panes[UI_PANE_LOCAL].path), "*");

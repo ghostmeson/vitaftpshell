@@ -17,6 +17,7 @@
 #define PANE_Y 76.0f
 #define PANE_TITLE_Y 8.0f
 #define PANE_STENCIL_Y 26.0f
+#define PANE_PATH_BASELINE 36.5f
 #define PANE_READOUT_GAP 8.0f
 #define PANE_PATH_GAP 8.0f
 #define PANE_PATH_RESERVE_CELLS 12.0f
@@ -208,7 +209,8 @@ static void band(const UiState *state, UiPane pane, const LayoutRect *r)
             font_fit_face(FONT_SPLEEN, p->site, PX_MICRO, host_max, host,
                           sizeof(host));
             font_text_face_baseline(FONT_SPLEEN, host, text_x,
-                                    (float)r->y + 36.5f, PX_MICRO, C_DIM);
+                                    (float)r->y + PANE_PATH_BASELINE,
+                                    PX_MICRO, C_DIM);
             text_x += font_width_face(FONT_SPLEEN, host, PX_MICRO) +
                       PANE_PATH_GAP;
             text_max = right - text_x;

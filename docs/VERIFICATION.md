@@ -1,10 +1,10 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b87.vpk (packaged 2026-12-01)
-**SHA-256:** a7b25f4ef7f40481ccf1352dfefc6484ca14519a3a2e5a07b3d1a4dd20e43079
-**ELF:** build/vitaftpshell, 591,520 bytes
-**Commit:** `9b17ab7` on `feat/remote-clipboard` (the remote clipboard and its
-review fixes)
+**Build:** vitaftpshell-v01.00-b90.vpk (packaged 2026-12-02)
+**SHA-256:** fe689ad821be762c06269da391c97892e272698f1a6da0a2b68b2b0e0a90f857
+**ELF:** build/vitaftpshell, 606,248 bytes
+**Commit:** `7999aac` on `feat/ui-type-assets` (the UI type and assets pass and
+its simplify fixes)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-01
 **Status:** b90 is the current host-tested artifact; b77 is the latest
@@ -34,7 +34,7 @@ eboot (`FONT_SPLEEN_GLYPHS`, `font_spleen_lookup`, `MASKS`, and
 `file_icon_draw` are present in the unstripped ELF). The VPK carries the seven
 shipped files and no licence file; `LICENSES/` holds the COCKPIT, Spleen,
 Heroicons, and Bootstrap notices, and `docs/THIRD_PARTY.md` names the three
-vendored sets and their versions. The host gate passes 24 suites, the docs
+vendored sets and their versions. The host gate passes 25 suites, the docs
 guard, the semantic row check, the font drift and icon source checks, the art
 guard, and the linked-ELF stack gate. The preview renders the three proof
 states at 1x and 2x. M36-M38 are PENDING; no console row is claimed.

@@ -2575,7 +2575,7 @@ cells**, not eleven. Item 7 splits **`generic`** (no extension: a dotfile with n
 other dot, a trailing dot, or an absent extension) from **`unknown`** (an
 unrecognised extension); the rest of the decision and its history stand.
 
-**Consequences:** The file list gains case, marks, accents, and eleven
+**Consequences:** The file list gains case, marks, accents, and nine more
 characters; `VitaShell-1.74-2026-11-17.vpk` fits without an ellipsis. Names lose
 two pixels of cap height (14 to 12) and move to the micro step; the 1.5 scale is
 the one console check, with Spleen 5x8 at 2.0 plus a composed accent block as the

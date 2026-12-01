@@ -600,7 +600,7 @@ static void test_confirm(void)
     snprintf(confirm->warning, sizeof(confirm->warning),
              "THIS CANNOT BE UNDONE.");
     confirm->items = s_items;
-    confirm->item_count = 3;
+    confirm->item_count = 4;
     s_items[0].name = "SCREENSHOTS/";
     s_items[0].size_known = 0;
     s_items[1].name = "CONFIG.TXT";
@@ -609,6 +609,9 @@ static void test_confirm(void)
     s_items[2].name = "NOTES.TXT";
     s_items[2].size = 340;
     s_items[2].size_known = 1;
+    s_items[3].name =
+        "A VERY LONG FILE NAME THAT DOES NOT FIT IN THE CONFIRM COLUMN.TXT";
+    s_items[3].size_known = 0;
     confirm->choices[0] = UI_CHOICE_CANCEL;
     confirm->choices[1] = UI_CHOICE_DELETE;
     confirm->choice_count = 2;
@@ -622,8 +625,8 @@ static void test_confirm(void)
     CHECK(trace_text_at_face("CONFIG.TXT", 210.0f, 214.5f, FONT_SPLEEN));
     CHECK(trace_text_at_face("NOTES.TXT", 210.0f, 238.5f, FONT_SPLEEN));
     CHECK(trace_text_right("DIR", 750.0f, 193.5f, PX_MICRO, C_DIM));
-    CHECK(trace_text_at("3 ITEMS - 1.5 KB KNOWN", 210.0f, 314.0f));
-    CHECK(trace_has_text_face("3 ITEMS - 1.5 KB KNOWN", FONT_STENCIL));
+    CHECK(trace_text_at("4 ITEMS - 1.5 KB KNOWN", 210.0f, 314.0f));
+    CHECK(trace_has_text_face("4 ITEMS - 1.5 KB KNOWN", FONT_STENCIL));
     CHECK(trace_text_at_color("THIS CANNOT BE UNDONE.", 210.0f, 336.0f,
                               C_YELLOW));
     CHECK(trace_has_text("CANCEL"));
@@ -765,10 +768,16 @@ static void test_confirm(void)
     CHECK(trace_text_at_face("1 CLIENT", 210.0f, 196.0f, FONT_STENCIL));
     CHECK(trace_text_at("THE WRITE IS INTERRUPTED.", 210.0f, 220.0f));
 
-    /* The app's server-transfer context is "DOWNLOAD <name>": the label
-       prefix stays stencil and the name takes the reading face. */
-    snprintf(confirm->context, sizeof(confirm->context), "DOWNLOAD FILE.BIN");
+    /* The app's server-transfer context is a label plus the name: the label
+       stays stencil and the name takes the reading face on both lines. */
+    snprintf(confirm->context_label, sizeof(confirm->context_label),
+             "DOWNLOAD");
+    snprintf(confirm->context, sizeof(confirm->context), "FILE.BIN");
     render();
+    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 168.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("FILE.BIN",
+                             210.0f + font_width("DOWNLOAD", PX_MICRO) + 8.0f,
+                             165.0f, FONT_SPLEEN));
     CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 196.0f, FONT_STENCIL));
     CHECK(trace_text_at_face("FILE.BIN",
                              210.0f + font_width("DOWNLOAD", PX_LABEL) + 8.0f,
