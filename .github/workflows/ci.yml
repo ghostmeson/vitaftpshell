@@ -21,7 +21,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install zlib
-        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev gdb
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
 
       - name: Run host suites
         run: ./tools/test/run.sh

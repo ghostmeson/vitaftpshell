@@ -141,6 +141,7 @@ static App *make_app(const char *seed_path, const char *seed_text)
     ports.ime = fake_ime_port();
     ports.clock = &s_clock;
     ports.log = fake_log_port();
+    ports.install_alias = NULL;
 
     App *app = app_create(&ports, 1);
     CHECK(app != NULL);
