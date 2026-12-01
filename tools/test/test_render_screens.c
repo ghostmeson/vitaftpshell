@@ -78,6 +78,15 @@ static void render(void)
     ui_render(&s_state);
 }
 
+static void arm_clip(UiClipOrigin origin, const char *path)
+{
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = origin;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "%s", path);
+}
+
 static void site_row(int i, const char *name, const char *host, int anon,
                      int password_set)
 {
@@ -359,7 +368,7 @@ static void test_actions(void)
     CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 411.0f));
     CHECK(trace_has_rect(564.0f, 192.44f, 2.0f, 239.56f, C_DIM));
 
-    /* The eighth row is inside the frame and its target is a pane. */
+    /* The last row is inside the frame and its target is a pane. */
     CHECK(trace_has_rect(19.0f, 388.0f, 550.0f, 44.0f, C_CYAN));
     CHECK(trace_text_at("PANE", 596.0f, 108.0f));
     CHECK(trace_text_at("--", 596.0f, 126.0f));
@@ -411,11 +420,7 @@ static void test_actions(void)
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.active_pane = UI_PANE_REMOTE;
-    s_state.clip_mode = UI_CLIP_COPY;
-    s_state.clip_origin = UI_CLIP_ORIGIN_REMOTE;
-    s_state.clip_count = 1;
-    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
-             "/FILE.BIN");
+    arm_clip(UI_CLIP_ORIGIN_REMOTE, "/FILE.BIN");
     ui_actions_prepare(&s_state);
     render();
     CHECK(trace_text_at("PASTE", 50.0f, 130.0f));
@@ -428,11 +433,7 @@ static void test_actions(void)
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.active_pane = UI_PANE_LOCAL;
-    s_state.clip_mode = UI_CLIP_COPY;
-    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
-    s_state.clip_count = 1;
-    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
-             "ux0:data/FILE.BIN");
+    arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
     ui_actions_prepare(&s_state);
     CHECK(s_state.actions.visible_count == 8);
     render();
@@ -448,11 +449,7 @@ static void test_actions(void)
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
-    s_state.clip_mode = UI_CLIP_COPY;
-    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
-    s_state.clip_count = 1;
-    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
-             "ux0:data/FILE.BIN");
+    arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
     ui_actions_prepare(&s_state);
     CHECK(s_state.actions.visible_count == 9);
     CHECK(s_state.actions.visible[8] == UI_ACTION_SWITCH_REMOTE);

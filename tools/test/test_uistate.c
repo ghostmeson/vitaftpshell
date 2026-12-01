@@ -2990,8 +2990,8 @@ static void test_folder_move_prompt_and_dock(void)
     CHECK(s_state.dock.phase == XFER_PHASE_DELETE);
 }
 
-/* KTD6/R10: the remote ledger has eight rows in an explicit order and scrolls
- * one whole row at a time; the local ledger keeps its seven. */
+/* KTD6/R10: the remote ledger has nine rows in an explicit order and scrolls
+ * one whole row at a time; the left local ledger keeps its six. */
 static void test_remote_ledger_order_and_scroll(void)
 {
     reset();
@@ -3187,6 +3187,8 @@ static void test_remote_paste_slot(void)
     s_state.actions.selected = UI_ACTION_CLEAR_CLIPBOARD;
     send_key(UI_KEY_CROSS);
     CHECK(s_state.clip_mode == UI_CLIP_NONE);
+    /* A cleared set leaves no stale origin behind. */
+    CHECK(s_state.clip_origin == UI_CLIP_ORIGIN_LOCAL);
     send_key(UI_KEY_L1);
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.visible[0] == UI_ACTION_DOWNLOAD);
@@ -3306,6 +3308,7 @@ static void test_remote_clipboard_session(void)
              "/B.BIN");
     send_event(&event);
     CHECK(s_state.clip_mode == UI_CLIP_NONE);
+    CHECK(s_state.clip_origin == UI_CLIP_ORIGIN_LOCAL);
     CHECK(s_state.clip_count == 0);
 
     reset();
@@ -3334,7 +3337,7 @@ static void test_remote_clipboard_session(void)
     send_key(UI_KEY_TRIANGLE);
     CHECK(!visible_has(UI_ACTION_PASTE));
 
-    /* A user disconnect says the clip went with it; with no clip it is plain. */
+    /* A user disconnect says the clip went with it; with none it is plain. */
     reset();
     send_key(UI_KEY_L1);
     s_state.clip_mode = UI_CLIP_COPY;
@@ -3391,6 +3394,11 @@ static void test_remote_clipboard_paste(void)
     CHECK(s_commands[0].source_type == UI_ROW_DIR);
     CHECK(strcmp(s_commands[1].path, "/B.BIN") == 0);
     CHECK(s_commands[1].source_type == UI_ROW_FILE);
+    /* KTD5: the frozen size reaches the command, where the download preflight
+     * and the progress total read it. */
+    CHECK(s_commands[0].total_known == 0);
+    CHECK(s_commands[1].total == 5);
+    CHECK(s_commands[1].total_known == 1);
 
     /* D109: a COPY paste keeps the set armed... */
     CHECK(s_state.clip_mode == UI_CLIP_COPY);

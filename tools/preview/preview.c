@@ -629,9 +629,6 @@ static void actions_states(void)
     ui_actions_prepare(&state);
     save_state("actions-protected", &state);
 
-    /* D106-D108: a remote folder armed from the server, seen on the remote
-     * pane. PASTE is the refused row here, and COPY, MOVE, and CLEAR keep
-     * their places beside it. */
     base(&state);
     state.screen = UI_SCREEN_ACTIONS;
     state.active_pane = UI_PANE_REMOTE;

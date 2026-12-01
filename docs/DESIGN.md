@@ -141,9 +141,8 @@ mode is session state; every launch starts left local plus right remote, and
 neither the mode nor the right local folder is persisted (D97). The seven
 mounts, the right local view, and the local seven-row ACTIONS are drawn in
 [`design/2026-11-17-local-workspace-states.html`](design/2026-11-17-local-workspace-states.html).
-The remote ledger gains MOVE and becomes eight rows, scrolling in place
-(R10, KTD6); with COPY and the armed order it is nine at rest and ten armed
-(D111).
+The remote ledger gains MOVE, then COPY: it is nine rows at rest and ten while
+a set is armed, scrolling in place (R10, KTD6, D111).
 
 ### Header
 

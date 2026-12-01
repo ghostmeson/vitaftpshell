@@ -5730,6 +5730,21 @@ static void default_local_dir(Worker *worker, char *out, size_t cap)
     fmt_copy(out, cap, "ux0:data");
 }
 
+/* D108/KTD3: the direction comes from the command, never the pane. A remote
+ * set pasted into a local view emits a DOWNLOAD from a local pane, so the pane
+ * alone cannot name the direction; an untyped workspace Cross falls back to
+ * it. */
+static int transfer_downloads(const UiCommand *command)
+{
+    if (command->action == UI_ACTION_DOWNLOAD)
+        return 1;
+    if (command->action == UI_ACTION_UPLOAD)
+        return 0;
+    if (command->type == UI_CMD_TRANSFER)
+        return !ui_pane_is_local(command->pane);
+    return 0;
+}
+
 /* U5: a transfer command's direction and its verified-delete intent. A
  * workspace Cross is a plain transfer; the ACTIONS transfer rows carry their
  * action; a remote-pane COPY or MOVE is a clipboard paste of local items into
@@ -5738,8 +5753,8 @@ static int transfer_command_kind(const UiCommand *command,
                                  XferPlanDirection *direction, int *move)
 {
     if (command->type == UI_CMD_TRANSFER) {
-        *direction = ui_pane_is_local(command->pane) ? XFER_PLAN_UPLOAD
-                                                     : XFER_PLAN_DOWNLOAD;
+        *direction = transfer_downloads(command) ? XFER_PLAN_DOWNLOAD
+                                                 : XFER_PLAN_UPLOAD;
         *move = command->move ? 1 : 0;
         return 1;
     }
@@ -5763,31 +5778,6 @@ static int transfer_command_kind(const UiCommand *command,
     default:
         return 0;
     }
-}
-
-/* D108/KTD3: a transfer's direction comes from the command, never from the
- * pane that issued it. A remote set pasted into a local view emits a DOWNLOAD
- * from a local pane, so the pane alone no longer names the direction. The
- * command type is checked first because UI_ACTION_COPY is 0, which is also the
- * zero value of an untyped workspace transfer. */
-static int transfer_downloads(const UiCommand *command)
-{
-    if (command->action == UI_ACTION_DOWNLOAD)
-        return 1;
-    if (command->action == UI_ACTION_UPLOAD)
-        return 0;
-    if (command->type == UI_CMD_TRANSFER)
-        return !ui_pane_is_local(command->pane);
-    return 0;
-}
-
-/* The view that issued a command: the pane itself for a local view, the remote
- * view otherwise. Errors and prompts land there, so a paste started from a
- * local pane reports on that pane even when it downloads from the server. */
-static UiPane issuing_view(const UiCommand *command)
-{
-    return ui_pane_is_local(command->pane) ? command->pane
-                                           : ui_pane_remote_view();
 }
 
 /* A download's pane already knows the mark's type; an upload's pane may have
@@ -5908,8 +5898,8 @@ static void transfer_batch_flush(Worker *worker)
             char reason[64];
             if (!download_space_ok(worker, destination, bytes, reason,
                                    sizeof(reason))) {
-                emit_error(worker, UI_PANE_REMOTE, reason, OP_CAUSE_STORAGE,
-                           OP_STAGE_PLAN);
+                emit_error(worker, batch[0].pane, reason,
+                           OP_CAUSE_STORAGE, OP_STAGE_PLAN);
                 return;
             }
         }
@@ -5918,8 +5908,6 @@ static void transfer_batch_flush(Worker *worker)
     for (int i = 0; i < count; ++i) {
         UiCommand item = batch[i];
         item.type = UI_CMD_TRANSFER;
-        /* KTD3: the flush normalizes the type, so the direction travels in the
-         * action beside it; the pane alone is no longer the answer. */
         item.action = direction == XFER_PLAN_UPLOAD ? UI_ACTION_UPLOAD
                                                     : UI_ACTION_DOWNLOAD;
         if (direction == XFER_PLAN_UPLOAD && !ui_pane_is_local(item.pane))
@@ -6008,7 +5996,7 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
         }
     } else {
         item.direction = XFER_DIR_DOWNLOAD;
-        UiPane issuing = issuing_view(command);
+        UiPane issuing = command->pane;
         fmt_copy(item.source.text, sizeof(item.source.text), command->path);
         const char *name = remote_last_name(command->path);
         if (!path_name_is_safe(name)) {
@@ -6052,7 +6040,7 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
     }
 
     if (!xfer_enqueue(&worker->queue, &item)) {
-        emit_error(worker, issuing_view(command), "QUEUE FULL", OP_CAUSE_APP,
+        emit_error(worker, command->pane, "QUEUE FULL", OP_CAUSE_APP,
                    OP_STAGE_PLAN);
         return;
     }

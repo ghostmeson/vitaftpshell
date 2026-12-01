@@ -300,7 +300,7 @@ The plan is proven when the reducer suite covers every origin and mode combinati
 - A remote destination refuses with `SAME SERVER`; a disconnect clears the set.
 - The worker plans a local-pane download as a download in both the single-file and folder paths.
 - The armed order is PASTE, COPY, MOVE, CLEAR on both panes, and the panel scrolls without clipping.
-- The decisions, the design section, the v1 plan amendment, the feature note, the matrix, the fix index, the board, and the public README agree with the code.
+- The decisions, the design section, the v1 plan amendment, the feature note, the matrix, the board, and the public README agree with the code. `docs/FIXES.md` is untouched because this is a feature, not a defect.
 - `./tools/test/run.sh`, `./tools/test/asan.sh`, `./build.sh`, and `./tools/preview/run.sh` pass.
 - Abandoned attempts are removed: no unused clipboard arrays, no dead branch, and no commented-out second clipboard.
 - No console claim is made beyond the rows that actually ran.

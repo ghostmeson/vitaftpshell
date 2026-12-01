@@ -4861,7 +4861,8 @@ static void test_remote_clipboard_folder(void)
 
     unsigned before = worker_folder_terminal_count(app_worker(app));
     /* The remote root has no ".." row, so SUB is already under the cursor. */
-    CHECK(strcmp(app_state(app)->panes[UI_PANE_REMOTE].rows[0].name, "SUB") == 0);
+    CHECK(strcmp(app_state(app)->panes[UI_PANE_REMOTE].rows[0].name, "SUB") ==
+          0);
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
     CHECK(app_state(app)->actions.selected == UI_ACTION_COPY);
@@ -4893,21 +4894,31 @@ static void test_remote_clipboard_folder(void)
 }
 
 /* D108: the destination conflict question still asks once for a remote set,
- * and SKIP EXISTING leaves the destination alone. */
+ * and SKIP EXISTING still delivers the item that does not conflict. The second
+ * half is what separates SKIP from CANCEL: a cancel would move nothing. */
 static void test_remote_clipboard_conflict(void)
 {
-    App *app = make_app_ex("ux0:data/CONF/TEST.BIN", "OLD", "ux0:data/CONF",
+    App *app = make_app_ex("ux0:data/CONF/A.TXT", "OLD", "ux0:data/CONF",
                            NULL, NULL);
     if (app == NULL)
         return;
+    static const char *listing =
+        "type=file;size=5;modify=20240101000000; A.TXT\r\n"
+        "type=file;size=5;modify=20240101000000; B.TXT\r\n";
     FakePeer *peer = peer_new();
-    connect_site(app, peer);
+    connect_site_listing(app, peer, listing, "HELLO");
     select_remote(app);
 
-    press(app, INPUT_BIT(INPUT_DOWN));
+    /* Mark both remote files and arm them as one set. */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* A.TXT */
+    press(app, INPUT_BIT(INPUT_SQUARE));
+    press(app, INPUT_BIT(INPUT_DOWN)); /* B.TXT */
+    press(app, INPUT_BIT(INPUT_SQUARE));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
+    CHECK(app_state(app)->actions.selected == UI_ACTION_COPY);
     press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_state(app)->clip_count == 2);
 
     select_local(app);
     enter_ux0_data(app);
@@ -4925,12 +4936,16 @@ static void test_remote_clipboard_conflict(void)
     CHECK(app_state(app)->confirm.item_count == 1);
     press(app, INPUT_BIT(INPUT_RIGHT)); /* CANCEL -> SKIP EXISTING */
     press(app, INPUT_BIT(INPUT_CROSS));
-    pump(app, peer, 60);
+    for (int i = 0; i < 160 && fake_peer_retr_count(peer) < 1; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+    }
+    pump(app, peer, 40);
 
-    /* SKIP EXISTING releases the item before any byte: the destination is
-     * untouched and nothing was requested. */
-    CHECK(content_is("ux0:data/CONF/TEST.BIN", "OLD"));
-    CHECK(fake_peer_retr_count(peer) == 0);
+    /* A.TXT kept its bytes; B.TXT arrived, so the answer really was SKIP. */
+    CHECK(content_is("ux0:data/CONF/A.TXT", "OLD"));
+    CHECK(content_is("ux0:data/CONF/B.TXT", "HELLO"));
+    CHECK(fake_peer_retr_count(peer) == 1);
 
     fake_peer_destroy(peer);
     app_destroy(app);
@@ -4973,7 +4988,7 @@ static void test_remote_clipboard_read_only_destination(void)
 }
 
 /* D110: the session drop clears the armed set and leaves no PASTE row, and a
- * paste queued as the link dies writes no local file. */
+ * paste that had already started leaves no half-written file. */
 static void test_remote_clipboard_session_drop(void)
 {
     App *app = make_app();
@@ -4989,13 +5004,20 @@ static void test_remote_clipboard_session_drop(void)
     press(app, INPUT_BIT(INPUT_CROSS));
     CHECK(app_state(app)->clip_mode == UI_CLIP_COPY);
 
-    /* Queue the paste, then drop the link before serving it. */
+    /* Start the paste and prove the server saw the RETR, then drop the link. */
     select_local(app);
+    enter_ux0_data(app);
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
+    fake_peer_set_hold_data(peer, 1);
     press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 160 && fake_peer_retr_count(peer) < 1; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+    }
+    CHECK(fake_peer_retr_count(peer) == 1);
     fake_net_reset_peer(fake_peer_control(peer));
-    for (int i = 0; i < 120; ++i) {
+    for (int i = 0; i < 200; ++i) {
         (void)app_tick(app);
         fake_peer_serve(peer);
         if (!app_state(app)->dock.active)
@@ -5004,6 +5026,7 @@ static void test_remote_clipboard_session_drop(void)
 
     CHECK(app_state(app)->clip_mode == UI_CLIP_NONE);
     CHECK(!fake_fs_exists("ux0:data/TEST.BIN"));
+    CHECK(!fake_fs_exists("ux0:data/TEST.BIN.vftp.part"));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     int paste_visible = 0;
     for (int i = 0; i < app_state(app)->actions.visible_count; ++i) {

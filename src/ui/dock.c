@@ -224,15 +224,13 @@ static void idle_dock(const UiState *state, DockPanel *p)
         p->left = state->status;
         p->left_color = C_YELLOW;
     } else if (state->clip_mode != UI_CLIP_NONE) {
-        /* D108: the remote pane's PASTE row is the refused one, so the hint
-         * names where the paste has to happen instead of pointing at it. */
-        if (state->clip_origin == UI_CLIP_ORIGIN_REMOTE &&
+        const char *verb = state->clip_mode == UI_CLIP_MOVE ? "MOVE" : "COPY";
+        if (ui_state_clip_is_remote(state) &&
             state->active_pane == ui_pane_remote_view()) {
-            snprintf(left, sizeof(left), "COPY %d - PASTE IN A LOCAL PANE",
+            snprintf(left, sizeof(left), "%s %d - PASTE IN A LOCAL PANE", verb,
                      state->clip_count);
         } else {
-            snprintf(left, sizeof(left), "%s %d - TRIANGLE TO PASTE",
-                     state->clip_mode == UI_CLIP_MOVE ? "MOVE" : "COPY",
+            snprintf(left, sizeof(left), "%s %d - TRIANGLE TO PASTE", verb,
                      state->clip_count);
         }
         p->left = left;

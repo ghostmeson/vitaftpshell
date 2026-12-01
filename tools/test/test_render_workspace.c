@@ -640,7 +640,8 @@ static void test_clipboard_hint(void)
 
 int main(void)
 {
-    test_ten_rows_and_scroll();    test_truncation_and_value();
+    test_ten_rows_and_scroll();
+    test_truncation_and_value();
     test_aside_debris_mark();
     test_active_pane();
     test_both_local();

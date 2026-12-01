@@ -50,19 +50,16 @@ static const char *action_desc(const UiState *state, UiAction action,
                                int local)
 {
     UiClipMode clip = state->clip_mode;
-    int remote_clip = clip != UI_CLIP_NONE &&
-                      state->clip_origin == UI_CLIP_ORIGIN_REMOTE;
+    int remote_clip = ui_state_clip_is_remote(state);
     switch (action) {
     case UI_ACTION_COPY:
         return "TO CLIPBOARD";
     case UI_ACTION_MOVE:
         return local ? "TO CLIPBOARD" : "TO LOCAL PANE";
     case UI_ACTION_PASTE:
-        /* D108: the source names the verb. A remote set pastes as a download,
-         * and a local set pasted on the server uploads. */
         if (remote_clip)
             return "DOWNLOAD HERE";
-        return local && clip == UI_CLIP_MOVE ? "MOVE HERE" : "COPY HERE";
+        return clip == UI_CLIP_MOVE ? "MOVE HERE" : "COPY HERE";
     case UI_ACTION_CLEAR_CLIPBOARD:
         return "DISCARD THE CLIPBOARD";
     case UI_ACTION_UPLOAD:
@@ -91,8 +88,7 @@ static const char *action_consequence(const UiState *state, UiAction action,
                                       int local)
 {
     UiClipMode clip = state->clip_mode;
-    int remote_clip = clip != UI_CLIP_NONE &&
-                      state->clip_origin == UI_CLIP_ORIGIN_REMOTE;
+    int remote_clip = ui_state_clip_is_remote(state);
     switch (action) {
     case UI_ACTION_COPY:
         return local ? "MARKS OR THIS ITEM TO CLIPBOARD. THEN PASTE."
@@ -190,13 +186,9 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
         count = UI_ACTION_COUNT;
     }
 
-    /* KTD6: clip whole rows to the panel bottom. The row cap has one home,
-     * UI_ACTIONS_VISIBLE; the geometry never invents a second one. */
     const float row_top = 124.0f;
     const float row_pitch = 44.0f;
     int fit = UI_ACTIONS_VISIBLE;
-    if (fit < 1)
-        fit = 1;
     int first = actions->first;
     if (first < 0)
         first = 0;
@@ -228,10 +220,7 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
                      : (enabled
                             ? (action == UI_ACTION_DELETE ? C_YELLOW : C_DIM)
                             : C_DIM);
-        font_text(desc != NULL && desc[0] != '\0'
-                      ? desc
-                      : action_desc(state, action, local),
-                  50.0f, y + 23.0f, PX_MICRO, desc_color);
+        font_text(desc, 50.0f, y + 23.0f, PX_MICRO, desc_color);
     }
 
     if (count > fit) {

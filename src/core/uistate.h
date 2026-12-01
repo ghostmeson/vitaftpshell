@@ -260,13 +260,19 @@ typedef struct {
     int enabled[UI_ACTION_COUNT];
     char reason[UI_ACTION_COUNT][40];
     char path[PATH_MAX_LEN];
+    /* The selected source's facts, resolved once with `path` so a listing that
+     * lands while the ledger is open cannot pair one row's path with another
+     * row's type (D106). */
+    int source_type;
+    uint64_t source_size;
+    int source_size_known;
     char dest[PATH_MAX_LEN];
     char other[PATH_MAX_LEN];
     int pane;
     int visible[UI_ACTION_COUNT];
     int visible_count;
-    /* KTD6: the first visible row. The remote ledger's eight rows scroll in
-     * whole rows; the window starts at the top and follows the selection. */
+    /* KTD6: the first visible row. Every armed ledger scrolls in whole rows;
+     * the window starts at the top and follows the selection. */
     int first;
 } UiActions;
 
@@ -447,6 +453,9 @@ void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
                        int count, int truncated);
 int ui_state_mark_count(const UiState *state, UiPane pane);
 int ui_state_is_marked(const UiState *state, UiPane pane, const char *path);
+/* D106: the armed set lives on the server, so its paste is a download and its
+ * destination rules differ from a local set's. */
+int ui_state_clip_is_remote(const UiState *state);
 const UiRow *ui_state_selected_row(const UiState *state, UiPane pane);
 
 /* Recompute which actions apply to the active pane and why a disabled one is
