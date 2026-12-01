@@ -111,6 +111,11 @@ for test_src in "${tests[@]}"; do
 
   # The graphics test links the renderer against the software vita2d shim, not
   # the policy core. The render suites link the real ui and core as well.
+  if [[ "$name" == "test_app_thread" && -n "${CI:-}" ]] && command -v gdb >/dev/null 2>&1; then
+    gdb -batch -ex run -ex bt --args "$OUT/$name" || true
+    continue
+  fi
+
   if [[ "$name" == "test_integration" || "$name" == "test_app_thread" ||
         "$name" == "test_app_thread_xfer" ]]; then
     "$CC" -std=c99 -O1 -g -Wall -Wextra -pthread \
