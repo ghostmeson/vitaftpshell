@@ -81,6 +81,7 @@ python3 "$ROOT/tools/art/build_launcher_art.py" --check
 # stencil glyphs, and the Spleen table must stay out of its font.c parse.
 python3 "$ROOT/tools/font/import_spleen.py" --check
 python3 "$ROOT/tools/test/check_font_tables.py"
+python3 "$ROOT/tools/test/check_icon_sources.py"
 
 # --- Docs guard -------------------------------------------------------------
 # The docs gate owns what the layering and asset guards cannot see: broken

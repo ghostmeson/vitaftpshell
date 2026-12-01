@@ -20,6 +20,7 @@ discovery.
 | `FIXES.md` | Chronological fix index: build, symptom, cause, fix, evidence, hardware status | Engineering |
 | `VERIFICATION.md` | Hardware matrix, build evidence, and the per-build test record | Engineering |
 | `THIRD_PARTY.md` | Reused code, licenses, and protocol references | Engineering |
+| `../tools/icons/README.md` | The icon sources, the conversion recipe, and the mask provenance | Engineering |
 | `plans/` | The active v1 and implementation plans with their index; completed plans move to the archive | Planning |
 | `features/` | Future feature documents, one dated document per feature | Product |
 | `design/` | The screen-by-screen design sheets, the settled renders, and the launcher note; rejected directions move to the archive | Design |

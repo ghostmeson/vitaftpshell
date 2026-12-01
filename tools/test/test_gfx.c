@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "gfx/draw.h"
+#include "gfx/file_icons.h"
 #include "gfx/font.h"
 #include "gfx/font_spleen.h"
 #include "gfx/layout.h"
@@ -319,6 +320,62 @@ static void test_font_trace_face(void)
     font_set_trace(NULL);
 }
 
+static void test_file_icons(void)
+{
+    CHECK(FILE_ICON_COUNT == 19);
+    CHECK(file_icon_mask(FILE_ICON_COUNT) == NULL);
+    CHECK(file_icon_mask((FileIcon)-1) == NULL);
+
+    uint32_t hash = 2166136261u;
+
+    for (int i = 0; i < FILE_ICON_COUNT; ++i) {
+        const uint16_t *rows = file_icon_mask((FileIcon)i);
+        int any = 0;
+
+        CHECK(rows != NULL);
+        if (rows == NULL)
+            continue;
+
+        for (int r = 0; r < 16; ++r) {
+            if (rows[r] != 0)
+                any = 1;
+            hash = (hash ^ (rows[r] & 0xFFu)) * 16777619u;
+            hash = (hash ^ (rows[r] >> 8)) * 16777619u;
+        }
+        CHECK(any);
+    }
+
+    /* Pinned so a hand-edited or re-rendered mask fails the gate. */
+    CHECK(hash == 0x2FD670E3u);
+
+    static const uint16_t kUp[16] = {
+        0x0000, 0x0000, 0x0180, 0x03C0, 0x07E0, 0x0DB0, 0x1998, 0x1188,
+        0x0180, 0x0180, 0x0180, 0x0180, 0x0180, 0x0180, 0x0000, 0x0000,
+    };
+    const uint16_t *up = file_icon_mask(FILE_ICON_UP);
+    CHECK(up != NULL);
+    if (up != NULL)
+        CHECK(memcmp(up, kUp, sizeof(kUp)) == 0);
+
+    preview_trace_reset();
+    file_icon_draw(FILE_ICON_UP, 100.0f, 50.0f, C_WHITE);
+    CHECK(has_rect(107.0f, 52.0f, 2.0f, 1.0f, C_WHITE));
+    CHECK(has_rect(106.0f, 53.0f, 4.0f, 1.0f, C_WHITE));
+    CHECK(has_rect(107.0f, 58.0f, 2.0f, 1.0f, C_WHITE));
+
+    for (int i = 0; i < preview_trace_count(); ++i) {
+        PreviewTrace t;
+        if (!preview_trace_get(i, &t))
+            continue;
+        CHECK(t.x >= 100.0f && t.y >= 50.0f);
+        CHECK(t.x + t.w <= 116.0f && t.y + t.h <= 66.0f);
+    }
+
+    preview_trace_reset();
+    file_icon_draw(FILE_ICON_COUNT, 0.0f, 0.0f, C_WHITE);
+    CHECK(preview_trace_count() == 0);
+}
+
 static void test_theme_draws(void)
 {
     preview_clear();
@@ -341,6 +398,7 @@ int main(void)
     test_font_tofu();
     test_font_fit_face();
     test_font_stencil_identity();
+    test_file_icons();
     test_palette();
     test_layout();
     test_theme_draws();
