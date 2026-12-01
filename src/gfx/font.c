@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "gfx/draw.h"
+#include "gfx/font_spleen.h"
 
 /*
  * Adapted from COCKPIT (MIT). See docs/THIRD_PARTY.md.
@@ -99,15 +100,15 @@ static const uint8_t *lookup(char ch)
     return NULL;
 }
 
-static int emit_glyph(const uint8_t *rows, float x, float y, float px,
-                      Rect *out, int max, int n)
+static int emit_glyph(const uint8_t *rows, int row_count, int cols, float x,
+                      float y, float px, Rect *out, int max, int n)
 {
-    for (int row = 0; row < FONT_GLYPH_H; ++row) {
+    for (int row = 0; row < row_count; ++row) {
         uint8_t bits = rows[row];
         int col = 0;
 
-        while (col < FONT_GLYPH_W) {
-            uint32_t mask = 1u << (FONT_GLYPH_W - 1 - col);
+        while (col < cols) {
+            uint32_t mask = 1u << (cols - 1 - col);
 
             if ((bits & mask) == 0) {
                 ++col;
@@ -115,8 +116,7 @@ static int emit_glyph(const uint8_t *rows, float x, float y, float px,
             }
 
             int start = col;
-            while (col < FONT_GLYPH_W &&
-                   (bits & (1u << (FONT_GLYPH_W - 1 - col))))
+            while (col < cols && (bits & (1u << (cols - 1 - col))))
                 ++col;
 
             if (n < max && out != NULL) {
@@ -137,12 +137,26 @@ static void draw_glyph(const uint8_t *rows, float x, float y, float px,
                        uint32_t c)
 {
     Rect runs[FONT_MAX_RUNS];
-    int n = emit_glyph(rows, x, y, px, runs, FONT_MAX_RUNS, 0);
+    int n = emit_glyph(rows, FONT_GLYPH_H, FONT_GLYPH_W, x, y, px, runs,
+                       FONT_MAX_RUNS, 0);
 
     if (n > FONT_MAX_RUNS)
         n = FONT_MAX_RUNS;
 
     draw_rects(runs, n, c);
+}
+
+static void stencil_run(const char *s, float x, float y, float px,
+                        uint32_t c, float extra)
+{
+    float cx = x;
+
+    for (const char *p = s; *p != '\0'; ++p) {
+        const uint8_t *rows = lookup(*p);
+        if (rows != NULL)
+            draw_glyph(rows, cx, y, px, c);
+        cx += (float)FONT_ADVANCE * px + extra;
+    }
 }
 
 void font_text_tracked(const char *s, float x, float y, float px, uint32_t c,
@@ -152,20 +166,149 @@ void font_text_tracked(const char *s, float x, float y, float px, uint32_t c,
         return;
 
     if (s_trace != NULL)
-        s_trace(s, x, y, px, c);
+        s_trace(s, x, y, px, c, FONT_STENCIL);
 
-    float cx = x;
-    for (const char *p = s; *p != '\0'; ++p) {
-        const uint8_t *rows = lookup(*p);
-        if (rows != NULL)
-            draw_glyph(rows, cx, y, px, c);
-        cx += (float)FONT_ADVANCE * px + extra;
+    stencil_run(s, x, y, px, c, extra);
+}
+
+/* --- The reading face ---------------------------------------------------- */
+
+/* The design's reading step; R5 fixes the tofu box in its pixels. */
+#define FONT_SPLEEN_STEP 1.5f
+#define FONT_CP_INVALID 0xFFFFFFFFu
+
+#define TOFU_INSET_X 1.0f
+#define TOFU_TOP 2.5f
+#define TOFU_W 7.0f
+#define TOFU_H 10.0f
+#define TOFU_STROKE 1.0f
+
+static int is_continuation(unsigned char b)
+{
+    return (b & 0xC0u) == 0x80u;
+}
+
+/* Invalid, overlong, surrogate, out-of-range, and truncated sequences consume
+ * one byte and report FONT_CP_INVALID. */
+static size_t utf8_next(const char *s, uint32_t *cp)
+{
+    const unsigned char *p = (const unsigned char *)s;
+    unsigned char b0 = p[0];
+
+    if (b0 < 0x80u) {
+        *cp = b0;
+        return 1;
     }
+
+    if (b0 >= 0xC2u && b0 <= 0xDFu) {
+        if (is_continuation(p[1])) {
+            *cp = ((uint32_t)(b0 & 0x1Fu) << 6) | (uint32_t)(p[1] & 0x3Fu);
+            return 2;
+        }
+    } else if (b0 >= 0xE0u && b0 <= 0xEFu) {
+        if (is_continuation(p[1]) && is_continuation(p[2])) {
+            uint32_t v = ((uint32_t)(b0 & 0x0Fu) << 12) |
+                         ((uint32_t)(p[1] & 0x3Fu) << 6) |
+                         (uint32_t)(p[2] & 0x3Fu);
+            if (v >= 0x800u && (v < 0xD800u || v > 0xDFFFu)) {
+                *cp = v;
+                return 3;
+            }
+        }
+    } else if (b0 >= 0xF0u && b0 <= 0xF4u) {
+        if (is_continuation(p[1]) && is_continuation(p[2]) &&
+            is_continuation(p[3])) {
+            uint32_t v = ((uint32_t)(b0 & 0x07u) << 18) |
+                         ((uint32_t)(p[1] & 0x3Fu) << 12) |
+                         ((uint32_t)(p[2] & 0x3Fu) << 6) |
+                         (uint32_t)(p[3] & 0x3Fu);
+            if (v >= 0x10000u && v <= 0x10FFFFu) {
+                *cp = v;
+                return 4;
+            }
+        }
+    }
+
+    *cp = FONT_CP_INVALID;
+    return 1;
+}
+
+static void spleen_glyph(const uint8_t *rows, float x, float y, float px,
+                         uint32_t c)
+{
+    Rect runs[FONT_SPLEEN_MAX_RUNS];
+    int n = emit_glyph(rows, FONT_SPLEEN_ROWS, FONT_SPLEEN_ADVANCE, x, y, px,
+                       runs, FONT_SPLEEN_MAX_RUNS, 0);
+
+    if (n > FONT_SPLEEN_MAX_RUNS)
+        n = FONT_SPLEEN_MAX_RUNS;
+
+    draw_rects(runs, n, c);
+}
+
+/* One hollow box per unsupported codepoint, inset in the 9 px cell (R5). */
+static void tofu_box(float x, float y, float px, uint32_t c)
+{
+    float scale = px / FONT_SPLEEN_STEP;
+    float left = x + TOFU_INSET_X * scale;
+    float top = y + TOFU_TOP * scale;
+    float w = TOFU_W * scale;
+    float h = TOFU_H * scale;
+    float stroke = TOFU_STROKE * scale;
+
+    Rect runs[4] = {
+        {left, top, w, stroke},
+        {left, top + h - stroke, w, stroke},
+        {left, top, stroke, h},
+        {left + w - stroke, top, stroke, h},
+    };
+
+    draw_rects(runs, 4, c);
+}
+
+static void spleen_text(const char *s, float x, float y, float px, uint32_t c)
+{
+    float cx = x;
+
+    for (const char *p = s; *p != '\0';) {
+        uint32_t cp;
+        size_t len = utf8_next(p, &cp);
+        const uint8_t *rows = font_spleen_lookup(cp);
+
+        if (rows != NULL)
+            spleen_glyph(rows, cx, y, px, c);
+        else
+            tofu_box(cx, y, px, c);
+
+        cx += (float)FONT_SPLEEN_ADVANCE * px;
+        p += len;
+    }
+}
+
+static void stencil_text(const char *s, float x, float y, float px,
+                         uint32_t c)
+{
+    stencil_run(s, x, y, px, c, 0.0f);
+}
+
+void font_text_face(FontFace face, const char *s, float x, float y, float px,
+                    uint32_t c)
+{
+    if (s == NULL || px <= 0.0f)
+        return;
+
+    if (s_trace != NULL)
+        s_trace(s, x, y, px, c, face);
+
+    if (face == FONT_SPLEEN)
+        spleen_text(s, x, y, px, c);
+    else
+        stencil_text(s, x, y, px, c);
 }
 
 void font_text(const char *s, float x, float y, float px, uint32_t c)
 {
-    font_text_tracked(s, x, y, px, c, 0.0f);
+    font_text_face(FONT_STENCIL, s, x, y, px, c);
 }
 
 static float font_width_tracked(const char *s, float px, float extra)
@@ -188,7 +331,50 @@ float font_width(const char *s, float px)
 void font_text_right(const char *s, float x_right, float y, float px,
                      uint32_t c)
 {
-    font_text(s, x_right - font_width(s, px), y, px, c);
+    font_text_right_face(FONT_STENCIL, s, x_right, y, px, c);
+}
+
+void font_text_right_face(FontFace face, const char *s, float x_right, float y,
+                          float px, uint32_t c)
+{
+    font_text_face(face, s, x_right - font_width_face(face, s, px), y, px, c);
+}
+
+float font_width_face(FontFace face, const char *s, float px)
+{
+    if (s == NULL || px <= 0.0f)
+        return 0.0f;
+
+    if (face != FONT_SPLEEN)
+        return font_width(s, px);
+
+    size_t n = 0;
+    for (const char *p = s; *p != '\0';) {
+        uint32_t cp;
+        p += utf8_next(p, &cp);
+        ++n;
+    }
+
+    return (float)n * (float)FONT_SPLEEN_ADVANCE * px;
+}
+
+float font_advance_face(FontFace face, float px)
+{
+    if (px <= 0.0f)
+        return 0.0f;
+
+    if (face == FONT_SPLEEN)
+        return (float)FONT_SPLEEN_ADVANCE * px;
+    return (float)FONT_ADVANCE * px;
+}
+
+void font_text_face_baseline(FontFace face, const char *s, float x,
+                             float baseline, float px, uint32_t c)
+{
+    float ascent = (face == FONT_SPLEEN) ? (float)FONT_SPLEEN_ASCENT
+                                         : (float)FONT_GLYPH_H;
+
+    font_text_face(face, s, x, baseline - ascent * px, px, c);
 }
 
 void font_fit(const char *s, float px, float max_w, char *out, size_t out_n)
@@ -228,4 +414,55 @@ void font_fit(const char *s, float px, float max_w, char *out, size_t out_n)
     memcpy(out, s, (size_t)keep);
     memcpy(out + keep, "..", 2);
     out[keep + 2] = '\0';
+}
+
+void font_fit_face(FontFace face, const char *s, float px, float max_w,
+                   char *out, size_t out_n)
+{
+    if (face != FONT_SPLEEN) {
+        font_fit(s, px, max_w, out, out_n);
+        return;
+    }
+
+    if (out == NULL || out_n == 0)
+        return;
+
+    out[0] = '\0';
+    if (s == NULL || px <= 0.0f || max_w <= 0.0f || out_n < 3)
+        return;
+
+    size_t len = strlen(s);
+    if (font_width_face(FONT_SPLEEN, s, px) <= max_w && len + 1 <= out_n) {
+        memcpy(out, s, len + 1);
+        return;
+    }
+
+    float cell = (float)FONT_SPLEEN_ADVANCE * px;
+    float ellipsis = 2.0f * cell;
+    if (ellipsis > max_w)
+        return;
+
+    /* No last-cell correction: every codepoint fills one cell at 1.5. */
+    int cells = (int)(max_w / cell + 0.001f);
+    int keep = cells - 2;
+    if (keep < 0)
+        keep = 0;
+
+    size_t used = 0;
+    int kept = 0;
+    for (const char *p = s; *p != '\0' && kept < keep;) {
+        uint32_t cp;
+        size_t n = utf8_next(p, &cp);
+
+        if (used + n + 3 > out_n)
+            break;
+        memcpy(out + used, p, n);
+        used += n;
+        p += n;
+        ++kept;
+    }
+
+    out[used] = '.';
+    out[used + 1] = '.';
+    out[used + 2] = '\0';
 }

@@ -6,10 +6,14 @@ set -euo pipefail
 # Host preview: renders the shipped screens through a software vita2d shim and
 # writes one PNG per settled state. Not part of the app build.
 #
-#   tools/preview/run.sh [output-dir]
+#   tools/preview/run.sh [output-dir] [scale]
+#
+# Scale 2 renders every state at 1920x1088 with each rectangle and line
+# doubled; the draw trace keeps the logical 960x544 coordinates.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUT="${1:-$ROOT/build/preview}"
+SCALE="${2:-1}"
 
 mkdir -p "$OUT"
 
@@ -26,4 +30,4 @@ CC="${CC:-cc}"
   -lz -lm \
   -o "$OUT/preview"
 
-"$OUT/preview" "$OUT"
+"$OUT/preview" "$OUT" "$SCALE"

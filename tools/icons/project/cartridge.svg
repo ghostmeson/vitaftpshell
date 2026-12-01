@@ -1,0 +1,6 @@
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<path d="M4.5 2.5h7a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1Z" stroke="#000" stroke-width="1.2"/>
+<path d="M6 2.5h4v1.4H6z" fill="#000"/>
+<path d="M5.8 6h4.4M5.8 8h4.4M5.8 10h2.6" stroke="#000" stroke-width="1"/>
+</svg>

@@ -17,10 +17,16 @@
  * can be looked at without a console.
  */
 
-#define FB_W 960
-#define FB_H 544
+#define FB_W_BASE 960
+#define FB_H_BASE 544
+#define FB_SCALE_MAX 2
+#define FB_W (FB_W_BASE * FB_SCALE_MAX)
+#define FB_H (FB_H_BASE * FB_SCALE_MAX)
 
 static uint32_t s_fb[FB_W * FB_H];
+static int s_w = FB_W_BASE;
+static int s_h = FB_H_BASE;
+static int s_scale = 1;
 static int s_additive;
 static int s_draw_calls;
 static int s_clip_on;
@@ -73,13 +79,13 @@ static uint8_t clamp_u8(int v)
 
 static void put(int x, int y, uint32_t c)
 {
-    if (x < 0 || y < 0 || x >= FB_W || y >= FB_H)
+    if (x < 0 || y < 0 || x >= s_w || y >= s_h)
         return;
     if (s_clip_on && (x < s_clip_x0 || x > s_clip_x1 || y < s_clip_y0 ||
                       y > s_clip_y1))
         return;
 
-    uint32_t *p = &s_fb[y * FB_W + x];
+    uint32_t *p = &s_fb[y * s_w + x];
     int sr = (int)(c & 0xFF);
     int sg = (int)((c >> 8) & 0xFF);
     int sb = (int)((c >> 16) & 0xFF);
@@ -106,10 +112,10 @@ void vita2d_draw_rectangle(float x, float y, float w, float h,
 {
     ++s_draw_calls;
     trace_push(PREVIEW_TRACE_RECT, x, y, w, h, color);
-    int x0 = (int)lroundf(x);
-    int y0 = (int)lroundf(y);
-    int x1 = (int)lroundf(x + w);
-    int y1 = (int)lroundf(y + h);
+    int x0 = (int)lroundf(x * (float)s_scale);
+    int y0 = (int)lroundf(y * (float)s_scale);
+    int x1 = (int)lroundf((x + w) * (float)s_scale);
+    int y1 = (int)lroundf((y + h) * (float)s_scale);
 
     for (int yy = y0; yy < y1; ++yy)
         for (int xx = x0; xx < x1; ++xx)
@@ -121,10 +127,10 @@ void vita2d_draw_line(float x0f, float y0f, float x1f, float y1f,
 {
     ++s_draw_calls;
     trace_push(PREVIEW_TRACE_LINE, x0f, y0f, x1f, y1f, color);
-    int x0 = (int)lroundf(x0f);
-    int y0 = (int)lroundf(y0f);
-    int x1 = (int)lroundf(x1f);
-    int y1 = (int)lroundf(y1f);
+    int x0 = (int)lroundf(x0f * (float)s_scale);
+    int y0 = (int)lroundf(y0f * (float)s_scale);
+    int x1 = (int)lroundf(x1f * (float)s_scale);
+    int y1 = (int)lroundf(y1f * (float)s_scale);
     int dx = abs(x1 - x0);
     int dy = -abs(y1 - y0);
     int sx = x0 < x1 ? 1 : -1;
@@ -165,10 +171,10 @@ void vita2d_disable_clipping(void)
 
 void vita2d_set_clip_rectangle(int x_min, int y_min, int x_max, int y_max)
 {
-    s_clip_x0 = x_min;
-    s_clip_y0 = y_min;
-    s_clip_x1 = x_max;
-    s_clip_y1 = y_max;
+    s_clip_x0 = x_min * s_scale;
+    s_clip_y0 = y_min * s_scale;
+    s_clip_x1 = x_max * s_scale;
+    s_clip_y1 = y_max * s_scale;
 }
 
 /* Frame lifetime. The preview rasterises into its own buffer; these exist so
@@ -216,6 +222,25 @@ void preview_clear(void)
     s_clip_on = 0;
 }
 
+/*
+ * The 2x mode renders the same 960x544 frame at 1920x1088: every rectangle and
+ * line doubles in geometry, and the PNG is written at the scaled size. The
+ * draw trace keeps the logical 960x544 coordinates, so the render assertions
+ * do not change with the scale.
+ */
+void preview_set_scale(int scale)
+{
+    if (scale < 1)
+        scale = 1;
+    if (scale > FB_SCALE_MAX)
+        scale = FB_SCALE_MAX;
+
+    s_scale = scale;
+    s_w = FB_W_BASE * scale;
+    s_h = FB_H_BASE * scale;
+    preview_clear();
+}
+
 int preview_draw_calls(void)
 {
     return s_draw_calls;
@@ -228,10 +253,10 @@ const uint32_t *preview_pixels(void)
 
 int preview_width(void)
 {
-    return FB_W;
+    return s_w;
 }
 
 int preview_height(void)
 {
-    return FB_H;
+    return s_h;
 }

@@ -192,7 +192,7 @@ run is the only evidence that promotes the project to `verified`.
    `ur0:tai`, and `ux0:tai` cannot be renamed, moved, or deleted. The server and
    the local manager may read and write inside the app data folder and the `tai`
    folders; `ur0:tai/boot_config.txt` stays denied for every role (D87). The
-   local high-risk confirmation is retired; the yellow risk mark remains a
+   local high-risk confirmation is retired; the red risk mark remains a
    warning. Every check uses the canonical path from D42, and a rename checks
    both operands.
 5. **Never delete or recreate a system directory.** Every volume root —
@@ -327,24 +327,29 @@ vitaFTPShell/
   BUILD_NUMBER         committed build identifier
   build.sh             hash-stamped build and one-artifact pruning
   send.sh              uploads the current VPK, refusing a stale number
-  LICENSES/            third-party license notices (COCKPIT MIT)
+  LICENSES/            third-party notices (COCKPIT, Spleen, Heroicons,
+                       Bootstrap)
   .github/workflows/   host-test CI
   src/
     main.c             composition root; constructs adapters, starts the app
     core/              policy: parsers, path, store, log, queue, planner,
-                       executor, input/UI state, handoff
+                       executor, input/UI state, handoff, file-icon mapping
     core/ftp/          passive FTP client and server state machines
-    gfx/               theme, font, draw primitives; draw.c owns vita2d
+    gfx/               theme, the stencil and Spleen faces, the icon masks,
+                       draw primitives; draw.c owns vita2d
     ui/                the seven screens, dock, legends, shared parts, render
     app/               app frame loop and the one worker
     platform/          port headers and the six psp2_* adapters
   sce_sys/             launcher icon, LiveArea art, and boot frame (D103, D104)
   tools/
     art/               launcher and LiveArea art generator (indexed PNG out)
+    font/              the vendored Spleen BDF and its table generator
+    icons/             the vendored icon SVGs, the project masks, and the
+                       rasterise recipe
     check_worker_stack.py  linked-ELF worker stack budget check (build gate)
     test/run.sh        layering guard and host test runner
     fake/              NetPort, FsPort, input, IME, clock, log, and FTP peers
-    preview/           software vita2d shim and the 960x544 renderer
+    preview/           software vita2d shim and the 960x544 renderer (2x mode)
   build/               one VPK and the unstripped ELF; ignored
   docs/
     README.md          documentation map

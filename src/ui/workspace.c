@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "core/fmt.h"
+#include "core/fileicon.h"
+#include "gfx/file_icons.h"
 #include "gfx/font.h"
 #include "gfx/layout.h"
 #include "gfx/theme.h"
@@ -14,12 +16,15 @@
 
 #define PANE_Y 76.0f
 #define PANE_TITLE_Y 8.0f
-#define PANE_PATH_Y 26.0f
+#define PANE_STENCIL_Y 26.0f
+#define PANE_PATH_BASELINE 36.5f
+#define PANE_READOUT_GAP 8.0f
+#define PANE_PATH_GAP 8.0f
+#define PANE_PATH_RESERVE_CELLS 12.0f
 #define PANE_RULE_Y 43.0f
 #define PANE_ROWS_Y 48.0f
 #define PANE_INSET 14.0f
 #define PANE_CHAMFER 14.0f
-#define ROW_MARK_Y 12.0f
 
 static void pane_outline(const LayoutRect *r, uint32_t color, float offset)
 {
@@ -91,10 +96,30 @@ static int row_path(UiPane pane, const UiPaneState *pane_state,
     return n > 0 && (size_t)n < cap;
 }
 
-static void risk_diamond(float x, float y)
+static void diamond(float cx, float cy, float r, uint32_t color)
 {
-    draw_tri(x + 3.0f, y, x + 6.0f, y + 3.0f, x, y + 3.0f, C_YELLOW);
-    draw_tri(x, y + 3.0f, x + 6.0f, y + 3.0f, x + 3.0f, y + 6.0f, C_YELLOW);
+    draw_tri(cx, cy - r, cx + r, cy, cx - r, cy, color);
+    draw_tri(cx - r, cy, cx + r, cy, cx, cy + r, color);
+}
+
+static void risk_diamond(float x, float y, uint32_t color)
+{
+    diamond(x + 4.0f, y + 4.0f, 4.0f, color);
+}
+
+static void risk_cutout(float x, float y)
+{
+    diamond(x + 4.0f, y + 4.0f, 5.0f, C_FIELD);
+}
+
+static void band_path(const char *text, const LayoutRect *r, float x,
+                      float max, uint32_t color)
+{
+    char fitted[PATH_MAX_LEN + 4];
+
+    font_fit_face(FONT_SPLEEN, text, PX_MICRO, max, fitted, sizeof(fitted));
+    font_text_face_baseline(FONT_SPLEEN, fitted, x, (float)r->y + 36.5f,
+                            PX_MICRO, color);
 }
 
 static void band(const UiState *state, UiPane pane, const LayoutRect *r)
@@ -143,33 +168,57 @@ static void band(const UiState *state, UiPane pane, const LayoutRect *r)
         font_fit(p->error, PX_MICRO, (float)r->w - 2.0f * PANE_INSET, fitted,
                  sizeof(fitted));
         font_text(fitted, (float)r->x + PANE_INSET,
-                  (float)r->y + PANE_PATH_Y, PX_MICRO, C_RED);
+                  (float)r->y + PANE_STENCIL_Y, PX_MICRO, C_RED);
     } else if (ui_pane_is_local(pane)) {
         const char *path_text = strcmp(p->path, "*") == 0 ? "ALL DRIVES"
                                                           : p->path;
-        font_text(path_text, (float)r->x + PANE_INSET,
-                  (float)r->y + PANE_PATH_Y, PX_MICRO, path_color);
+        float text_x = (float)r->x + PANE_INSET;
+        float text_max = right - text_x;
+
+        char free_text[32];
+        float free_w = 0.0f;
         if (p->free_known) {
-            char free_text[32];
             snprintf(free_text, sizeof(free_text), "%s", p->free_text);
-            font_text_right(free_text, right, (float)r->y + PANE_PATH_Y,
+            free_w = font_width(free_text, PX_MICRO);
+            float readout = right - free_w - PANE_READOUT_GAP -
+                            font_width("FREE", PX_MICRO);
+            text_max = readout - PANE_PATH_GAP - text_x;
+        }
+        if (text_max < 0.0f)
+            text_max = 0.0f;
+
+        band_path(path_text, r, text_x, text_max, path_color);
+
+        if (p->free_known) {
+            font_text_right(free_text, right, (float)r->y + PANE_STENCIL_Y,
                             PX_MICRO, C_WHITE);
-            float fw = font_width(free_text, PX_MICRO);
-            font_text_right("FREE", right - fw - 8.0f,
-                            (float)r->y + PANE_PATH_Y, PX_MICRO, C_DIM);
+            font_text_right("FREE", right - free_w - PANE_READOUT_GAP,
+                            (float)r->y + PANE_STENCIL_Y, PX_MICRO, C_DIM);
         }
     } else {
+        float text_x = (float)r->x + PANE_INSET;
+        float text_max = right - text_x;
+
         if (p->site[0] != '\0') {
-            font_text(p->site, (float)r->x + PANE_INSET,
-                      (float)r->y + PANE_PATH_Y, PX_MICRO, C_DIM);
-            float sx = (float)r->x + PANE_INSET +
-                       font_width(p->site, PX_MICRO) + 8.0f;
-            font_text(p->path, sx, (float)r->y + PANE_PATH_Y, PX_MICRO,
-                      path_color);
-        } else {
-            font_text(p->path, (float)r->x + PANE_INSET,
-                      (float)r->y + PANE_PATH_Y, PX_MICRO, path_color);
+            float reserve = PANE_PATH_RESERVE_CELLS *
+                            font_advance_face(FONT_SPLEEN, PX_MICRO);
+            char host[128];
+            float host_max = text_max - PANE_PATH_GAP - reserve;
+            if (host_max < 0.0f)
+                host_max = 0.0f;
+            font_fit_face(FONT_SPLEEN, p->site, PX_MICRO, host_max, host,
+                          sizeof(host));
+            font_text_face_baseline(FONT_SPLEEN, host, text_x,
+                                    (float)r->y + PANE_PATH_BASELINE,
+                                    PX_MICRO, C_DIM);
+            text_x += font_width_face(FONT_SPLEEN, host, PX_MICRO) +
+                      PANE_PATH_GAP;
+            text_max = right - text_x;
         }
+        if (text_max < 0.0f)
+            text_max = 0.0f;
+
+        band_path(p->path, r, text_x, text_max, path_color);
     }
 
     draw_rect((float)r->x + PANE_INSET, (float)r->y + PANE_RULE_Y,
@@ -205,23 +254,30 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
                   (float)LAYOUT_ROW_H, C_HAIR);
     }
 
+    FileIcon icon = file_icon_for(row->name, (UiRowType)row->type, row->debris);
+    uint32_t icon_color = slab ? C_FIELD
+                               : ((row->type == UI_ROW_DIR ||
+                                   row->type == UI_ROW_VOLUME ||
+                                   row->type == UI_ROW_UP)
+                                      ? C_WHITE
+                                      : C_DIM);
+    file_icon_draw(icon, (float)r->x + LAYOUT_ROW_ICON_X,
+                   row_y + LAYOUT_ROW_ICON_Y, icon_color);
+
     if (marked) {
         if (slab)
             draw_rect((float)r->x + LAYOUT_ROW_MARK_X - 1.0f,
-                      row_y + ROW_MARK_Y - 1.0f, 8.0f, 8.0f, C_FIELD);
-        draw_rect((float)r->x + LAYOUT_ROW_MARK_X, row_y + ROW_MARK_Y, 6.0f,
-                  6.0f, C_YELLOW);
+                      row_y + LAYOUT_ROW_MARK_Y - 1.0f, 8.0f, 8.0f, C_FIELD);
+        draw_rect((float)r->x + LAYOUT_ROW_MARK_X,
+                  row_y + LAYOUT_ROW_MARK_Y, 6.0f, 6.0f, C_YELLOW);
     }
     if (pane_risk(row)) {
-        if (slab) {
-            float x = (float)r->x + LAYOUT_ROW_RISK_X;
-            float y = row_y + ROW_MARK_Y;
-            draw_tri(x + 3.0f, y - 1.0f, x + 7.0f, y + 3.0f, x - 1.0f,
-                     y + 3.0f, C_FIELD);
-            draw_tri(x - 1.0f, y + 3.0f, x + 7.0f, y + 3.0f, x + 3.0f,
-                     y + 7.0f, C_FIELD);
-        }
-        risk_diamond((float)r->x + LAYOUT_ROW_RISK_X, row_y + ROW_MARK_Y);
+        float x = (float)r->x + LAYOUT_ROW_RISK_X;
+        float y = row_y + LAYOUT_ROW_RISK_Y;
+
+        if (slab)
+            risk_cutout(x, y);
+        risk_diamond(x, y, C_RED);
     }
 
     float value_right = (float)(r->x + r->w) - PANE_INSET;
@@ -250,11 +306,13 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
     if (name_max < 24.0f)
         name_max = 24.0f;
     char fitted[PATH_NAME_MAX + 4];
-    font_fit(row->name, PX_LABEL, name_max, fitted, sizeof(fitted));
+    font_fit_face(FONT_SPLEEN, row->name, PX_MICRO, name_max, fitted,
+                  sizeof(fitted));
 
     uint32_t name_color =
         slab ? C_FIELD : (row->type == UI_ROW_UP ? C_DIM : C_WHITE);
-    font_text(fitted, name_x, row_y + 8.0f, PX_LABEL, name_color);
+    font_text_face_baseline(FONT_SPLEEN, fitted, name_x, row_y + 22.0f,
+                            PX_MICRO, name_color);
     font_text_right(value, value_right, row_y + 11.5f, PX_MICRO, value_color);
 }
 

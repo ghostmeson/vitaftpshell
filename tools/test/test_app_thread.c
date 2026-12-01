@@ -59,6 +59,7 @@ int main(void)
     ports.ime = fake_ime_port();
     ports.clock = fake_clock_port();
     ports.log = fake_log_port();
+    ports.install_alias = NULL;
 
     App *app = app_create(&ports, 1);
     CHECK(app != NULL);

@@ -169,6 +169,9 @@ typedef struct {
     int choice_focus;
     int existing_count;
     char title[64];
+    /* A leading label drawn in the stencil before the context data (the
+     * STOP THE SERVER "UPLOAD"/"DOWNLOAD" prefix); empty when none. */
+    char context_label[16];
     char context[128];
     char warning[160];
     /* Reducer-owned item storage, so a local confirmation never points at a

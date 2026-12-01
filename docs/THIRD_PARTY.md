@@ -1,8 +1,8 @@
 # Third-party code and references
 
-Nothing is vendored. The FTP engine, the file-operation policy, and the UI are
-written in this project. Two open-source projects shaped it, and one graphics
-layer is adapted rather than invented.
+A typeface and two icon sets are vendored. The FTP engine, the file-operation
+policy, and the UI are written in this project. Two open-source projects shaped
+it, and one graphics layer is adapted rather than invented.
 
 ## Code
 
@@ -16,6 +16,28 @@ The FTP server is written in `src/core/ftp/` so that both roles share one path
 table, one reply parser, and one transfer planner (D40). VitaShell's copy engine
 is bound to its own UI and would bypass this project's templed writes, risk table,
 and rollback, so reusing it would cost more than it saves.
+
+## Typefaces
+
+| Project | License | Use | Status |
+|---|---|---|---|
+| [Spleen](https://github.com/fcambus/spleen) 6x12 2.3.0 — Copyright (c) 2018-2026, Frederic Cambus | BSD-2-Clause | The reading face: `tools/font/spleen-6x12.bdf` generates `src/gfx/font_spleen.c` and `src/gfx/font_spleen.h` | Vendored, with the notice in [`LICENSES/SPLEEN-BSD-2.txt`](../LICENSES/SPLEEN-BSD-2.txt) |
+
+The BDF is the source. `tools/font/import_spleen.py` regenerates the C table,
+and the host gate fails when the two drift apart. The 5x7 display face stays
+this project's own.
+
+## Icons
+
+| Project | License | Use | Status |
+|---|---|---|---|
+| [Heroicons](https://github.com/tailwindlabs/heroicons) 16/solid v2.2.0 — Copyright (c) Tailwind Labs, Inc. | MIT | Navigation and content row marks: `arrow-up`, `folder`, `document`, `document-text`, `photo`, `musical-note`, `film`, `archive-box`, `code-bracket`, `circle-stack`, `cpu-chip`, `cube`, `window`, `question-mark-circle` | Vendored as SVG sources under `tools/icons/heroicons/`, with the notice in [`LICENSES/HEROICONS-MIT.txt`](../LICENSES/HEROICONS-MIT.txt) |
+| [Bootstrap Icons](https://github.com/twbs/icons) v1.13.2 — Copyright (c) 2019-2024 The Bootstrap Authors | MIT | The storage pair: `sd-card-fill`, `device-ssd-fill` | Vendored under `tools/icons/bootstrap/`, with the notice in [`LICENSES/BOOTSTRAP-MIT.txt`](../LICENSES/BOOTSTRAP-MIT.txt) |
+| Project masks | GPLv3 | The gamepad, the disc, and the game-card cartridge, drawn on the same 16x16 grid | `tools/icons/project/` |
+
+The SVGs are rasterised once at 16x16 with a 50 % alpha threshold into
+`src/gfx/file_icons.c`; `tools/icons/rasterise.py` is the recipe. The host test
+pins the exact up-arrow rows and a checksum of all 19 masks.
 
 ## When code is adapted
 

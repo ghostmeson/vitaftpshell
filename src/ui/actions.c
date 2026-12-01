@@ -147,7 +147,12 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
 
     font_text_tracked(local ? "LOCAL ACTIONS" : "REMOTE ACTIONS", 32.0f, 84.0f,
                       PX_LABEL, C_DIM, 2.0f);
-    font_text(actions->path, 32.0f, 102.0f, PX_MICRO, C_CYAN);
+    char fitted_path[PATH_MAX_LEN + 4];
+    font_fit_face(FONT_SPLEEN, actions->path, PX_MICRO,
+                  (float)(r->x + r->w) - 14.0f - 32.0f, fitted_path,
+                  sizeof(fitted_path));
+    font_text_face_baseline(FONT_SPLEEN, fitted_path, 32.0f, 112.5f,
+                            PX_MICRO, C_CYAN);
 
     char band[40];
     uint32_t band_color = C_DIM;
@@ -277,8 +282,11 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     font_text(switches ? "PANE"
                        : (ui_pane_is_local(pane) ? "LOCAL" : "REMOTE"),
               596.0f, 108.0f, PX_LABEL, C_WHITE);
-    font_text(switches ? "--" : actions->dest, 596.0f, 126.0f, PX_MICRO,
-              C_CYAN);
+    char fitted_dest[PATH_MAX_LEN + 4];
+    font_fit_face(FONT_SPLEEN, switches ? "--" : actions->dest, PX_MICRO,
+                  928.0f - 596.0f, fitted_dest, sizeof(fitted_dest));
+    font_text_face_baseline(FONT_SPLEEN, fitted_dest, 596.0f, 136.5f,
+                            PX_MICRO, C_CYAN);
 
     int protected_root = actions->protected_root;
 
@@ -338,7 +346,12 @@ static void target_draw(const UiState *state, const LayoutRect *r)
             : (clipboard_row ? "CLIPBOARD"
                              : (targets_other ? actions->other
                                               : actions->dest));
-    font_text_right(destination, 928.0f, 224.0f, PX_MICRO, C_CYAN);
+    float dest_x = 596.0f + font_width("DESTINATION", PX_MICRO) + 8.0f;
+    char fitted_destination[PATH_MAX_LEN + 4];
+    font_fit_face(FONT_SPLEEN, destination, PX_MICRO, 928.0f - dest_x,
+                  fitted_destination, sizeof(fitted_destination));
+    font_text_right_face(FONT_SPLEEN, fitted_destination, 928.0f, 221.0f,
+                         PX_MICRO, C_CYAN);
 
     font_text(action_label(selected), 596.0f, 300.0f, PX_LABEL, C_WHITE);
     char consequence[128];

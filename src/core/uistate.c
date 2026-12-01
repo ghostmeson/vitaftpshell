@@ -1607,14 +1607,13 @@ static void handle_server_key(UiState *state, const UiStateEvent *event,
                    (state->dock.direction == XFER_DIR_SERVER_UPLOAD ||
                     state->dock.direction == XFER_DIR_SERVER_DOWNLOAD)) {
             open_confirm(state, UI_CONFIRM_STOP_SERVER);
-            char context[320];
-            snprintf(context, sizeof(context), "%s %s",
+            fmt_copy(state->confirm.context_label,
+                     sizeof(state->confirm.context_label),
                      state->dock.direction == XFER_DIR_SERVER_UPLOAD
                          ? "UPLOAD"
-                         : "DOWNLOAD",
-                     state->dock.name);
+                         : "DOWNLOAD");
             fmt_copy(state->confirm.context,
-                     sizeof(state->confirm.context), context);
+                     sizeof(state->confirm.context), state->dock.name);
         } else {
             emit(out, max, count, UI_CMD_STOP_SERVER);
         }

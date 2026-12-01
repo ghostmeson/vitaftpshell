@@ -46,6 +46,7 @@ int preview_trace_get(int index, PreviewTrace *out);
 
 /* Preview-only accessors. */
 void preview_clear(void);
+void preview_set_scale(int scale);
 const unsigned int *preview_pixels(void);
 int preview_width(void);
 int preview_height(void);
