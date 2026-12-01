@@ -6,6 +6,7 @@
 
 #include "gfx/draw.h"
 #include "gfx/font.h"
+#include "gfx/font_spleen.h"
 #include "gfx/layout.h"
 #include "gfx/theme.h"
 #include "vita2d.h"
@@ -85,6 +86,73 @@ static void test_layout(void)
     CHECK(c[0].x == 180 && c[0].y == 122 && c[0].w == 600 && c[0].h == 300);
 }
 
+static void test_font_spleen(void)
+{
+    CHECK(FONT_SPLEEN_ROWS == 12);
+    CHECK(FONT_SPLEEN_ASCENT == 9);
+    CHECK(FONT_SPLEEN_DESCENT == 3);
+    CHECK(FONT_SPLEEN_ADVANCE == 6);
+    CHECK(FONT_SPLEEN_CAP == 8);
+    CHECK(FONT_SPLEEN_XHEIGHT == 6);
+    CHECK(FONT_SPLEEN_COUNT == 548);
+
+    unsigned inked = 0;
+    unsigned max_runs = 0;
+
+    for (size_t i = 0; i < FONT_SPLEEN_COUNT; ++i) {
+        const FontSpleenGlyph *g = &FONT_SPLEEN_GLYPHS[i];
+        unsigned runs = 0;
+        int any = 0;
+
+        if (i > 0)
+            CHECK(FONT_SPLEEN_GLYPHS[i - 1].cp < g->cp);
+
+        for (int row = 0; row < FONT_SPLEEN_ROWS; ++row) {
+            int prev = 0;
+
+            CHECK((g->rows[row] & 0xC0u) == 0);
+            if (g->rows[row] != 0)
+                any = 1;
+
+            for (int col = 0; col < FONT_SPLEEN_ADVANCE; ++col) {
+                int bit = (g->rows[row] >> (FONT_SPLEEN_ADVANCE - 1 - col)) & 1;
+                if (bit && !prev)
+                    ++runs;
+                prev = bit;
+            }
+        }
+
+        inked += (unsigned)any;
+        if (runs > max_runs)
+            max_runs = runs;
+    }
+
+    CHECK(inked == 544);
+    CHECK(max_runs > 0);
+    CHECK(max_runs <= FONT_SPLEEN_MAX_RUNS);
+
+    for (uint32_t cp = 0x20; cp <= 0x7E; ++cp)
+        CHECK(font_spleen_lookup(cp) != NULL);
+    for (uint32_t cp = 0xA0; cp <= 0xFF; ++cp)
+        CHECK(font_spleen_lookup(cp) != NULL);
+
+    static const uint8_t kA[FONT_SPLEEN_ROWS] = {0x00, 0x1C, 0x22, 0x22, 0x22,
+                                                 0x3E, 0x22, 0x22, 0x22, 0x00,
+                                                 0x00, 0x00};
+    const uint8_t *a = font_spleen_lookup('A');
+    CHECK(a != NULL);
+    if (a != NULL)
+        CHECK(memcmp(a, kA, sizeof(kA)) == 0);
+
+    static const uint8_t kBlank[FONT_SPLEEN_ROWS] = {0};
+    const uint8_t *space = font_spleen_lookup(' ');
+    CHECK(space != NULL);
+    if (space != NULL)
+        CHECK(memcmp(space, kBlank, sizeof(kBlank)) == 0);
+
+    CHECK(font_spleen_lookup(0x4E00u) == NULL);
+}
+
 static void test_theme_draws(void)
 {
     preview_clear();
@@ -102,6 +170,7 @@ static void test_theme_draws(void)
 int main(void)
 {
     test_font();
+    test_font_spleen();
     test_palette();
     test_layout();
     test_theme_draws();

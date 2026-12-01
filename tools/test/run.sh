@@ -76,6 +76,12 @@ python3 "$ROOT/tools/check_worker_stack.py" --self-test
 # rebuild in the same gate.
 python3 "$ROOT/tools/art/build_launcher_art.py" --check
 
+# The reading face is generated from the vendored BDF, so a hand edit or a
+# stale table fails here. The launcher art must keep reading only the 51
+# stencil glyphs, and the Spleen table must stay out of its font.c parse.
+python3 "$ROOT/tools/font/import_spleen.py" --check
+python3 "$ROOT/tools/test/check_font_tables.py"
+
 # --- Docs guard -------------------------------------------------------------
 # The docs gate owns what the layering and asset guards cannot see: broken
 # links, unindexed plans and designs, dead R/U/KTD/D references, build tokens in
