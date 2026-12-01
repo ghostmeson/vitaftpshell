@@ -15,11 +15,13 @@
 #define PANE_Y 76.0f
 #define PANE_TITLE_Y 8.0f
 #define PANE_PATH_Y 26.0f
+#define PANE_DATA_Y 23.0f
 #define PANE_RULE_Y 43.0f
 #define PANE_ROWS_Y 48.0f
 #define PANE_INSET 14.0f
 #define PANE_CHAMFER 14.0f
 #define ROW_MARK_Y 12.0f
+#define ROW_NAME_Y 8.5f
 
 static void pane_outline(const LayoutRect *r, uint32_t color, float offset)
 {
@@ -147,29 +149,61 @@ static void band(const UiState *state, UiPane pane, const LayoutRect *r)
     } else if (ui_pane_is_local(pane)) {
         const char *path_text = strcmp(p->path, "*") == 0 ? "ALL DRIVES"
                                                           : p->path;
-        font_text(path_text, (float)r->x + PANE_INSET,
-                  (float)r->y + PANE_PATH_Y, PX_MICRO, path_color);
+        float text_x = (float)r->x + PANE_INSET;
+        float text_max = right - text_x;
+
+        char free_text[32];
+        float free_w = 0.0f;
         if (p->free_known) {
-            char free_text[32];
             snprintf(free_text, sizeof(free_text), "%s", p->free_text);
+            free_w = font_width(free_text, PX_MICRO);
+            /* R7: the path ends before the FREE readout, not under it. */
+            float readout = right - free_w - 8.0f -
+                            font_width("FREE", PX_MICRO);
+            text_max = readout - 8.0f - text_x;
+        }
+        if (text_max < 0.0f)
+            text_max = 0.0f;
+
+        char fitted[PATH_MAX_LEN + 4];
+        font_fit_face(FONT_SPLEEN, path_text, PX_MICRO, text_max, fitted,
+                      sizeof(fitted));
+        font_text_face(FONT_SPLEEN, fitted, text_x,
+                       (float)r->y + PANE_DATA_Y, PX_MICRO, path_color);
+
+        if (p->free_known) {
             font_text_right(free_text, right, (float)r->y + PANE_PATH_Y,
                             PX_MICRO, C_WHITE);
-            float fw = font_width(free_text, PX_MICRO);
-            font_text_right("FREE", right - fw - 8.0f,
+            font_text_right("FREE", right - free_w - 8.0f,
                             (float)r->y + PANE_PATH_Y, PX_MICRO, C_DIM);
         }
     } else {
+        float text_x = (float)r->x + PANE_INSET;
+        float text_max = right - text_x;
+
         if (p->site[0] != '\0') {
-            font_text(p->site, (float)r->x + PANE_INSET,
-                      (float)r->y + PANE_PATH_Y, PX_MICRO, C_DIM);
-            float sx = (float)r->x + PANE_INSET +
-                       font_width(p->site, PX_MICRO) + 8.0f;
-            font_text(p->path, sx, (float)r->y + PANE_PATH_Y, PX_MICRO,
-                      path_color);
-        } else {
-            font_text(p->path, (float)r->x + PANE_INSET,
-                      (float)r->y + PANE_PATH_Y, PX_MICRO, path_color);
+            /* R7: fit the site identity first, but keep 12 cells for the
+             * path so a long host never hides where the pane is. */
+            float reserve = 12.0f * font_advance_face(FONT_SPLEEN, PX_MICRO);
+            char host[128];
+            float host_max = text_max - 8.0f - reserve;
+            if (host_max < 0.0f)
+                host_max = 0.0f;
+            font_fit_face(FONT_SPLEEN, p->site, PX_MICRO, host_max, host,
+                          sizeof(host));
+            font_text_face(FONT_SPLEEN, host, text_x,
+                           (float)r->y + PANE_DATA_Y, PX_MICRO, C_DIM);
+            text_x += font_width_face(FONT_SPLEEN, host, PX_MICRO) + 8.0f;
+            text_max = right - text_x;
         }
+        if (text_max < 0.0f)
+            text_max = 0.0f;
+
+        char fitted[PATH_MAX_LEN + 4];
+        font_fit_face(FONT_SPLEEN, p->path, PX_MICRO, text_max, fitted,
+                      sizeof(fitted));
+        font_text_face(FONT_SPLEEN, fitted, text_x,
+                       (float)r->y + PANE_DATA_Y, PX_MICRO, path_color);
     }
 
     draw_rect((float)r->x + PANE_INSET, (float)r->y + PANE_RULE_Y,
@@ -250,11 +284,13 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
     if (name_max < 24.0f)
         name_max = 24.0f;
     char fitted[PATH_NAME_MAX + 4];
-    font_fit(row->name, PX_LABEL, name_max, fitted, sizeof(fitted));
+    font_fit_face(FONT_SPLEEN, row->name, PX_MICRO, name_max, fitted,
+                  sizeof(fitted));
 
     uint32_t name_color =
         slab ? C_FIELD : (row->type == UI_ROW_UP ? C_DIM : C_WHITE);
-    font_text(fitted, name_x, row_y + 8.0f, PX_LABEL, name_color);
+    font_text_face(FONT_SPLEEN, fitted, name_x, row_y + ROW_NAME_Y, PX_MICRO,
+                   name_color);
     font_text_right(value, value_right, row_y + 11.5f, PX_MICRO, value_color);
 }
 

@@ -191,6 +191,9 @@ static void test_font_reading_face(void)
 {
     CHECK(font_width_face(FONT_SPLEEN, "abc", 1.5f) == 27.0f);
     CHECK(font_width_face(FONT_SPLEEN, "", 1.5f) == 0.0f);
+    CHECK(font_advance_face(FONT_SPLEEN, 1.5f) == 9.0f);
+    CHECK(font_advance_face(FONT_STENCIL, 2.0f) == 12.0f);
+    CHECK(font_advance_face(FONT_SPLEEN, 0.0f) == 0.0f);
     CHECK(font_width_face(FONT_SPLEEN,
                           "a\xC3\xA9\xE2\x82\xAC\xF0\x9D\x84\x9E", 1.5f) ==
           36.0f);

@@ -384,6 +384,16 @@ float font_width_face(FontFace face, const char *s, float px)
     return (float)n * (float)FONT_SPLEEN_ADVANCE * px;
 }
 
+float font_advance_face(FontFace face, float px)
+{
+    if (px <= 0.0f)
+        return 0.0f;
+
+    if (face == FONT_SPLEEN)
+        return (float)FONT_SPLEEN_ADVANCE * px;
+    return (float)FONT_ADVANCE * px;
+}
+
 void font_text_face_baseline(FontFace face, const char *s, float x,
                              float baseline, float px, uint32_t c)
 {

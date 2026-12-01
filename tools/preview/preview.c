@@ -19,7 +19,8 @@
  * This is evidence that the screens render from state alone, not a golden
  * image.
  *
- * Run with tools/preview/run.sh [output-dir].
+ * Run with tools/preview/run.sh [output-dir] [scale]; scale 2 writes
+ * 1920x1088 captures of the same states.
  */
 
 static int s_files;
@@ -385,6 +386,48 @@ static void workspace_states(void)
     state.panes[UI_PANE_REMOTE].session_lost = 0;
     state.dock.state = UI_DOCK_IDLE;
     save_state("workspace-no-session", &state);
+}
+
+/* The reading face's proof: case-preserving names, accents, CJK, a tofu box,
+ * a long name, and both paths fitted beside their readouts and the pane edge. */
+static void reading_face_state(void)
+{
+    UiState state;
+
+    base(&state);
+    state.active_pane = UI_PANE_LOCAL;
+
+    row(0, "..", UI_ROW_UP, 0, 0, 0);
+    row(1, "Readme.md", UI_ROW_FILE, 2458, 1, 0);
+    row(2, "README.md", UI_ROW_FILE, 2458, 1, 0);
+    row(3, "R\xC3\xA9sum\xC3\xA9 \xC3\xA0 jour.TXT", UI_ROW_FILE, 1229, 1, 0);
+    row(4, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E", UI_ROW_DIR, 0, 0, 0);
+    row(5, "\xF0\x9D\x84\x9E SONG.MID", UI_ROW_FILE, 4096, 1, 0);
+    row(6, "A very long mixed-case name that has to be truncated.txt",
+        UI_ROW_FILE, 13002343, 1, 0);
+    row(7, "SHA256SUMS", UI_ROW_FILE, 1126, 1, 0);
+
+    ui_state_set_rows(&state, UI_PANE_LOCAL, s_rows, 8, 0);
+    ui_state_set_rows(&state, UI_PANE_REMOTE, s_rows, 8, 0);
+
+    UiPaneState *local = &state.panes[UI_PANE_LOCAL];
+    snprintf(local->path, sizeof(local->path),
+             "ux0:data/SOME/VERY/LONG/PATH/THAT/KEEPS/GOING/AND/GOING");
+    snprintf(local->free_text, sizeof(local->free_text), "23.4 GB");
+    local->free_known = 1;
+    local->selected = 3;
+
+    UiPaneState *remote = &state.panes[UI_PANE_REMOTE];
+    remote->connected = 1;
+    snprintf(remote->site, sizeof(remote->site),
+             "FTP.SOME.VERY.LONG.HOSTNAME.EXAMPLE.ORG");
+    snprintf(remote->path, sizeof(remote->path),
+             "/A/VERY/DEEP/DIRECTORY/THAT/GOES/ON/FOREVER/AND/EVER");
+    remote->selected = 5;
+
+    state.dock.state = UI_DOCK_IDLE;
+    snprintf(state.dock.message, sizeof(state.dock.message), "IDLE");
+    save_state("workspace-reading-face", &state);
 }
 
 static void site_row(UiSiteList *list, int i, const char *name,
@@ -753,10 +796,18 @@ int main(int argc, char **argv)
 {
     s_out_dir = argc > 1 ? argv[1] : "build/preview";
 
+    int scale = argc > 2 ? atoi(argv[2]) : 1;
+    if (scale < 1 || scale > 2) {
+        fprintf(stderr, "preview: scale must be 1 or 2\n");
+        return 1;
+    }
+    preview_set_scale(scale);
+
     if (!layout_is_inside())
         return 1;
 
     workspace_states();
+    reading_face_state();
     sites_states();
     editor_states();
     server_states();

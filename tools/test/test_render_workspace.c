@@ -105,17 +105,18 @@ static void test_ten_rows_and_scroll(void)
     s_state.panes[UI_PANE_LOCAL].scroll = 0;
     render();
 
-    /* Ten 30 px rows from y+48; the name baseline is y+8 inside the row. */
-    CHECK(trace_text_at("F00", 58.0f, 132.0f));
-    CHECK(trace_text_at("F07", 58.0f, 132.0f + 7.0f * 30.0f));
-    CHECK(trace_text_at("F08", 58.0f, 132.0f + 8.0f * 30.0f));
+    /* Ten 30 px rows from y+48; the name's draw origin is y+8.5. */
+    CHECK(trace_text_at("F00", 58.0f, 132.5f));
+    CHECK(trace_text_at_face("F00", 58.0f, 132.5f, FONT_SPLEEN));
+    CHECK(trace_text_at("F07", 58.0f, 132.5f + 7.0f * 30.0f));
+    CHECK(trace_text_at("F08", 58.0f, 132.5f + 8.0f * 30.0f));
     CHECK(!trace_has_text("F10"));
 
     s_state.panes[UI_PANE_LOCAL].scroll = 2;
     render();
-    CHECK(trace_text_at("F02", 58.0f, 132.0f));
-    CHECK(trace_text_at("F09", 58.0f, 132.0f + 7.0f * 30.0f));
-    CHECK(!trace_text_at("F00", 58.0f, 132.0f));
+    CHECK(trace_text_at("F02", 58.0f, 132.5f));
+    CHECK(trace_text_at("F09", 58.0f, 132.5f + 7.0f * 30.0f));
+    CHECK(!trace_text_at("F00", 58.0f, 132.5f));
 }
 
 /* A kept aside names itself instead of showing a size (D81). */
@@ -142,7 +143,7 @@ static void test_truncation_and_value(void)
     render();
 
     CHECK(trace_has_text_suffix(".."));
-    CHECK(trace_text_at("SHORT.BIN", 58.0f, 132.0f + 30.0f));
+    CHECK(trace_text_at_face("SHORT.BIN", 58.0f, 162.5f, FONT_SPLEEN));
     CHECK(!trace_has_text("THIS IS A VERY LONG FILE NAME THAT CANNOT FIT IN THE COLUMN"));
     CHECK(trace_text_right("12.4 MB", 460.0f, 135.5f, PX_MICRO, C_WHITE));
     CHECK(trace_text_right("--", 460.0f, 165.5f, PX_MICRO, C_DIM));
@@ -202,7 +203,7 @@ static void test_risk_mark(void)
 
     /* Row 1 starts at 154; the diamond starts at x+27 and y+12. */
     CHECK(trace_has_rect_within(45.0f, 166.0f, 6.0f, 6.0f, C_YELLOW));
-    CHECK(trace_text_at("BOOT_CONFIG.TXT", 58.0f, 162.0f));
+    CHECK(trace_text_at("BOOT_CONFIG.TXT", 58.0f, 162.5f));
     CHECK(!trace_has_rect_within(45.0f, 136.0f, 6.0f, 6.0f, C_YELLOW));
 }
 
@@ -525,6 +526,7 @@ static void test_pane_error(void)
     render();
 
     CHECK(trace_text_at_color("CWD FAILED", 500.0f, 102.0f, C_RED));
+    CHECK(trace_text_at_face("CWD FAILED", 500.0f, 102.0f, FONT_STENCIL));
     CHECK(!trace_text_at("/GNU/", 500.0f, 102.0f));
 }
 
@@ -566,7 +568,7 @@ static void test_both_local(void)
     CHECK(trace_text_at_color("LOCAL", 32.0f, 84.0f, C_DIM));
     CHECK(trace_text_at_color("LOCAL", 500.0f, 84.0f, C_YELLOW));
     CHECK(!trace_has_text("REMOTE"));
-    CHECK(trace_text_at("ur0:data", 500.0f, 102.0f));
+    CHECK(trace_text_at_face("ur0:data", 500.0f, 99.0f, FONT_SPLEEN));
     CHECK(trace_has_text("3.1 GB"));
     CHECK(trace_has_line(486.0f, 76.0f, 486.0f + 456.0f - 14.0f, 76.0f,
                          C_YELLOW));
@@ -638,10 +640,76 @@ static void test_clipboard_hint(void)
     CHECK(trace_text_at("COPY 3 - TRIANGLE TO PASTE", 32.0f, 483.0f));
 }
 
+static const TraceText *trace_find(const char *prefix)
+{
+    size_t n = strlen(prefix);
+
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strncmp(s_trace_text[i].text, prefix, n) == 0)
+            return &s_trace_text[i];
+    }
+    return NULL;
+}
+
+/* R7/U3: the healthy notes are fitted at the reading face's advance, the host
+ * before the path, and never run under the FREE readout or the pane edge. */
+static void test_reading_face_paths(void)
+{
+    setup();
+    UiPaneState *local = &s_state.panes[UI_PANE_LOCAL];
+    snprintf(local->path, sizeof(local->path),
+             "ux0:data/ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ");
+    render();
+
+    const TraceText *p = trace_find("ux0:data/");
+    CHECK(p != NULL);
+    if (p != NULL) {
+        CHECK(p->face == FONT_SPLEEN);
+        CHECK(near(p->px, PX_MICRO));
+        CHECK(near(p->x, 32.0f) && near(p->y, 99.0f));
+        CHECK(strcmp(p->text + strlen(p->text) - 2, "..") == 0);
+        /* 460 - the FREE group - 8 - 32 leaves 316 px. */
+        CHECK(font_width_face(FONT_SPLEEN, p->text, p->px) <= 316.0f);
+    }
+    CHECK(trace_has_text_color("FREE", C_DIM));
+    CHECK(trace_text_right("23.4 GB", 460.0f, 102.0f, PX_MICRO, C_WHITE));
+
+    setup();
+    UiPaneState *remote = &s_state.panes[UI_PANE_REMOTE];
+    snprintf(remote->site, sizeof(remote->site),
+             "FTP.SOME.VERY.LONG.HOSTNAME.EXAMPLE.ORG");
+    snprintf(remote->path, sizeof(remote->path),
+             "/A/VERY/DEEP/DIRECTORY/THAT/GOES/ON/FOREVER/AND/EVER");
+    render();
+
+    const TraceText *host = trace_find("FTP.SOME");
+    CHECK(host != NULL);
+    if (host != NULL) {
+        CHECK(host->face == FONT_SPLEEN && host->color == C_DIM);
+        CHECK(near(host->x, 500.0f));
+        CHECK(strcmp(host->text + strlen(host->text) - 2, "..") == 0);
+        /* The right pane's edge is 928; keep 12 cells for the path. */
+        CHECK(host->x + font_width_face(FONT_SPLEEN, host->text, host->px) <=
+              820.0f);
+    }
+
+    const TraceText *path = trace_find("/A/VERY");
+    CHECK(path != NULL);
+    if (path != NULL && host != NULL) {
+        CHECK(path->face == FONT_SPLEEN);
+        CHECK(near(path->x, host->x +
+                    font_width_face(FONT_SPLEEN, host->text, host->px) + 8.0f));
+        CHECK(path->x + font_width_face(FONT_SPLEEN, path->text, path->px) <=
+              928.0f);
+        CHECK(strcmp(path->text + strlen(path->text) - 2, "..") == 0);
+    }
+}
+
 int main(void)
 {
     test_ten_rows_and_scroll();
     test_truncation_and_value();
+    test_reading_face_paths();
     test_aside_debris_mark();
     test_active_pane();
     test_both_local();
