@@ -6,12 +6,13 @@ topic: ui-type-assets
 artifact_contract: ce-unified-plan/v1
 product_contract_source: ce-brainstorm
 execution: code
-status: approved 2026-11-18; revised 2026-12-01; implementation not started
+status: approved 2026-11-18; revised and reviewed 2026-12-01; implementation not started
 ---
 
 # UI Type, Icons, and Visual Assets - Plan
 
-> **Approved 2026-11-18; revised 2026-12-01; implementation not started.** This
+> **Approved 2026-11-18; revised and reviewed 2026-12-01; implementation not
+> started.** This
 > plan is the source for U1-U10. It was drafted and reviewed on 2026-11-17 and
 > 2026-11-18; D105 carries the settled design. The 2026-12-01 revision
 > rechecks it against the post-clipboard repository: the remote clipboard
@@ -37,19 +38,21 @@ status: approved 2026-11-18; revised 2026-12-01; implementation not started
 | Art generator | The Spleen table lives in `src/gfx/font_spleen.c`, outside the launcher-art generator's `font.c` parse. A test checks the generator still reads exactly the 51 stencil glyphs. | The generator splits `font.c` at `GLYPHS[]` and then regexes the rest of the file. A second table in that file could be read into the launcher art. |
 | Paths | The workspace local path, remote host, and remote path are fitted with `..` at the reading face's advance; the host is fitted before the path. | `DESIGN.md` says names and paths end in `..`, but `workspace.c` draws the healthy paths unfitted today. |
 | Debris | A kept `.vftp.old` aside uses the underlying name's icon. The mapping takes the row's `debris` flag, so `K.BIN.VFTP.OLD` is binary, not unknown. | The last extension is `old`; the aside is the user's file, not an unknown type. |
-| Surface ledger | The plan records every data surface's current code position and px, and whether it takes the face. The workspace remote-band host takes the face; the header host, the server client address, the editor field values, the counts, the explanations, and the clipboard labels stay stencil. | The old list omitted the band host, the client address, the editor field values, and the clipboard's labels. The clipboard's `COPY n`, `SAME SERVER`, and `PASTE IN A LOCAL PANE` strings are labels, not filenames or paths. |
+| Surface ledger | The plan records every data surface's current code position and px, and whether it takes the face. The workspace remote-band host takes the face; the header host, the server client address, the editor preview host, the editor field values, the counts, the explanations, and the clipboard labels stay stencil. | The old list omitted the band host, the client address, the editor field values, and the clipboard's labels. The clipboard's `COPY n`, `SAME SERVER`, and `PASTE IN A LOCAL PANE` strings are labels, not filenames or paths. |
 | Counts | The correct figures are **18 absent marks** and **9 more characters, 9 more cells** (26 kept in 28 cells today; 35 kept in 37 cells beside `4.0 MB`). D105 says 19 marks and 11 characters; the plan's own parenthetical said 11 cells. | The stencil has 51 glyphs and misses exactly the 18 listed marks. 28 cells to 37 cells is +9, not +11. |
-| Live documents | U8 now updates the yellow risk references to red, the DESIGN band path line, DESIGN's site-name sentence, DESIGN's pending status, the THIRD_PARTY "Nothing is vendored" line, the ARCHITECTURE gfx row and trace-hook note, and the FIXES b85/D104 lines. The board's 34-row count is corrected to 35 in this revision; U9 takes it to 38. | Those documents had drifted from D105, from the current build, or from the current matrix. |
+| Live documents | U8 now updates the yellow risk references to red, the DESIGN band path line, DESIGN's site-name sentence, DESIGN's provenance line, the THIRD_PARTY "Nothing is vendored" line, the ARCHITECTURE gfx row and trace-hook note, and the FIXES b85/D104 lines. The board's 34-row count is corrected to 35 in this revision; U9 takes it to 38. | Those documents had drifted from D105, from the current build, or from the current matrix. |
 | Branch | The revision is a docs-only commit on `feat/remote-clipboard`. The implementation starts on a new branch from `main` after the clipboard branch lands. | The visual work stays independent of the clipboard diff and the other sessions. |
 
 ## Goal Capsule
 
-- **Objective:** Every filename and path in the app reads as a name — case
-  preserved, marks drawn, accents drawn, no silent holes — and every visual
-  surface (launcher, LiveArea, boot frame, screens, dock, dialogs) shares one
-  deliberate language, without changing behaviour. Folder and file-type icons
-  join that language: one 16 px family, one row rail. The new console rows join
-  the one freeze pass (D95).
+- **Objective:** Every filename and path in the micro-step data surfaces reads
+  as a name — case preserved, marks drawn, accents drawn, no silent holes — and
+  every visual surface (launcher, LiveArea, boot frame, screens, dock, dialogs)
+  shares one deliberate language, without changing behaviour. The 3.0 readouts,
+  the editor preview host, and the dock's `LOCAL n/m` badge stay stencil; the
+  badge repeats the transfer name the subject already carries. Folder and file-type icons join that
+  language: one 16 px family, one row rail. The new console rows join the one
+  freeze pass (D95).
 - **Means:** Spleen 6×12 at the 1.5 step for data strings; the settled 5×7
   stencil stays for chrome, values, and labels; folder and type icons are
   16×16 1-bit masks from two MIT sets plus three drawn shapes; assets stay
@@ -132,9 +135,12 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
 
 - **Two faces, two jobs.** The stencil keeps the app's voice: labels, titles,
   values, buttons, the wordmark, and the legend. A reading face takes the
-  micro-step data: filenames, paths, hosts, and transfer subjects (the dock
-  subject and confirm item names move to 1.5 in U7). A name or readout at 2.0
-  or above stays stencil. A face is chosen by role, never by screen or taste.
+  micro-step data: filenames, paths, hosts, and transfer subjects. The editor
+  preview host stays stencil so the field and preview draw one host one way.
+  The dock's active transfer name and the confirm item names move to 1.5 in U7; the dock's
+  fixed words, counts, pane names, action labels, site names, the `LOCAL n/m`
+  badge, and the ACTIONS 3.0 target stay stencil. A name or readout at 2.0 or
+  above stays stencil. A face is chosen by role, never by screen or taste.
   Governs R1, R7, R8, R11.
 - **Spleen 6×12 at 1.5.** Measured from `spleen-6x12.bdf` 2.3.0: 548 glyphs,
   544 inked, BSD-2-Clause, one leading row, eight-row capitals, six-row
@@ -225,9 +231,11 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
   ø Ø`, and the rest of the 96 Latin-1 slots; no-break space is blank). A name
   with an accent is not a hole.
 - R5. An unsupported codepoint renders one tofu box, not one silent cell per
-  UTF-8 byte. The box is drawn by the renderer; Spleen 6×12 has no U+FFFD
-  glyph. Names are decoded as UTF-8 at the renderer, and a truncated name is
-  never cut mid-codepoint.
+  UTF-8 byte. The box is a hollow 7×10 px box with a 1 px stroke, inset 1 px in
+  the 9 px cell and centred on the 12 px cap band (top `y+2.5` in the 18 px
+  glyph box), drawn in the string's colour; Spleen 6×12 has no U+FFFD glyph.
+  Names are decoded as UTF-8 at the renderer, and a truncated name is never cut
+  mid-codepoint.
 - R6. `font_fit_face` truncates at the reading face's 9 px advance and appends
   `..`; the reading face's `..` is 18 px wide at 1.5 (the stencil's is 16.5 px).
   The result never overlaps the size column or the pane edge. The fit uses the
@@ -236,12 +244,19 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
   1.5, cap top `y+24.5`, draw origin `y+23.0`, baseline 36.5, so sighted names
   in a path are cased and accented too. A healthy path or host that does not
   fit is truncated with `..` at the face's advance; the host is fitted first,
-  then the path. The error line keeps its own fit and its stencil face.
+  then the path. The local path fits to the free-space readout's measured left
+  edge minus 8 px when the readout is shown; the remote band reserves at least
+  12 cells for the path after fitting the site identity; the dock subject and
+  path reserve the right readouts' measured width plus 12 px. The error line
+  keeps its own fit and its stencil face.
 - R8. Values (`3.2 GB`, `DIR`, `DRIVE RO`, `UP`, `ASIDE`), labels, titles,
   buttons, the wordmark, and the legend stay stencil. So do the 3.0 site names
-  and selected names, the server and client addresses, the header site host,
-  the counts, the explanatory body lines, the disabled reasons (including
-  `SAME SERVER`), the dock state word and readouts, and the clipboard's labels.
+  and selected names, the ACTIONS 3.0 target name and the dock's `LOCAL n/m
+  name` badge (the only stencil filenames; the badge repeats the 1.5 subject
+  name), the server and client addresses, the header site host, the editor
+  preview host (the field and preview draw one host one way), the counts, the
+  explanatory body lines, the disabled reasons (including `SAME SERVER`), the
+  dock state word and readouts, and the clipboard's labels.
 - R9. No pane or row geometry changes: 456×352 panes, 30 px rows, ten visible,
   value right 442, baselines, and the ladder constants. The one row change is
   the icon rail and the name's two-pixel shift in R25.
@@ -252,16 +267,20 @@ for the whole glyph box. That is why most open bitmap faces do not fit: a
 
 - R11. The other data surfaces are reviewed against the [surface
   ledger](#surface-ledger) and take the reading face only at `PX_MICRO` 1.5
-  where the field is user data: the sites list host, the selected-site and
-  editor preview hosts, the server client path, the actions panel path, the
-  actions target path, the actions destination, the dock subject and path, and
-  the confirm item names and context. A name or readout at 2.0 or above — the
-  site name, the editor's selected site name and field values, the server
-  address, the client address, the header host, the counts, the actions
-  selected name — stays stencil. The dock subject and the confirm item names
-  move from 2.0 to 1.5; the dock path and the confirm's summary context already
-  use `PX_MICRO` and switch face without a size change; the cancel/stop body
-  context moves from 2.0. The clipboard labels stay stencil.
+  where the field is user data: the sites list host and the selected-site card
+  host, the server client path, the actions panel path, the actions target
+  path, the actions destination, the dock subject and path, and the confirm
+  item names and context. The editor preview host stays stencil so the field
+  and preview draw one host one way. The dock subject takes the face only
+  when it is a transfer item name; the dock's fixed words, counts, pane names,
+  action labels, and site names stay stencil. A name or readout at 2.0 or
+  above — the site name, the editor's selected site name and field values, the
+  server address, the client address, the header host, the counts, the actions
+  selected name — stays stencil. The dock's active transfer name and the
+  confirm item names move from 2.0 to 1.5; the dock path and the confirm's
+  summary context already use `PX_MICRO` and switch face without a size change;
+  the cancel/stop body context moves from 2.0 and its `UPLOAD`/`DOWNLOAD` label
+  prefix stays stencil. The clipboard labels stay stencil.
 - R12. A surface that takes the face is positioned by baseline, not by a
   guessed top; its baseline and the stencil text beside it must agree. The
   render trace records the face and the draw origin.
@@ -452,25 +471,30 @@ screen has changed.
 
 **U2 — Face-aware text, UTF-8, and measure.**
 Add the `FontFace` enum, the `_face` text/width/fit functions, the baseline
-variant, the reading metrics, the UTF-8 decoder, the drawn tofu box, and the
-trace face. Existing wrappers keep every current call site identical. Tests:
-stencil output is byte-identical for a sample; the reading face measures 9 px
-per cell at 1.5 with an 18 px box, 12 px cap, and 9 px x-height; `fit` truncates
-correctly at both faces and never cuts a codepoint; a mixed ASCII/2/3/4-byte
-string; an unsupported codepoint is one box; the trace records the face. Exit:
-the app renders exactly as before; no call site uses the face yet.
+variant, the reading metrics, the UTF-8 decoder, the 7×10 px hollow tofu box
+from R5, and the trace face. Existing wrappers keep every current call site
+identical. Tests: stencil output is byte-identical for a sample; the reading
+face measures 9 px per cell at 1.5 with an 18 px box, 12 px cap, and 9 px
+x-height; `fit` truncates correctly at both faces and never cuts a codepoint; a
+mixed ASCII/2/3/4-byte string; an unsupported codepoint is one 7×10 px box; the
+trace records the face. Exit: the app renders exactly as before; no call site
+uses the face yet.
 
 **U3 — The workspace panes.**
 Switch row names, the local path, the remote-band host, and the remote path;
 set the name's draw origin to `y+8.5` (baseline 22) and the path's to `y+23.0`
-(baseline 36.5); fit the healthy path and host with `..` at the face's advance,
-host first; keep the error line, free-space readout, and band counts stencil.
-Update `test_render_workspace` and the screen traces for the new px, y, face,
-and strings. The name stays at `x+40` in this unit; U6 moves it to `x+42` with
-the rail. Capture 1:1 and 2× renders of the workspace in local and remote mode,
-the selected row, a long name, an accented name, a CJK name, a tofu box, a long
-path, and a truncated path. Exit: the pane reads as a file list, no geometry
-moves, the size column still aligns, and a long path ends in `..`.
+(baseline 36.5); use `font_fit_face` for the name at its `x+40` position; fit
+the healthy path and host with `..` at the face's advance, host first; keep the
+error line, free-space readout, and band counts stencil. Update
+`test_render_workspace` and the screen traces for the new px, y, face, and
+strings. U6 moves the name to `x+42` with the rail; it does not change the
+fit. Add a 2× scale option to `tools/preview` (1920×1088; every rectangle and
+line doubled) in this unit, and add trace assertions for a 40-cell local path
+beside `FREE 23.4 GB` and a long remote identity beside a deep path. Capture
+1:1 and 2× renders of the workspace in local and remote mode, the selected row,
+a long name, an accented name, a CJK name, a tofu box, a long path, and a
+truncated path. Exit: the pane reads as a file list, no geometry moves, the
+size column still aligns, and a long path ends in `..`.
 
 **U4 — Vendor the icon contract and masks.**
 Add `src/core/fileicon.h` with the `FileIcon` enum (no logic), vendor the
@@ -502,9 +526,10 @@ Draw the icon at `x+14`, `y+7` in `workspace.c`; draw the 6×6 square at
 `x+31`, `y+18` and the red 8×8 risk at `x+31`, `y+4`; move the name to `x+42`;
 set folder, volume, and up to white and files to dim; the selected row uses
 `C_FIELD` and keeps the square/diamond field cutouts; add the layout constants
-from KTD9 and use `font_fit_face` for the name. Update the render traces and
-capture the screenshots for the U8 sheet. Capture 1:1 and 2× renders of the
-ALL DRIVES root with the mounts the console presents in three classes, both
+from KTD9 and move the name to `x+42`; the name's `font_fit_face` fit is
+already in U3. Update the render traces and capture the screenshots for the U8
+sheet. Capture 1:1 and 2× renders, using the 2× scale option added in U3, of
+the ALL DRIVES root with the mounts the console presents in three classes, both
 panes with a folder, the up row, every category, a plugin, a game, a disc, an
 exe, generic, unknown, a `.vftp.old` aside, a marked row, a red risk row, and a
 selected row. Exit: the type reads, the storage classes are distinguishable,
@@ -514,17 +539,26 @@ the square does not crowd the name, and the host suite is green.
 Review, decide, and record the [surface ledger](#surface-ledger): the sites
 list host, the selected-site host, the editor preview host, the server client
 path, the actions panel path, the actions target path, the actions destination,
-the dock subject and path, and the confirm item names and context. The dock
-subject and the confirm item names move from 2.0 to 1.5; the dock path and the
-confirm's summary context already use `PX_MICRO` and switch face without a size
-change; the cancel/stop body context moves from 2.0.
-The site names, the editor field values, the server address, the client
-address, the header host, the counts, the explanations, and the clipboard
-labels stay stencil. For each: take the face or keep the stencil (R13), position
-by baseline (R12), fit where a string can overflow, and add a screenshot. Exit:
-every surface in the ledger has a recorded decision; the dock and the confirm
-are converted at 1.5; no screen is half-converted; the size columns still
-align.
+the dock subject and path, and the confirm item names and context. The dock's
+active transfer name and the confirm item names move from 2.0 to 1.5; the dock
+path and the confirm's summary context already use `PX_MICRO` and switch face
+without a size change; the cancel/stop body context moves from 2.0 and its
+`UPLOAD`/`DOWNLOAD` label prefix stays stencil. The dock's idle/waiting labels,
+counts, pane names, action labels, and site names stay stencil; give the dock
+panel a per-string face so a caller can pass a data name or a label. Add render
+assertions for `SERVER OFF`, `1 CLIENT`, `COPY`, `NO SITES`, `REMOTE`,
+`3 ITEMS`, the badge, and a long dock subject beside `1 OF 2`. Draw the confirm item size
+cell at `y+3.5` so it shares the name's 14 px baseline, and derive the name's
+fit from the size cell's left edge (750 minus the measured size width and the
+gap) rather than the fixed 500 px. The actions destination sits at 224, not the
+target path's 126. The site names, the editor preview host, the editor field
+values, the server address, the client address, the header host, the counts,
+the explanations, and the clipboard labels stay stencil. For each: take the face or keep the stencil
+(R13), position by baseline (R12), fit where a string can overflow, and add a
+screenshot. Exit: every surface in the ledger has a recorded decision; the dock
+and the confirm are converted at 1.5; no screen is half-converted; the confirm
+name and size share their baseline and the name's fit ends before the size
+cell.
 
 **U8 — Documentation and assets.**
 Verify D105, `DESIGN.md`'s type/row spec, and the plan index as landed. Add a
@@ -533,17 +567,21 @@ more characters and nine more cells; 35 kept in 37 cells beside `4.0 MB`) and
 splits generic/unknown in the extension-map line; do not silently rewrite the
 decision's history. Fix DESIGN's band path line from `y+26` to `y+24.5` (cap
 top; draw origin 23.0, baseline 36.5), drop site names from its type section
-and name the surfaces that stay stencil, and add the pending note: the code
-still draws the stencil, the yellow diamond, and the x 19/x 27 badges until U3
-and U6 land. Add the design sheet with the before/after and the icon set under
-`docs/design/`, plus its index row. Update `docs/THIRD_PARTY.md` (change
+and name the surfaces that stay stencil, including the ACTIONS 3.0 target and
+the `LOCAL n/m` badge, and add a provenance line: D105 landed before the code;
+U3 and U6 replaced the stencil, the yellow diamond, and the x 19/x 27 badges.
+Add the design sheet with the before/after, the icon set, and the tofu box
+under `docs/design/`, plus its index row. Update `docs/THIRD_PARTY.md` (change
 "Nothing is vendored" to the three vendored sets), the three `LICENSES/`
 notices, the ARCHITECTURE gfx row and trace-hook note, and the AGENTS directory
 map. Update the live risk-colour references to red: AGENTS.md Safety 4,
 DESIGN's unsafe-row section and risk-marks section, ARCHITECTURE's risk mark
-lines, VERIFICATION.md M23, the v1 plan's R71 and its selection-and-palette row, and a
-D105 superseding note to the v1 plan's KTD24 (the square stays yellow; the
-diamond is red at x 31, y+4; the rest of KTD24 stands). Correct the FIXES current
+lines, VERIFICATION.md M23, the v1 plan's R71 and its selection-and-palette
+row, and a D105 superseding note to the v1 plan's KTD24 (the square stays
+yellow; the diamond is red at x 31, y+4; the rest of KTD24 stands). Add R64's
+face requirement: the 5×7 stencil keeps labels, titles, values, and buttons;
+Spleen 6×12 at 1.5 carries filenames, paths, and hosts; drop the `uppercase
+ASCII labels` claim for data strings. Correct the FIXES current
 artifact (b85) and decision range (D104), and add the case/mark failure as a
 `HOST` fix. Confirm the board's 35-row count (corrected in this revision); U9
 takes it to 38. Update the plan index. Add a semantic read of the row baseline and the risk
@@ -562,10 +600,11 @@ not add licence files to the VPK), and add the freeze-pass rows:
   unknown, a `.vftp.old` aside, a marked row, a red risk row, and a selected
   row, judged at 1×.
 - **M38 — Reading face on the other surfaces.** The sites list host, the
-  editor preview host, the server client path, the actions path and
-  destination, the dock subject and path at 1.5, and the confirm item names and
-  context; the 3.0 readouts, the field values, and the clipboard labels stay
-  stencil.
+  selected-site card host, the server client path, the actions panel path, the
+  actions target path, the actions destination, the dock subject and path at
+  1.5, and the confirm item names and context; the 3.0 readouts, the editor
+  preview host, the field values, the confirm sizes, and the clipboard labels
+  stay stencil.
 
 Update the matrix tally to 31 `PENDING` / 7 `PART` (38 rows) and the board's
 row count. The rows run in the one v1 freeze pass with M28-M35 (D95); no
@@ -619,20 +658,23 @@ not the cap top. This table is the evidence for U7's decisions.
 | Selected-site card name | `sites.c`, 100, `PX_VALUE` 3.0 | Stay stencil | A readout |
 | Selected-site card host | `sites.c`, 128, `PX_MICRO` 1.5 | Spleen 1.5, fitted | 138.5 / 125.0 |
 | Editor selected name | `editor.c`, 100, `PX_VALUE` 3.0 | Stay stencil | A readout |
-| Editor preview host | `editor.c`, 128, `PX_MICRO` 1.5 | Spleen 1.5, fitted | 138.5 / 125.0 |
+| Editor preview host | `editor.c`, 128, `PX_MICRO` 1.5 | Stay stencil; the field and preview draw one host one way | 138.5 / 128.0; no change |
 | Editor field values | `editor.c`, `PX_LABEL` 2.0 | Stay stencil | Input controls; a mid-row face change would break the field rhythm |
 | Server address | `server.c`, 156, `PX_VALUE` 3.0 | Stay stencil | A readout |
 | Server client address | `server.c`, 108, `PX_LABEL` 2.0 | Stay stencil | A readout, not a path |
 | Server client path | `server.c`, 133.5, `PX_MICRO` 1.5 | Spleen 1.5, fitted to the panel | 144 / 130.5 |
 | Actions panel path | `actions.c`, 102, `PX_MICRO` 1.5 | Spleen 1.5, fitted | 112.5 / 99.0 |
-| Actions target path/destination | `actions.c`, 126, `PX_MICRO` 1.5 | Spleen 1.5, fitted | 136.5 / 123.0 |
+| Actions target path | `actions.c`, 126, `PX_MICRO` 1.5 | Spleen 1.5, fitted | 136.5 / 123.0 |
+| Actions destination | `actions.c`, 224, `PX_MICRO` 1.5, right-aligned at 928 | Spleen 1.5, fitted between `DESTINATION` and the right edge | 234.5 / 221.0 |
 | Actions selected name | `actions.c`, 148, `PX_VALUE` 3.0 | Stay stencil | A readout |
-| Dock subject (idle and active) | `dock.c`, 450, `PX_LABEL` 2.0 | Spleen 1.5, fitted; the path gets the remainder | 464 / 450.5; cap top 452 |
+| Dock subject — active transfer name | `dock.c`, 450, `PX_LABEL` 2.0 | Spleen 1.5, fitted; the path gets the remainder | 464 / 450.5; cap top 452 |
+| Dock subject — idle/waiting label and `n ITEMS` count | `dock.c`, 450, `PX_LABEL` 2.0 | Stay stencil | Pane names, site names, action labels, `SERVER`/`n CLIENTS`, and counts |
 | Dock path | `dock.c`, 453.5, `PX_MICRO` 1.5 | Spleen 1.5, fitted | 464 / 450.5 |
-| Dock state word, readouts, line three | `dock.c`, `PX_LABEL`/`PX_MICRO` | Stay stencil | Labels and values, including the `LOCAL n/m name` badge |
-| Confirm item names | `confirm.c`, item `y`, `PX_LABEL` 2.0, fitted at 500 px | Spleen 1.5, fitted | 14 / `y+0.5`; cap top `y+2` |
-| Confirm context (summary at 168) | `confirm.c`, 168, `PX_MICRO` 1.5 | Spleen 1.5 | 178.5 / 165.0 |
-| Confirm context (cancel/stop body at 196) | `confirm.c`, 196, `PX_LABEL` 2.0 | Spleen 1.5 | 210 / 196.5 |
+| Dock state word, readouts, line three | `dock.c`, `PX_LABEL`/`PX_MICRO` | Stay stencil | Labels and values, including the `LOCAL n/m` label and the badge's embedded name (it repeats the 1.5 subject) |
+| Confirm item names | `confirm.c`, item `y`, `PX_LABEL` 2.0, fitted at 500 px | Spleen 1.5, fitted from the size cell's left edge | 14 / `y+0.5`; cap top `y+2` |
+| Confirm item size | `confirm.c`, item `y`, `PX_MICRO` 1.5, right-aligned at 750 | Stay stencil; draw at `y+3.5` | 14 / `y+3.5` |
+| Confirm context (summary at 168) | `confirm.c`, 168, `PX_MICRO` 1.5 | Spleen 1.5 for the user-data part; the label prefix stays stencil | 178.5 / 165.0 |
+| Confirm context (cancel/stop body at 196) | `confirm.c`, 196, `PX_LABEL` 2.0 | Spleen 1.5 for the transfer name; the `UPLOAD`/`DOWNLOAD` label prefix stays stencil | 210 / 196.5 |
 | Confirm title, warning, explanations | `confirm.c`, `PX_VALUE`/`PX_LABEL` | Stay stencil | Labels |
 | Clipboard labels | `dock.c`, `actions.c`, `confirm.c`, `PX_MICRO`/`PX_LABEL` | Stay stencil | `COPY n`, `SAME SERVER`, `PASTE IN A LOCAL PANE`, `RECEIVES THE SERVER ITEMS HERE.` are labels, not names or paths |
 
@@ -641,7 +683,7 @@ not the cap top. This table is the evidence for U7's decisions.
 1. **Scope.** Workspace panes first; the other data surfaces are a per-screen
    review. The confirm and the dock follow at 1.5 when that review reaches
    them.
-2. **Unsupported characters.** One tofu box per codepoint.
+2. **Unsupported characters.** One 7×10 px hollow tofu box per codepoint.
 3. **Size column.** Numeric sizes stay white.
 4. **Hardware fallback.** Wait for the freeze pass; Spleen 5×8 at 2.0 plus
    accents is documented, not built.
@@ -667,15 +709,15 @@ not the cap top. This table is the evidence for U7's decisions.
     glyphs; the Spleen table is out of its reach.
 18. **Trace face.** The render trace carries the face, not just the px.
 19. **Path fit.** Healthy paths and the remote host end in `..` at the face's
-    advance; the host is fitted first.
+    advance inside the R7 fit budgets; the host is fitted first.
 20. **Debris.** A `.vftp.old` aside uses the underlying name's icon.
 21. **Freeze pass.** The plan's console rows are M36-M38 and run in the one v1
     freeze pass (D95); no interim run.
 22. **Counts.** 18 absent marks; 9 more characters and 9 more cells; 35 kept in
     37 cells beside `4.0 MB`.
-23. **Surface table.** The 2.0+ readouts, the field values, the explanations,
-    and the clipboard labels stay stencil; the 1.5 hosts and paths take the
-    face.
+23. **Surface table.** The 2.0+ readouts, the field values, the editor preview
+    host, the explanations, and the clipboard labels stay stencil; the 1.5
+    hosts and paths elsewhere take the face.
 
 ### Deferred
 
@@ -704,8 +746,9 @@ name, accented, CJK, tofu, long path, truncated path), the sites list, the
 editor, the server, the actions, the dock and confirm at 1.5, and the icon rows
 (the mounts the console presents in three classes, folder, up, every category
 including generic and unknown, plugin, game, disc, exe, `.vftp.old`, marked, red
-risk, selected). The before/after sheet and the icon set live beside the plan
-and in `docs/design/` with its index row.
+risk, selected). The 2× mode is the preview tool's scale option added in U3.
+The before/after sheet and the icon set live beside the plan and in
+`docs/design/` with its index row.
 
 **Console.** The plan adds M36 (workspace reading face), M37 (icon rail and
 storage classes), and M38 (reading face on the other surfaces). They are
@@ -725,11 +768,11 @@ ELF kept. The project stays `building` until every matrix row passes.
 | Risk | Mitigation |
 |---|---|
 | 1.5 reads soft for primary text on the panel | The freeze-pass M36 check; Spleen 5×8 at 2.0 plus accents is the fallback (R21) |
-| Spleen's lowercase is less legible at 12 px than the survey suggests | The 2× pane and the console run; Gohu 11 is the taller alternative |
+| Spleen's lowercase is less legible at 12 px than the survey suggests | The 2× preview mode and the console run; Gohu 11 is the taller alternative |
 | The lighter name weight beside the stencil sizes | Numeric sizes stay white; the 1× console run checks the balance |
 | A second glyph table breaks the art generator's parser | KTD1/KTD6: the table lives in `font_spleen.c`; a test pins the generator's 51 stencil glyphs; the art drift check stays |
 | The trace cannot tell the stencil from Spleen at 1.5 | KTD2: `FontTraceFn` carries the face; the render suites assert it |
-| A healthy path runs under the pane edge | R7/U3: `font_fit_face` fits the host first, then the path; the long-path tests |
+| A healthy path runs under the pane edge | R7/U3: the fit budgets, then `font_fit_face` fits the host before the path; the long-path tests |
 | A `.vftp.old` aside reads as unknown | R23/U5: the `debris` flag selects the underlying name; the test covers both |
 | The mapping test cannot link into the generic runner | U5 keeps `test_fileicon.c` core-only; U4 keeps the mask test in `test_gfx`; U6 keeps the rail test in `test_render_workspace` |
 | The icon masks are hand-edited or under-tested | KTD8/R29: the exact 16 rows of every mask are pinned, not just one bit |
@@ -787,8 +830,8 @@ visual work stays independent of the clipboard diff and the other sessions.
   cap top `y+10`, baseline 22, draw origin 8.5), the icon column (16×16 at
   x 14, y 7), the rail at x 31, the name at x 42, the path line (cap top
   `y+24.5`, draw origin 23.0, baseline 36.5), and the surfaces that stay
-  stencil. Add the pending note while the code still draws the stencil, the
-  yellow diamond, and the x 19/x 27 badges.
+  stencil. Add the provenance line: D105 landed before the code; U3 and U6
+  replaced the old row, the yellow diamond, and the x 19/x 27 badges.
 - **`docs/design/`:** the sheet with the shipped stencil, the proof, the Spleen
   pane, the rejected faces, and the icon row set; the additions' screenshots;
   the README index row.
@@ -809,7 +852,10 @@ visual work stays independent of the clipboard diff and the other sessions.
   (38 rows); the freeze pass records the 1.5 verdict.
 - **The v1 plan:** R71's yellow risk mark becomes red; the selection-and-palette
   row's "yellow activity and risk" becomes "yellow activity, red risk"; KTD24
-  gets the D105 note; R72's "warning mark" needs no colour change.
+  gets the D105 note; R72's "warning mark" needs no colour change. R64's face
+  requirement is qualified: the 5×7 stencil keeps labels, titles, values, and
+  buttons; Spleen carries filenames, paths, and hosts; the `uppercase ASCII
+  labels` claim no longer covers data strings.
 - **`docs/FIXES.md`:** the case and mark failures as a fixed visual defect,
   `HOST` until the freeze pass; correct the b85 current-artifact line and the
   D104 decision range.

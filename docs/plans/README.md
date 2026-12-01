@@ -12,7 +12,7 @@ unit; do not use this folder as a scratchpad.
 | Plan | Kind | Status |
 |---|---|---|
 | [`2026-11-08-1103-feat-vitaftpshell-v1-plan.md`](2026-11-08-1103-feat-vitaftpshell-v1-plan.md) | Implementation-ready unified plan | Behavior source of truth; the 2026-11-14 and 2026-11-16 correction passes applied; R22/R23 are built on the host and the console matrix is the open row |
-| [`2026-11-18-0727-feat-ui-type-assets-plan.md`](2026-11-18-0727-feat-ui-type-assets-plan.md) | Implementation-ready unified plan | Approved 2026-11-18 (D105); revised 2026-12-01 against the post-clipboard repo; units U1 through U10 not started; the freeze-pass rows M36-M38 are defined and PENDING |
+| [`2026-11-18-0727-feat-ui-type-assets-plan.md`](2026-11-18-0727-feat-ui-type-assets-plan.md) | Implementation-ready unified plan | Approved 2026-11-18 (D105); revised and reviewed 2026-12-01 against the post-clipboard repo; units U1 through U10 not started; the freeze-pass rows M36-M38 are defined and PENDING |
 | [`2026-11-18-0745-feat-remote-clipboard-plan.md`](2026-11-18-0745-feat-remote-clipboard-plan.md) | Implementation-ready unified plan | Implemented on the host (D106-D112); the console row M35 is PENDING |
 
 Completed plans move to [`archive/`](archive/README.md), one index row each.
