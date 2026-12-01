@@ -183,7 +183,7 @@ static const uint16_t MASKS[FILE_ICON_COUNT][FILE_ICON_GRID] = {{
 
 const uint16_t *file_icon_mask(FileIcon icon)
 {{
-    if (icon < 0 || icon >= FILE_ICON_COUNT)
+    if ((unsigned)icon >= (unsigned)FILE_ICON_COUNT)
         return NULL;
     return MASKS[icon];
 }}

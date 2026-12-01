@@ -7,14 +7,14 @@
 review fixes)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-01
-**Status:** b87 is the current host-tested artifact; b77 is the latest
+**Status:** b89 is the current host-tested artifact; b77 is the latest
 hardware-observed build and ran on a PCH-1000 on 2026-11-17. The operator report
 confirms both local panes' file operations, the ACTIONS menu, the local/remote
 switch with its state preserved, the SITES connect return, and the remote client
-and server. No row is PASS: 28 are PENDING and 7 are PART (`M5`, `M10`, `M13`,
-`M14`, `M25`, `M26`, `M27`). The feature rows M28-M32, the clipboard row M35,
-and the art rows M33-M34 are PENDING until the v1 code-freeze pass (D95).
-`imc0:` stays BLOCKED on this console.
+and server. No row is PASS: 31 are PENDING and 7 are PART (`M5`, `M10`, `M13`,
+`M14`, `M25`, `M26`, `M27`) in 38 rows. The feature rows M28-M32, the clipboard
+row M35, the type rows M36-M38, and the art rows M33-M34 are PENDING until the
+v1 code-freeze pass (D95). `imc0:` stays BLOCKED on this console.
 
 This file is the U14 evidence record and the one home for the matrix. A row is
 added or amended when the behavior it proves lands, and it names what the user
@@ -22,6 +22,22 @@ does and what pass means. A row is PASS only when the observed result matches
 its pass condition and the evidence is recorded here; a row that cannot be run
 is BLOCKED, never PASS. The matrix runs once on the v1 code-freeze build
 (D95), and `verified` requires every row PASS.
+
+## UI type and assets (b89, host)
+
+**Date:** 2026-12-01
+**Build:** `vitaftpshell-v01.00-b89.vpk`, 311,673 bytes, SHA-256
+`621b098fa3d26b40794cd96064d6bd6673cbf53a25cf321dc56b46d295f632d7`
+
+The reading face, the icon rail, and the red risk mark are linked into the
+eboot (`FONT_SPLEEN_GLYPHS`, `font_spleen_lookup`, `MASKS`, and
+`file_icon_draw` are present in the unstripped ELF). The VPK carries the seven
+shipped files and no licence file; `LICENSES/` holds the COCKPIT, Spleen,
+Heroicons, and Bootstrap notices, and `docs/THIRD_PARTY.md` names the three
+vendored sets and their versions. The host gate passes 24 suites, the docs
+guard, the semantic row check, the font drift and icon source checks, the art
+guard, and the linked-ELF stack gate. The preview renders the three proof
+states at 1x and 2x. M36-M38 are PENDING; no console row is claimed.
 
 ## Remote clipboard (b87, host)
 
@@ -520,6 +536,9 @@ exists, the project stays `building`.
 | M31 | Read-only remote folder | A server that reports `perm`; a folder that grants no write; a server that reports no `perm`. Passes when: the read-only folder dims UPLOAD, PASTE, MOVE, NEW FOLDER, RENAME, and DELETE with `READ ONLY` while DOWNLOAD, COPY, and REFRESH stay live; the armed PASTE holds DOWNLOAD's row and CLEAR restores it; a 550 fails only its entry; a folder that reports nothing stays enabled; a read-only destination subtree is skipped in the walk and named in the report | pending | pending | PENDING |
 | M32 | Nine-row ledger and folder actions | The remote ACTIONS panel at a connected site; a local folder; a running folder job. Passes when: the remote ledger reads DOWNLOAD, COPY, MOVE, NEW FOLDER, RENAME, DELETE, REFRESH, DISCONNECT, SWITCH and scrolls to the last row in whole rows; a folder DOWNLOAD and UPLOAD are live; COPY reads `TO CLIPBOARD` and stays live in a read-only folder and during a job; MOVE reads `TO LOCAL PANE` and warns about the delete; an armed PASTE takes DOWNLOAD's row, and the armed order is PASTE, COPY, MOVE, CLEAR; during a job a folder open and the write rows dim with `TRANSFER IN PROGRESS` while cursor, marks, the switch, and COPY stay live; the dock shows `SCANNING`, `VERIFYING`, `DELETING`, and `MOVED` | pending | pending | PENDING |
 | M35 | Remote clipboard | A connected site and two local folders. Passes when: COPY on a file or folder arms the clipboard and the band reads `COPY n`; PASTE in a local folder downloads the set with the folder recursing, and a second paste needs no re-arm; PASTE on the remote pane is dim with `SAME SERVER` and runs nothing; the remote pane hint reads `COPY n - PASTE IN A LOCAL PANE`; a disconnect clears the set and reads `DISCONNECTED - CLIPBOARD CLEARED`; clearing or replacing the set restores DOWNLOAD | pending | pending | PENDING |
+| M36 | Workspace reading face | A mixed-case pair (`Readme.md` / `README.md`), a long name, an accented name, a CJK name, an unsupported codepoint, a long path, a truncated path, a selected row, and the size column, judged at 1x. Passes when: the case pair reads as two rows; the accents draw in both cases; the unsupported codepoint is one hollow box, not one cell per byte; the long name and both paths end in `..` before the value column, the FREE readout, and the pane edge; the selected row is legible; the size column still aligns; no geometry moved | pending | pending | PENDING |
+| M37 | Icon rail and storage classes | Every mount the console presents in its class, a folder, the up row, every category including generic and unknown, a `.vftp.old` aside, a marked row, a red risk row, and a selected row, judged at 1x. Passes when: each mark reads as its type; the card, drive, and game-card classes are distinguishable; the square and the diamond sit on the x 31 rail without crowding the name; the debris aside uses the underlying type; the selected row's cutouts read | pending | pending | PENDING |
+| M38 | Reading face on the other surfaces | The sites list host, the selected-site card host, the server client path, the actions panel path, the actions target path, the actions destination, the dock subject and path at 1.5, and the confirm item names and context. Passes when: each listed data surface draws in Spleen 1.5 on its recorded baseline; the 3.0 readouts, the editor preview host, the field values, the confirm sizes, and the clipboard labels stay stencil; no screen is half-converted; the dock badge's embedded name stays stencil | pending | pending | PENDING |
 | M33 | Launcher tile and gate thumbnail | The VPK installed, the bubble at 128 px, and the list row at 32 px. Passes when: the tile reads as stacked sheets with the cyan document on top, no red or green appears, the mark stays inside the bubble's corner cut at both sizes, and the gate thumbnail shows the mark, the wordmark, and one line with no data or state | pending | pending | PENDING |
 | M34 | LiveArea page and boot frame | The app's LiveArea page, then a launch. Passes when: the page shows the wordmark, the descriptor, two panes with the cyan cursor row, and `UX0: UR0: UMA0:` above the gate with nothing clipped; the boot frame shows the mark, the wordmark, and the descriptor on the field black, and reports no version or progress | pending | pending | PENDING |
 
