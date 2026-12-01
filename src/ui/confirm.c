@@ -53,12 +53,20 @@ static void items_draw(const UiConfirm *confirm)
         const UiConfirmItem *item = &confirm->items[index];
         float y = CONFIRM_ITEM_TOP + (float)i * CONFIRM_ITEM_PITCH;
 
-        font_fit(item->name, PX_LABEL, 500.0f, names[i], sizeof(names[i]));
-        font_text(names[i], CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
-
         uint32_t color = C_WHITE;
         item_size(item, sizes[i], sizeof(sizes[i]), &color);
-        font_text_right(sizes[i], 750.0f, y, PX_MICRO, color);
+
+        /* The name ends before the size cell, not at a fixed 500 px. */
+        float size_w = font_width(sizes[i], PX_MICRO);
+        float name_max = 750.0f - size_w - 12.0f - CONFIRM_ITEM_X;
+        if (name_max < 24.0f)
+            name_max = 24.0f;
+        font_fit_face(FONT_SPLEEN, item->name, PX_MICRO, name_max, names[i],
+                      sizeof(names[i]));
+        font_text_face(FONT_SPLEEN, names[i], CONFIRM_ITEM_X, y + 0.5f,
+                       PX_MICRO, C_WHITE);
+
+        font_text_right(sizes[i], 750.0f, y + 3.5f, PX_MICRO, color);
         shown++;
     }
 
@@ -131,14 +139,19 @@ static void body_draw(const UiConfirm *confirm)
         font_text("SKIP DROPS THIS ITEM; CANCEL ENDS THE SET.", CONFIRM_ITEM_X,
                   y + 48.0f, PX_LABEL, C_DIM);
         break;
-    case UI_CONFIRM_CANCEL_XFER:
-        snprintf(line, sizeof(line), "%s",
-                 confirm->context[0] != '\0' ? confirm->context
-                                             : "THE ACTIVE TRANSFER");
-        font_text(line, CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
+    case UI_CONFIRM_CANCEL_XFER: {
+        const char *line = confirm->context[0] != '\0'
+                               ? confirm->context
+                               : "THE ACTIVE TRANSFER";
+        char fitted[PATH_NAME_MAX + 4];
+        font_fit_face(FONT_SPLEEN, line, PX_MICRO, 556.0f, fitted,
+                      sizeof(fitted));
+        font_text_face(FONT_SPLEEN, fitted, CONFIRM_ITEM_X, y + 0.5f,
+                       PX_MICRO, C_WHITE);
         font_text("KEEP LEAVES IT RUNNING.", CONFIRM_ITEM_X, y + 24.0f,
                   PX_LABEL, C_DIM);
         break;
+    }
     case UI_CONFIRM_STOP_SERVER:
         snprintf(line, sizeof(line), "%s",
                  confirm->context[0] != '\0' ? confirm->context
@@ -310,6 +323,23 @@ static void panel_draw(const UiConfirm *confirm)
         body_draw(confirm);
 }
 
+/* R11: the context is user data for these kinds; the conflict and server
+ * contexts are labels and stay stencil. */
+static int context_is_data(UiConfirmKind kind)
+{
+    switch (kind) {
+    case UI_CONFIRM_DELETE:
+    case UI_CONFIRM_CANCEL_XFER:
+    case UI_CONFIRM_CANCEL_LANES:
+    case UI_CONFIRM_DISCARD:
+    case UI_CONFIRM_DELETE_SITE:
+    case UI_CONFIRM_DUPLICATE:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 void confirm_draw(const UiState *state)
 {
     if (state == NULL)
@@ -323,8 +353,17 @@ void confirm_draw(const UiState *state)
     font_text(confirm->title, CONFIRM_ITEM_X, 140.0f, PX_VALUE, C_YELLOW);
 
     if (confirm->context[0] != '\0') {
-        font_text(confirm->context, CONFIRM_ITEM_X, 168.0f, PX_MICRO,
-                  C_CYAN_DIM);
+        if (context_is_data(confirm->kind)) {
+            char fitted[PATH_NAME_MAX + 4];
+            font_fit_face(FONT_SPLEEN, confirm->context, PX_MICRO,
+                          CONFIRM_W - 14.0f - CONFIRM_ITEM_X, fitted,
+                          sizeof(fitted));
+            font_text_face(FONT_SPLEEN, fitted, CONFIRM_ITEM_X, 165.0f,
+                           PX_MICRO, C_CYAN_DIM);
+        } else {
+            font_text(confirm->context, CONFIRM_ITEM_X, 168.0f, PX_MICRO,
+                      C_CYAN_DIM);
+        }
     }
 
     panel_draw(confirm);

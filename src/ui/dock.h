@@ -16,6 +16,9 @@ typedef struct {
     const char *word;
     uint32_t word_color;
     const char *subject;
+    /* R11: the subject takes the reading face only when it is a transfer item
+     * name; the idle/waiting labels and the `n ITEMS` counts stay stencil. */
+    int subject_is_name;
     const char *path;
 
     const char *right_a;

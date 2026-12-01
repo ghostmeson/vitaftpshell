@@ -22,6 +22,9 @@
 #define DOCK_BAR_Y 473.0f
 #define DOCK_BAR_W 896.0f
 #define DOCK_BAR_H 4.0f
+#define DOCK_BASELINE 464.0f
+#define DOCK_PATH_GAP 10.0f
+#define DOCK_READOUT_GAP 12.0f
 
 static void cut_top_right(Rect r, float c)
 {
@@ -58,6 +61,20 @@ static void right_parts(const char *a, uint32_t ac, const char *b, uint32_t bc)
         font_text_right(a, rx, 453.0f, PX_MICRO, ac);
 }
 
+static float right_parts_width(const char *a, const char *b)
+{
+    float w = 0.0f;
+
+    if (b != NULL && b[0] != '\0')
+        w = font_width(b, PX_MICRO);
+    if (a != NULL && a[0] != '\0') {
+        if (w > 0.0f)
+            w += DOCK_READOUT_GAP;
+        w += font_width(a, PX_MICRO);
+    }
+    return w;
+}
+
 void dock_panel_draw(const DockPanel *p)
 {
     if (p == NULL)
@@ -73,11 +90,38 @@ void dock_panel_draw(const DockPanel *p)
         word_w += (float)(strlen(p->word) - 1) * 2.0f; /* tracked 2 */
     float x = DOCK_WORD_X + word_w + 16.0f;
 
+    /* R7: the subject and path stop before the right readouts plus 12 px. */
+    float limit = DOCK_RIGHT;
+    float readouts = right_parts_width(p->right_a, p->right_b);
+    if (readouts > 0.0f)
+        limit -= readouts + DOCK_READOUT_GAP;
+
     if (p->subject != NULL && p->subject[0] != '\0') {
-        font_text(p->subject, x, DOCK_WORD_Y, PX_LABEL, C_WHITE);
-        x += font_width(p->subject, PX_LABEL);
-        if (p->path != NULL && p->path[0] != '\0')
-            font_text(p->path, x + 10.0f, 453.5f, PX_MICRO, C_CYAN);
+        FontFace face = p->subject_is_name ? FONT_SPLEEN : FONT_STENCIL;
+        float px = p->subject_is_name ? PX_MICRO : PX_LABEL;
+        char fitted[PATH_NAME_MAX + 4];
+        float max = limit - x;
+
+        if (max < 0.0f)
+            max = 0.0f;
+
+        font_fit_face(face, p->subject, px, max, fitted, sizeof(fitted));
+        font_text_face_baseline(face, fitted, x, DOCK_BASELINE, px, C_WHITE);
+        x += font_width_face(face, fitted, px);
+
+        if (p->path != NULL && p->path[0] != '\0') {
+            char path[PATH_MAX_LEN + 4];
+            float path_x = x + DOCK_PATH_GAP;
+            float path_max = limit - path_x;
+
+            if (path_max < 0.0f)
+                path_max = 0.0f;
+
+            font_fit_face(FONT_SPLEEN, p->path, PX_MICRO, path_max, path,
+                          sizeof(path));
+            font_text_face_baseline(FONT_SPLEEN, path, path_x, DOCK_BASELINE,
+                                    PX_MICRO, C_CYAN);
+        }
     }
 
     right_parts(p->right_a, p->right_a_color, p->right_b, p->right_b_color);
@@ -287,6 +331,7 @@ static void active_dock(const UiDock *d, DockPanel *p)
     p->word = phase_word(d);
     p->word_color = C_YELLOW;
     p->subject = d->name;
+    p->subject_is_name = 1;
     p->path = NULL;
     /* KTD5: the bar hides during a phase; the phase word is the progress. */
     p->progress_valid = d->total_known && d->total > 0 &&
@@ -385,6 +430,7 @@ static void done_dock(const UiDock *d, DockPanel *p)
         p->subject = subject;
     } else {
         p->subject = d->name;
+        p->subject_is_name = 1;
     }
 
     p->progress_valid = 1;
@@ -439,6 +485,7 @@ static void failed_dock(const UiDock *d, DockPanel *p)
                    : "FAILED";
     p->word_color = kept ? C_YELLOW : C_RED;
     p->subject = d->name;
+    p->subject_is_name = 1;
     p->progress_valid = d->total_known && d->total > 0;
     p->progress = p->progress_valid ? (float)((double)d->done / (double)d->total)
                                     : 0.0f;

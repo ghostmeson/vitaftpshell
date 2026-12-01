@@ -29,6 +29,8 @@ static UiMark s_local_marks[16];
 static UiMark s_remote_marks[16];
 static UiMark s_local_right_marks[16];
 
+static const TraceText *trace_find(const char *prefix);
+
 static void row_init(int i, const char *name, UiRowType type, uint64_t size,
                      int size_known, int risk)
 {
@@ -168,6 +170,7 @@ static void test_active_pane(void)
     CHECK(!trace_has_line(18.0f, 76.0f, 18.0f + 456.0f - 14.0f, 76.0f,
                           C_YELLOW));
     CHECK(trace_text_at_color("REMOTE", 500.0f, 84.0f, C_YELLOW));
+    CHECK(trace_text_at_face("REMOTE", 500.0f, 84.0f, FONT_STENCIL));
     CHECK(trace_text_at_color("LOCAL", 32.0f, 84.0f, C_DIM));
 }
 
@@ -215,6 +218,9 @@ static void test_dock_states(void)
     s_state.dock.state = UI_DOCK_IDLE;
     render();
     CHECK(trace_text_at_color("IDLE", 32.0f, 450.0f, C_DIM));
+    CHECK(trace_text_at_face("IDLE", 32.0f, 450.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("LOCAL", 100.0f, 450.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("ux0:data", 168.0f, 450.5f, FONT_SPLEEN));
     CHECK(trace_has_text("NO MARKS"));
 
     memset(&s_state.dock, 0, sizeof(s_state.dock));
@@ -231,6 +237,8 @@ static void test_dock_states(void)
     s_state.dock.rate_known = 1;
     render();
     CHECK(trace_text_at_color("DOWNLOAD", 32.0f, 450.0f, C_YELLOW));
+    CHECK(trace_text_at_face("DOWNLOAD", 32.0f, 450.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("FILE.BIN", 156.0f, 450.5f, FONT_SPLEEN));
     CHECK(trace_has_text("FILE.BIN"));
     CHECK(trace_has_text("1 OF 2"));
     CHECK(trace_has_text("50 B OF 100 B"));
@@ -312,6 +320,7 @@ static void test_dock_states(void)
     render();
     CHECK(trace_text_at_color("DOWNLOADED", 32.0f, 450.0f, C_GREEN));
     CHECK(trace_has_text("2 ITEMS"));
+    CHECK(trace_has_text_face("2 ITEMS", FONT_STENCIL));
     CHECK(trace_has_text("1.0 KB IN 00:01:04"));
     CHECK(trace_has_text("1.0 KB/S AVG"));
 
@@ -384,6 +393,7 @@ static void test_dock_states(void)
     CHECK(trace_text_at_color("DOWNLOAD", 32.0f, 450.0f, C_YELLOW));
     CHECK(trace_has_text("LOCAL 1/2 LOCAL.BIN"));
     CHECK(trace_has_text_color("LOCAL 1/2 LOCAL.BIN", C_CYAN));
+    CHECK(trace_has_text_face("LOCAL 1/2 LOCAL.BIN", FONT_STENCIL));
 
     /* The local lane alone takes the full dock. */
     s_state.dock.active = 0;
@@ -456,6 +466,27 @@ static void test_dock_states(void)
     render();
     CHECK(trace_text_at_color("WAITING", 32.0f, 450.0f, C_YELLOW));
     CHECK(trace_has_text("NETWORK"));
+
+    /* R7: a long active name is fitted before the right readouts. */
+    setup();
+    memset(&s_state.dock, 0, sizeof(s_state.dock));
+    s_state.dock.state = UI_DOCK_ACTIVE;
+    s_state.dock.active = 1;
+    s_state.dock.direction = XFER_DIR_DOWNLOAD;
+    snprintf(s_state.dock.name, sizeof(s_state.dock.name),
+             "A VERY LONG TRANSFER NAME THAT HAS TO END IN DOTS SOMEWHERE BECAUSE IT KEEPS GOING.TXT");
+    s_state.dock.item_index = 1;
+    s_state.dock.item_total = 2;
+    render();
+    const TraceText *subject = trace_find("A VERY LONG");
+    CHECK(subject != NULL);
+    if (subject != NULL) {
+        CHECK(subject->face == FONT_SPLEEN);
+        CHECK(strcmp(subject->text + strlen(subject->text) - 2, "..") == 0);
+        CHECK(subject->x + font_width_face(FONT_SPLEEN, subject->text,
+                                           subject->px) <= 863.5f);
+    }
+    CHECK(trace_has_text("1 OF 2"));
 
     setup();
     s_state.panes[UI_PANE_REMOTE].connected = 0;
