@@ -1,20 +1,19 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b85.vpk (packaged 2026-11-18)
-**SHA-256:** 289e43950d3d045f5fcbde73965890c9bb27c04e2f0f4fa7247bef4f162b39b3
-**ELF:** build/vitaftpshell, 591,404 bytes
-**Commit:** `9236f0e` on `main` (the cross-pane review fixes merged from the
-feature branch)
+**Build:** vitaftpshell-v01.00-b86.vpk (packaged 2026-12-01)
+**SHA-256:** 8bc45c5f4ae57a223f85fb7512ff499c0aad35bcaeaf5b5e2b0676ff6246cd09
+**ELF:** build/vitaftpshell, 590,688 bytes
+**Commit:** `798354a` on `feat/remote-clipboard` (the remote clipboard)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
-**Date:** 2026-11-18
-**Status:** b85 is the current host-tested artifact; b77 is the latest
+**Date:** 2026-12-01
+**Status:** b86 is the current host-tested artifact; b77 is the latest
 hardware-observed build and ran on a PCH-1000 on 2026-11-17. The operator report
 confirms both local panes' file operations, the ACTIONS menu, the local/remote
 switch with its state preserved, the SITES connect return, and the remote client
-and server. No row is PASS: 27 are PENDING and 7 are PART (`M5`, `M10`, `M13`,
-`M14`, `M25`, `M26`, `M27`). The feature rows M28-M32 and the art rows M33-M34
-are PENDING until the v1 code-freeze pass (D95). `imc0:` stays BLOCKED on this
-console.
+and server. No row is PASS: 28 are PENDING and 7 are PART (`M5`, `M10`, `M13`,
+`M14`, `M25`, `M26`, `M27`). The feature rows M28-M32, the clipboard row M35,
+and the art rows M33-M34 are PENDING until the v1 code-freeze pass (D95).
+`imc0:` stays BLOCKED on this console.
 
 This file is the U14 evidence record and the one home for the matrix. A row is
 added or amended when the behavior it proves lands, and it names what the user
@@ -22,6 +21,31 @@ does and what pass means. A row is PASS only when the observed result matches
 its pass condition and the evidence is recorded here; a row that cannot be run
 is BLOCKED, never PASS. The matrix runs once on the v1 code-freeze build
 (D95), and `verified` requires every row PASS.
+
+## Remote clipboard (b86, host)
+
+**Date:** 2026-12-01
+**Build:** `vitaftpshell-v01.00-b86.vpk`, 302,734 bytes, SHA-256
+`8bc45c5f4ae57a223f85fb7512ff499c0aad35bcaeaf5b5e2b0676ff6246cd09`
+**Commit:** `798354a` on `feat/remote-clipboard`
+
+**Scope:** the remote clipboard planned in
+`docs/plans/2026-11-18-0745-feat-remote-clipboard-plan.md`. COPY arms the shared
+clipboard from the FTP pane with each entry's frozen type and size; PASTE in a
+local view downloads the set; the remote pane refuses with `SAME SERVER`; a
+remote clip dies with its session; a COPY set survives its paste. D106-D112 hold
+the rules.
+
+**Result:** 25 host suites pass, `tools/test/asan.sh` reports clean, the docs
+gate reports OK, the preview renders 43 states including
+`actions-remote-armed`, and the stack gate measures `handle_action 36 B, fixed
+chain 36,308 B, scan 1,188 B, UI 88 B, all inside budget`. This is host evidence
+only.
+
+**Matrix effect:** M31's COPY clause and M32's ledger are amended, M25's row
+count is corrected, and M35 is added. **M35 and M28-M34 stay PENDING.** No
+console run of b86 exists, so no row is advanced and the project stays
+`building`.
 
 ## b77 hardware pass (PCH-1000)
 
@@ -447,8 +471,9 @@ evidence are recorded here. The project therefore stays `building`.
 Rows are added with the behavior they prove and executed once at v1 code
 freeze (D95). M17-M27 cover the surfaces the first sixteen rows did not
 exercise; M28-M32 cover the cross-pane folder transfer, the verified move, the
-report, the read-only folder state, and the eight-row ledger; M33-M34 cover the
-launcher and LiveArea art shipped in `sce_sys/`. All are PENDING. A row's title names the behavior; the build it was observed on lives
+report, the read-only folder state, and the nine-row ledger; M35 covers the
+remote clipboard; M33-M34 cover the launcher and LiveArea art shipped in
+`sce_sys/`. All are PENDING. A row's title names the behavior; the build it was observed on lives
 in its evidence. M24's
 `imc0:` leg is BLOCKED on the PCH-1000: the test console cannot mount that
 volume, so it stays host-only evidence and is never PASS.
@@ -485,14 +510,15 @@ exists, the project stays `building`.
 | M22 | Reconnect and queue clear | Connect to a site, queue three downloads, clear the queue from the dock, then drop Wi-Fi during a session and reconnect. Passes when: SELECT on the dock with items queued opens CLEAR QUEUE, names the count, and removes only the queued items; a dropped connection marks the session lost, stops the active transfer with an error, keeps the local pane usable, and RECONNECT returns to the same site | pending | pending | PENDING |
 | M23 | Risk marks and writable tai | Browse `ux0:tai` and `ur0:tai`, copy a file in, rename it, delete it, and try `boot_config.txt` from the local pane. Passes when: the yellow risk mark and the ACTIONS risk text appear on the tai rows; the copy, rename, and delete inside tai succeed; `boot_config.txt` is refused by name and nothing is created; no system directory is removed | pending | pending | PENDING |
 | M24 | Every user mount and the read-only value | `ALL DRIVES` with `ux0:`, `ur0:`, and `app0:` present, a memory card for `gro0:`/`grw0:`, and a PCH-2000 for `imc0:`. Passes when: every present mount appears once in table order and an absent mount is an absent row, not an error; `gro0:` and `app0:` read `DRIVE RO`; a write, create, paste, rename, move, or delete there is refused with `READ-ONLY MOUNT` and changes nothing while COPY stays live; `savedata0:`, `vs0:`, and `os0:` never appear; free space is a value on `ux0:` and `--` where the platform cannot report it | pending; the `imc0:` leg is BLOCKED on the PCH-1000 and is covered only by the host fakes | `test_path`, `test_uistate`, `test_integration`, `test_render_workspace`; host run | PENDING |
-| M25 | Second local view and the switch | A connected site at a folder with two marks and a running download; two local folders. Passes when: `SWITCH TO LOCAL` and `SWITCH TO REMOTE` appear last in the right pane's eight-row ACTIONS and never on the left; a switch preserves the session, folder, cursor, scroll, marks, and the running transfer; the right local view opens at `ALL DRIVES` then returns to its last folder; a copy in one pane pastes into the other pane's folder and both keep their places; UPLOAD is dim on both local panes with `NO REMOTE VIEW`, the hint is `X TO OPEN` on a folder and `NO REMOTE VIEW` on a file, and the dock never reads `REMOTE`; a change in one local view reloads the other only when its exact folder changed, and a vanished folder falls back to `ALL DRIVES` | b77: switching between local and remote works and preserves the current state; copy, paste, new folder, rename, and delete work across both local panes; the ACTIONS menu behaves as expected | b77 operator report 2026-11-17 (PCH-1000); `test_uistate`, `test_handoff`, `test_integration`, `test_app_thread`, `test_render_workspace`, `test_render_screens` host runs | PART |
+| M25 | Second local view and the switch | A connected site at a folder with two marks and a running download; two local folders. Passes when: `SWITCH TO LOCAL` and `SWITCH TO REMOTE` appear last in the right pane's nine-row ACTIONS and never on the left; a switch preserves the session, folder, cursor, scroll, marks, and the running transfer; the right local view opens at `ALL DRIVES` then returns to its last folder; a copy in one pane pastes into the other pane's folder and both keep their places; UPLOAD is dim on both local panes with `NO REMOTE VIEW`, the hint is `X TO OPEN` on a folder and `NO REMOTE VIEW` on a file, and the dock never reads `REMOTE`; a change in one local view reloads the other only when its exact folder changed, and a vanished folder falls back to `ALL DRIVES` | b77: switching between local and remote works and preserves the current state; copy, paste, new folder, rename, and delete work across both local panes; the ACTIONS menu behaves as expected | b77 operator report 2026-11-17 (PCH-1000); `test_uistate`, `test_handoff`, `test_integration`, `test_app_thread`, `test_render_workspace`, `test_render_screens` host runs | PART |
 | M26 | Connect return and failure reasons | SITES holding a good site, a site with a bad password, an unresolvable host, and a refused port. Passes when: a success started from SITES closes SITES and returns to the WORKSPACE with the remote view active and its listing requested; a failure of every class stays on SITES with its reason; a success after the user left SITES switches the right view without changing the screen or focus, and the reason for a later failure appears in the dock and on the site card; a new attempt replaces the old session and a failed attempt leaves none | b77: a successful connect closes SITES and focuses the remote connected pane | b77 operator report 2026-11-17 (PCH-1000); `test_uistate`, `test_integration`, `test_render_screens` host runs | PART |
 | M27 | Stick, wrap, and the site book | A 40-row folder; a site book longer than six rows; an active network transfer. Passes when: the stick moves the selection one row at the deadzone edge, up to five at full deflection, at the 100 ms cadence, and the view follows; Up on the first row selects the last and Down on the last selects the first; Down on the last row focuses the dock only while a lane has an active or queued item; the site book wraps at both ends and resets its six-row window; ACTIONS, CONFIRM, and the editor still clamp | b77: the stick moves the selection and the workspace wraps at both ends; the operator reports it tested and working | b77 operator report 2026-11-17 (PCH-1000), follow-up; `test_input`, `test_uistate`, `test_integration` host runs | PART |
 | M28 | Recursive folder copy | A remote folder with nested files and an empty subfolder; a local folder with the same shape; a destination that already holds the folder. Passes when: DOWNLOAD lands the whole tree under a folder of the same name; UPLOAD creates the empty folder and the files under the current remote folder; the destination merges and no folder is deleted; SKIP leaves an existing file byte-identical; the dock shows SCANNING, then the copy, then DOWNLOADED or UPLOADED with the entry count; `skipped.txt` names a skipped entry; a folder over a file is skipped with `DESTINATION IS A FILE` | pending | pending | PENDING |
 | M29 | Verified move, both directions | A folder and a file moved local-to-remote and remote-to-local; a server that stores a short file; a destination folder with extra files. Passes when: the move warns that the source is deleted only after the verified copy; a clean copy deletes the source and ends MOVED; a short, unknown-size, case-only, or skipped entry keeps every source and ends partial; a delete failure keeps the verified copy and names the rest; a read-only source refuses before the first remove | pending | pending | PENDING |
 | M30 | `skipped.txt` | A copy with an unsafe name in the tree; a partial move; a cancel before the first byte; a folder transfer whose local folder is read-only. Passes when: the report sits in the folder above the root with the direction, both roots, the count, and one line per missing entry; a pre-copy cancel writes none; a complete transfer says so; a directory named `skipped.txt` is not replaced and a file the transfer wrote takes `skipped 2.txt`; a read-only location leaves the transfer unchanged with the dock notice | pending | pending | PENDING |
-| M31 | Read-only remote folder | A server that reports `perm`; a folder that grants no write; a server that reports no `perm`. Passes when: the read-only folder dims UPLOAD, PASTE, MOVE, NEW FOLDER, RENAME, and DELETE with `READ ONLY` while DOWNLOAD and REFRESH stay live; the armed PASTE holds DOWNLOAD's row and CLEAR restores it; a 550 fails only its entry; a folder that reports nothing stays enabled; a read-only destination subtree is skipped in the walk and named in the report | pending | pending | PENDING |
-| M32 | Eight-row ledger and folder actions | The remote ACTIONS panel at a connected site; a local folder; a running folder job. Passes when: the remote ledger reads DOWNLOAD, MOVE, NEW FOLDER, RENAME, DELETE, REFRESH, DISCONNECT, SWITCH and scrolls to the eighth row in whole rows; a folder DOWNLOAD and UPLOAD are live; MOVE reads `TO LOCAL PANE` and warns about the delete; an armed PASTE takes DOWNLOAD's row; during a job a folder open and the write rows dim with `TRANSFER IN PROGRESS` while cursor, marks, and the switch stay live; the dock shows `SCANNING`, `VERIFYING`, `DELETING`, and `MOVED` | pending | pending | PENDING |
+| M31 | Read-only remote folder | A server that reports `perm`; a folder that grants no write; a server that reports no `perm`. Passes when: the read-only folder dims UPLOAD, PASTE, MOVE, NEW FOLDER, RENAME, and DELETE with `READ ONLY` while DOWNLOAD, COPY, and REFRESH stay live; the armed PASTE holds DOWNLOAD's row and CLEAR restores it; a 550 fails only its entry; a folder that reports nothing stays enabled; a read-only destination subtree is skipped in the walk and named in the report | pending | pending | PENDING |
+| M32 | Nine-row ledger and folder actions | The remote ACTIONS panel at a connected site; a local folder; a running folder job. Passes when: the remote ledger reads DOWNLOAD, COPY, MOVE, NEW FOLDER, RENAME, DELETE, REFRESH, DISCONNECT, SWITCH and scrolls to the last row in whole rows; a folder DOWNLOAD and UPLOAD are live; COPY reads `TO CLIPBOARD` and stays live in a read-only folder and during a job; MOVE reads `TO LOCAL PANE` and warns about the delete; an armed PASTE takes DOWNLOAD's row, and the armed order is PASTE, COPY, MOVE, CLEAR; during a job a folder open and the write rows dim with `TRANSFER IN PROGRESS` while cursor, marks, the switch, and COPY stay live; the dock shows `SCANNING`, `VERIFYING`, `DELETING`, and `MOVED` | pending | pending | PENDING |
+| M35 | Remote clipboard | A connected site and two local folders. Passes when: COPY on a file or folder arms the clipboard and the band reads `COPY n`; PASTE in a local folder downloads the set with the folder recursing, and a second paste needs no re-arm; PASTE on the remote pane is dim with `SAME SERVER` and runs nothing; the remote pane hint reads `COPY n - PASTE IN A LOCAL PANE`; a disconnect clears the set and reads `DISCONNECTED - CLIPBOARD CLEARED`; clearing or replacing the set restores DOWNLOAD | pending | pending | PENDING |
 | M33 | Launcher tile and gate thumbnail | The VPK installed, the bubble at 128 px, and the list row at 32 px. Passes when: the tile reads as stacked sheets with the cyan document on top, no red or green appears, the mark stays inside the bubble's corner cut at both sizes, and the gate thumbnail shows the mark, the wordmark, and one line with no data or state | pending | pending | PENDING |
 | M34 | LiveArea page and boot frame | The app's LiveArea page, then a launch. Passes when: the page shows the wordmark, the descriptor, two panes with the cyan cursor row, and `UX0: UR0: UMA0:` above the gate with nothing clipped; the boot frame shows the mark, the wordmark, and the descriptor on the field black, and reports no version or progress | pending | pending | PENDING |
 

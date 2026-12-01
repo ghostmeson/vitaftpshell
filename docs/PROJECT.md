@@ -18,11 +18,11 @@ card to a PC, without making the PC the workspace.
 client, a local file manager over every mounted user volume, and an anonymous
 read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
-suites pass. The local workspace and the cross-pane folder transfer — recursive
+suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — are host-complete, and the cross-pane code review's fixes are
-applied on `main`. The console matrix runs once at v1 code freeze (D95), so the
-project is `building`, not `verified`.
+read-only state — and the remote clipboard are host-complete, and the earlier
+review fixes are applied. The console matrix runs once at v1 code freeze (D95),
+so the project is `building`, not `verified`.
 
 The live state and the single next action are on [the board](../PROJECTS.md); the
 hardware evidence is in [the evidence record](VERIFICATION.md).
@@ -40,7 +40,7 @@ hardware evidence is in [the evidence record](VERIFICATION.md).
 
 | Capability | In v1 |
 |---|---|
-| FTP client | Saved sites, anonymous and login, passive FTP, browse, download, upload, create, rename, delete; the folder transfer and verified move are built on the host (R22/R23, D100) |
+| FTP client | Saved sites, anonymous and login, passive FTP, browse, download, upload, create, rename, delete; the folder transfer, the verified move, and the origin-tagged clipboard are built on the host — COPY on the server pastes as a download into either local view (R22/R23, R74, D100, D106-D112) |
 | Local manager | Browse every mounted user volume (`ux0:`, `ur0:`, `uma0:`, `imc0:`, `gro0:`, `grw0:`, `app0:`), with `app0:` and `gro0:` read-only and save data excluded; two local panes over one session; multi-select, create, rename, copy, move, delete, local recursive folder operations, free space |
 | FTP server | Anonymous read-write, mounted `ux0:`/`ur0:`/`uma0:`, OFF at launch, up to four clients with one data transfer at a time, visible ON state |
 | Transfers | One network transfer and one local job may run together, each with its own queued batch, progress, cancel, and overwrite/skip/cancel conflict prompt |
@@ -67,7 +67,7 @@ rows that prove them on hardware.
 
 | Feature | Requirements | Matrix |
 |---|---|---|
-| FTP client — saved sites, browse, download, upload, mutations, recursive folders | R11, R13, R22, R23, R41 | M1, M2, M3, M14, M17, M18, M20, M22, M26, M28, M29, M30, M31, M32 |
+| FTP client — saved sites, browse, download, upload, mutations, recursive folders, remote clipboard | R11, R13, R22, R23, R41, R74 | M1, M2, M3, M14, M17, M18, M20, M22, M26, M28, M29, M30, M31, M32, M35 |
 | Local file manager — browse, marks, copy/move, rename, delete, new folder, recursive folders | R30, R31, R39 | M11, M12, M13, M19, M23, M24, M25, M27, M28, M29 |
 | Anonymous FTP server — four sessions, per-session data ports, path guard | R50, R51 | M5, M6, M7, M21 |
 

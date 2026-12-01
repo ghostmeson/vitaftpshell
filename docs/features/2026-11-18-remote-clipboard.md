@@ -1,9 +1,8 @@
 # Remote clipboard: copy from the server, paste into either local view
 
 **Date:** 2026-11-18
-**Status:** planned; implementation not started. The console rows are PENDING.
-This document summarizes the feature; the plan owns the requirements and the
-units.
+**Status:** implemented on the host; the console row M35 is PENDING. This
+document summarizes the feature; the plan owns the requirements and the units.
 
 ## Problem
 
@@ -63,6 +62,11 @@ PASTE, and CLEAR already existed for local work.
 
 ## Evidence
 
-Host units land before the console run. The console row and the revised ledger
-row are recorded in `../VERIFICATION.md`; until they pass, this feature is
-implemented on the host only.
+The current host build passes 25 suites with a clean ASan/UBSan run, the docs gate
+reports OK, and the preview renders `actions-remote-armed`. The reducer suite
+covers both origins, the five COPY refusals, `SAME SERVER` against the
+read-only and job-busy blocks, and a session drop; the integration suite pastes
+a remote file and a remote folder into a local view through the real worker,
+asks the conflict question once, and pastes twice without a re-arm. The console
+row M35 and the amended ledger row M32 are recorded in `../VERIFICATION.md`;
+until they pass, this feature is implemented on the host only.

@@ -38,6 +38,7 @@ hardware screenshot.*
   - [FTP client](#ftp-client)
   - [Local file manager](#local-file-manager)
   - [Cross-pane folder transfers](#cross-pane-folder-transfers)
+  - [Remote clipboard](#remote-clipboard)
   - [FTP server](#ftp-server)
   - [Interface and input](#interface-and-input)
   - [Reliability and diagnostics](#reliability-and-diagnostics)
@@ -62,11 +63,11 @@ hardware screenshot.*
 client, a local file manager over every mounted user volume, and an anonymous
 read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
-suites pass. The local workspace and the cross-pane folder transfer — recursive
+suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — are host-complete, and the cross-pane code review's fixes are
-applied on `main`. The console matrix runs once at v1 code freeze (D95), so the
-project is `building`, not `verified`.
+read-only state — and the remote clipboard are host-complete, and the earlier
+review fixes are applied. The console matrix runs once at v1 code freeze (D95),
+so the project is `building`, not `verified`.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
@@ -117,8 +118,9 @@ row-by-row record.
 - **A second local pane.** The right pane can become another local browser over
   the same session. The switch preserves each view's folder, cursor, scroll,
   marks, and listing. A running transfer survives it.
-- **Marks and one clipboard.** View-scoped marks with a count and known total,
-  plus COPY, MOVE, PASTE, and CLEAR across both local views.
+- **Marks and one origin-tagged clipboard.** View-scoped marks with a count and
+  known total, plus COPY, MOVE, PASTE, and CLEAR across both local views and the
+  server pane. A local set copies or moves; a set armed on the server downloads.
 - **Recursive local folders.** Copy, move, and delete a whole tree. The app
   lists the tree before it copies anything, rolls back a failed run, and deletes
   from the deepest entry upward. A copy into its own subtree is refused before
@@ -171,13 +173,34 @@ row-by-row record.
   takes `skipped 2.txt`.
 - **Read-only is per folder.** A folder whose MLSD `perm` facts grant no write
   access dims UPLOAD, PASTE, MOVE, NEW FOLDER, RENAME, and DELETE with
-  `READ ONLY`; DOWNLOAD and REFRESH stay live. A server that reports no `perm`
-  stays enabled.
+  `READ ONLY`; DOWNLOAD, COPY, and REFRESH stay live, because arming writes
+  nothing. A server that reports no `perm` stays enabled.
 - **Free-space check.** A download sums its known bytes before the first byte
   and refuses a known shortfall with `NOT ENOUGH SPACE`.
 - **One lane at a time.** The folder job owns the network lane from `SCANNING`
   until it finishes. A second folder transfer is dim with
   `TRANSFER IN PROGRESS`. A file download may queue behind it.
+
+### Remote clipboard
+
+- **Copy on the server, paste in a local view.** COPY on the FTP pane freezes
+  the marked set, or the row under the cursor, on the same clipboard the local
+  panes use. PASTE in either local view downloads it: a folder recurses, an
+  existing destination merges, and the conflict question, the free-space check,
+  and the folder job apply unchanged.
+- **One destination rule.** A server-to-server paste is refused with
+  `SAME SERVER`; there is no relay and no second session. COPY reads
+  `TO CLIPBOARD` and the hint says `PASTE IN A LOCAL PANE` while the server
+  pane owns a remote set.
+- **COPY keeps, MOVE clears.** A copied set stays armed for the next folder, so
+  one clip can feed several destinations. A local MOVE set clears after its
+  paste, because a second paste would target deleted sources. A remote MOVE is
+  still the one-press verified move and never arms.
+- **The session owns a remote clip.** A disconnect, a session loss, or a
+  reconnect clears a remote set, since a frozen server path means nothing
+  without its session.
+- **One armed order.** While a set is armed the ledger reads PASTE, COPY, MOVE,
+  CLEAR, then the pane's other rows. Re-arming is one press from any pane.
 
 ### FTP server
 
