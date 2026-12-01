@@ -474,8 +474,8 @@ freeze (D95). M17-M27 cover the surfaces the first sixteen rows did not
 exercise; M28-M32 cover the cross-pane folder transfer, the verified move, the
 report, the read-only folder state, and the nine-row ledger; M35 covers the
 remote clipboard; M33-M34 cover the launcher and LiveArea art shipped in
-`sce_sys/`. All are PENDING. A row's title names the behavior; the build it was observed on lives
-in its evidence. M24's
+`sce_sys/`. All are PENDING. A row's title names the behavior; the build it was
+observed on lives in its evidence. M24's
 `imc0:` leg is BLOCKED on the PCH-1000: the test console cannot mount that
 volume, so it stays host-only evidence and is never PASS.
 
