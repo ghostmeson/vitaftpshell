@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -153,6 +154,168 @@ static void test_font_spleen(void)
     CHECK(font_spleen_lookup(0x4E00u) == NULL);
 }
 
+static int nearf(float a, float b)
+{
+    return fabsf(a - b) <= 0.51f;
+}
+
+static int has_rect(float x, float y, float w, float h, uint32_t c)
+{
+    for (int i = 0; i < preview_trace_count(); ++i) {
+        PreviewTrace t;
+        if (!preview_trace_get(i, &t))
+            continue;
+        if (t.kind == PREVIEW_TRACE_RECT && nearf(t.x, x) && nearf(t.y, y) &&
+            nearf(t.w, w) && nearf(t.h, h) && t.color == c)
+            return 1;
+    }
+    return 0;
+}
+
+static void bounds(float *top, float *bottom)
+{
+    *top = 1e9f;
+    *bottom = -1e9f;
+    for (int i = 0; i < preview_trace_count(); ++i) {
+        PreviewTrace t;
+        if (!preview_trace_get(i, &t) || t.kind != PREVIEW_TRACE_RECT)
+            continue;
+        if (t.y < *top)
+            *top = t.y;
+        if (t.y + t.h > *bottom)
+            *bottom = t.y + t.h;
+    }
+}
+
+static void test_font_reading_face(void)
+{
+    CHECK(font_width_face(FONT_SPLEEN, "abc", 1.5f) == 27.0f);
+    CHECK(font_width_face(FONT_SPLEEN, "", 1.5f) == 0.0f);
+    CHECK(font_width_face(FONT_SPLEEN,
+                          "a\xC3\xA9\xE2\x82\xAC\xF0\x9D\x84\x9E", 1.5f) ==
+          36.0f);
+
+    float top;
+    float bottom;
+
+    preview_trace_reset();
+    font_text_face(FONT_SPLEEN, "H", 10.0f, 20.0f, 1.5f, C_WHITE);
+    bounds(&top, &bottom);
+    CHECK(nearf(top, 21.5f));    /* one leading row, then the 8-row cap */
+    CHECK(nearf(bottom, 33.5f)); /* 12 px cap at the 1.5 step */
+
+    preview_trace_reset();
+    font_text_face(FONT_SPLEEN, "x", 10.0f, 20.0f, 1.5f, C_WHITE);
+    bounds(&top, &bottom);
+    CHECK(nearf(top, 24.5f));
+    CHECK(nearf(bottom, 33.5f)); /* 9 px x-height */
+}
+
+static void test_font_tofu(void)
+{
+    preview_trace_reset();
+    font_text_face(FONT_SPLEEN, "\xE4\xB8\x80", 10.0f, 20.0f, 1.5f, C_WHITE);
+
+    CHECK(preview_trace_count() == 4);
+    CHECK(has_rect(11.0f, 22.5f, 7.0f, 1.0f, C_WHITE));
+    CHECK(has_rect(11.0f, 31.5f, 7.0f, 1.0f, C_WHITE));
+    CHECK(has_rect(11.0f, 22.5f, 1.0f, 10.0f, C_WHITE));
+    CHECK(has_rect(17.0f, 22.5f, 1.0f, 10.0f, C_WHITE));
+
+    preview_trace_reset();
+    font_text_face(FONT_SPLEEN, "\xFF", 10.0f, 20.0f, 1.5f, C_WHITE);
+    CHECK(preview_trace_count() == 4);
+}
+
+static void test_font_fit_face(void)
+{
+    char out[64];
+
+    font_fit_face(FONT_SPLEEN, "ABCDEFGHIJ", 1.5f, 45.0f, out, sizeof(out));
+    CHECK(strcmp(out, "ABC..") == 0);
+    CHECK(font_width_face(FONT_SPLEEN, out, 1.5f) <= 45.0f);
+
+    font_fit_face(FONT_SPLEEN,
+                  "\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9", 1.5f, 27.0f,
+                  out, sizeof(out));
+    CHECK(strcmp(out, "\xC3\xA9..") == 0);
+
+    font_fit_face(FONT_SPLEEN, "AB", 1.5f, 10.0f, out, sizeof(out));
+    CHECK(out[0] == '\0');
+
+    font_fit_face(FONT_SPLEEN, "SHORT", 1.5f, 200.0f, out, sizeof(out));
+    CHECK(strcmp(out, "SHORT") == 0);
+}
+
+static void test_font_stencil_identity(void)
+{
+    PreviewTrace a[512];
+    PreviewTrace b[512];
+    int na;
+    int nb;
+
+    preview_trace_reset();
+    font_text("DELETE 3 ITEMS 0.5", 10.0f, 20.0f, 2.0f, C_WHITE);
+    na = preview_trace_count();
+    CHECK(na > 0 && na <= 512);
+    for (int i = 0; i < na; ++i)
+        preview_trace_get(i, &a[i]);
+
+    preview_trace_reset();
+    font_text_face(FONT_STENCIL, "DELETE 3 ITEMS 0.5", 10.0f, 20.0f, 2.0f,
+                   C_WHITE);
+    nb = preview_trace_count();
+    CHECK(na == nb);
+    if (na == nb) {
+        for (int i = 0; i < na; ++i) {
+            preview_trace_get(i, &b[i]);
+            CHECK(a[i].kind == b[i].kind);
+            CHECK(a[i].x == b[i].x);
+            CHECK(a[i].y == b[i].y);
+            CHECK(a[i].w == b[i].w);
+            CHECK(a[i].h == b[i].h);
+            CHECK(a[i].color == b[i].color);
+        }
+    }
+}
+
+static FontFace s_last_face;
+static float s_last_y;
+static int s_trace_calls;
+
+static void face_trace_hook(const char *text, float x, float y, float px,
+                            uint32_t color, FontFace face)
+{
+    (void)text;
+    (void)x;
+    (void)px;
+    (void)color;
+    s_last_face = face;
+    s_last_y = y;
+    s_trace_calls++;
+}
+
+static void test_font_trace_face(void)
+{
+    font_set_trace(face_trace_hook);
+    s_trace_calls = 0;
+
+    font_text("LABEL", 0.0f, 0.0f, 2.0f, C_WHITE);
+    CHECK(s_trace_calls == 1);
+    CHECK(s_last_face == FONT_STENCIL);
+
+    font_text_face_baseline(FONT_SPLEEN, "A.TXT", 10.0f, 22.0f, 1.5f, C_WHITE);
+    CHECK(s_trace_calls == 2);
+    CHECK(s_last_face == FONT_SPLEEN);
+    CHECK(nearf(s_last_y, 8.5f));
+
+    font_text_face_baseline(FONT_STENCIL, "UP", 10.0f, 22.0f, 1.0f, C_WHITE);
+    CHECK(s_last_face == FONT_STENCIL);
+    CHECK(nearf(s_last_y, 15.0f));
+
+    font_set_trace(NULL);
+}
+
 static void test_theme_draws(void)
 {
     preview_clear();
@@ -171,9 +334,14 @@ int main(void)
 {
     test_font();
     test_font_spleen();
+    test_font_reading_face();
+    test_font_tofu();
+    test_font_fit_face();
+    test_font_stencil_identity();
     test_palette();
     test_layout();
     test_theme_draws();
+    test_font_trace_face();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_gfx: %d failure(s)\n", s_failures);

@@ -24,13 +24,14 @@ typedef struct {
     char text[TRACE_TEXT_LEN];
     float x, y, px;
     uint32_t color;
+    FontFace face;
 } TraceText;
 
 static TraceText s_trace_text[TRACE_TEXT_MAX];
 static int s_trace_text_count;
 
-static __attribute__((unused)) void trace_text_hook(const char *text, float x, float y, float px,
-                            uint32_t color)
+static __attribute__((unused)) void trace_text_hook(const char *text, float x,
+                            float y, float px, uint32_t color, FontFace face)
 {
     if (s_trace_text_count >= TRACE_TEXT_MAX || text == NULL)
         return;
@@ -40,6 +41,7 @@ static __attribute__((unused)) void trace_text_hook(const char *text, float x, f
     t->y = y;
     t->px = px;
     t->color = color;
+    t->face = face;
 }
 
 static __attribute__((unused)) void trace_reset(void)
@@ -58,6 +60,17 @@ static __attribute__((unused)) int trace_has_text(const char *text)
 {
     for (int i = 0; i < s_trace_text_count; ++i) {
         if (strcmp(s_trace_text[i].text, text) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static __attribute__((unused)) int trace_has_text_face(const char *text,
+                                                       FontFace face)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            s_trace_text[i].face == face)
             return 1;
     }
     return 0;
@@ -127,6 +140,31 @@ static __attribute__((unused)) int trace_text_at(const char *text, float x, floa
     return 0;
 }
 
+static __attribute__((unused)) int trace_text_at_face(const char *text, float x,
+                                                      float y, FontFace face)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            near(s_trace_text[i].x, x) && near(s_trace_text[i].y, y) &&
+            s_trace_text[i].face == face)
+            return 1;
+    }
+    return 0;
+}
+
+static __attribute__((unused)) int trace_text_at_color_face(const char *text,
+                                float x, float y, uint32_t color,
+                                FontFace face)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            near(s_trace_text[i].x, x) && near(s_trace_text[i].y, y) &&
+            s_trace_text[i].color == color && s_trace_text[i].face == face)
+            return 1;
+    }
+    return 0;
+}
+
 static __attribute__((unused)) int trace_text_at_color(const char *text, float x, float y,
                                uint32_t color)
 {
@@ -144,6 +182,14 @@ static __attribute__((unused)) int trace_text_right(const char *text, float x_ri
 {
     float expected = x_right - font_width(text, px);
     return trace_text_at_color(text, expected, y, color);
+}
+
+static __attribute__((unused)) int trace_text_right_face(FontFace face,
+                            const char *text, float x_right, float y, float px,
+                            uint32_t color)
+{
+    float expected = x_right - font_width_face(face, text, px);
+    return trace_text_at_color_face(text, expected, y, color, face);
 }
 
 static __attribute__((unused)) int trace_has_rect(float x, float y, float w, float h, uint32_t color)
