@@ -7,7 +7,7 @@
 review fixes)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-01
-**Status:** b89 is the current host-tested artifact; b77 is the latest
+**Status:** b90 is the current host-tested artifact; b77 is the latest
 hardware-observed build and ran on a PCH-1000 on 2026-11-17. The operator report
 confirms both local panes' file operations, the ACTIONS menu, the local/remote
 switch with its state preserved, the SITES connect return, and the remote client
@@ -23,11 +23,11 @@ its pass condition and the evidence is recorded here; a row that cannot be run
 is BLOCKED, never PASS. The matrix runs once on the v1 code-freeze build
 (D95), and `verified` requires every row PASS.
 
-## UI type and assets (b89, host)
+## UI type and assets (b90, host)
 
-**Date:** 2026-12-01
-**Build:** `vitaftpshell-v01.00-b89.vpk`, 311,673 bytes, SHA-256
-`621b098fa3d26b40794cd96064d6bd6673cbf53a25cf321dc56b46d295f632d7`
+**Date:** 2026-12-02
+**Build:** `vitaftpshell-v01.00-b90.vpk`, 310,901 bytes, SHA-256
+`fe689ad821be762c06269da391c97892e272698f1a6da0a2b68b2b0e0a90f857`
 
 The reading face, the icon rail, and the red risk mark are linked into the
 eboot (`FONT_SPLEEN_GLYPHS`, `font_spleen_lookup`, `MASKS`, and
