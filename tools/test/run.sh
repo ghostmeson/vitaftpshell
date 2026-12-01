@@ -76,6 +76,10 @@ python3 "$ROOT/tools/check_worker_stack.py" --self-test
 # rebuild in the same gate.
 python3 "$ROOT/tools/art/build_launcher_art.py" --check
 
+python3 "$ROOT/tools/font/import_spleen.py" --check
+python3 "$ROOT/tools/test/check_font_tables.py"
+python3 "$ROOT/tools/test/check_icon_sources.py"
+
 # --- Docs guard -------------------------------------------------------------
 # The docs gate owns what the layering and asset guards cannot see: broken
 # links, unindexed plans and designs, dead R/U/KTD/D references, build tokens in
@@ -86,6 +90,7 @@ python3 "$ROOT/tools/art/build_launcher_art.py" --check
 # check fails here instead of passing silently.
 python3 "$ROOT/tools/check_docs.py" --self-test
 python3 "$ROOT/tools/check_docs.py" --root "$ROOT"
+python3 "$ROOT/tools/test/check_ui_semantics.py"
 
 # --- Host tests -------------------------------------------------------------
 mkdir -p "$OUT"
@@ -102,6 +107,7 @@ core_sources=("$ROOT"/src/core/*.c "$ROOT"/src/core/ftp/*.c)
 
 for test_src in "${tests[@]}"; do
   name="$(basename "$test_src" .c)"
+  echo "host test: $name"
 
   # The graphics test links the renderer against the software vita2d shim, not
   # the policy core. The render suites link the real ui and core as well.

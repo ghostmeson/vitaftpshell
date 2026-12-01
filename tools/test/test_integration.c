@@ -1123,7 +1123,10 @@ static void test_clipboard_copy(void)
     pump(app, NULL, 20);
 
     CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
-    CHECK(app_state(app)->clip_mode == UI_CLIP_NONE);
+    /* D109: a COPY set survives its paste, so one clip can feed several
+     * destinations. The MOVE test still asserts the clear. */
+    CHECK(app_state(app)->clip_mode == UI_CLIP_COPY);
+    CHECK(app_state(app)->clip_count == 1);
     CHECK(fake_fs_exists("ux0:data/DEST/SRC.TXT"));
     CHECK(fake_fs_exists("ux0:data/SRC.TXT"));
     CHECK(content_is("ux0:data/DEST/SRC.TXT", "HELLO"));
@@ -1156,6 +1159,9 @@ static void test_clipboard_move(void)
     CHECK(!fake_fs_exists("ux0:data/SRC.TXT"));
     CHECK(fake_fs_exists("ux0:data/DEST/SRC.TXT"));
     CHECK(content_is("ux0:data/DEST/SRC.TXT", "HELLO"));
+    /* D109: the MOVE set clears after its paste. */
+    CHECK(app_state(app)->clip_mode == UI_CLIP_NONE);
+    CHECK(app_state(app)->clip_count == 0);
 
     app_destroy(app);
 }
@@ -1591,7 +1597,8 @@ static void test_remote_write_refusal_never_marks(void)
      * path. */
     fake_ime_queue_text("NEWDIR");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> MOVE */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* -> MOVE */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> NEW FOLDER */
     CHECK(app_state(app)->actions.selected == UI_ACTION_NEW_FOLDER);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1622,7 +1629,8 @@ static void test_remote_mutations(void)
     /* NEW FOLDER: cursor on ".." is no selection; the folder is the target. */
     fake_ime_queue_text("NEWDIR");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> MOVE */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* -> MOVE */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> NEW FOLDER */
     CHECK(app_state(app)->actions.selected == UI_ACTION_NEW_FOLDER);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1635,7 +1643,8 @@ static void test_remote_mutations(void)
     press(app, INPUT_BIT(INPUT_UP));
     fake_ime_queue_text("RENAMED");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> MOVE */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* -> MOVE */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> NEW FOLDER */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> RENAME */
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
@@ -1648,7 +1657,7 @@ static void test_remote_mutations(void)
     press(app, INPUT_BIT(INPUT_UP));
     press(app, INPUT_BIT(INPUT_UP));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* -> DELETE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1673,9 +1682,9 @@ static void test_remote_disconnect_and_reconnect(void)
     connect_site(app, peer);
     select_remote(app);
 
-    /* DISCONNECT is the seventh remote action. */
+    /* DISCONNECT is the eighth remote action. */
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 7; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DISCONNECT);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1815,7 +1824,7 @@ static void test_remote_refresh(void)
     fake_peer_set_listing(peer, fresh);
 
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 5; ++i) /* DOWNLOAD -> MOVE -> ... -> REFRESH */
+    for (int i = 0; i < 6; ++i) /* DOWNLOAD, COPY, MOVE, ... -> REFRESH */
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_REFRESH);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3069,12 +3078,8 @@ static void test_local_duplicate_prompt(void)
     CHECK(!fake_fs_exists("ux0:data/A copy.TXT"));
     CHECK(content_is("ux0:data/A.TXT", "A"));
 
-    /* Paste again (the clipboard is consumed by the paste) and SAVE
-     * DUPLICATES: A copy.TXT, original untouched. */
-    select_local_named(app, "A.TXT");
-    press(app, INPUT_BIT(INPUT_TRIANGLE));
-    CHECK(app_state(app)->actions.selected == UI_ACTION_COPY);
-    press(app, INPUT_BIT(INPUT_CROSS));
+    /* D109: the COPY set survived the cancelled paste, so PASTE is still the
+     * first row. SAVE DUPLICATES takes A copy.TXT and leaves the original. */
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3092,11 +3097,7 @@ static void test_local_duplicate_prompt(void)
     CHECK(app_state(app)->local_dock.skipped == 0);
     CHECK(app_state(app)->local_dock.failed == 0);
 
-    /* A second run takes the next free name (AE4). */
-    select_local_named(app, "A.TXT");
-    press(app, INPUT_BIT(INPUT_TRIANGLE));
-    CHECK(app_state(app)->actions.selected == UI_ACTION_COPY);
-    press(app, INPUT_BIT(INPUT_CROSS));
+    /* A second run takes the next free name (AE4), still without a re-arm. */
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -4778,6 +4779,310 @@ static void test_folder_marked_set_one_job(void)
     fake_peer_destroy(peer);
 }
 
+/* D108/D109: a remote COPY armed on the server pastes as a download into a
+ * local view, keeps the source, and the set survives for a second folder. */
+static void test_remote_clipboard_download(void)
+{
+    App *app = make_app_ex(NULL, NULL, "ux0:data/ONE", NULL, NULL);
+    if (app == NULL)
+        return;
+    fake_fs_add_dir("ux0:data/TWO");
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
+
+    /* Cursor on TEST.BIN (row 1); COPY is the second remote row. */
+    press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_DOWNLOAD);
+    press(app, INPUT_BIT(INPUT_DOWN));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_COPY);
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
+    CHECK(app_state(app)->clip_mode == UI_CLIP_COPY);
+    CHECK(app_state(app)->clip_origin == UI_CLIP_ORIGIN_REMOTE);
+    CHECK(app_state(app)->clip_count == 1);
+
+    /* Paste into ux0:data/ONE. */
+    select_local(app);
+    enter_ux0_data(app);
+    enter_local_named(app, "ONE", "ux0:data/ONE");
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->dock.state == UI_DOCK_DONE)
+            break;
+    }
+
+    CHECK(app_state(app)->dock.state == UI_DOCK_DONE);
+    CHECK(app_state(app)->dock.direction == XFER_DIR_DOWNLOAD);
+    CHECK(content_is("ux0:data/ONE/TEST.BIN", "HELLO"));
+    /* The server copy is a copy, not a move. */
+    CHECK(fake_peer_retr_count(peer) == 1);
+    CHECK(fake_peer_dele_count(peer) == 0);
+
+    /* D109: the set is still armed, so the second folder needs no re-arm. */
+    CHECK(app_state(app)->clip_mode == UI_CLIP_COPY);
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    pump(app, NULL, 10);
+    enter_local_named(app, "TWO", "ux0:data/TWO");
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 200 && fake_peer_retr_count(peer) < 2; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+    }
+    pump(app, peer, 40);
+    CHECK(fake_peer_retr_count(peer) == 2);
+    CHECK(content_is("ux0:data/TWO/TEST.BIN", "HELLO"));
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/* AE1: the remote set also pastes into the right local view, which is the slot
+ * where a pane-derived direction would silently upload. */
+static void test_remote_clipboard_right_view(void)
+{
+    App *app = make_app_ex(NULL, NULL, "ux0:data/R", NULL, NULL);
+    if (app == NULL)
+        return;
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
+
+    press(app, INPUT_BIT(INPUT_DOWN)); /* TEST.BIN */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_state(app)->clip_origin == UI_CLIP_ORIGIN_REMOTE);
+
+    switch_right_view(app, 1);
+    CHECK(app_state(app)->right_view == UI_PANE_LOCAL_RIGHT);
+    open_view_path(app, UI_PANE_LOCAL_RIGHT, "ux0:data/R");
+
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.pane == UI_PANE_LOCAL_RIGHT);
+    CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->dock.state == UI_DOCK_DONE)
+            break;
+    }
+
+    CHECK(app_state(app)->dock.state == UI_DOCK_DONE);
+    CHECK(app_state(app)->dock.direction == XFER_DIR_DOWNLOAD);
+    CHECK(content_is("ux0:data/R/TEST.BIN", "HELLO"));
+    CHECK(fake_peer_retr_count(peer) == 1);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/* D108: a remote folder arms as one entry and pastes as one folder job, with
+ * no conflict question when the destination is empty. */
+static void test_remote_clipboard_folder(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+    static const char *root =
+        "type=dir;modify=20240101000000; SUB\r\n"
+        "type=file;size=5;modify=20240101000000; F.TXT\r\n";
+    static const char *sub =
+        "type=file;size=5;modify=20240101000000; N.TXT\r\n";
+    FakePeer *peer = peer_new();
+    connect_site_listing(app, peer, root, "HELLO");
+    fake_peer_set_path_listing(peer, "/SUB", sub);
+    select_remote(app);
+
+    unsigned before = worker_folder_terminal_count(app_worker(app));
+    /* The remote root has no ".." row, so SUB is already under the cursor. */
+    CHECK(strcmp(app_state(app)->panes[UI_PANE_REMOTE].rows[0].name, "SUB") ==
+          0);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
+    CHECK(app_state(app)->actions.selected == UI_ACTION_COPY);
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    CHECK(app_state(app)->clip_origin == UI_CLIP_ORIGIN_REMOTE);
+    CHECK(app_state(app)->clip_count == 1);
+    CHECK(app_state(app)->clip_types[0] == UI_ROW_DIR);
+
+    select_local(app);
+    enter_ux0_data(app);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    for (int i = 0; i < 40 && !worker_folder_active(app_worker(app)); ++i)
+        (void)app_tick(app);
+    CHECK(worker_folder_active(app_worker(app)) == 1);
+    folder_run(app, peer);
+    folder_expect_idle(app);
+
+    CHECK(worker_folder_terminal_count(app_worker(app)) == before + 1);
+    CHECK(app_state(app)->dock.direction == XFER_DIR_DOWNLOAD);
+    CHECK(content_is("ux0:data/SUB/N.TXT", "HELLO"));
+    CHECK(worker_folder_last_skipped(app_worker(app)) == 0);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/* D108: the destination conflict question still asks once for a remote set,
+ * and SKIP EXISTING still delivers the item that does not conflict. The second
+ * half is what separates SKIP from CANCEL: a cancel would move nothing. */
+static void test_remote_clipboard_conflict(void)
+{
+    App *app = make_app_ex("ux0:data/CONF/A.TXT", "OLD", "ux0:data/CONF",
+                           NULL, NULL);
+    if (app == NULL)
+        return;
+    static const char *listing =
+        "type=file;size=5;modify=20240101000000; A.TXT\r\n"
+        "type=file;size=5;modify=20240101000000; B.TXT\r\n";
+    FakePeer *peer = peer_new();
+    connect_site_listing(app, peer, listing, "HELLO");
+    select_remote(app);
+
+    /* Mark both remote files and arm them as one set. */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* A.TXT */
+    press(app, INPUT_BIT(INPUT_SQUARE));
+    press(app, INPUT_BIT(INPUT_DOWN)); /* B.TXT */
+    press(app, INPUT_BIT(INPUT_SQUARE));
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
+    CHECK(app_state(app)->actions.selected == UI_ACTION_COPY);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_state(app)->clip_count == 2);
+
+    select_local(app);
+    enter_ux0_data(app);
+    enter_local_named(app, "CONF", "ux0:data/CONF");
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    for (int i = 0; i < 80 &&
+                    app_state(app)->confirm.kind != UI_CONFIRM_CONFLICT;
+         ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+    }
+    CHECK(app_state(app)->confirm.kind == UI_CONFIRM_CONFLICT);
+    CHECK(app_state(app)->confirm.item_count == 1);
+    press(app, INPUT_BIT(INPUT_RIGHT)); /* CANCEL -> SKIP EXISTING */
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 160 && fake_peer_retr_count(peer) < 1; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+    }
+    pump(app, peer, 40);
+
+    /* A.TXT kept its bytes; B.TXT arrived, so the answer really was SKIP. */
+    CHECK(content_is("ux0:data/CONF/A.TXT", "OLD"));
+    CHECK(content_is("ux0:data/CONF/B.TXT", "HELLO"));
+    CHECK(fake_peer_retr_count(peer) == 1);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/* D108: a read-only destination refuses the paste in the ledger, before any
+ * command exists, so no byte is requested. */
+static void test_remote_clipboard_read_only_destination(void)
+{
+    App *app = make_app_all_mounts();
+    if (app == NULL)
+        return;
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
+
+    press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    /* Place the left view on the read-only game card. */
+    select_local(app);
+    select_local_named(app, "app0:");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 10);
+    CHECK(strcmp(app_state(app)->panes[UI_PANE_LOCAL].path, "app0:") == 0);
+
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_PASTE] == 0);
+    CHECK(strcmp(app_state(app)->actions.reason[UI_ACTION_PASTE],
+                 "READ-ONLY MOUNT") == 0);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, peer, 20);
+    CHECK(fake_peer_retr_count(peer) == 0);
+    CHECK(strcmp(app_state(app)->status, "ACTION UNAVAILABLE") == 0);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/* D110: the session drop clears the armed set and leaves no PASTE row, and a
+ * paste that had already started leaves no half-written file. */
+static void test_remote_clipboard_session_drop(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
+
+    press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_state(app)->clip_mode == UI_CLIP_COPY);
+
+    /* Start the paste and prove the server saw the RETR, then drop the link. */
+    select_local(app);
+    enter_ux0_data(app);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
+    fake_peer_set_hold_data(peer, 1);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 160 && fake_peer_retr_count(peer) < 1; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+    }
+    CHECK(fake_peer_retr_count(peer) == 1);
+    fake_net_reset_peer(fake_peer_control(peer));
+    for (int i = 0; i < 200; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (!app_state(app)->dock.active)
+            break;
+    }
+
+    CHECK(app_state(app)->clip_mode == UI_CLIP_NONE);
+    CHECK(!fake_fs_exists("ux0:data/TEST.BIN"));
+    CHECK(!fake_fs_exists("ux0:data/TEST.BIN.vftp.part"));
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    int paste_visible = 0;
+    for (int i = 0; i < app_state(app)->actions.visible_count; ++i) {
+        if (app_state(app)->actions.visible[i] == (int)UI_ACTION_PASTE)
+            paste_visible = 1;
+    }
+    CHECK(!paste_visible);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
 /* U5: a clipboard paste with a folder is one upload job; a plain file set
  * keeps the existing one-item-per-file queue. */
 static void test_paste_batch_one_folder_job(void)
@@ -6277,6 +6582,12 @@ int main(void)
     test_folder_download_copy();
     test_folder_upload_copy();
     test_folder_marked_set_one_job();
+    test_remote_clipboard_download();
+    test_remote_clipboard_right_view();
+    test_remote_clipboard_folder();
+    test_remote_clipboard_conflict();
+    test_remote_clipboard_read_only_destination();
+    test_remote_clipboard_session_drop();
     test_paste_batch_one_folder_job();
     test_paste_move_folder_bridge();
     test_paste_move_file_bridge();

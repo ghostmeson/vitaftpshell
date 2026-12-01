@@ -12,7 +12,9 @@ unit; do not use this folder as a scratchpad.
 | Plan | Kind | Status |
 |---|---|---|
 | [`2026-11-08-1103-feat-vitaftpshell-v1-plan.md`](2026-11-08-1103-feat-vitaftpshell-v1-plan.md) | Implementation-ready unified plan | Behavior source of truth; the 2026-11-14 and 2026-11-16 correction passes applied; R22/R23 are built on the host and the console matrix is the open row |
-| [`2026-11-18-0727-feat-ui-type-assets-plan.md`](2026-11-18-0727-feat-ui-type-assets-plan.md) | Implementation-ready unified plan | Approved 2026-11-18 (D105); its units not started; the console rows are PENDING |
+| [`2026-11-18-0727-feat-ui-type-assets-plan.md`](2026-11-18-0727-feat-ui-type-assets-plan.md) | Implementation-ready unified plan | Approved 2026-11-18 (D105); revised and reviewed 2026-12-01; units U1 through U9 implemented on `feat/ui-type-assets`; U10 has no queued additions; the freeze-pass rows M36-M38 are defined and PENDING |
+| [`2026-11-18-0745-feat-remote-clipboard-plan.md`](2026-11-18-0745-feat-remote-clipboard-plan.md) | Implementation-ready unified plan | Implemented on the host (D106-D112); the console row M35 is PENDING |
+| [`2026-12-02-0049-feat-file-preview-panel-plan.md`](2026-12-02-0049-feat-file-preview-panel-plan.md) | Requirements-only unified plan | Scoped 2026-12-02; the preview card, the spool rules, and the deferred format register are settled. Awaiting implementation planning; no code or matrix row yet |
 
 Completed plans move to [`archive/`](archive/README.md), one index row each.
 A plan is archived only after its units are absorbed by `../DECISIONS.md`,

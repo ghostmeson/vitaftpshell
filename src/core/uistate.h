@@ -22,9 +22,9 @@
  */
 
 #define UI_ROWS_VISIBLE 10
-/* KTD6: the action panel's whole-row fit at its 44 px pitch. The remote
- * ledger has eight rows and scrolls; a local ledger's seven or fewer never
- * do. */
+/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest only the
+ * remote ledger (nine rows) scrolls; while a set is armed all three do (eight
+ * rows on the left local pane, nine on the right local view, ten remote). */
 #define UI_ACTIONS_VISIBLE 7
 #define UI_SITES_VISIBLE 6
 #define UI_CONFIRM_VIEW 5
@@ -36,6 +36,13 @@ typedef enum {
     UI_CLIP_COPY,
     UI_CLIP_MOVE
 } UiClipMode;
+
+/* D106: one clipboard, tagged with where its entries live. A remote set can
+ * only be a COPY set (D107), so a paste of it can never delete its source. */
+typedef enum {
+    UI_CLIP_ORIGIN_LOCAL = 0,
+    UI_CLIP_ORIGIN_REMOTE
+} UiClipOrigin;
 
 typedef enum {
     UI_ROW_FILE = 0,
@@ -162,6 +169,9 @@ typedef struct {
     int choice_focus;
     int existing_count;
     char title[64];
+    /* A leading label drawn in the stencil before the context data (the
+     * STOP THE SERVER "UPLOAD"/"DOWNLOAD" prefix); empty when none. */
+    char context_label[16];
     char context[128];
     char warning[160];
     /* Reducer-owned item storage, so a local confirmation never points at a
@@ -253,13 +263,19 @@ typedef struct {
     int enabled[UI_ACTION_COUNT];
     char reason[UI_ACTION_COUNT][40];
     char path[PATH_MAX_LEN];
+    /* The selected source's facts, resolved once with `path` so a listing that
+     * lands while the ledger is open cannot pair one row's path with another
+     * row's type (D106). */
+    int source_type;
+    uint64_t source_size;
+    int source_size_known;
     char dest[PATH_MAX_LEN];
     char other[PATH_MAX_LEN];
     int pane;
     int visible[UI_ACTION_COUNT];
     int visible_count;
-    /* KTD6: the first visible row. The remote ledger's eight rows scroll in
-     * whole rows; the window starts at the top and follows the selection. */
+    /* KTD6: the first visible row. Every armed ledger scrolls in whole rows;
+     * the window starts at the top and follows the selection. */
     int first;
 } UiActions;
 
@@ -309,11 +325,18 @@ typedef struct {
     UiActions actions;
     UiTextEntry text;
 
-    /* Local copy/move clipboard. The paths are frozen when COPY or MOVE is
-     * chosen; the current folder becomes the destination at PASTE. */
+    /* One clipboard. The paths are frozen when COPY or MOVE is chosen; the
+     * current folder becomes the destination at PASTE. The origin and the
+     * per-entry facts travel with the paths, because a remote folder has no
+     * local stat to re-read and a remote source pastes as a download (D106,
+     * D108). */
     UiClipMode clip_mode;
+    UiClipOrigin clip_origin;
     int clip_count;
     Path clip_paths[UI_CLIP_MAX];
+    uint8_t clip_types[UI_CLIP_MAX];
+    uint64_t clip_sizes[UI_CLIP_MAX];
+    uint8_t clip_size_known[UI_CLIP_MAX];
 
     char status[128];
     int quit;
@@ -433,6 +456,9 @@ void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
                        int count, int truncated);
 int ui_state_mark_count(const UiState *state, UiPane pane);
 int ui_state_is_marked(const UiState *state, UiPane pane, const char *path);
+/* D106: the armed set lives on the server, so its paste is a download and its
+ * destination rules differ from a local set's. */
+int ui_state_clip_is_remote(const UiState *state);
 const UiRow *ui_state_selected_row(const UiState *state, UiPane pane);
 
 /* Recompute which actions apply to the active pane and why a disabled one is

@@ -2348,7 +2348,14 @@ static int folder_job_reserve_pump(Worker *worker)
                 return 0; /* WAIT: retry the same root on the next step */
             if (!job->busy_prompt) {
                 worker->prompt_count = 0;
-                request_prompt(worker, UI_CONFIRM_PATH_BUSY, job->origin,
+                /* The WAIT answer marks the lane that is held, not the pane
+                 * that issued the job: a download is the network lane even
+                 * when the paste started in a local view (D108). */
+                UiPane prompt_pane =
+                    job->plan->direction == XFER_PLAN_DOWNLOAD
+                        ? ui_pane_remote_view()
+                        : job->origin;
+                request_prompt(worker, UI_CONFIRM_PATH_BUSY, prompt_pane,
                                blocker, 0, 0);
                 worker->pending.valid = 1;
                 worker->pending.kind = PENDING_FOLDER_BUSY;
@@ -3805,14 +3812,21 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
         request->source_count > WORKER_WALK_ROOTS)
         return 0;
 
+    /* KTD3: a refusal reports on the pane that issued the job. A folder paste
+     * from a local view is the pane the user is standing in, even when the
+     * transfer itself is a download. */
+    UiPane error_pane = ui_pane_is_local((UiPane)request->origin)
+                            ? (UiPane)request->origin
+                            : ui_pane_remote_view();
+
     if (worker->folder_job != NULL) {
-        emit_error(worker, UI_PANE_REMOTE, "TRANSFER IN PROGRESS",
+        emit_error(worker, error_pane, "TRANSFER IN PROGRESS",
                    OP_CAUSE_APP, OP_STAGE_PLAN);
         return 0;
     }
     if (!worker->connected || worker->client == NULL ||
         ftp_client_state(worker->client) != FTP_CLIENT_READY) {
-        emit_error(worker, UI_PANE_REMOTE, "NOT CONNECTED", OP_CAUSE_APP,
+        emit_error(worker, error_pane, "NOT CONNECTED", OP_CAUSE_APP,
                    OP_STAGE_CONNECT);
         return 0;
     }
@@ -3820,7 +3834,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
         worker->remote_action_count > 0 || ftp_server_busy(worker->server)) {
         /* R2/KTD1: a queued remote rename or delete would run after the job and
          * act on a path the job may have changed, so the job waits for it. */
-        emit_error(worker, UI_PANE_REMOTE, "TRANSFER IN PROGRESS",
+        emit_error(worker, error_pane, "TRANSFER IN PROGRESS",
                    OP_CAUSE_APP, OP_STAGE_PLAN);
         return 0;
     }
@@ -3828,21 +3842,21 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
      * for the client. Any other operation means the pane's own listing is
      * still running, and the job would interleave with it. */
     if (ftp_client_busy(worker->client) && !worker->remote_perm_active) {
-        emit_error(worker, UI_PANE_REMOTE, "TRANSFER IN PROGRESS",
+        emit_error(worker, error_pane, "TRANSFER IN PROGRESS",
                    OP_CAUSE_APP, OP_STAGE_PLAN);
         return 0;
     }
 
     char dest_folder[PATH_MAX_LEN];
     if (request->destination == NULL || request->destination[0] == '\0') {
-        emit_error(worker, UI_PANE_REMOTE, "NO DESTINATION", OP_CAUSE_APP,
+        emit_error(worker, error_pane, "NO DESTINATION", OP_CAUSE_APP,
                    OP_STAGE_PLAN);
         return 0;
     }
     if (request->direction == XFER_PLAN_DOWNLOAD) {
         Path canonical;
         if (path_canonicalize(request->destination, &canonical) != PATH_OK) {
-            emit_error(worker, UI_PANE_REMOTE, "INVALID DESTINATION",
+            emit_error(worker, error_pane, "INVALID DESTINATION",
                        OP_CAUSE_APP, OP_STAGE_PLAN);
             return 0;
         }
@@ -3851,7 +3865,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
         if (!ftp_remote_normalize(ftp_client_cwd_text(worker->client),
                                   request->destination, dest_folder,
                                   sizeof(dest_folder))) {
-            emit_error(worker, UI_PANE_REMOTE, "INVALID DESTINATION",
+            emit_error(worker, error_pane, "INVALID DESTINATION",
                        OP_CAUSE_APP, OP_STAGE_PLAN);
             return 0;
         }
@@ -3859,7 +3873,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
 
     FolderJob *job = calloc(1, sizeof(*job));
     if (job == NULL) {
-        emit_error(worker, UI_PANE_REMOTE, "OUT OF MEMORY", OP_CAUSE_APP,
+        emit_error(worker, error_pane, "OUT OF MEMORY", OP_CAUSE_APP,
                    OP_STAGE_PLAN);
         return 0;
     }
@@ -3881,7 +3895,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
     job->plan = xfer_plan_create(request->direction);
     if (job->plan == NULL) {
         free(job);
-        emit_error(worker, UI_PANE_REMOTE, "OUT OF MEMORY", OP_CAUSE_APP,
+        emit_error(worker, error_pane, "OUT OF MEMORY", OP_CAUSE_APP,
                    OP_STAGE_PLAN);
         return 0;
     }
@@ -3894,7 +3908,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
         if (request->direction == XFER_PLAN_DOWNLOAD) {
             char remote[PATH_MAX_LEN];
             if (!ftp_remote_normalize(NULL, source, remote, sizeof(remote))) {
-                emit_error(worker, UI_PANE_REMOTE, "INVALID SOURCE",
+                emit_error(worker, error_pane, "INVALID SOURCE",
                            OP_CAUSE_APP, OP_STAGE_PLAN);
                 xfer_plan_free(job->plan);
                 free(job);
@@ -3902,7 +3916,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
             }
             const char *name = remote_last_name(remote);
             if (!path_name_is_safe(name)) {
-                emit_error(worker, UI_PANE_REMOTE, "UNSAFE REMOTE NAME",
+                emit_error(worker, error_pane, "UNSAFE REMOTE NAME",
                            OP_CAUSE_SERVER, OP_STAGE_PLAN);
                 xfer_plan_free(job->plan);
                 free(job);
@@ -3910,7 +3924,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
             }
             Path dest;
             if (path_join(dest_folder, name, &dest) != PATH_OK) {
-                emit_error(worker, UI_PANE_REMOTE, "LOCAL PATH TOO LONG",
+                emit_error(worker, error_pane, "LOCAL PATH TOO LONG",
                            OP_CAUSE_APP, OP_STAGE_PLAN);
                 xfer_plan_free(job->plan);
                 free(job);
@@ -3918,7 +3932,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
             }
             PathResult writable = path_check_write(dest.text, 0, NULL);
             if (writable != PATH_OK) {
-                emit_error(worker, UI_PANE_REMOTE, folder_path_reason(writable),
+                emit_error(worker, error_pane, folder_path_reason(writable),
                            OP_CAUSE_APP, OP_STAGE_PLAN);
                 xfer_plan_free(job->plan);
                 free(job);
@@ -3932,7 +3946,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
                 request->size_known != NULL ? request->size_known[i] : 0;
             if (xfer_plan_add_root(job->plan, remote, dest.text, entry_type,
                                    size, size_known) < 0) {
-                emit_error(worker, UI_PANE_REMOTE, job->plan->reason,
+                emit_error(worker, error_pane, job->plan->reason,
                            OP_CAUSE_APP, OP_STAGE_PLAN);
                 xfer_plan_free(job->plan);
                 free(job);
@@ -3944,7 +3958,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
         } else {
             Path canonical;
             if (path_canonicalize(source, &canonical) != PATH_OK) {
-                emit_error(worker, UI_PANE_REMOTE, "INVALID SOURCE",
+                emit_error(worker, error_pane, "INVALID SOURCE",
                            OP_CAUSE_APP, OP_STAGE_PLAN);
                 xfer_plan_free(job->plan);
                 free(job);
@@ -3952,7 +3966,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
             }
             const char *name = last_name(canonical.text);
             if (!path_name_is_safe(name)) {
-                emit_error(worker, UI_PANE_REMOTE, "UNSAFE NAME", OP_CAUSE_APP,
+                emit_error(worker, error_pane, "UNSAFE NAME", OP_CAUSE_APP,
                            OP_STAGE_PLAN);
                 xfer_plan_free(job->plan);
                 free(job);
@@ -3962,7 +3976,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
                 Volume volume;
                 if (path_volume(canonical.text, &volume) &&
                     path_volume_is_read_only(volume)) {
-                    emit_error(worker, UI_PANE_REMOTE, "READ-ONLY MOUNT",
+                    emit_error(worker, error_pane, "READ-ONLY MOUNT",
                                OP_CAUSE_APP, OP_STAGE_PLAN);
                     xfer_plan_free(job->plan);
                     free(job);
@@ -3971,7 +3985,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
             }
             char remote[PATH_MAX_LEN];
             if (!remote_join(dest_folder, name, remote, sizeof(remote))) {
-                emit_error(worker, UI_PANE_REMOTE, "REMOTE PATH TOO LONG",
+                emit_error(worker, error_pane, "REMOTE PATH TOO LONG",
                            OP_CAUSE_APP, OP_STAGE_PLAN);
                 xfer_plan_free(job->plan);
                 free(job);
@@ -3989,7 +4003,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
                                           type, stat_ok ? entry.size : 0,
                                           stat_ok ? entry.size_known : 0);
             if (root < 0) {
-                emit_error(worker, UI_PANE_REMOTE, job->plan->reason,
+                emit_error(worker, error_pane, job->plan->reason,
                            OP_CAUSE_APP, OP_STAGE_PLAN);
                 xfer_plan_free(job->plan);
                 free(job);
@@ -4003,7 +4017,7 @@ int worker_folder_begin(Worker *worker, const WorkerFolderRequest *request)
     }
 
     if (job->root_count == 0) {
-        emit_error(worker, UI_PANE_REMOTE, "NO SOURCE", OP_CAUSE_APP,
+        emit_error(worker, error_pane, "NO SOURCE", OP_CAUSE_APP,
                    OP_STAGE_PLAN);
         xfer_plan_free(job->plan);
         free(job);
@@ -5730,6 +5744,21 @@ static void default_local_dir(Worker *worker, char *out, size_t cap)
     fmt_copy(out, cap, "ux0:data");
 }
 
+/* D108/KTD3: the direction comes from the command, never the pane. A remote
+ * set pasted into a local view emits a DOWNLOAD from a local pane, so the pane
+ * alone cannot name the direction; an untyped workspace Cross falls back to
+ * it. */
+static int transfer_downloads(const UiCommand *command)
+{
+    if (command->action == UI_ACTION_DOWNLOAD)
+        return 1;
+    if (command->action == UI_ACTION_UPLOAD)
+        return 0;
+    if (command->type == UI_CMD_TRANSFER)
+        return !ui_pane_is_local(command->pane);
+    return 0;
+}
+
 /* U5: a transfer command's direction and its verified-delete intent. A
  * workspace Cross is a plain transfer; the ACTIONS transfer rows carry their
  * action; a remote-pane COPY or MOVE is a clipboard paste of local items into
@@ -5738,8 +5767,8 @@ static int transfer_command_kind(const UiCommand *command,
                                  XferPlanDirection *direction, int *move)
 {
     if (command->type == UI_CMD_TRANSFER) {
-        *direction = ui_pane_is_local(command->pane) ? XFER_PLAN_UPLOAD
-                                                     : XFER_PLAN_DOWNLOAD;
+        *direction = transfer_downloads(command) ? XFER_PLAN_DOWNLOAD
+                                                 : XFER_PLAN_UPLOAD;
         *move = command->move ? 1 : 0;
         return 1;
     }
@@ -5883,8 +5912,8 @@ static void transfer_batch_flush(Worker *worker)
             char reason[64];
             if (!download_space_ok(worker, destination, bytes, reason,
                                    sizeof(reason))) {
-                emit_error(worker, UI_PANE_REMOTE, reason, OP_CAUSE_STORAGE,
-                           OP_STAGE_PLAN);
+                emit_error(worker, batch[0].pane, reason,
+                           OP_CAUSE_STORAGE, OP_STAGE_PLAN);
                 return;
             }
         }
@@ -5893,6 +5922,8 @@ static void transfer_batch_flush(Worker *worker)
     for (int i = 0; i < count; ++i) {
         UiCommand item = batch[i];
         item.type = UI_CMD_TRANSFER;
+        item.action = direction == XFER_PLAN_UPLOAD ? UI_ACTION_UPLOAD
+                                                    : UI_ACTION_DOWNLOAD;
         if (direction == XFER_PLAN_UPLOAD && !ui_pane_is_local(item.pane))
             item.pane = UI_PANE_LOCAL;
         enqueue_transfer(worker, &item);
@@ -5903,9 +5934,8 @@ static void enqueue_folder_transfer(Worker *worker, const UiCommand *command)
 {
     char fallback[PATH_MAX_LEN];
     const char *destination = command->path2;
-    XferPlanDirection direction = ui_pane_is_local(command->pane)
-                                      ? XFER_PLAN_UPLOAD
-                                      : XFER_PLAN_DOWNLOAD;
+    XferPlanDirection direction =
+        transfer_downloads(command) ? XFER_PLAN_DOWNLOAD : XFER_PLAN_UPLOAD;
     if (direction == XFER_PLAN_DOWNLOAD &&
         (destination[0] == '\0' || strcmp(destination, "*") == 0)) {
         default_local_dir(worker, fallback, sizeof(fallback));
@@ -5943,7 +5973,7 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
         return;
     }
 
-    if (ui_pane_is_local(command->pane)) {
+    if (!transfer_downloads(command)) {
         UiPane issuing = local_view(command);
         item.direction = XFER_DIR_UPLOAD;
         Path source;
@@ -5980,10 +6010,11 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
         }
     } else {
         item.direction = XFER_DIR_DOWNLOAD;
+        UiPane issuing = command->pane;
         fmt_copy(item.source.text, sizeof(item.source.text), command->path);
         const char *name = remote_last_name(command->path);
         if (!path_name_is_safe(name)) {
-            emit_error(worker, UI_PANE_REMOTE, "UNSAFE REMOTE NAME",
+            emit_error(worker, issuing, "UNSAFE REMOTE NAME",
                        OP_CAUSE_SERVER, OP_STAGE_PLAN);
             return;
         }
@@ -5996,7 +6027,7 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
         }
         Path dest;
         if (path_join(destination_dir, name, &dest) != PATH_OK) {
-            emit_error(worker, UI_PANE_REMOTE, "LOCAL PATH TOO LONG",
+            emit_error(worker, issuing, "LOCAL PATH TOO LONG",
                        OP_CAUSE_APP, OP_STAGE_PLAN);
             return;
         }
@@ -6012,7 +6043,7 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
                 reason = "PROTECTED PATH";
             else if (writable == PATH_DENIED)
                 reason = "DENIED PATH";
-            emit_error(worker, UI_PANE_REMOTE, reason, OP_CAUSE_APP,
+            emit_error(worker, issuing, reason, OP_CAUSE_APP,
                        OP_STAGE_PLAN);
             return;
         }
@@ -6023,10 +6054,8 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
     }
 
     if (!xfer_enqueue(&worker->queue, &item)) {
-        emit_error(worker,
-                   ui_pane_is_local(command->pane) ? local_view(command)
-                                                   : ui_pane_remote_view(),
-                   "QUEUE FULL", OP_CAUSE_APP, OP_STAGE_PLAN);
+        emit_error(worker, command->pane, "QUEUE FULL", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
         return;
     }
     worker->batch_total++;

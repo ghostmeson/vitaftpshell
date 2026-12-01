@@ -622,20 +622,35 @@ static void close_confirm(UiState *state, int return_to_editor)
         set_focus(state, UI_FOCUS_LIST);
 }
 
-/* KTD6: the ledger order is explicit, never the enum order. The remote pane's
- * eight rows supersede D65's six-row maximum; PASTE takes DOWNLOAD's slot
- * while a local clipboard is armed (R10). The local order is unchanged. */
+/* KTD6: the ledger order is explicit, never the enum order. While a set is
+ * armed the first four come from ARMED_ORDER (D111). */
 static const UiAction LOCAL_ORDER[] = {
-    UI_ACTION_COPY,      UI_ACTION_MOVE,   UI_ACTION_PASTE,
-    UI_ACTION_CLEAR_CLIPBOARD, UI_ACTION_UPLOAD, UI_ACTION_NEW_FOLDER,
-    UI_ACTION_RENAME,    UI_ACTION_DELETE, UI_ACTION_SWITCH_REMOTE,
+    UI_ACTION_COPY,       UI_ACTION_MOVE,        UI_ACTION_UPLOAD,
+    UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,      UI_ACTION_DELETE,
+    UI_ACTION_SWITCH_REMOTE,
 };
 
 static const UiAction REMOTE_ORDER[] = {
-    UI_ACTION_DOWNLOAD, UI_ACTION_MOVE,     UI_ACTION_NEW_FOLDER,
-    UI_ACTION_RENAME,   UI_ACTION_DELETE,   UI_ACTION_REFRESH,
-    UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
+    UI_ACTION_DOWNLOAD, UI_ACTION_COPY,     UI_ACTION_MOVE,
+    UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME, UI_ACTION_DELETE,
+    UI_ACTION_REFRESH,  UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
 };
+
+/* D111: the four rows that lead an armed ledger, in order. One table drives
+ * both the prelude and the base-list skip, so the set has one home. */
+static const UiAction ARMED_ORDER[] = {
+    UI_ACTION_PASTE, UI_ACTION_COPY, UI_ACTION_MOVE,
+    UI_ACTION_CLEAR_CLIPBOARD,
+};
+
+static int action_is_armed(UiAction action)
+{
+    for (size_t i = 0; i < sizeof(ARMED_ORDER) / sizeof(ARMED_ORDER[0]); ++i) {
+        if (ARMED_ORDER[i] == action)
+            return 1;
+    }
+    return 0;
+}
 
 static int action_for_pane(UiPane pane, UiAction action, UiClipMode clip)
 {
@@ -647,24 +662,31 @@ static int action_for_pane(UiPane pane, UiAction action, UiClipMode clip)
     if (action == UI_ACTION_SWITCH_REMOTE)
         return pane == UI_PANE_LOCAL_RIGHT;
 
+    if (action == UI_ACTION_PASTE ||
+        action == UI_ACTION_CLEAR_CLIPBOARD)
+        return clip != UI_CLIP_NONE;
+
     if (ui_pane_is_local(pane)) {
         if (action == UI_ACTION_DOWNLOAD || action == UI_ACTION_REFRESH ||
             action == UI_ACTION_DISCONNECT)
             return 0;
-        if (clip == UI_CLIP_NONE)
-            return action != UI_ACTION_PASTE &&
-                   action != UI_ACTION_CLEAR_CLIPBOARD;
-        return action != UI_ACTION_COPY && action != UI_ACTION_MOVE;
+        return 1;
     }
-    /* PASTE exists only while a local clipboard is armed; it takes DOWNLOAD's
-     * slot, so the two never appear together (R10, R19). */
-    if (action == UI_ACTION_PASTE)
-        return clip != UI_CLIP_NONE;
     if (action == UI_ACTION_DOWNLOAD)
         return clip == UI_CLIP_NONE;
-    return action == UI_ACTION_MOVE || action == UI_ACTION_NEW_FOLDER ||
-           action == UI_ACTION_RENAME || action == UI_ACTION_DELETE ||
-           action == UI_ACTION_REFRESH || action == UI_ACTION_DISCONNECT;
+    return action == UI_ACTION_COPY || action == UI_ACTION_MOVE ||
+           action == UI_ACTION_NEW_FOLDER || action == UI_ACTION_RENAME ||
+           action == UI_ACTION_DELETE || action == UI_ACTION_REFRESH ||
+           action == UI_ACTION_DISCONNECT;
+}
+
+static void append_action(UiActions *actions, UiAction action, UiPane pane,
+                          UiClipMode clip)
+{
+    if (actions->visible_count >= UI_ACTION_COUNT)
+        return;
+    if (action_for_pane(pane, action, clip))
+        actions->visible[actions->visible_count++] = (int)action;
 }
 
 static void prepare_visible(UiActions *actions, UiPane pane, UiClipMode clip)
@@ -672,22 +694,21 @@ static void prepare_visible(UiActions *actions, UiPane pane, UiClipMode clip)
     actions->pane = (int)pane;
     actions->visible_count = 0;
     actions->first = 0;
-    if (ui_pane_is_local(pane)) {
-        for (size_t i = 0; i < sizeof(LOCAL_ORDER) / sizeof(LOCAL_ORDER[0]);
-             ++i) {
-            UiAction action = LOCAL_ORDER[i];
-            if (action_for_pane(pane, action, clip))
-                actions->visible[actions->visible_count++] = (int)action;
-        }
-    } else {
-        for (size_t i = 0; i < sizeof(REMOTE_ORDER) / sizeof(REMOTE_ORDER[0]);
-             ++i) {
-            UiAction action = REMOTE_ORDER[i];
-            if (action == UI_ACTION_DOWNLOAD && clip != UI_CLIP_NONE)
-                action = UI_ACTION_PASTE;
-            if (action_for_pane(pane, action, clip))
-                actions->visible[actions->visible_count++] = (int)action;
-        }
+    int armed = clip != UI_CLIP_NONE;
+    if (armed) {
+        for (size_t i = 0; i < sizeof(ARMED_ORDER) / sizeof(ARMED_ORDER[0]);
+             ++i)
+            append_action(actions, ARMED_ORDER[i], pane, clip);
+    }
+    int local = ui_pane_is_local(pane);
+    const UiAction *order = local ? LOCAL_ORDER : REMOTE_ORDER;
+    size_t count = local ? sizeof(LOCAL_ORDER) / sizeof(LOCAL_ORDER[0])
+                         : sizeof(REMOTE_ORDER) / sizeof(REMOTE_ORDER[0]);
+    for (size_t i = 0; i < count; ++i) {
+        UiAction action = order[i];
+        if (armed && action_is_armed(action))
+            continue;
+        append_action(actions, action, pane, clip);
     }
     if (actions->visible_count == 0)
         return;
@@ -777,6 +798,20 @@ void ui_actions_prepare(UiState *state)
 
     actions->marked = pane->mark_count;
     fmt_copy(actions->path, sizeof(actions->path), source);
+    /* The facts belong to the same source the path names: the first mark wins,
+     * then the cursor row, then the file fallback (D106). */
+    actions->source_type = UI_ROW_FILE;
+    actions->source_size = 0;
+    actions->source_size_known = 0;
+    if (pane->mark_count > 0) {
+        actions->source_type = pane->marks[0].type;
+        actions->source_size = pane->marks[0].size;
+        actions->source_size_known = pane->marks[0].size_known;
+    } else if (has_selection && row != NULL) {
+        actions->source_type = row->type;
+        actions->source_size = row->size;
+        actions->source_size_known = row->size_known;
+    }
     fmt_copy(actions->dest, sizeof(actions->dest), pane->path);
     /* A local upload targets the remote view only while it is shown; a
      * download always lands in the left local view (KTD1). */
@@ -862,6 +897,18 @@ void ui_actions_prepare(UiState *state)
         if (state->clip_mode != UI_CLIP_NONE) {
             if (state->clip_count <= 0)
                 disable(actions, UI_ACTION_PASTE, "EMPTY CLIPBOARD");
+            /* D108: a remote set pastes as a download, so the session and the
+             * network lane gate it even from a local pane. The destination's
+             * own refusals below are applied last and win. */
+            if (ui_state_clip_is_remote(state)) {
+                const UiPaneState *session = &state->panes[remote_view];
+                if (!session->connected)
+                    disable(actions, UI_ACTION_PASTE, "NOT CONNECTED");
+                else if (session->loading)
+                    disable(actions, UI_ACTION_PASTE, "REMOTE READING");
+                else if (job_busy)
+                    disable(actions, UI_ACTION_PASTE, "TRANSFER IN PROGRESS");
+            }
             if (virtual_root)
                 disable(actions, UI_ACTION_PASTE, "ROOT");
             if (state->clip_mode == UI_CLIP_MOVE &&
@@ -871,6 +918,7 @@ void ui_actions_prepare(UiState *state)
     } else {
         if (!pane->connected) {
             disable(actions, UI_ACTION_DOWNLOAD, "NOT CONNECTED");
+            disable(actions, UI_ACTION_COPY, "NOT CONNECTED");
             disable(actions, UI_ACTION_MOVE, "NOT CONNECTED");
             disable(actions, UI_ACTION_PASTE, "NOT CONNECTED");
             disable(actions, UI_ACTION_NEW_FOLDER, "NOT CONNECTED");
@@ -882,6 +930,7 @@ void ui_actions_prepare(UiState *state)
             /* The rows on screen belong to the previous folder until the
              * listing ends. Only DISCONNECT is safe to run while READING. */
             disable(actions, UI_ACTION_DOWNLOAD, "READING");
+            disable(actions, UI_ACTION_COPY, "READING");
             disable(actions, UI_ACTION_MOVE, "READING");
             disable(actions, UI_ACTION_PASTE, "READING");
             disable(actions, UI_ACTION_NEW_FOLDER, "READING");
@@ -890,16 +939,19 @@ void ui_actions_prepare(UiState *state)
             disable(actions, UI_ACTION_REFRESH, "READING");
         } else if (!has_selection) {
             disable(actions, UI_ACTION_DOWNLOAD, "NO SELECTION");
+            disable(actions, UI_ACTION_COPY, "NO SELECTION");
             disable(actions, UI_ACTION_MOVE, "NO SELECTION");
             disable(actions, UI_ACTION_RENAME, "NO SELECTION");
             disable(actions, UI_ACTION_DELETE, "NO SELECTION");
             /* NEW FOLDER and PASTE are the actions that use the folder. */
         } else if (unsafe_source) {
             disable(actions, UI_ACTION_DOWNLOAD, "UNSAFE NAME");
+            disable(actions, UI_ACTION_COPY, "UNSAFE NAME");
             disable(actions, UI_ACTION_MOVE, "UNSAFE NAME");
             disable(actions, UI_ACTION_RENAME, "UNSAFE NAME");
             disable(actions, UI_ACTION_DELETE, "UNSAFE NAME");
         } else if (source_is_root) {
+            disable(actions, UI_ACTION_COPY, "REMOTE ROOT");
             disable(actions, UI_ACTION_RENAME, "REMOTE ROOT");
             disable(actions, UI_ACTION_DELETE, "REMOTE ROOT");
         }
@@ -940,6 +992,8 @@ void ui_actions_prepare(UiState *state)
             disable(actions, UI_ACTION_DELETE, "TRANSFER IN PROGRESS");
             disable(actions, UI_ACTION_REFRESH, "TRANSFER IN PROGRESS");
         }
+        if (ui_state_clip_is_remote(state))
+            disable(actions, UI_ACTION_PASTE, "SAME SERVER");
     }
 
     if (local_pane) {
@@ -1204,6 +1258,15 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
     }
 }
 
+/* One normal form for an empty clipboard: no mode, no count, and the local
+ * origin, so no stale tag can answer a later question (D106, D110). */
+static void clip_clear(UiState *state)
+{
+    state->clip_mode = UI_CLIP_NONE;
+    state->clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    state->clip_count = 0;
+}
+
 static void clear_remote_session(UiState *state)
 {
     UiPaneState *remote = &state->panes[ui_pane_remote_view()];
@@ -1231,6 +1294,9 @@ static void clear_remote_session(UiState *state)
     state->sites.connect_from_sites = 0;
     state->sites.login_failed = 0;
     state->sites.reply[0] = '\0';
+
+    if (state->clip_origin == UI_CLIP_ORIGIN_REMOTE)
+        clip_clear(state);
 }
 
 static void begin_remote_connect(UiState *state, int from_sites)
@@ -1541,14 +1607,13 @@ static void handle_server_key(UiState *state, const UiStateEvent *event,
                    (state->dock.direction == XFER_DIR_SERVER_UPLOAD ||
                     state->dock.direction == XFER_DIR_SERVER_DOWNLOAD)) {
             open_confirm(state, UI_CONFIRM_STOP_SERVER);
-            char context[320];
-            snprintf(context, sizeof(context), "%s %s",
+            fmt_copy(state->confirm.context_label,
+                     sizeof(state->confirm.context_label),
                      state->dock.direction == XFER_DIR_SERVER_UPLOAD
                          ? "UPLOAD"
-                         : "DOWNLOAD",
-                     state->dock.name);
+                         : "DOWNLOAD");
             fmt_copy(state->confirm.context,
-                     sizeof(state->confirm.context), context);
+                     sizeof(state->confirm.context), state->dock.name);
         } else {
             emit(out, max, count, UI_CMD_STOP_SERVER);
         }
@@ -1668,13 +1733,16 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
-        /* COPY and MOVE on a local pane arm the clipboard. Nothing is touched
-         * until PASTE, after the user has navigated to the destination folder.
-         * The marked set wins; with no marks the row under the cursor is the
-         * source. MOVE on the remote pane is not here: it is the cross-pane
-         * move, emitted below as a verified download (R12). */
-        if ((action == UI_ACTION_COPY || action == UI_ACTION_MOVE) &&
-            local_pane) {
+        /* D106/D107: COPY arms from either pane; MOVE arms only from a local
+         * pane. Nothing is touched until PASTE, after the user has navigated
+         * to the destination folder. The marked set wins; with no marks the
+         * row under the cursor is the source. MOVE on the remote pane is not
+         * here: it is the cross-pane move, emitted below as a verified
+         * download (R12). */
+        if (action == UI_ACTION_COPY ||
+            (action == UI_ACTION_MOVE && local_pane)) {
+            UiClipOrigin origin =
+                local_pane ? UI_CLIP_ORIGIN_LOCAL : UI_CLIP_ORIGIN_REMOTE;
             int count = pane->mark_count;
             if (count <= 0) {
                 if (!state->actions.has_selection ||
@@ -1684,10 +1752,16 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 }
                 state->clip_mode =
                     action == UI_ACTION_COPY ? UI_CLIP_COPY : UI_CLIP_MOVE;
+                state->clip_origin = origin;
                 state->clip_count = 1;
                 fmt_copy(state->clip_paths[0].text,
                          sizeof(state->clip_paths[0].text),
                          state->actions.path);
+                state->clip_types[0] =
+                    (uint8_t)state->actions.source_type;
+                state->clip_sizes[0] = state->actions.source_size;
+                state->clip_size_known[0] =
+                    (uint8_t)state->actions.source_size_known;
                 leave_screen(state);
                 return;
             }
@@ -1697,16 +1771,20 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             }
             state->clip_mode =
                 action == UI_ACTION_COPY ? UI_CLIP_COPY : UI_CLIP_MOVE;
+            state->clip_origin = origin;
             state->clip_count = count;
-            for (int i = 0; i < state->clip_count; ++i)
+            for (int i = 0; i < state->clip_count; ++i) {
                 state->clip_paths[i] = pane->marks[i].path;
+                state->clip_types[i] = pane->marks[i].type;
+                state->clip_sizes[i] = pane->marks[i].size;
+                state->clip_size_known[i] = (uint8_t)pane->marks[i].size_known;
+            }
             leave_screen(state);
             return;
         }
 
         if (action == UI_ACTION_CLEAR_CLIPBOARD) {
-            state->clip_mode = UI_CLIP_NONE;
-            state->clip_count = 0;
+            clip_clear(state);
             leave_screen(state);
             return;
         }
@@ -1716,18 +1794,23 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 set_status(state, "EMPTY CLIPBOARD");
                 return;
             }
+            int remote_origin = ui_state_clip_is_remote(state);
 
             /* Two sources with one basename resolve to one destination: refuse
              * before any command. A move source inside another is already
              * carried by the outer one, so it is skipped (D73). */
             int keep[UI_CLIP_MAX];
             int kept = 0;
-            for (int i = 0; i < state->clip_count; ++i)
+            /* The last segment of each frozen path, resolved once: the pair
+             * check below would otherwise walk both paths per comparison. */
+            const char *base[UI_CLIP_MAX];
+            for (int i = 0; i < state->clip_count; ++i) {
                 keep[i] = 1;
+                base[i] = last_segment(state->clip_paths[i].text);
+            }
             for (int i = 0; i < state->clip_count; ++i) {
                 for (int j = i + 1; j < state->clip_count; ++j) {
-                    if (ci_equal(last_segment(state->clip_paths[i].text),
-                                 last_segment(state->clip_paths[j].text))) {
+                    if (ci_equal(base[i], base[j])) {
                         set_status(state, "SAME DESTINATION");
                         return;
                     }
@@ -1800,20 +1883,32 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 }
                 stamp_batch(state, c, index, kept);
                 index++;
-                c->action = state->clip_mode == UI_CLIP_MOVE ? UI_ACTION_MOVE
-                                                             : UI_ACTION_COPY;
+                c->action = remote_origin
+                                ? UI_ACTION_DOWNLOAD
+                                : (state->clip_mode == UI_CLIP_MOVE
+                                       ? UI_ACTION_MOVE
+                                       : UI_ACTION_COPY);
                 c->pane = state->active_pane;
+                c->source_type = state->clip_types[i];
+                /* KTD5: a remote entry's size is frozen with it, so the
+                 * download preflight and the progress total have a number
+                 * even though no local stat can re-read it. */
+                if (remote_origin) {
+                    c->total = state->clip_sizes[i];
+                    c->total_known = state->clip_size_known[i];
+                }
                 fmt_copy(c->path, sizeof(c->path),
                          state->clip_paths[i].text);
                 fmt_copy(c->path2, sizeof(c->path2), destination);
             }
-            state->clip_mode = UI_CLIP_NONE;
-            state->clip_count = 0;
+            if (state->clip_mode == UI_CLIP_MOVE)
+                clip_clear(state);
             leave_screen(state);
             return;
         }
 
         if (action == UI_ACTION_DISCONNECT) {
+            int had_remote_clip = ui_state_clip_is_remote(state);
             clear_remote_session(state);
             UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
             if (c != NULL) {
@@ -1821,7 +1916,9 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 c->pane = ui_pane_remote_view();
             }
             leave_screen(state);
-            set_status(state, "DISCONNECTED");
+            set_status(state, had_remote_clip
+                                  ? "DISCONNECTED - CLIPBOARD CLEARED"
+                                  : "DISCONNECTED");
             return;
         }
 
@@ -1858,16 +1955,9 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             }
         } else {
             sources[0] = state->actions.path;
-            source_types[0] = UI_ROW_FILE;
-            source_sizes[0] = 0;
-            source_known[0] = 0;
-            const UiRow *selected =
-                ui_state_selected_row(state, state->active_pane);
-            if (selected != NULL) {
-                source_types[0] = selected->type;
-                source_sizes[0] = selected->size;
-                source_known[0] = selected->size_known;
-            }
+            source_types[0] = state->actions.source_type;
+            source_sizes[0] = state->actions.source_size;
+            source_known[0] = state->actions.source_size_known;
             source_count = 1;
         }
 
@@ -2073,32 +2163,12 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
             if (approved) {
                 UiPaneState *pending =
                     &state->panes[state->pending_pane];
-                if (state->pending_action == UI_ACTION_PASTE) {
-                    state->batch_seq++;
-                    for (int i = 0; i < state->clip_count; ++i) {
-                        UiCommand *run = emit(out, max, count,
-                                              UI_CMD_RUN_ACTION);
-                        if (run == NULL)
-                            break;
-                        stamp_batch(state, run, i, state->clip_count);
-                        run->action = state->clip_mode == UI_CLIP_MOVE
-                                          ? UI_ACTION_MOVE
-                                          : UI_ACTION_COPY;
-                        run->pane = state->pending_pane;
-                        run->value = 1;
-                        fmt_copy(run->path, sizeof(run->path),
-                                 state->clip_paths[i].text);
-                        fmt_copy(run->path2, sizeof(run->path2),
-                                 state->pending_dest.text);
-                    }
-                    state->clip_mode = UI_CLIP_NONE;
-                    state->clip_count = 0;
-                } else if ((state->pending_action == UI_ACTION_DELETE ||
-                            state->pending_action == UI_ACTION_COPY ||
-                            state->pending_action == UI_ACTION_MOVE ||
-                            state->pending_action == UI_ACTION_UPLOAD ||
-                            state->pending_action == UI_ACTION_DOWNLOAD) &&
-                           pending->mark_count > 0) {
+                if ((state->pending_action == UI_ACTION_DELETE ||
+                     state->pending_action == UI_ACTION_COPY ||
+                     state->pending_action == UI_ACTION_MOVE ||
+                     state->pending_action == UI_ACTION_UPLOAD ||
+                     state->pending_action == UI_ACTION_DOWNLOAD) &&
+                    pending->mark_count > 0) {
                     state->batch_seq++;
                     for (int i = 0; i < pending->mark_count; ++i) {
                         UiCommand *run = emit(out, max, count,
@@ -2260,8 +2330,7 @@ void ui_state_init(UiState *state, UiMark *marks[UI_PANE_COUNT],
     state->site_port = 21;
     state->actions.selected = 0;
     state->actions.visible_count = 0;
-    state->clip_mode = UI_CLIP_NONE;
-    state->clip_count = 0;
+    clip_clear(state);
     for (int i = 0; i < UI_ACTION_COUNT; ++i)
         state->actions.enabled[i] = 1;
 }
@@ -2363,6 +2432,12 @@ int ui_state_is_marked(const UiState *state, UiPane pane, const char *path)
     if (state == NULL || pane >= UI_PANE_COUNT || path == NULL)
         return 0;
     return mark_index(&state->panes[pane], path) >= 0;
+}
+
+int ui_state_clip_is_remote(const UiState *state)
+{
+    return state != NULL && state->clip_mode != UI_CLIP_NONE &&
+           state->clip_origin == UI_CLIP_ORIGIN_REMOTE;
 }
 
 const UiRow *ui_state_selected_row(const UiState *state, UiPane pane)
@@ -2479,6 +2554,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         }
         break;
     case UI_EVT_SESSION_LOST: {
+        int held_remote_clip = ui_state_clip_is_remote(state);
         /* Only a connect that started on SITES blames the site card; a session
          * that drops while browsing reports on its pane and dock instead. */
         int from_sites = state->sites.connect_from_sites &&
@@ -2515,8 +2591,11 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         /* The session's queued batch dies with it, so a dead queue must not
          * keep the dock entry alive. */
         state->dock.queued = 0;
+        if (held_remote_clip)
+            clip_clear(state);
         if (state->screen == UI_SCREEN_ACTIONS &&
-            state->active_pane == ui_pane_remote_view()) {
+            (state->active_pane == ui_pane_remote_view() ||
+             held_remote_clip)) {
             /* The ledger's enabled flags describe the dead session. Return to
              * the workspace and its SESSION LOST prompt. */
             state->screen = UI_SCREEN_WORKSPACE;

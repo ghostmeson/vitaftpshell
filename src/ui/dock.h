@@ -16,6 +16,7 @@ typedef struct {
     const char *word;
     uint32_t word_color;
     const char *subject;
+    int subject_is_name;
     const char *path;
 
     const char *right_a;

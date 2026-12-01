@@ -107,6 +107,7 @@ invent a second alert colour, a new type size, or a decorative icon.
 | 2026-11-17 | [Launcher and LiveArea art](2026-11-17-launcher-art.md) | Settled: file stack, workspace banner, boot frame (D103, D104) |
 | 2026-11-17 | [Launcher art record](2026-11-17-launcher-art.html) | The four shipped assets at true size |
 | 2026-11-17 | [Local workspace states](2026-11-17-local-workspace-states.html) | Both-local workspace, seven-mount ALL DRIVES, seven-row ACTIONS |
+| 2026-12-01 | [UI type and assets](2026-12-01-ui-type-assets.md) | Before/after, row anatomy, tofu box, and the 19 masks; D105 as built |
 
 The HTML sheets draw at 1:1 with the real 5×7 face; open them in a browser. The
 PNGs are the same canvases at 2× for records.

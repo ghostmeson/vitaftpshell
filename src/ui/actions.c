@@ -46,14 +46,19 @@ static const char *action_label(UiAction action)
     }
 }
 
-static const char *action_desc(UiAction action, UiClipMode clip, int local)
+static const char *action_desc(const UiState *state, UiAction action,
+                               int local)
 {
+    UiClipMode clip = state->clip_mode;
+    int remote_clip = ui_state_clip_is_remote(state);
     switch (action) {
     case UI_ACTION_COPY:
         return "TO CLIPBOARD";
     case UI_ACTION_MOVE:
         return local ? "TO CLIPBOARD" : "TO LOCAL PANE";
     case UI_ACTION_PASTE:
+        if (remote_clip)
+            return "DOWNLOAD HERE";
         return clip == UI_CLIP_MOVE ? "MOVE HERE" : "COPY HERE";
     case UI_ACTION_CLEAR_CLIPBOARD:
         return "DISCARD THE CLIPBOARD";
@@ -79,16 +84,21 @@ static const char *action_desc(UiAction action, UiClipMode clip, int local)
     }
 }
 
-static const char *action_consequence(UiAction action, UiClipMode clip,
+static const char *action_consequence(const UiState *state, UiAction action,
                                       int local)
 {
+    UiClipMode clip = state->clip_mode;
+    int remote_clip = ui_state_clip_is_remote(state);
     switch (action) {
     case UI_ACTION_COPY:
-        return "MARKS OR THIS ITEM TO CLIPBOARD. THEN PASTE.";
+        return local ? "MARKS OR THIS ITEM TO CLIPBOARD. THEN PASTE."
+                     : "ARMS THE SET. PASTE IN A LOCAL PANE.";
     case UI_ACTION_MOVE:
         return local ? "MARKS OR THIS ITEM TO CLIPBOARD. THEN PASTE."
                      : "DELETES THE SOURCE AFTER THE COPY VERIFIES.";
     case UI_ACTION_PASTE:
+        if (remote_clip)
+            return "RECEIVES THE SERVER ITEMS HERE.";
         return clip == UI_CLIP_MOVE
                    ? "MOVES THE CLIPBOARD INTO THIS FOLDER."
                    : "COPIES THE CLIPBOARD INTO THIS FOLDER.";
@@ -137,7 +147,12 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
 
     font_text_tracked(local ? "LOCAL ACTIONS" : "REMOTE ACTIONS", 32.0f, 84.0f,
                       PX_LABEL, C_DIM, 2.0f);
-    font_text(actions->path, 32.0f, 102.0f, PX_MICRO, C_CYAN);
+    char fitted_path[PATH_MAX_LEN + 4];
+    font_fit_face(FONT_SPLEEN, actions->path, PX_MICRO,
+                  (float)(r->x + r->w) - 14.0f - 32.0f, fitted_path,
+                  sizeof(fitted_path));
+    font_text_face_baseline(FONT_SPLEEN, fitted_path, 32.0f, 112.5f,
+                            PX_MICRO, C_CYAN);
 
     char band[40];
     uint32_t band_color = C_DIM;
@@ -176,13 +191,9 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
         count = UI_ACTION_COUNT;
     }
 
-    /* KTD6: clip whole rows to the panel bottom. Seven 44 px rows fit; the
-     * remote ledger's eighth is reachable by scrolling. */
     const float row_top = 124.0f;
     const float row_pitch = 44.0f;
-    int fit = (int)(((float)(r->y + r->h) - row_top) / row_pitch);
-    if (fit < 1)
-        fit = 1;
+    int fit = UI_ACTIONS_VISIBLE;
     int first = actions->first;
     if (first < 0)
         first = 0;
@@ -207,17 +218,14 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
                   selected ? C_FIELD : (enabled ? C_WHITE : C_DIM));
 
         const char *desc =
-            enabled ? action_desc(action, state->clip_mode, local)
+            enabled ? action_desc(state, action, local)
                     : actions->reason[action];
         uint32_t desc_color =
             selected ? C_FIELD
                      : (enabled
                             ? (action == UI_ACTION_DELETE ? C_YELLOW : C_DIM)
                             : C_DIM);
-        font_text(desc != NULL && desc[0] != '\0'
-                      ? desc
-                      : action_desc(action, state->clip_mode, local),
-                  50.0f, y + 23.0f, PX_MICRO, desc_color);
+        font_text(desc, 50.0f, y + 23.0f, PX_MICRO, desc_color);
     }
 
     if (count > fit) {
@@ -274,8 +282,11 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     font_text(switches ? "PANE"
                        : (ui_pane_is_local(pane) ? "LOCAL" : "REMOTE"),
               596.0f, 108.0f, PX_LABEL, C_WHITE);
-    font_text(switches ? "--" : actions->dest, 596.0f, 126.0f, PX_MICRO,
-              C_CYAN);
+    char fitted_dest[PATH_MAX_LEN + 4];
+    font_fit_face(FONT_SPLEEN, switches ? "--" : actions->dest, PX_MICRO,
+                  928.0f - 596.0f, fitted_dest, sizeof(fitted_dest));
+    font_text_face_baseline(FONT_SPLEEN, fitted_dest, 596.0f, 136.5f,
+                            PX_MICRO, C_CYAN);
 
     int protected_root = actions->protected_root;
 
@@ -335,7 +346,12 @@ static void target_draw(const UiState *state, const LayoutRect *r)
             : (clipboard_row ? "CLIPBOARD"
                              : (targets_other ? actions->other
                                               : actions->dest));
-    font_text_right(destination, 928.0f, 224.0f, PX_MICRO, C_CYAN);
+    float dest_x = 596.0f + font_width("DESTINATION", PX_MICRO) + 8.0f;
+    char fitted_destination[PATH_MAX_LEN + 4];
+    font_fit_face(FONT_SPLEEN, destination, PX_MICRO, 928.0f - dest_x,
+                  fitted_destination, sizeof(fitted_destination));
+    font_text_right_face(FONT_SPLEEN, fitted_destination, 928.0f, 221.0f,
+                         PX_MICRO, C_CYAN);
 
     font_text(action_label(selected), 596.0f, 300.0f, PX_LABEL, C_WHITE);
     char consequence[128];
@@ -346,7 +362,7 @@ static void target_draw(const UiState *state, const LayoutRect *r)
                   C_DIM);
         font_text("THE COPY VERIFIES.", 596.0f, 332.0f, PX_MICRO, C_DIM);
     } else {
-        font_fit(action_consequence(selected, state->clip_mode, local),
+        font_fit(action_consequence(state, selected, local),
                  PX_MICRO, 344.0f, consequence, sizeof(consequence));
         font_text(consequence, 596.0f, 320.0f, PX_MICRO, C_DIM);
     }

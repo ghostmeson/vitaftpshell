@@ -11,11 +11,11 @@ anything.
 client, a local file manager over every mounted user volume, and an anonymous
 read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
-suites pass. The local workspace and the cross-pane folder transfer — recursive
+suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — are host-complete, and the cross-pane code review's fixes are
-applied on `main`. The console matrix runs once at v1 code freeze (D95), so the
-project is `building`, not `verified`.
+read-only state — and the remote clipboard are host-complete, and the earlier
+review fixes are applied. The console matrix runs once at v1 code freeze (D95),
+so the project is `building`, not `verified`.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
@@ -61,6 +61,10 @@ shape; the transfer dock is where work is visible.
 - Passwords are always remembered and stored unencrypted; they are never logged.
 - Multi-select and local recursive folder operations are v1; remote recursive
   transfer is built on the host; its console rows are PENDING (R22/R23, D100).
+- The clipboard is one origin-tagged set: COPY on either pane arms it, a remote
+  set pastes as a download into a local view, the remote pane refuses with
+  `SAME SERVER`, a remote clip dies with its session, and the armed order is
+  PASTE, COPY, MOVE, CLEAR (D106-D112).
 - One network transfer and one local job may run together when their canonical
   paths do not overlap; each lane queues its own items, a collision asks
   WAIT/SKIP/CANCEL, and a server-side transfer uses the network lane and
@@ -188,7 +192,7 @@ run is the only evidence that promotes the project to `verified`.
    `ur0:tai`, and `ux0:tai` cannot be renamed, moved, or deleted. The server and
    the local manager may read and write inside the app data folder and the `tai`
    folders; `ur0:tai/boot_config.txt` stays denied for every role (D87). The
-   local high-risk confirmation is retired; the yellow risk mark remains a
+   local high-risk confirmation is retired; the red risk mark remains a
    warning. Every check uses the canonical path from D42, and a rename checks
    both operands.
 5. **Never delete or recreate a system directory.** Every volume root —
@@ -286,10 +290,13 @@ download, owner metadata, and the SIZE upload fallback; D92-D94 record the
 per-session data ports, the one-fact-one-home rule, and the documentation gate;
 D95 records the one-pass verification sequencing; D96-D99 record the volume
 scope, the right-pane view model, the same-folder prompt, and the `app0:` alias.
-D100-D102 record the one folder job and the eight-row ledger, the verified move
+D100-D102 record the one folder job and the nine-row ledger, the verified move
 and the `skipped.txt` report, and the per-folder read-only state with the
 free-space preflight. D103 and D104 record the launcher mark and the LiveArea
-composition with its boot frame.
+composition with its boot frame. D105 records the reading face and the icon
+set. D106-D112 record the remote clipboard: the origin-tagged set, COPY versus
+MOVE, the download paste, the Copy/Move lifecycle, the session-owned clip, the
+armed order, and the silent replace.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:
@@ -320,31 +327,36 @@ vitaFTPShell/
   BUILD_NUMBER         committed build identifier
   build.sh             hash-stamped build and one-artifact pruning
   send.sh              uploads the current VPK, refusing a stale number
-  LICENSES/            third-party license notices (COCKPIT MIT)
+  LICENSES/            third-party notices (COCKPIT, Spleen, Heroicons,
+                       Bootstrap)
   .github/workflows/   host-test CI
   src/
     main.c             composition root; constructs adapters, starts the app
     core/              policy: parsers, path, store, log, queue, planner,
-                       executor, input/UI state, handoff
+                       executor, input/UI state, handoff, file-icon mapping
     core/ftp/          passive FTP client and server state machines
-    gfx/               theme, font, draw primitives; draw.c owns vita2d
+    gfx/               theme, the stencil and Spleen faces, the icon masks,
+                       draw primitives; draw.c owns vita2d
     ui/                the seven screens, dock, legends, shared parts, render
     app/               app frame loop and the one worker
     platform/          port headers and the six psp2_* adapters
   sce_sys/             launcher icon, LiveArea art, and boot frame (D103, D104)
   tools/
     art/               launcher and LiveArea art generator (indexed PNG out)
+    font/              the vendored Spleen BDF and its table generator
+    icons/             the vendored icon SVGs, the project masks, and the
+                       rasterise recipe
     check_worker_stack.py  linked-ELF worker stack budget check (build gate)
     test/run.sh        layering guard and host test runner
     fake/              NetPort, FsPort, input, IME, clock, log, and FTP peers
-    preview/           software vita2d shim and the 960x544 renderer
+    preview/           software vita2d shim and the 960x544 renderer (2x mode)
   build/               one VPK and the unstripped ELF; ignored
   docs/
     README.md          documentation map
     PROJECT.md         scope, non-goals, roadmap, failure policy
     ARCHITECTURE.md    layers, ports, allowed platform files
     DESIGN.md          the settled layout, states, and input
-    DECISIONS.md       numbered decisions, D1-D104
+    DECISIONS.md       numbered decisions, D1-D112
     FIXES.md           chronological fix index with HW/HOST/PENDING status
     VERIFICATION.md    hardware matrix, build evidence, and the test record
     THIRD_PARTY.md     reused code, licenses, protocol references

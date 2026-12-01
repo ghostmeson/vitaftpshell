@@ -29,7 +29,7 @@ place.
 | Policy | `src/core/` | Protocol state machines, replies, listings, paths and risk, site book, store, log events, transfer queue, file-operation planner, input reducer, UI state | no | C standard library |
 | Ports | `src/platform/*.h` | Plain-C contracts for net, filesystem, input, text entry, clock, log | no | C standard library |
 | Adapters | `src/platform/psp2_*.c` | SceNet, sceIo, SceCtrl, IME, clock, session log | no | `psp2/*` |
-| Renderer | `src/gfx/` | Theme, 5x7 face, rectangles, lines, clipping; `vita2d` only in `draw.c` | no | `vita2d.h` in `draw.c` only |
+| Renderer | `src/gfx/` | Theme, the 5x7 stencil and Spleen reading faces, 16x16 1-bit icon masks, rectangles, lines, clipping; `vita2d` only in `draw.c` | no | `vita2d.h` in `draw.c` only |
 | Presentation | `src/ui/` | Draws `UiState` and maps input to commands; returns nothing | no | core, gfx |
 | Runtime | `src/app/` | Frame loop, worker thread, command and event rings, snapshot handoff | no | core, ports, ui, gfx |
 | Composition | `src/main.c` | Constructs the adapters, starts the runtime, owns shutdown | yes | everything below |
@@ -191,8 +191,8 @@ arena.
   CONFIRM, and the text-entry notice. `parts.c` holds the shared frame, keycap,
   wash, and slab primitives.
 - `font_set_trace` is a host-only trace hook: the render suites assert the
-  string, position, and colour, because glyph rectangles alone cannot name a
-  label. The app leaves the hook NULL.
+  string, position, colour, and face, because glyph rectangles alone cannot
+  name a label or prove which face drew it. The app leaves the hook NULL.
 - `src/app/app.c` owns the frame loop and `UiState`; `src/app/worker.c` owns the
   client, server, queue, local executor, site book, settings, and log. The app
   polls input, decodes repeat, feeds the reducer, pushes commands, drains
@@ -232,7 +232,7 @@ arena.
   editor receives a full site (including the password) through the edit-site
   event, never through the site list.
 - A local write still checks the destination and every marked source against the
-  hard denials and protected paths. The path risk is carried for the yellow row
+  hard denials and protected paths. The path risk is carried for the red row
   mark and the action target; no high-risk confirmation opens (D87).
 - The server transfer start is its own event and its own start timestamp; a
   server upload with an unknown total still shows direction, name, and progress.
@@ -370,7 +370,7 @@ One module owns this and all three roles call it.
 - **Risk mark for the local manager:** the `tai` folders and their contents,
   volume roots, `ur0:data`, `ux0:data`, and `imc0:data` themselves, and the
   files that control loading (`config.txt`, `plugins.txt`, `*.skprx`,
-  `*.suprx`) stay classified high-risk and carry the yellow row mark. The
+  `*.suprx`) stay classified high-risk and carry the red row mark. The
   high-risk confirmation is retired; protected paths and `boot_config.txt` are
   hard denials (D87).
 - **`app0:` alias:** `app0:` and `ux0:app/VFTPSHELL` compare as one location for
@@ -486,6 +486,11 @@ from [`DESIGN.md`](DESIGN.md); the colour and panel vocabulary comes from
 `src/gfx/theme`, adapted from COCKPIT under its MIT notice. `vita2d.h` appears only
 in `src/gfx/draw.c`.
 
+The type and the row marks are data. `src/gfx/font_spleen.c` is generated from the
+vendored BDF, `src/gfx/file_icons.c` holds the 19 masks, and `src/core/fileicon.c`
+maps a row to one. The Spleen table lives in its own file so the launcher-art
+generator's `font.c` parse cannot read it.
+
 The host preview links the same `src/ui/` code against a software `vita2d` shim,
 so a rendered state is the shipped composition, not a copy.
 
@@ -549,7 +554,7 @@ asserts:
 - the folder job on the real worker and reducer: copy and move in both
   directions, SCANNING / VERIFYING / DELETING counts with no byte figure, the
   cancel terminal, a partial that keeps its verb, a read-only folder and
-  destination subtree, and the eight-row remote ledger;
+  destination subtree, and the nine-row remote ledger;
 - the input repeat decoder, every input-table row, the stick step, list wrapping,
   marks across CWD/L/R and a view switch, volume and connection clearing, dock
   focus, the SITES stick and window reset, confirm scrolling, IME cancel, and
