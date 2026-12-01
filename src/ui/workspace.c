@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include "core/fmt.h"
+#include "core/fileicon.h"
+#include "gfx/file_icons.h"
 #include "gfx/font.h"
 #include "gfx/layout.h"
 #include "gfx/theme.h"
@@ -20,7 +22,6 @@
 #define PANE_ROWS_Y 48.0f
 #define PANE_INSET 14.0f
 #define PANE_CHAMFER 14.0f
-#define ROW_MARK_Y 12.0f
 #define ROW_NAME_Y 8.5f
 
 static void pane_outline(const LayoutRect *r, uint32_t color, float offset)
@@ -93,10 +94,18 @@ static int row_path(UiPane pane, const UiPaneState *pane_state,
     return n > 0 && (size_t)n < cap;
 }
 
-static void risk_diamond(float x, float y)
+static void risk_diamond(float x, float y, uint32_t color)
 {
-    draw_tri(x + 3.0f, y, x + 6.0f, y + 3.0f, x, y + 3.0f, C_YELLOW);
-    draw_tri(x, y + 3.0f, x + 6.0f, y + 3.0f, x + 3.0f, y + 6.0f, C_YELLOW);
+    draw_tri(x + 4.0f, y, x + 8.0f, y + 4.0f, x, y + 4.0f, color);
+    draw_tri(x, y + 4.0f, x + 8.0f, y + 4.0f, x + 4.0f, y + 8.0f, color);
+}
+
+static void risk_cutout(float x, float y)
+{
+    draw_tri(x + 4.0f, y - 1.0f, x + 9.0f, y + 4.0f, x - 1.0f, y + 4.0f,
+             C_FIELD);
+    draw_tri(x - 1.0f, y + 4.0f, x + 9.0f, y + 4.0f, x + 4.0f, y + 9.0f,
+             C_FIELD);
 }
 
 static void band(const UiState *state, UiPane pane, const LayoutRect *r)
@@ -239,23 +248,30 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
                   (float)LAYOUT_ROW_H, C_HAIR);
     }
 
+    FileIcon icon = file_icon_for(row->name, (UiRowType)row->type, row->debris);
+    uint32_t icon_color = slab ? C_FIELD
+                               : ((row->type == UI_ROW_DIR ||
+                                   row->type == UI_ROW_VOLUME ||
+                                   row->type == UI_ROW_UP)
+                                      ? C_WHITE
+                                      : C_DIM);
+    file_icon_draw(icon, (float)r->x + LAYOUT_ROW_ICON_X,
+                   row_y + LAYOUT_ROW_ICON_Y, icon_color);
+
     if (marked) {
         if (slab)
             draw_rect((float)r->x + LAYOUT_ROW_MARK_X - 1.0f,
-                      row_y + ROW_MARK_Y - 1.0f, 8.0f, 8.0f, C_FIELD);
-        draw_rect((float)r->x + LAYOUT_ROW_MARK_X, row_y + ROW_MARK_Y, 6.0f,
-                  6.0f, C_YELLOW);
+                      row_y + LAYOUT_ROW_MARK_Y - 1.0f, 8.0f, 8.0f, C_FIELD);
+        draw_rect((float)r->x + LAYOUT_ROW_MARK_X,
+                  row_y + LAYOUT_ROW_MARK_Y, 6.0f, 6.0f, C_YELLOW);
     }
     if (pane_risk(row)) {
-        if (slab) {
-            float x = (float)r->x + LAYOUT_ROW_RISK_X;
-            float y = row_y + ROW_MARK_Y;
-            draw_tri(x + 3.0f, y - 1.0f, x + 7.0f, y + 3.0f, x - 1.0f,
-                     y + 3.0f, C_FIELD);
-            draw_tri(x - 1.0f, y + 3.0f, x + 7.0f, y + 3.0f, x + 3.0f,
-                     y + 7.0f, C_FIELD);
-        }
-        risk_diamond((float)r->x + LAYOUT_ROW_RISK_X, row_y + ROW_MARK_Y);
+        float x = (float)r->x + LAYOUT_ROW_RISK_X;
+        float y = row_y + LAYOUT_ROW_RISK_Y;
+
+        if (slab)
+            risk_cutout(x, y);
+        risk_diamond(x, y, C_RED);
     }
 
     float value_right = (float)(r->x + r->w) - PANE_INSET;

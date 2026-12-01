@@ -430,6 +430,83 @@ static void reading_face_state(void)
     save_state("workspace-reading-face", &state);
 }
 
+/* The icon rail's proof: the storage classes, every category, the debris
+ * aside, a marked row, a red risk row, and a selected row. */
+static void icon_rail_states(void)
+{
+    UiState state;
+
+    base(&state);
+    state.active_pane = UI_PANE_LOCAL;
+    row(0, "..", UI_ROW_UP, 0, 0, 0);
+    row(1, "ux0:", UI_ROW_VOLUME, 0, 0, 0);
+    row(2, "imc0:", UI_ROW_VOLUME, 0, 0, 0);
+    row(3, "ur0:", UI_ROW_VOLUME, 0, 0, 0);
+    row(4, "uma0:", UI_ROW_VOLUME, 0, 0, 0);
+    row(5, "app0:", UI_ROW_VOLUME, 1, 0, 0);
+    row(6, "gro0:", UI_ROW_VOLUME, 0, 0, 0);
+    row(7, "grw0:", UI_ROW_VOLUME, 0, 0, 0);
+    row(8, "GAMES", UI_ROW_DIR, 0, 0, 0);
+    ui_state_set_rows(&state, UI_PANE_LOCAL, s_rows, 9, 0);
+    snprintf(state.panes[UI_PANE_LOCAL].path,
+             sizeof(state.panes[UI_PANE_LOCAL].path), "*");
+    state.panes[UI_PANE_LOCAL].free_known = 0;
+    state.panes[UI_PANE_LOCAL].selected = 1;
+
+    row(10, "..", UI_ROW_UP, 0, 0, 0);
+    row(11, "EMULATORS", UI_ROW_DIR, 0, 0, 0);
+    row(12, "README", UI_ROW_FILE, 1126, 1, 0);
+    ui_state_set_rows(&state, UI_PANE_REMOTE, s_rows + 10, 3, 0);
+    state.panes[UI_PANE_REMOTE].connected = 1;
+    snprintf(state.panes[UI_PANE_REMOTE].site,
+             sizeof(state.panes[UI_PANE_REMOTE].site), "FTP.GNU.ORG");
+    snprintf(state.panes[UI_PANE_REMOTE].path,
+             sizeof(state.panes[UI_PANE_REMOTE].path), "/GNU/");
+    state.panes[UI_PANE_REMOTE].selected = 1;
+    save_state("workspace-icons-drives", &state);
+
+    base(&state);
+    state.active_pane = UI_PANE_LOCAL;
+    row(0, "NOTES.TXT", UI_ROW_FILE, 1229, 1, 0);
+    row(1, "PHOTO.JPG", UI_ROW_FILE, 482113, 1, 0);
+    row(2, "SONG.MP3", UI_ROW_FILE, 8388608, 1, 0);
+    row(3, "MOVIE.MP4", UI_ROW_FILE, 734003200, 1, 0);
+    row(4, "BUNDLE.TAR.GZ", UI_ROW_FILE, 124465971, 1, 0);
+    row(5, "MAIN.C", UI_ROW_FILE, 2048, 1, 0);
+    row(6, "APP.SELF", UI_ROW_FILE, 30932992, 1, 0);
+    row(7, "PLUGIN.SKPRX", UI_ROW_FILE, 65536, 1, 0);
+    row(8, "APP.VPK", UI_ROW_FILE, 303202, 1, 0);
+    ui_state_set_rows(&state, UI_PANE_LOCAL, s_rows, 9, 0);
+    UiPaneState *local = &state.panes[UI_PANE_LOCAL];
+    snprintf(local->path, sizeof(local->path), "ux0:data/DOWNLOADS");
+    snprintf(local->free_text, sizeof(local->free_text), "23.4 GB");
+    local->free_known = 1;
+    local->selected = 5;
+    local->marks = s_local_marks;
+    local->mark_count = 1;
+    snprintf(s_local_marks[0].path.text, sizeof(s_local_marks[0].path.text),
+             "ux0:data/DOWNLOADS/NOTES.TXT");
+    s_local_marks[0].size = 1229;
+    s_local_marks[0].size_known = 1;
+
+    row(9, "ROM.GBA", UI_ROW_FILE, 8388608, 1, 0);
+    row(10, "GAME.ISO", UI_ROW_FILE, 734003200, 1, 0);
+    row(11, "SETUP.EXE", UI_ROW_FILE, 482113, 1, 0);
+    row(12, "README", UI_ROW_FILE, 1126, 1, 0);
+    row(13, "MYSTERY.XYZ", UI_ROW_FILE, 4096, 1, 0);
+    row(14, "K.BIN.VFTP.OLD", UI_ROW_FILE, 5, 1, 0);
+    s_rows[14].debris = 1;
+    row(15, "BOOT_CONFIG.TXT", UI_ROW_FILE, 4, 1, 1);
+    ui_state_set_rows(&state, UI_PANE_REMOTE, s_rows + 9, 7, 0);
+    state.panes[UI_PANE_REMOTE].connected = 1;
+    snprintf(state.panes[UI_PANE_REMOTE].site,
+             sizeof(state.panes[UI_PANE_REMOTE].site), "FTP.GNU.ORG");
+    snprintf(state.panes[UI_PANE_REMOTE].path,
+             sizeof(state.panes[UI_PANE_REMOTE].path), "/GNU/");
+    state.panes[UI_PANE_REMOTE].selected = 1;
+    save_state("workspace-icons-types", &state);
+}
+
 static void site_row(UiSiteList *list, int i, const char *name,
                      const char *host, int port, int anon, int password)
 {
@@ -808,6 +885,7 @@ int main(int argc, char **argv)
 
     workspace_states();
     reading_face_state();
+    icon_rail_states();
     sites_states();
     editor_states();
     server_states();

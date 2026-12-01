@@ -106,17 +106,17 @@ static void test_ten_rows_and_scroll(void)
     render();
 
     /* Ten 30 px rows from y+48; the name's draw origin is y+8.5. */
-    CHECK(trace_text_at("F00", 58.0f, 132.5f));
-    CHECK(trace_text_at_face("F00", 58.0f, 132.5f, FONT_SPLEEN));
-    CHECK(trace_text_at("F07", 58.0f, 132.5f + 7.0f * 30.0f));
-    CHECK(trace_text_at("F08", 58.0f, 132.5f + 8.0f * 30.0f));
+    CHECK(trace_text_at("F00", 60.0f, 132.5f));
+    CHECK(trace_text_at_face("F00", 60.0f, 132.5f, FONT_SPLEEN));
+    CHECK(trace_text_at("F07", 60.0f, 132.5f + 7.0f * 30.0f));
+    CHECK(trace_text_at("F08", 60.0f, 132.5f + 8.0f * 30.0f));
     CHECK(!trace_has_text("F10"));
 
     s_state.panes[UI_PANE_LOCAL].scroll = 2;
     render();
-    CHECK(trace_text_at("F02", 58.0f, 132.5f));
-    CHECK(trace_text_at("F09", 58.0f, 132.5f + 7.0f * 30.0f));
-    CHECK(!trace_text_at("F00", 58.0f, 132.5f));
+    CHECK(trace_text_at("F02", 60.0f, 132.5f));
+    CHECK(trace_text_at("F09", 60.0f, 132.5f + 7.0f * 30.0f));
+    CHECK(!trace_text_at("F00", 60.0f, 132.5f));
 }
 
 /* A kept aside names itself instead of showing a size (D81). */
@@ -143,7 +143,7 @@ static void test_truncation_and_value(void)
     render();
 
     CHECK(trace_has_text_suffix(".."));
-    CHECK(trace_text_at_face("SHORT.BIN", 58.0f, 162.5f, FONT_SPLEEN));
+    CHECK(trace_text_at_face("SHORT.BIN", 60.0f, 162.5f, FONT_SPLEEN));
     CHECK(!trace_has_text("THIS IS A VERY LONG FILE NAME THAT CANNOT FIT IN THE COLUMN"));
     CHECK(trace_text_right("12.4 MB", 460.0f, 135.5f, PX_MICRO, C_WHITE));
     CHECK(trace_text_right("--", 460.0f, 165.5f, PX_MICRO, C_DIM));
@@ -201,10 +201,11 @@ static void test_risk_mark(void)
     s_state.panes[UI_PANE_LOCAL].selected = 1;
     render();
 
-    /* Row 1 starts at 154; the diamond starts at x+27 and y+12. */
-    CHECK(trace_has_rect_within(45.0f, 166.0f, 6.0f, 6.0f, C_YELLOW));
-    CHECK(trace_text_at("BOOT_CONFIG.TXT", 58.0f, 162.5f));
-    CHECK(!trace_has_rect_within(45.0f, 136.0f, 6.0f, 6.0f, C_YELLOW));
+    /* Row 1 starts at 154; the diamond is 8x8 at x+31, y+4 and red. */
+    CHECK(trace_has_rect_within(49.0f, 158.0f, 8.0f, 8.0f, C_RED));
+    CHECK(!trace_has_rect_within(49.0f, 158.0f, 8.0f, 8.0f, C_YELLOW));
+    CHECK(trace_text_at("BOOT_CONFIG.TXT", 60.0f, 162.5f));
+    CHECK(!trace_has_rect_within(49.0f, 128.0f, 8.0f, 8.0f, C_RED));
 }
 
 static void test_dock_states(void)
@@ -705,11 +706,51 @@ static void test_reading_face_paths(void)
     }
 }
 
+static void test_icon_rail(void)
+{
+    setup();
+    /* Row 0 is ".." and starts selected: its up arrow is field-coloured. */
+    render();
+    CHECK(trace_has_rect(39.0f, 133.0f, 2.0f, 1.0f, C_FIELD));
+
+    /* Selecting A.TXT gives the up row its white mark and A.TXT the field. */
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    render();
+    CHECK(trace_has_rect(39.0f, 133.0f, 2.0f, 1.0f, C_WHITE));
+    CHECK(trace_has_rect(35.0f, 193.0f, 7.0f, 1.0f, C_FIELD));
+    CHECK(trace_text_at_face("A.TXT", 60.0f, 192.5f, FONT_SPLEEN));
+
+    /* A file mark is dim when the selection is elsewhere. */
+    s_state.panes[UI_PANE_LOCAL].selected = 1;
+    render();
+    CHECK(trace_has_rect(35.0f, 193.0f, 7.0f, 1.0f, C_DIM));
+
+    /* A marked row: the 6x6 square at x+31, y+18, with its field cutout. */
+    setup();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    s_state.panes[UI_PANE_LOCAL].marks = s_local_marks;
+    s_state.panes[UI_PANE_LOCAL].mark_count = 1;
+    snprintf(s_local_marks[0].path.text, sizeof(s_local_marks[0].path.text),
+             "ux0:data/A.TXT");
+    s_local_marks[0].size = 10;
+    s_local_marks[0].size_known = 1;
+    render();
+    CHECK(trace_has_rect(49.0f, 202.0f, 6.0f, 6.0f, C_YELLOW));
+    CHECK(trace_has_rect(48.0f, 201.0f, 8.0f, 8.0f, C_FIELD));
+
+    /* A risk row is red on the same rail, above the square. */
+    row_init(2, "BOOT_CONFIG.TXT", UI_ROW_FILE, 4, 1, 1);
+    render();
+    CHECK(trace_has_rect_within(49.0f, 188.0f, 8.0f, 8.0f, C_RED));
+    CHECK(!trace_has_rect_within(49.0f, 188.0f, 8.0f, 8.0f, C_YELLOW));
+}
+
 int main(void)
 {
     test_ten_rows_and_scroll();
     test_truncation_and_value();
     test_reading_face_paths();
+    test_icon_rail();
     test_aside_debris_mark();
     test_active_pane();
     test_both_local();
