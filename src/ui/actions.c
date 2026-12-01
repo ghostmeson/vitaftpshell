@@ -46,15 +46,23 @@ static const char *action_label(UiAction action)
     }
 }
 
-static const char *action_desc(UiAction action, UiClipMode clip, int local)
+static const char *action_desc(const UiState *state, UiAction action,
+                               int local)
 {
+    UiClipMode clip = state->clip_mode;
+    int remote_clip = clip != UI_CLIP_NONE &&
+                      state->clip_origin == UI_CLIP_ORIGIN_REMOTE;
     switch (action) {
     case UI_ACTION_COPY:
         return "TO CLIPBOARD";
     case UI_ACTION_MOVE:
         return local ? "TO CLIPBOARD" : "TO LOCAL PANE";
     case UI_ACTION_PASTE:
-        return clip == UI_CLIP_MOVE ? "MOVE HERE" : "COPY HERE";
+        /* D108: the source names the verb. A remote set pastes as a download,
+         * and a local set pasted on the server uploads. */
+        if (remote_clip)
+            return "DOWNLOAD HERE";
+        return local && clip == UI_CLIP_MOVE ? "MOVE HERE" : "COPY HERE";
     case UI_ACTION_CLEAR_CLIPBOARD:
         return "DISCARD THE CLIPBOARD";
     case UI_ACTION_UPLOAD:
@@ -79,16 +87,22 @@ static const char *action_desc(UiAction action, UiClipMode clip, int local)
     }
 }
 
-static const char *action_consequence(UiAction action, UiClipMode clip,
+static const char *action_consequence(const UiState *state, UiAction action,
                                       int local)
 {
+    UiClipMode clip = state->clip_mode;
+    int remote_clip = clip != UI_CLIP_NONE &&
+                      state->clip_origin == UI_CLIP_ORIGIN_REMOTE;
     switch (action) {
     case UI_ACTION_COPY:
-        return "MARKS OR THIS ITEM TO CLIPBOARD. THEN PASTE.";
+        return local ? "MARKS OR THIS ITEM TO CLIPBOARD. THEN PASTE."
+                     : "ARMS THE SET. PASTE IN A LOCAL PANE.";
     case UI_ACTION_MOVE:
         return local ? "MARKS OR THIS ITEM TO CLIPBOARD. THEN PASTE."
                      : "DELETES THE SOURCE AFTER THE COPY VERIFIES.";
     case UI_ACTION_PASTE:
+        if (remote_clip)
+            return "RECEIVES THE SERVER ITEMS INTO THIS FOLDER.";
         return clip == UI_CLIP_MOVE
                    ? "MOVES THE CLIPBOARD INTO THIS FOLDER."
                    : "COPIES THE CLIPBOARD INTO THIS FOLDER.";
@@ -176,11 +190,11 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
         count = UI_ACTION_COUNT;
     }
 
-    /* KTD6: clip whole rows to the panel bottom. Seven 44 px rows fit; the
-     * remote ledger's eighth is reachable by scrolling. */
+    /* KTD6: clip whole rows to the panel bottom. The row cap has one home,
+     * UI_ACTIONS_VISIBLE; the geometry never invents a second one. */
     const float row_top = 124.0f;
     const float row_pitch = 44.0f;
-    int fit = (int)(((float)(r->y + r->h) - row_top) / row_pitch);
+    int fit = UI_ACTIONS_VISIBLE;
     if (fit < 1)
         fit = 1;
     int first = actions->first;
@@ -207,7 +221,7 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
                   selected ? C_FIELD : (enabled ? C_WHITE : C_DIM));
 
         const char *desc =
-            enabled ? action_desc(action, state->clip_mode, local)
+            enabled ? action_desc(state, action, local)
                     : actions->reason[action];
         uint32_t desc_color =
             selected ? C_FIELD
@@ -216,7 +230,7 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
                             : C_DIM);
         font_text(desc != NULL && desc[0] != '\0'
                       ? desc
-                      : action_desc(action, state->clip_mode, local),
+                      : action_desc(state, action, local),
                   50.0f, y + 23.0f, PX_MICRO, desc_color);
     }
 
@@ -346,7 +360,7 @@ static void target_draw(const UiState *state, const LayoutRect *r)
                   C_DIM);
         font_text("THE COPY VERIFIES.", 596.0f, 332.0f, PX_MICRO, C_DIM);
     } else {
-        font_fit(action_consequence(selected, state->clip_mode, local),
+        font_fit(action_consequence(state, selected, local),
                  PX_MICRO, 344.0f, consequence, sizeof(consequence));
         font_text(consequence, 596.0f, 320.0f, PX_MICRO, C_DIM);
     }

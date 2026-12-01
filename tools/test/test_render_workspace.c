@@ -613,14 +613,39 @@ static void test_both_local_hint(void)
     CHECK(trace_has_text("DRIVE"));
 }
 
+/* D108: the armed workspace hint names where the paste has to happen, so the
+ * remote pane never points at its own refused PASTE row. */
+static void test_clipboard_hint(void)
+{
+    setup();
+    s_state.active_pane = UI_PANE_LOCAL;
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 2;
+    render();
+    CHECK(trace_text_at("COPY 2 - TRIANGLE TO PASTE", 32.0f, 483.0f));
+
+    s_state.active_pane = UI_PANE_REMOTE;
+    s_state.clip_origin = UI_CLIP_ORIGIN_REMOTE;
+    s_state.clip_count = 1;
+    render();
+    CHECK(trace_text_at("COPY 1 - PASTE IN A LOCAL PANE", 32.0f, 483.0f));
+
+    /* A local set on the remote pane still points at the upload paste. */
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 3;
+    render();
+    CHECK(trace_text_at("COPY 3 - TRIANGLE TO PASTE", 32.0f, 483.0f));
+}
+
 int main(void)
 {
-    test_ten_rows_and_scroll();
-    test_truncation_and_value();
+    test_ten_rows_and_scroll();    test_truncation_and_value();
     test_aside_debris_mark();
     test_active_pane();
     test_both_local();
     test_both_local_hint();
+    test_clipboard_hint();
     test_first_2000();
     test_risk_mark();
     test_pane_error();

@@ -22,9 +22,9 @@
  */
 
 #define UI_ROWS_VISIBLE 10
-/* KTD6: the action panel's whole-row fit at its 44 px pitch. The remote
- * ledger has eight rows and scrolls; a local ledger's seven or fewer never
- * do. */
+/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest only the
+ * remote ledger (nine rows) scrolls; while a set is armed all three do (eight
+ * rows on the left local pane, nine on the right local view, ten remote). */
 #define UI_ACTIONS_VISIBLE 7
 #define UI_SITES_VISIBLE 6
 #define UI_CONFIRM_VIEW 5
@@ -36,6 +36,13 @@ typedef enum {
     UI_CLIP_COPY,
     UI_CLIP_MOVE
 } UiClipMode;
+
+/* D106: one clipboard, tagged with where its entries live. A remote set can
+ * only be a COPY set (D107), so a paste of it can never delete its source. */
+typedef enum {
+    UI_CLIP_ORIGIN_LOCAL = 0,
+    UI_CLIP_ORIGIN_REMOTE
+} UiClipOrigin;
 
 typedef enum {
     UI_ROW_FILE = 0,
@@ -309,11 +316,18 @@ typedef struct {
     UiActions actions;
     UiTextEntry text;
 
-    /* Local copy/move clipboard. The paths are frozen when COPY or MOVE is
-     * chosen; the current folder becomes the destination at PASTE. */
+    /* One clipboard. The paths are frozen when COPY or MOVE is chosen; the
+     * current folder becomes the destination at PASTE. The origin and the
+     * per-entry facts travel with the paths, because a remote folder has no
+     * local stat to re-read and a remote source pastes as a download (D106,
+     * D108). */
     UiClipMode clip_mode;
+    UiClipOrigin clip_origin;
     int clip_count;
     Path clip_paths[UI_CLIP_MAX];
+    uint8_t clip_types[UI_CLIP_MAX];
+    uint64_t clip_sizes[UI_CLIP_MAX];
+    uint8_t clip_size_known[UI_CLIP_MAX];
 
     char status[128];
     int quit;

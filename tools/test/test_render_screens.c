@@ -325,37 +325,39 @@ static void test_actions(void)
     CHECK(trace_text_at("REMOTE ACTIONS", 32.0f, 84.0f));
     CHECK(trace_text_at("DOWNLOAD", 50.0f, 130.0f));
     CHECK(trace_text_at("TO LOCAL PANE", 50.0f, 147.0f));
-    CHECK(trace_text_at("MOVE", 50.0f, 174.0f));
-    CHECK(trace_text_at("NEW FOLDER", 50.0f, 218.0f));
-    CHECK(trace_text_at("RENAME", 50.0f, 262.0f));
-    CHECK(trace_text_at("DELETE", 50.0f, 306.0f));
-    CHECK(trace_text_at("REFRESH", 50.0f, 350.0f));
-    CHECK(trace_text_at("DISCONNECT", 50.0f, 394.0f));
-    /* Eight rows at the unchanged pitch: the switch is the eighth and sits
-     * below the panel until the window follows the selection (KTD6). */
+    CHECK(trace_text_at("COPY", 50.0f, 174.0f));
+    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 191.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 218.0f));
+    CHECK(trace_text_at("NEW FOLDER", 50.0f, 262.0f));
+    CHECK(trace_text_at("RENAME", 50.0f, 306.0f));
+    CHECK(trace_text_at("DELETE", 50.0f, 350.0f));
+    CHECK(trace_text_at("REFRESH", 50.0f, 394.0f));
+    /* Nine rows at the unchanged pitch: DISCONNECT and the switch sit below
+     * the panel until the window follows the selection (KTD6). */
+    CHECK(!trace_has_text("DISCONNECT"));
     CHECK(!trace_has_text("SWITCH TO LOCAL"));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 269.5f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 239.56f, C_DIM));
 
     /* R10/R12: the MOVE row targets the left local view and its consequence
      * says the source is deleted only after the copy verifies. */
     s_state.actions.selected = UI_ACTION_MOVE;
     render();
-    CHECK(trace_text_at("MOVE", 50.0f, 174.0f));
-    CHECK(trace_text_at("TO LOCAL PANE", 50.0f, 191.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 218.0f));
+    CHECK(trace_text_at("TO LOCAL PANE", 50.0f, 235.0f));
     CHECK(trace_text_right("ux0:data", 928.0f, 224.0f, PX_MICRO, C_CYAN));
     CHECK(trace_text_at("DELETES THE SOURCE AFTER", 596.0f, 320.0f));
     CHECK(trace_text_at("THE COPY VERIFIES.", 596.0f, 332.0f));
 
-    /* Scrolled one row, the window starts at MOVE and the switch fits. */
-    s_state.actions.first = 1;
+    /* Scrolled two rows, the window starts at MOVE and the switch fits. */
+    s_state.actions.first = 2;
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     render();
     CHECK(!trace_has_text("DOWNLOAD"));
     CHECK(trace_text_at("MOVE", 50.0f, 130.0f));
     CHECK(trace_text_at("SWITCH TO LOCAL", 50.0f, 394.0f));
     CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 411.0f));
-    CHECK(trace_has_rect(564.0f, 162.5f, 2.0f, 269.5f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 192.44f, 2.0f, 239.56f, C_DIM));
 
     /* The eighth row is inside the frame and its target is a pane. */
     CHECK(trace_has_rect(19.0f, 388.0f, 550.0f, 44.0f, C_CYAN));
@@ -377,11 +379,13 @@ static void test_actions(void)
     s_state.clip_count = 2;
     ui_actions_prepare(&s_state);
     render();
-    CHECK(s_state.actions.visible_count == 8);
+    CHECK(s_state.actions.visible_count == 10);
     CHECK(trace_text_at("PASTE", 50.0f, 130.0f));
     CHECK(trace_text_at("COPY HERE", 50.0f, 147.0f));
     CHECK(!trace_has_text("DOWNLOAD"));
-    CHECK(trace_text_at("MOVE", 50.0f, 174.0f));
+    CHECK(trace_text_at("COPY", 50.0f, 174.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 218.0f));
+    CHECK(trace_text_at("CLEAR", 50.0f, 262.0f));
     CHECK(trace_text_at("2", 596.0f, 148.0f));
     CHECK(trace_text_at("CLIPBOARD", 596.0f, 169.0f));
 
@@ -401,6 +405,59 @@ static void test_actions(void)
     CHECK(trace_text_at("DELETE", 50.0f, 350.0f));
     CHECK(trace_text_at("SWITCH TO REMOTE", 50.0f, 394.0f));
     CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 411.0f));
+
+    /* D108: a remote-origin set refuses the remote pane's PASTE, and that
+     * reason is applied last so no other refusal can mask it. */
+    setup();
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_REMOTE;
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_REMOTE;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "/FILE.BIN");
+    ui_actions_prepare(&s_state);
+    render();
+    CHECK(trace_text_at("PASTE", 50.0f, 130.0f));
+    CHECK(trace_text_at("SAME SERVER", 50.0f, 147.0f));
+    CHECK(trace_text_at("COPY", 50.0f, 174.0f));
+    CHECK(trace_text_at("CLEAR", 50.0f, 262.0f));
+
+    /* D111: the armed left local ledger is eight rows and scrolls for the
+     * first time; the thumb is seven eighths of the track. */
+    setup();
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_LOCAL;
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "ux0:data/FILE.BIN");
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.visible_count == 8);
+    render();
+    CHECK(trace_text_at("PASTE", 50.0f, 130.0f));
+    CHECK(trace_text_at("COPY", 50.0f, 174.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 218.0f));
+    CHECK(trace_text_at("CLEAR", 50.0f, 262.0f));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 269.5f, C_DIM));
+
+    /* The armed right local view is nine rows with the switch last. */
+    setup();
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.right_view = UI_PANE_LOCAL_RIGHT;
+    s_state.active_pane = UI_PANE_LOCAL_RIGHT;
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "ux0:data/FILE.BIN");
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.visible_count == 9);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_SWITCH_REMOTE);
+    render();
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 239.56f, C_DIM));
 }
 
 static void test_server(void)

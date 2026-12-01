@@ -5765,6 +5765,31 @@ static int transfer_command_kind(const UiCommand *command,
     }
 }
 
+/* D108/KTD3: a transfer's direction comes from the command, never from the
+ * pane that issued it. A remote set pasted into a local view emits a DOWNLOAD
+ * from a local pane, so the pane alone no longer names the direction. The
+ * command type is checked first because UI_ACTION_COPY is 0, which is also the
+ * zero value of an untyped workspace transfer. */
+static int transfer_downloads(const UiCommand *command)
+{
+    if (command->action == UI_ACTION_DOWNLOAD)
+        return 1;
+    if (command->action == UI_ACTION_UPLOAD)
+        return 0;
+    if (command->type == UI_CMD_TRANSFER)
+        return !ui_pane_is_local(command->pane);
+    return 0;
+}
+
+/* The view that issued a command: the pane itself for a local view, the remote
+ * view otherwise. Errors and prompts land there, so a paste started from a
+ * local pane reports on that pane even when it downloads from the server. */
+static UiPane issuing_view(const UiCommand *command)
+{
+    return ui_pane_is_local(command->pane) ? command->pane
+                                           : ui_pane_remote_view();
+}
+
 /* A download's pane already knows the mark's type; an upload's pane may have
  * lost it, so the local stat decides. */
 static int transfer_source_is_folder(Worker *worker, const UiCommand *command,
@@ -5893,6 +5918,10 @@ static void transfer_batch_flush(Worker *worker)
     for (int i = 0; i < count; ++i) {
         UiCommand item = batch[i];
         item.type = UI_CMD_TRANSFER;
+        /* KTD3: the flush normalizes the type, so the direction travels in the
+         * action beside it; the pane alone is no longer the answer. */
+        item.action = direction == XFER_PLAN_UPLOAD ? UI_ACTION_UPLOAD
+                                                    : UI_ACTION_DOWNLOAD;
         if (direction == XFER_PLAN_UPLOAD && !ui_pane_is_local(item.pane))
             item.pane = UI_PANE_LOCAL;
         enqueue_transfer(worker, &item);
@@ -5903,9 +5932,8 @@ static void enqueue_folder_transfer(Worker *worker, const UiCommand *command)
 {
     char fallback[PATH_MAX_LEN];
     const char *destination = command->path2;
-    XferPlanDirection direction = ui_pane_is_local(command->pane)
-                                      ? XFER_PLAN_UPLOAD
-                                      : XFER_PLAN_DOWNLOAD;
+    XferPlanDirection direction =
+        transfer_downloads(command) ? XFER_PLAN_DOWNLOAD : XFER_PLAN_UPLOAD;
     if (direction == XFER_PLAN_DOWNLOAD &&
         (destination[0] == '\0' || strcmp(destination, "*") == 0)) {
         default_local_dir(worker, fallback, sizeof(fallback));
@@ -5943,7 +5971,7 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
         return;
     }
 
-    if (ui_pane_is_local(command->pane)) {
+    if (!transfer_downloads(command)) {
         UiPane issuing = local_view(command);
         item.direction = XFER_DIR_UPLOAD;
         Path source;
@@ -5980,10 +6008,11 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
         }
     } else {
         item.direction = XFER_DIR_DOWNLOAD;
+        UiPane issuing = issuing_view(command);
         fmt_copy(item.source.text, sizeof(item.source.text), command->path);
         const char *name = remote_last_name(command->path);
         if (!path_name_is_safe(name)) {
-            emit_error(worker, UI_PANE_REMOTE, "UNSAFE REMOTE NAME",
+            emit_error(worker, issuing, "UNSAFE REMOTE NAME",
                        OP_CAUSE_SERVER, OP_STAGE_PLAN);
             return;
         }
@@ -5996,7 +6025,7 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
         }
         Path dest;
         if (path_join(destination_dir, name, &dest) != PATH_OK) {
-            emit_error(worker, UI_PANE_REMOTE, "LOCAL PATH TOO LONG",
+            emit_error(worker, issuing, "LOCAL PATH TOO LONG",
                        OP_CAUSE_APP, OP_STAGE_PLAN);
             return;
         }
@@ -6012,7 +6041,7 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
                 reason = "PROTECTED PATH";
             else if (writable == PATH_DENIED)
                 reason = "DENIED PATH";
-            emit_error(worker, UI_PANE_REMOTE, reason, OP_CAUSE_APP,
+            emit_error(worker, issuing, reason, OP_CAUSE_APP,
                        OP_STAGE_PLAN);
             return;
         }
@@ -6023,10 +6052,8 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
     }
 
     if (!xfer_enqueue(&worker->queue, &item)) {
-        emit_error(worker,
-                   ui_pane_is_local(command->pane) ? local_view(command)
-                                                   : ui_pane_remote_view(),
-                   "QUEUE FULL", OP_CAUSE_APP, OP_STAGE_PLAN);
+        emit_error(worker, issuing_view(command), "QUEUE FULL", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
         return;
     }
     worker->batch_total++;

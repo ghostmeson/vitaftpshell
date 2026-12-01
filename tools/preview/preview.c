@@ -628,6 +628,22 @@ static void actions_states(void)
     state.panes[UI_PANE_LOCAL].selected = 0;
     ui_actions_prepare(&state);
     save_state("actions-protected", &state);
+
+    /* D106-D108: a remote folder armed from the server, seen on the remote
+     * pane. PASTE is the refused row here, and COPY, MOVE, and CLEAR keep
+     * their places beside it. */
+    base(&state);
+    state.screen = UI_SCREEN_ACTIONS;
+    state.active_pane = UI_PANE_REMOTE;
+    state.clip_mode = UI_CLIP_COPY;
+    state.clip_origin = UI_CLIP_ORIGIN_REMOTE;
+    state.clip_count = 1;
+    snprintf(state.clip_paths[0].text, sizeof(state.clip_paths[0].text),
+             "/GNU/EMACS-29.4");
+    state.clip_types[0] = UI_ROW_DIR;
+    state.panes[UI_PANE_REMOTE].selected = 5;
+    ui_actions_prepare(&state);
+    save_state("actions-remote-armed", &state);
 }
 
 static UiConfirmItem s_confirm_items[12];
