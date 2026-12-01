@@ -12,8 +12,7 @@
 /*
  * The extension table (R23). Lookup is case-insensitive on the last extension.
  * Order matters where a name appears twice: `.md` is Markdown first, so the
- * game entry is unreachable, and `.bin` is binary first, so the game entry is
- * unreachable. Both collisions are deliberate and pinned by the host test.
+ * game entry below is unreachable. The tie-break is pinned by the host test.
  */
 typedef struct {
     const char *ext;
@@ -92,57 +91,30 @@ static const ExtEntry EXTENSIONS[] = {
     {"com", FILE_ICON_EXE},
 };
 
-static const struct {
-    const char *name;
-    FileIcon icon;
-} MOUNTS[] = {
-    {"ux0:", FILE_ICON_CARD},   {"imc0:", FILE_ICON_CARD},
-    {"ur0:", FILE_ICON_DRIVE},  {"uma0:", FILE_ICON_DRIVE},
-    {"app0:", FILE_ICON_DRIVE}, {"gro0:", FILE_ICON_GAME_CARD},
-    {"grw0:", FILE_ICON_GAME_CARD},
-};
-
-static int ci_equal(const char *a, const char *b)
-{
-    while (*a != '\0' && *b != '\0') {
-        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
-            return 0;
-        ++a;
-        ++b;
-    }
-    return *a == '\0' && *b == '\0';
-}
-
-static int ends_with_ci(const char *s, const char *suffix)
-{
-    size_t len = strlen(s);
-    size_t tail = strlen(suffix);
-
-    if (tail > len)
-        return 0;
-
-    for (size_t i = 0; i < tail; ++i) {
-        if (tolower((unsigned char)s[len - tail + i]) !=
-            tolower((unsigned char)suffix[i]))
-            return 0;
-    }
-    return 1;
-}
-
 static FileIcon mount_icon(const char *name)
 {
-    for (size_t i = 0; i < sizeof(MOUNTS) / sizeof(MOUNTS[0]); ++i) {
-        if (ci_equal(name, MOUNTS[i].name))
-            return MOUNTS[i].icon;
+    Volume volume;
+
+    if (!path_volume(name, &volume))
+        return FILE_ICON_DRIVE; /* R23: any other mount is a drive. */
+
+    switch (volume) {
+    case VOLUME_UX0:
+    case VOLUME_IMC0:
+        return FILE_ICON_CARD;
+    case VOLUME_GRO0:
+    case VOLUME_GRW0:
+        return FILE_ICON_GAME_CARD;
+    case VOLUME_UR0:
+    case VOLUME_UMA0:
+    case VOLUME_APP0:
+        return FILE_ICON_DRIVE;
+    case VOLUME_COUNT:
+        break;
     }
-    /* R23: any other mount is a drive. */
     return FILE_ICON_DRIVE;
 }
 
-/*
- * The last extension, lowercased. A dotfile with no other dot, a trailing dot,
- * and a name with no dot all have no extension (R23).
- */
 static int extension_of(const char *name, char *out, size_t cap)
 {
     const char *dot = strrchr(name, '.');
@@ -152,8 +124,10 @@ static int extension_of(const char *name, char *out, size_t cap)
 
     const char *ext = dot + 1;
     size_t len = strlen(ext);
-    if (len >= cap)
-        return 0;
+    if (len >= cap) {
+        out[0] = '\0';
+        return 1; /* present but unmatchable: unknown, not generic */
+    }
 
     for (size_t i = 0; i < len; ++i)
         out[i] = (char)tolower((unsigned char)ext[i]);
@@ -178,11 +152,10 @@ FileIcon file_icon_for(const char *name, UiRowType type, int debris)
     }
 
     if (debris) {
-        static const char SUFFIX[] = ".vftp.old";
-        size_t suffix = sizeof(SUFFIX) - 1;
+        size_t suffix = sizeof(PATH_SIDECAR_ASIDE) - 1;
         size_t len = strlen(name);
 
-        if (len > suffix && ends_with_ci(name, SUFFIX)) {
+        if (len > suffix && path_sidecar_kind(name) == PATH_SIDECAR_OLD) {
             char base[PATH_NAME_MAX];
 
             if (len - suffix >= sizeof(base))

@@ -51,7 +51,6 @@ void font_text_right_face(FontFace face, const char *s, float x_right, float y,
 float font_width(const char *s, float px);
 float font_width_face(FontFace face, const char *s, float px);
 
-/* One cell's advance, the measure a fit budget counts in (R7). */
 float font_advance_face(FontFace face, float px);
 
 /*

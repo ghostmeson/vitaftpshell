@@ -7,7 +7,8 @@ src/gfx/font.c at its `GLYPHS[]` marker and regexing the rest of the file.
 The Spleen table lives in src/gfx/font_spleen.c for exactly that reason: a
 second table inside font.c would be read into the launcher art.
 
-This check runs the art generator's own loader and pins the separation:
+This check runs the art generator's own loader, then re-parses font.c
+independently and requires the two glyph sets to match.
 
     python3 tools/test/check_font_tables.py
 """
@@ -15,6 +16,7 @@ This check runs the art generator's own loader and pins the separation:
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 
@@ -36,6 +38,18 @@ def load_art_generator():
     return module
 
 
+def parse_stencil(text: str) -> dict[str, list[int]]:
+    block = text.split(MARKER, 1)[1]
+    glyphs: dict[str, list[int]] = {}
+    for ch, rows in re.findall(r"\{'(\\?.)',\s*\{([^}]*)\}\}", block):
+        if ch.startswith("\\"):
+            ch = {"\\0": " "}.get(ch, ch[-1])
+        values = [int(v.strip(), 16) for v in rows.split(",") if v.strip()]
+        if len(values) == 7:
+            glyphs[ch] = values
+    return glyphs
+
+
 def main() -> int:
     art = load_art_generator()
     glyphs = art.load_glyphs()
@@ -44,16 +58,6 @@ def main() -> int:
         raise SystemExit(
             f"check_font_tables: launcher art reads {len(glyphs)} stencil "
             f"glyphs, expected {STENCIL_GLYPHS}"
-        )
-
-    art_source = ART.read_text(encoding="utf-8")
-    if "src/gfx/font.c" not in art_source:
-        raise SystemExit(
-            "check_font_tables: launcher art no longer reads src/gfx/font.c"
-        )
-    if "font_spleen" in art_source:
-        raise SystemExit(
-            "check_font_tables: launcher art must not read the Spleen table"
         )
 
     font_c = FONT_C.read_text(encoding="utf-8")
@@ -65,6 +69,13 @@ def main() -> int:
     if "FONT_SPLEEN_GLYPHS[" in font_c:
         raise SystemExit(
             "check_font_tables: the Spleen table must live in font_spleen.c"
+        )
+
+    parsed = parse_stencil(font_c)
+    if parsed != glyphs:
+        raise SystemExit(
+            "check_font_tables: the art loader and font.c disagree on the "
+            "stencil glyphs"
         )
 
     spleen_c = FONT_SPLEEN_C.read_text(encoding="utf-8")

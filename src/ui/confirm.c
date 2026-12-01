@@ -17,6 +17,7 @@
 #define CONFIRM_W 600.0f
 #define CONFIRM_H 300.0f
 #define CONFIRM_ITEM_X 210.0f
+#define CONFIRM_INNER_RIGHT (CONFIRM_X + CONFIRM_W - 14.0f)
 #define CONFIRM_ITEM_TOP 190.0f
 #define CONFIRM_ITEM_PITCH 24.0f
 #define CONFIRM_ITEM_VIEW 5
@@ -56,15 +57,14 @@ static void items_draw(const UiConfirm *confirm)
         uint32_t color = C_WHITE;
         item_size(item, sizes[i], sizeof(sizes[i]), &color);
 
-        /* The name ends before the size cell, not at a fixed 500 px. */
         float size_w = font_width(sizes[i], PX_MICRO);
         float name_max = 750.0f - size_w - 12.0f - CONFIRM_ITEM_X;
         if (name_max < 24.0f)
             name_max = 24.0f;
         font_fit_face(FONT_SPLEEN, item->name, PX_MICRO, name_max, names[i],
                       sizeof(names[i]));
-        font_text_face(FONT_SPLEEN, names[i], CONFIRM_ITEM_X, y + 0.5f,
-                       PX_MICRO, C_WHITE);
+        font_text_face_baseline(FONT_SPLEEN, names[i], CONFIRM_ITEM_X,
+                                y + 14.0f, PX_MICRO, C_WHITE);
 
         font_text_right(sizes[i], 750.0f, y + 3.5f, PX_MICRO, color);
         shown++;
@@ -140,28 +140,58 @@ static void body_draw(const UiConfirm *confirm)
                   y + 48.0f, PX_LABEL, C_DIM);
         break;
     case UI_CONFIRM_CANCEL_XFER: {
-        const char *line = confirm->context[0] != '\0'
-                               ? confirm->context
-                               : "THE ACTIVE TRANSFER";
-        char fitted[PATH_NAME_MAX + 4];
-        font_fit_face(FONT_SPLEEN, line, PX_MICRO, 556.0f, fitted,
-                      sizeof(fitted));
-        font_text_face(FONT_SPLEEN, fitted, CONFIRM_ITEM_X, y + 0.5f,
-                       PX_MICRO, C_WHITE);
+        if (confirm->context[0] != '\0') {
+            char fitted[PATH_NAME_MAX + 4];
+            font_fit_face(FONT_SPLEEN, confirm->context, PX_MICRO,
+                          CONFIRM_INNER_RIGHT - CONFIRM_ITEM_X, fitted,
+                          sizeof(fitted));
+            font_text_face_baseline(FONT_SPLEEN, fitted, CONFIRM_ITEM_X,
+                                    y + 14.0f, PX_MICRO, C_WHITE);
+        } else {
+            font_text("THE ACTIVE TRANSFER", CONFIRM_ITEM_X, y, PX_LABEL,
+                      C_WHITE);
+        }
         font_text("KEEP LEAVES IT RUNNING.", CONFIRM_ITEM_X, y + 24.0f,
                   PX_LABEL, C_DIM);
         break;
     }
-    case UI_CONFIRM_STOP_SERVER:
-        snprintf(line, sizeof(line), "%s",
-                 confirm->context[0] != '\0' ? confirm->context
-                                             : "THE ACTIVE CLIENT");
-        font_text(line, CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
+    case UI_CONFIRM_STOP_SERVER: {
+        const char *text = confirm->context[0] != '\0'
+                               ? confirm->context
+                               : "THE ACTIVE CLIENT";
+        const char *space = strchr(text, ' ');
+        size_t n = space != NULL ? (size_t)(space - text) : 0;
+        int transfer = (n == 6 && strncmp(text, "UPLOAD", 6) == 0) ||
+                       (n == 8 && strncmp(text, "DOWNLOAD", 8) == 0);
+
+        if (transfer) {
+            char prefix[16];
+
+            if (n < sizeof(prefix)) {
+                memcpy(prefix, text, n);
+                prefix[n] = '\0';
+                font_text(prefix, CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
+
+                float x = CONFIRM_ITEM_X + font_width(prefix, PX_LABEL) +
+                          8.0f;
+                char fitted[PATH_NAME_MAX + 4];
+                font_fit_face(FONT_SPLEEN, space + 1, PX_MICRO,
+                              CONFIRM_INNER_RIGHT - x, fitted,
+                              sizeof(fitted));
+                font_text_face_baseline(FONT_SPLEEN, fitted, x, y + 14.0f,
+                                        PX_MICRO, C_WHITE);
+            } else {
+                font_text(text, CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
+            }
+        } else {
+            font_text(text, CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
+        }
         font_text("THE WRITE IS INTERRUPTED.", CONFIRM_ITEM_X, y + 24.0f,
                   PX_LABEL, C_DIM);
         font_text("THE PARTIAL FILE IS REMOVED.", CONFIRM_ITEM_X, y + 48.0f,
                   PX_LABEL, C_DIM);
         break;
+    }
     case UI_CONFIRM_DISCARD:
         font_text("UNSAVED CHANGES ARE LOST.", CONFIRM_ITEM_X, y, PX_LABEL,
                   C_YELLOW);
@@ -335,9 +365,14 @@ static int context_is_data(UiConfirmKind kind)
     case UI_CONFIRM_DELETE_SITE:
     case UI_CONFIRM_DUPLICATE:
         return 1;
-    default:
+    case UI_CONFIRM_NONE:
+    case UI_CONFIRM_CONFLICT:
+    case UI_CONFIRM_STOP_SERVER:
+    case UI_CONFIRM_PATH_BUSY:
+    case UI_CONFIRM_MOVE:
         return 0;
     }
+    return 0;
 }
 
 void confirm_draw(const UiState *state)
@@ -356,10 +391,10 @@ void confirm_draw(const UiState *state)
         if (context_is_data(confirm->kind)) {
             char fitted[PATH_NAME_MAX + 4];
             font_fit_face(FONT_SPLEEN, confirm->context, PX_MICRO,
-                          CONFIRM_W - 14.0f - CONFIRM_ITEM_X, fitted,
+                          CONFIRM_INNER_RIGHT - CONFIRM_ITEM_X, fitted,
                           sizeof(fitted));
-            font_text_face(FONT_SPLEEN, fitted, CONFIRM_ITEM_X, 165.0f,
-                           PX_MICRO, C_CYAN_DIM);
+            font_text_face_baseline(FONT_SPLEEN, fitted, CONFIRM_ITEM_X,
+                                    178.5f, PX_MICRO, C_CYAN_DIM);
         } else {
             font_text(confirm->context, CONFIRM_ITEM_X, 168.0f, PX_MICRO,
                       C_CYAN_DIM);

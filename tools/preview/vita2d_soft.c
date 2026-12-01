@@ -85,7 +85,7 @@ static void put(int x, int y, uint32_t c)
                       y > s_clip_y1))
         return;
 
-    uint32_t *p = &s_fb[y * FB_W + x];
+    uint32_t *p = &s_fb[y * s_w + x];
     int sr = (int)(c & 0xFF);
     int sg = (int)((c >> 8) & 0xFF);
     int sb = (int)((c >> 16) & 0xFF);

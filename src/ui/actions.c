@@ -151,7 +151,8 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
     font_fit_face(FONT_SPLEEN, actions->path, PX_MICRO,
                   (float)(r->x + r->w) - 14.0f - 32.0f, fitted_path,
                   sizeof(fitted_path));
-    font_text_face(FONT_SPLEEN, fitted_path, 32.0f, 99.0f, PX_MICRO, C_CYAN);
+    font_text_face_baseline(FONT_SPLEEN, fitted_path, 32.0f, 112.5f,
+                            PX_MICRO, C_CYAN);
 
     char band[40];
     uint32_t band_color = C_DIM;
@@ -284,8 +285,8 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     char fitted_dest[PATH_MAX_LEN + 4];
     font_fit_face(FONT_SPLEEN, switches ? "--" : actions->dest, PX_MICRO,
                   928.0f - 596.0f, fitted_dest, sizeof(fitted_dest));
-    font_text_face(FONT_SPLEEN, fitted_dest, 596.0f, 123.0f, PX_MICRO,
-                   C_CYAN);
+    font_text_face_baseline(FONT_SPLEEN, fitted_dest, 596.0f, 136.5f,
+                            PX_MICRO, C_CYAN);
 
     int protected_root = actions->protected_root;
 

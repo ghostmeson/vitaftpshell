@@ -164,8 +164,9 @@ static void test_sites(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 924.0f, 352.0f, C_PANEL));
     CHECK(trace_text_at("ALL SITES", 32.0f, 84.0f));
     CHECK(trace_text_right("0 SAVED", 928.0f, 87.5f, PX_MICRO, C_DIM));
-    CHECK(trace_has_text("NO SITES"));
-    CHECK(trace_has_text_face("NO SITES", FONT_STENCIL));
+    CHECK(trace_text_at_face("NO SITES",
+                             18.0f + (924.0f - font_width("NO SITES", PX_LABEL)) * 0.5f,
+                             222.0f, FONT_STENCIL));
     CHECK(trace_has_text("TRIANGLE TO ADD A SITE"));
 
     setup();
@@ -281,8 +282,7 @@ static void test_actions(void)
     CHECK(trace_text_at("LOCAL ACTIONS", 32.0f, 84.0f));
     CHECK(trace_text_at_face("ux0:data/FILE.BIN", 32.0f, 99.0f, FONT_SPLEEN));
     CHECK(trace_text_right("1 ITEM", 556.0f, 86.0f, PX_MICRO, C_DIM));
-    CHECK(trace_text_at("COPY", 50.0f, 130.0f));
-    CHECK(trace_has_text_face("COPY", FONT_STENCIL));
+    CHECK(trace_text_at_face("COPY", 50.0f, 130.0f, FONT_STENCIL));
     CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 147.0f));
     CHECK(trace_text_at("MOVE", 50.0f, 174.0f));
     CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 191.0f));
@@ -412,8 +412,7 @@ static void test_actions(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 552.0f, 360.0f, C_PANEL));
     CHECK(trace_text_at("LOCAL ACTIONS", 32.0f, 84.0f));
     CHECK(trace_text_at("LOCAL", 596.0f, 108.0f));
-    CHECK(trace_text_at("COPY", 50.0f, 130.0f));
-    CHECK(trace_has_text_face("COPY", FONT_STENCIL));
+    CHECK(trace_text_at_face("COPY", 50.0f, 130.0f, FONT_STENCIL));
     CHECK(trace_text_at("UPLOAD", 50.0f, 218.0f));
     CHECK(trace_text_at("DELETE", 50.0f, 350.0f));
     CHECK(trace_text_at("SWITCH TO REMOTE", 50.0f, 394.0f));
@@ -552,12 +551,14 @@ static void test_server(void)
     render();
     CHECK(trace_text_at_color("ON", 32.0f, 108.0f, C_GREEN));
     CHECK(trace_has_text("RUNNING"));
-    CHECK(trace_has_text("1 CLIENT"));
-    CHECK(trace_has_text_face("1 CLIENT", FONT_STENCIL));
+    CHECK(trace_text_at_face("1 CLIENT", 142.0f, 450.0f, FONT_STENCIL));
     CHECK(trace_has_text("X TO STOP"));
     CHECK(trace_text_right("CONNECTED", 928.0f, 87.5f, PX_MICRO, C_GREEN));
     CHECK(trace_text_at("192.168.1.50", 596.0f, 108.0f));
     CHECK(trace_text_at("UPLOAD", 596.0f, 130.0f));
+    CHECK(trace_text_at_face("/UX0:/DATA/FILE.VPK",
+                             596.0f + font_width("UPLOAD", PX_LABEL) + 10.0f,
+                             130.5f, FONT_SPLEEN));
     CHECK(trace_has_text("1.2 MB OF 29.5 MB"));
     CHECK(trace_text_at("UP TO 4 CLIENTS", 596.0f, 170.0f));
     CHECK(trace_has_text_color("1 CLIENT", C_WHITE));
@@ -761,7 +762,17 @@ static void test_confirm(void)
     CHECK(trace_text_at("STOP THE SERVER", 210.0f, 140.0f));
     CHECK(trace_has_text("KEEP RUNNING"));
     CHECK(trace_has_text("STOP SERVER"));
+    CHECK(trace_text_at_face("1 CLIENT", 210.0f, 196.0f, FONT_STENCIL));
     CHECK(trace_text_at("THE WRITE IS INTERRUPTED.", 210.0f, 220.0f));
+
+    /* The app's server-transfer context is "DOWNLOAD <name>": the label
+       prefix stays stencil and the name takes the reading face. */
+    snprintf(confirm->context, sizeof(confirm->context), "DOWNLOAD FILE.BIN");
+    render();
+    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 196.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("FILE.BIN",
+                             210.0f + font_width("DOWNLOAD", PX_LABEL) + 8.0f,
+                             196.5f, FONT_SPLEEN));
 
     memset(confirm, 0, sizeof(*confirm));
     confirm->kind = UI_CONFIRM_DISCARD;

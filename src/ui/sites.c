@@ -39,8 +39,8 @@ static void card_draw(const UiState *state, const LayoutRect *r)
              (unsigned)site->port);
     font_fit_face(FONT_SPLEEN, host, PX_MICRO, 540.0f, fitted_host,
                   sizeof(fitted_host));
-    font_text_face(FONT_SPLEEN, fitted_host, 32.0f, 125.0f, PX_MICRO,
-                   C_CYAN);
+    font_text_face_baseline(FONT_SPLEEN, fitted_host, 32.0f, 138.5f,
+                            PX_MICRO, C_CYAN);
 
     font_text("LOGIN", 600.0f, 100.0f, PX_LABEL, C_DIM);
     font_text_right(site->anonymous
@@ -94,8 +94,9 @@ static void row_draw(const UiSiteList *sites, const LayoutRect *r, int index,
     snprintf(host, sizeof(host), "%s:%u", site->host, (unsigned)site->port);
     font_fit_face(FONT_SPLEEN, host, PX_MICRO, 520.0f, fitted_host,
                   sizeof(fitted_host));
-    font_text_face(FONT_SPLEEN, fitted_host, (float)r->x + 300.0f, y + 8.5f,
-                   PX_MICRO, selected ? C_FIELD : C_CYAN_DIM);
+    font_text_face_baseline(FONT_SPLEEN, fitted_host, (float)r->x + 300.0f,
+                            y + 22.0f, PX_MICRO,
+                            selected ? C_FIELD : C_CYAN_DIM);
 
     const char *badge = site->anonymous ? "ANON" : "LOGIN";
     font_text_right(badge, (float)(r->x + r->w) - 14.0f, y + 11.5f, PX_MICRO,

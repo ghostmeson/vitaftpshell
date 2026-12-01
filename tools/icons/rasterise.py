@@ -27,8 +27,6 @@ OUT = ROOT / "src/gfx/file_icons.c"
 GRID = 16
 THRESHOLD = 128
 
-# Enum order. The C table is emitted with designated initializers, so the
-# names here and in src/core/fileicon.h must agree.
 ICONS = [
     ("FILE_ICON_UP", "heroicons/arrow-up.svg"),
     ("FILE_ICON_FOLDER", "heroicons/folder.svg"),

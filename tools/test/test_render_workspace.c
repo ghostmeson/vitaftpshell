@@ -29,8 +29,6 @@ static UiMark s_local_marks[16];
 static UiMark s_remote_marks[16];
 static UiMark s_local_right_marks[16];
 
-static const TraceText *trace_find(const char *prefix);
-
 static void row_init(int i, const char *name, UiRowType type, uint64_t size,
                      int size_known, int risk)
 {
@@ -204,11 +202,12 @@ static void test_risk_mark(void)
     s_state.panes[UI_PANE_LOCAL].selected = 1;
     render();
 
-    /* Row 1 starts at 154; the diamond is 8x8 at x+31, y+4 and red. */
-    CHECK(trace_has_rect_within(49.0f, 158.0f, 8.0f, 8.0f, C_RED));
-    CHECK(!trace_has_rect_within(49.0f, 158.0f, 8.0f, 8.0f, C_YELLOW));
+    float risk_x = 18.0f + LAYOUT_ROW_RISK_X;
+    float risk_y = 154.0f + LAYOUT_ROW_RISK_Y;
+    CHECK(trace_has_rect_within(risk_x, risk_y, 8.0f, 8.0f, C_RED));
+    CHECK(!trace_has_rect_within(risk_x, risk_y, 8.0f, 8.0f, C_YELLOW));
     CHECK(trace_text_at("BOOT_CONFIG.TXT", 60.0f, 162.5f));
-    CHECK(!trace_has_rect_within(49.0f, 128.0f, 8.0f, 8.0f, C_RED));
+    CHECK(!trace_has_rect_within(risk_x, 128.0f, 8.0f, 8.0f, C_RED));
 }
 
 static void test_dock_states(void)
@@ -478,7 +477,7 @@ static void test_dock_states(void)
     s_state.dock.item_index = 1;
     s_state.dock.item_total = 2;
     render();
-    const TraceText *subject = trace_find("A VERY LONG");
+    const TraceText *subject = trace_find_text_prefix("A VERY LONG");
     CHECK(subject != NULL);
     if (subject != NULL) {
         CHECK(subject->face == FONT_SPLEEN);
@@ -672,17 +671,6 @@ static void test_clipboard_hint(void)
     CHECK(trace_text_at("COPY 3 - TRIANGLE TO PASTE", 32.0f, 483.0f));
 }
 
-static const TraceText *trace_find(const char *prefix)
-{
-    size_t n = strlen(prefix);
-
-    for (int i = 0; i < s_trace_text_count; ++i) {
-        if (strncmp(s_trace_text[i].text, prefix, n) == 0)
-            return &s_trace_text[i];
-    }
-    return NULL;
-}
-
 /* R7/U3: the healthy notes are fitted at the reading face's advance, the host
  * before the path, and never run under the FREE readout or the pane edge. */
 static void test_reading_face_paths(void)
@@ -693,7 +681,7 @@ static void test_reading_face_paths(void)
              "ux0:data/ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ");
     render();
 
-    const TraceText *p = trace_find("ux0:data/");
+    const TraceText *p = trace_find_text_prefix("ux0:data/");
     CHECK(p != NULL);
     if (p != NULL) {
         CHECK(p->face == FONT_SPLEEN);
@@ -714,7 +702,7 @@ static void test_reading_face_paths(void)
              "/A/VERY/DEEP/DIRECTORY/THAT/GOES/ON/FOREVER/AND/EVER");
     render();
 
-    const TraceText *host = trace_find("FTP.SOME");
+    const TraceText *host = trace_find_text_prefix("FTP.SOME");
     CHECK(host != NULL);
     if (host != NULL) {
         CHECK(host->face == FONT_SPLEEN && host->color == C_DIM);
@@ -725,7 +713,7 @@ static void test_reading_face_paths(void)
               820.0f);
     }
 
-    const TraceText *path = trace_find("/A/VERY");
+    const TraceText *path = trace_find_text_prefix("/A/VERY");
     CHECK(path != NULL);
     if (path != NULL && host != NULL) {
         CHECK(path->face == FONT_SPLEEN);
@@ -740,11 +728,9 @@ static void test_reading_face_paths(void)
 static void test_icon_rail(void)
 {
     setup();
-    /* Row 0 is ".." and starts selected: its up arrow is field-coloured. */
     render();
     CHECK(trace_has_rect(39.0f, 133.0f, 2.0f, 1.0f, C_FIELD));
 
-    /* Selecting A.TXT gives the up row its white mark and A.TXT the field. */
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     render();
     CHECK(trace_has_rect(39.0f, 133.0f, 2.0f, 1.0f, C_WHITE));
@@ -768,12 +754,6 @@ static void test_icon_rail(void)
     render();
     CHECK(trace_has_rect(49.0f, 202.0f, 6.0f, 6.0f, C_YELLOW));
     CHECK(trace_has_rect(48.0f, 201.0f, 8.0f, 8.0f, C_FIELD));
-
-    /* A risk row is red on the same rail, above the square. */
-    row_init(2, "BOOT_CONFIG.TXT", UI_ROW_FILE, 4, 1, 1);
-    render();
-    CHECK(trace_has_rect_within(49.0f, 188.0f, 8.0f, 8.0f, C_RED));
-    CHECK(!trace_has_rect_within(49.0f, 188.0f, 8.0f, 8.0f, C_YELLOW));
 }
 
 int main(void)

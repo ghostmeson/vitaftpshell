@@ -229,6 +229,25 @@ static void test_font_tofu(void)
     preview_trace_reset();
     font_text_face(FONT_SPLEEN, "\xFF", 10.0f, 20.0f, 1.5f, C_WHITE);
     CHECK(preview_trace_count() == 4);
+
+    /* One box per consumed byte: overlong, surrogate, out of range, and
+       truncated sequences. */
+    preview_trace_reset();
+    font_text_face(FONT_SPLEEN, "\xC0\x80", 10.0f, 20.0f, 1.5f, C_WHITE);
+    CHECK(preview_trace_count() == 8);
+
+    preview_trace_reset();
+    font_text_face(FONT_SPLEEN, "\xED\xA0\x80", 10.0f, 20.0f, 1.5f, C_WHITE);
+    CHECK(preview_trace_count() == 12);
+
+    preview_trace_reset();
+    font_text_face(FONT_SPLEEN, "\xF5\x80\x80\x80", 10.0f, 20.0f, 1.5f,
+                   C_WHITE);
+    CHECK(preview_trace_count() == 16);
+
+    preview_trace_reset();
+    font_text_face(FONT_SPLEEN, "\xE6\x97", 10.0f, 20.0f, 1.5f, C_WHITE);
+    CHECK(preview_trace_count() == 8);
 }
 
 static void test_font_fit_face(void)
@@ -251,36 +270,19 @@ static void test_font_fit_face(void)
     CHECK(strcmp(out, "SHORT") == 0);
 }
 
-static void test_font_stencil_identity(void)
+static void test_font_stencil_ink(void)
 {
-    PreviewTrace a[512];
-    PreviewTrace b[512];
-    int na;
-    int nb;
-
+    /* Pin the stencil's ink, not just its call path: 'A' at px 1. */
     preview_trace_reset();
-    font_text("DELETE 3 ITEMS 0.5", 10.0f, 20.0f, 2.0f, C_WHITE);
-    na = preview_trace_count();
-    CHECK(na > 0 && na <= 512);
-    for (int i = 0; i < na; ++i)
-        preview_trace_get(i, &a[i]);
+    font_text("A", 10.0f, 20.0f, 1.0f, C_WHITE);
 
-    preview_trace_reset();
-    font_text_face(FONT_STENCIL, "DELETE 3 ITEMS 0.5", 10.0f, 20.0f, 2.0f,
-                   C_WHITE);
-    nb = preview_trace_count();
-    CHECK(na == nb);
-    if (na == nb) {
-        for (int i = 0; i < na; ++i) {
-            preview_trace_get(i, &b[i]);
-            CHECK(a[i].kind == b[i].kind);
-            CHECK(a[i].x == b[i].x);
-            CHECK(a[i].y == b[i].y);
-            CHECK(a[i].w == b[i].w);
-            CHECK(a[i].h == b[i].h);
-            CHECK(a[i].color == b[i].color);
-        }
-    }
+    CHECK(preview_trace_count() == 12);
+    CHECK(has_rect(11.0f, 20.0f, 3.0f, 1.0f, C_WHITE)); /* 0x0E */
+    CHECK(has_rect(10.0f, 21.0f, 1.0f, 1.0f, C_WHITE)); /* 0x11 */
+    CHECK(has_rect(14.0f, 21.0f, 1.0f, 1.0f, C_WHITE));
+    CHECK(has_rect(10.0f, 23.0f, 5.0f, 1.0f, C_WHITE)); /* 0x1F */
+    CHECK(has_rect(10.0f, 26.0f, 1.0f, 1.0f, C_WHITE));
+    CHECK(has_rect(14.0f, 26.0f, 1.0f, 1.0f, C_WHITE));
 }
 
 static FontFace s_last_face;
@@ -397,7 +399,7 @@ int main(void)
     test_font_reading_face();
     test_font_tofu();
     test_font_fit_face();
-    test_font_stencil_identity();
+    test_font_stencil_ink();
     test_file_icons();
     test_palette();
     test_layout();

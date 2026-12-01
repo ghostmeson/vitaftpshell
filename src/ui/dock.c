@@ -55,7 +55,7 @@ static void right_parts(const char *a, uint32_t ac, const char *b, uint32_t bc)
     if (b != NULL && b[0] != '\0') {
         float w = font_width(b, PX_MICRO);
         font_text_right(b, rx, 453.0f, PX_MICRO, bc);
-        rx -= w + 12.0f;
+        rx -= w + DOCK_READOUT_GAP;
     }
     if (a != NULL && a[0] != '\0')
         font_text_right(a, rx, 453.0f, PX_MICRO, ac);
@@ -90,7 +90,6 @@ void dock_panel_draw(const DockPanel *p)
         word_w += (float)(strlen(p->word) - 1) * 2.0f; /* tracked 2 */
     float x = DOCK_WORD_X + word_w + 16.0f;
 
-    /* R7: the subject and path stop before the right readouts plus 12 px. */
     float limit = DOCK_RIGHT;
     float readouts = right_parts_width(p->right_a, p->right_b);
     if (readouts > 0.0f)

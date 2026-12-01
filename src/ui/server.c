@@ -123,8 +123,8 @@ static void client_draw(const UiState *state, const LayoutRect *r)
     char fitted_path[PATH_MAX_LEN + 4];
     font_fit_face(FONT_SPLEEN, server->client_path, PX_MICRO,
                   928.0f - path_x, fitted_path, sizeof(fitted_path));
-    font_text_face(FONT_SPLEEN, fitted_path, path_x, 130.5f, PX_MICRO,
-                   C_CYAN);
+    font_text_face_baseline(FONT_SPLEEN, fitted_path, path_x, 144.0f,
+                            PX_MICRO, C_CYAN);
 
     char bytes[96];
     if (server->client_total_known) {

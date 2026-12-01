@@ -76,14 +76,20 @@ static __attribute__((unused)) int trace_has_text_face(const char *text,
     return 0;
 }
 
-static __attribute__((unused)) int trace_has_text_prefix(const char *prefix)
+static __attribute__((unused)) const TraceText *trace_find_text_prefix(
+    const char *prefix)
 {
     size_t n = strlen(prefix);
     for (int i = 0; i < s_trace_text_count; ++i) {
         if (strncmp(s_trace_text[i].text, prefix, n) == 0)
-            return 1;
+            return &s_trace_text[i];
     }
-    return 0;
+    return NULL;
+}
+
+static __attribute__((unused)) int trace_has_text_prefix(const char *prefix)
+{
+    return trace_find_text_prefix(prefix) != NULL;
 }
 
 static __attribute__((unused)) int trace_has_text_prefix_color(const char *prefix,

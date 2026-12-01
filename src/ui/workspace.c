@@ -16,13 +16,14 @@
 
 #define PANE_Y 76.0f
 #define PANE_TITLE_Y 8.0f
-#define PANE_PATH_Y 26.0f
-#define PANE_DATA_Y 23.0f
+#define PANE_STENCIL_Y 26.0f
+#define PANE_READOUT_GAP 8.0f
+#define PANE_PATH_GAP 8.0f
+#define PANE_PATH_RESERVE_CELLS 12.0f
 #define PANE_RULE_Y 43.0f
 #define PANE_ROWS_Y 48.0f
 #define PANE_INSET 14.0f
 #define PANE_CHAMFER 14.0f
-#define ROW_NAME_Y 8.5f
 
 static void pane_outline(const LayoutRect *r, uint32_t color, float offset)
 {
@@ -94,18 +95,30 @@ static int row_path(UiPane pane, const UiPaneState *pane_state,
     return n > 0 && (size_t)n < cap;
 }
 
+static void diamond(float cx, float cy, float r, uint32_t color)
+{
+    draw_tri(cx, cy - r, cx + r, cy, cx - r, cy, color);
+    draw_tri(cx - r, cy, cx + r, cy, cx, cy + r, color);
+}
+
 static void risk_diamond(float x, float y, uint32_t color)
 {
-    draw_tri(x + 4.0f, y, x + 8.0f, y + 4.0f, x, y + 4.0f, color);
-    draw_tri(x, y + 4.0f, x + 8.0f, y + 4.0f, x + 4.0f, y + 8.0f, color);
+    diamond(x + 4.0f, y + 4.0f, 4.0f, color);
 }
 
 static void risk_cutout(float x, float y)
 {
-    draw_tri(x + 4.0f, y - 1.0f, x + 9.0f, y + 4.0f, x - 1.0f, y + 4.0f,
-             C_FIELD);
-    draw_tri(x - 1.0f, y + 4.0f, x + 9.0f, y + 4.0f, x + 4.0f, y + 9.0f,
-             C_FIELD);
+    diamond(x + 4.0f, y + 4.0f, 5.0f, C_FIELD);
+}
+
+static void band_path(const char *text, const LayoutRect *r, float x,
+                      float max, uint32_t color)
+{
+    char fitted[PATH_MAX_LEN + 4];
+
+    font_fit_face(FONT_SPLEEN, text, PX_MICRO, max, fitted, sizeof(fitted));
+    font_text_face_baseline(FONT_SPLEEN, fitted, x, (float)r->y + 36.5f,
+                            PX_MICRO, color);
 }
 
 static void band(const UiState *state, UiPane pane, const LayoutRect *r)
@@ -154,7 +167,7 @@ static void band(const UiState *state, UiPane pane, const LayoutRect *r)
         font_fit(p->error, PX_MICRO, (float)r->w - 2.0f * PANE_INSET, fitted,
                  sizeof(fitted));
         font_text(fitted, (float)r->x + PANE_INSET,
-                  (float)r->y + PANE_PATH_Y, PX_MICRO, C_RED);
+                  (float)r->y + PANE_STENCIL_Y, PX_MICRO, C_RED);
     } else if (ui_pane_is_local(pane)) {
         const char *path_text = strcmp(p->path, "*") == 0 ? "ALL DRIVES"
                                                           : p->path;
@@ -166,53 +179,44 @@ static void band(const UiState *state, UiPane pane, const LayoutRect *r)
         if (p->free_known) {
             snprintf(free_text, sizeof(free_text), "%s", p->free_text);
             free_w = font_width(free_text, PX_MICRO);
-            /* R7: the path ends before the FREE readout, not under it. */
-            float readout = right - free_w - 8.0f -
+            float readout = right - free_w - PANE_READOUT_GAP -
                             font_width("FREE", PX_MICRO);
-            text_max = readout - 8.0f - text_x;
+            text_max = readout - PANE_PATH_GAP - text_x;
         }
         if (text_max < 0.0f)
             text_max = 0.0f;
 
-        char fitted[PATH_MAX_LEN + 4];
-        font_fit_face(FONT_SPLEEN, path_text, PX_MICRO, text_max, fitted,
-                      sizeof(fitted));
-        font_text_face(FONT_SPLEEN, fitted, text_x,
-                       (float)r->y + PANE_DATA_Y, PX_MICRO, path_color);
+        band_path(path_text, r, text_x, text_max, path_color);
 
         if (p->free_known) {
-            font_text_right(free_text, right, (float)r->y + PANE_PATH_Y,
+            font_text_right(free_text, right, (float)r->y + PANE_STENCIL_Y,
                             PX_MICRO, C_WHITE);
-            font_text_right("FREE", right - free_w - 8.0f,
-                            (float)r->y + PANE_PATH_Y, PX_MICRO, C_DIM);
+            font_text_right("FREE", right - free_w - PANE_READOUT_GAP,
+                            (float)r->y + PANE_STENCIL_Y, PX_MICRO, C_DIM);
         }
     } else {
         float text_x = (float)r->x + PANE_INSET;
         float text_max = right - text_x;
 
         if (p->site[0] != '\0') {
-            /* R7: fit the site identity first, but keep 12 cells for the
-             * path so a long host never hides where the pane is. */
-            float reserve = 12.0f * font_advance_face(FONT_SPLEEN, PX_MICRO);
+            float reserve = PANE_PATH_RESERVE_CELLS *
+                            font_advance_face(FONT_SPLEEN, PX_MICRO);
             char host[128];
-            float host_max = text_max - 8.0f - reserve;
+            float host_max = text_max - PANE_PATH_GAP - reserve;
             if (host_max < 0.0f)
                 host_max = 0.0f;
             font_fit_face(FONT_SPLEEN, p->site, PX_MICRO, host_max, host,
                           sizeof(host));
-            font_text_face(FONT_SPLEEN, host, text_x,
-                           (float)r->y + PANE_DATA_Y, PX_MICRO, C_DIM);
-            text_x += font_width_face(FONT_SPLEEN, host, PX_MICRO) + 8.0f;
+            font_text_face_baseline(FONT_SPLEEN, host, text_x,
+                                    (float)r->y + 36.5f, PX_MICRO, C_DIM);
+            text_x += font_width_face(FONT_SPLEEN, host, PX_MICRO) +
+                      PANE_PATH_GAP;
             text_max = right - text_x;
         }
         if (text_max < 0.0f)
             text_max = 0.0f;
 
-        char fitted[PATH_MAX_LEN + 4];
-        font_fit_face(FONT_SPLEEN, p->path, PX_MICRO, text_max, fitted,
-                      sizeof(fitted));
-        font_text_face(FONT_SPLEEN, fitted, text_x,
-                       (float)r->y + PANE_DATA_Y, PX_MICRO, path_color);
+        band_path(p->path, r, text_x, text_max, path_color);
     }
 
     draw_rect((float)r->x + PANE_INSET, (float)r->y + PANE_RULE_Y,
@@ -305,8 +309,8 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
 
     uint32_t name_color =
         slab ? C_FIELD : (row->type == UI_ROW_UP ? C_DIM : C_WHITE);
-    font_text_face(FONT_SPLEEN, fitted, name_x, row_y + ROW_NAME_Y, PX_MICRO,
-                   name_color);
+    font_text_face_baseline(FONT_SPLEEN, fitted, name_x, row_y + 22.0f,
+                            PX_MICRO, name_color);
     font_text_right(value, value_right, row_y + 11.5f, PX_MICRO, value_color);
 }
 

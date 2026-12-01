@@ -29,7 +29,8 @@ static void expect(const char *name, UiRowType type, int debris, FileIcon want)
 static void test_categories(void)
 {
     expect("notes.txt", UI_ROW_FILE, 0, FILE_ICON_TEXT);
-    expect("README.md", UI_ROW_FILE, 0, FILE_ICON_TEXT); /* text before game */
+    expect("README.md", UI_ROW_FILE, 0, FILE_ICON_TEXT);
+    expect("GAME.MD", UI_ROW_FILE, 0, FILE_ICON_TEXT);
     expect("book.pdf", UI_ROW_FILE, 0, FILE_ICON_TEXT);
     expect("photo.jpg", UI_ROW_FILE, 0, FILE_ICON_IMAGE);
     expect("song.mp3", UI_ROW_FILE, 0, FILE_ICON_AUDIO);
@@ -44,7 +45,8 @@ static void test_categories(void)
     expect("setup.exe", UI_ROW_FILE, 0, FILE_ICON_EXE);
     expect("README", UI_ROW_FILE, 0, FILE_ICON_GENERIC);
     expect("README.xyz", UI_ROW_FILE, 0, FILE_ICON_UNKNOWN);
-    expect("GAME.BIN", UI_ROW_FILE, 0, FILE_ICON_BINARY); /* .bin stays binary */
+    expect("file.properties", UI_ROW_FILE, 0, FILE_ICON_UNKNOWN);
+    expect("GAME.BIN", UI_ROW_FILE, 0, FILE_ICON_BINARY);
 }
 
 static void test_case_and_dots(void)

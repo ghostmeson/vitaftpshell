@@ -7,11 +7,7 @@
 
 #include "core/uistate.h"
 
-/*
- * The row's type mark (D105, R22-R28). The enum is policy: fileicon.c maps a
- * name and row type to one value, and the renderer draws the matching mask.
- * No platform, renderer, or file handle type appears here.
- */
+/* The row's type mark (D105, R22-R28). */
 typedef enum {
     FILE_ICON_UP = 0,
     FILE_ICON_FOLDER,
