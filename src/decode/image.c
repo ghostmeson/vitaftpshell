@@ -8,7 +8,6 @@
 #include "decode/decode.h"
 
 #include <png.h>
-#include <jpeglib.h>
 #include <turbojpeg.h>
 #include <webp/decode.h>
 

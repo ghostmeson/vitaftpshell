@@ -319,6 +319,7 @@ void draw_text_tracked(float x, float baseline, float px, float track,
     if (scale <= 0.0f)
         return;
 
+    pthread_mutex_lock(&s_text_lock);
     for (const char *p = s; *p != '\0';) {
         uint32_t cp;
         char buf[5];
@@ -334,6 +335,7 @@ void draw_text_tracked(float x, float baseline, float px, float track,
         }
         p += len;
     }
+    pthread_mutex_unlock(&s_text_lock);
 }
 
 void draw_begin_frame(void)

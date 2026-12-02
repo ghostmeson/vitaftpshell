@@ -106,9 +106,14 @@ static void test_preview_image(void)
     const LayoutRect *p;
 
     memset(rgba, 0, sizeof(rgba));
-    for (int i = 0; i < 16; ++i)
+    for (int i = 0; i < 16; ++i) {
+        rgba[i * 4 + 0] = 0x11;
+        rgba[i * 4 + 1] = 0x22;
+        rgba[i * 4 + 2] = 0x33;
         rgba[i * 4 + 3] = 0xFF;
+    }
 
+    preview_clear();
     preview_trace_reset();
     CHECK(draw_image_upload(rgba, 4, 4) == 1);
     draw_image(100.0f, 100.0f, 40.0f, 40.0f);
@@ -117,6 +122,13 @@ static void test_preview_image(void)
     CHECK(t.kind == PREVIEW_TRACE_RECT);
     CHECK(fabsf(t.x - 100.0f) < 0.51f && fabsf(t.y - 100.0f) < 0.51f);
     CHECK(fabsf(t.w - 40.0f) < 0.51f && fabsf(t.h - 40.0f) < 0.51f);
+
+    /* The uploaded bytes, not only the recorded rect: a real upload copies
+     * RGBA rows and the shim composites them at the drawn rect. */
+    const unsigned int *pixels = preview_pixels();
+    int stride = preview_width();
+    CHECK(pixels[(100 * stride) + 100] == 0xFF332211u);
+    CHECK(pixels[(139 * stride) + 139] == 0xFF332211u);
 
     /* Release is idempotent and a released slot draws nothing. */
     draw_image_release();

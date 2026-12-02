@@ -335,55 +335,6 @@ static int hex_line_count(size_t len)
     return (int)((len + 15u) / 16u);
 }
 
-/*
- * The payload view has no tag. The body state names the role for TEXT and HEX;
- * the fetching, truncated, and archive-entry states carry either, so a quick
- * UTF-8 check picks the same split the decoder made (R9/R12).
- */
-static int payload_looks_text(const unsigned char *data, size_t len)
-{
-    size_t i = 0;
-
-    if (data == NULL)
-        return 0;
-    while (i < len) {
-        unsigned char c = data[i];
-        size_t need;
-        uint32_t cp;
-
-        if (c == 0)
-            return 0;
-        if (c < 0x80) {
-            i++;
-            continue;
-        }
-        if ((c & 0xE0) == 0xC0) {
-            need = 1;
-            cp = c & 0x1Fu;
-        } else if ((c & 0xF0) == 0xE0) {
-            need = 2;
-            cp = c & 0x0Fu;
-        } else if ((c & 0xF8) == 0xF0) {
-            need = 3;
-            cp = c & 0x07u;
-        } else {
-            return 0;
-        }
-        if (i + need >= len)
-            return 0;
-        for (size_t k = 1; k <= need; ++k) {
-            if ((data[i + k] & 0xC0) != 0x80)
-                return 0;
-            cp = (cp << 6) | (data[i + k] & 0x3Fu);
-        }
-        if ((need == 1 && cp < 0x80u) || (need == 2 && cp < 0x800u) ||
-            (need == 3 && cp < 0x10000u) || cp > 0x10FFFFu)
-            return 0;
-        i += need + 1;
-    }
-    return 1;
-}
-
 static void draw_text_line(const unsigned char *data, size_t len, float x,
                            float y, float max_w, uint32_t color)
 {
@@ -401,6 +352,7 @@ static void draw_text_line(const unsigned char *data, size_t len, float x,
                   TEXT_TRACK_NONE);
     font_text_role(TEXT_READING, fitted, x, y, color, TEXT_TRACK_NONE);
 }
+
 
 static void text_body(const Rect *b, const unsigned char *data, size_t len,
                       int scroll, const char *footer)
@@ -514,6 +466,7 @@ static void image_body(const Rect *b, const UiPreviewPayload *payload)
 
 /* The letterboxed image keeps its body and the caller owns the texture slot
  * (KTD13); a failed upload reaches the card as a FAILURE state, never here. */
+
 static void content_body(const Rect *b, const UiPreview *preview)
 {
     const UiPreviewPayload *payload = &preview->payload;
@@ -538,7 +491,7 @@ static void content_body(const Rect *b, const UiPreview *preview)
         image_body(b, payload);
         return;
     }
-    if (payload_looks_text(payload->data, payload->len)) {
+    if (payload->is_text) {
         text_body(b, payload->data, payload->len, preview->scroll, NULL);
         return;
     }
@@ -672,7 +625,7 @@ static void card_body(const UiState *state, const Rect *b)
         break;
     case UI_PREVIEW_FETCHING_TEXT:
         if (payload->data != NULL && payload->len > 0) {
-            if (payload_looks_text(payload->data, payload->len))
+            if (payload->is_text)
                 text_body(b, payload->data, payload->len, preview->scroll,
                           NULL);
             else
@@ -704,7 +657,7 @@ static void card_body(const UiState *state, const Rect *b)
     case UI_PREVIEW_TRUNCATED:
         if (payload->data != NULL && payload->len > 0 &&
             payload->width <= 0) {
-            if (payload_looks_text(payload->data, payload->len))
+            if (payload->is_text)
                 text_body(b, payload->data, payload->len, preview->scroll,
                           "TRUNCATED AT 5 MB");
             else

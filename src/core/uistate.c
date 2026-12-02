@@ -661,8 +661,6 @@ static UiPreviewState preview_state_for(const UiRow *row)
                    ? UI_PREVIEW_PACKAGE_UNLISTABLE
                    : UI_PREVIEW_PACKAGE;
     }
-    /* U8/U7 replace this with the decoded body; until then the card shows the
-     * decode state with the row's name (R21). */
     return UI_PREVIEW_DECODING;
 }
 
@@ -704,11 +702,10 @@ static void preview_bind(UiState *state, UiPane pane, const UiRow *row,
     fmt_copy(preview->path, sizeof(preview->path), path);
     fmt_copy(preview->folder, sizeof(preview->folder), state->panes[pane].path);
     preview->type = row->type;
-    preview->unsafe = row->unsafe ? 1 : 0;
     preview->size = row->size;
     preview->size_known = row->size_known;
 
-    if (preview->unsafe && row->type == UI_ROW_FILE) {
+    if (row->unsafe && row->type == UI_ROW_FILE) {
         /* R1: the card reads the name and never builds a local path from it.
          * There is no path to fetch, so the card states the refusal. */
         preview->state = UI_PREVIEW_FAILURE;

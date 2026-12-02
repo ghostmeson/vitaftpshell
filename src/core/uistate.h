@@ -352,6 +352,8 @@ typedef struct {
 typedef struct {
     const unsigned char *data; /* RGBA pixels, wrapped text, or raw hex bytes */
     size_t len;
+    /* 1 for a TEXT payload, 0 for HEX; the archive-entry body needs it. */
+    int is_text;
     int width;
     int height;
     int scrolling;
@@ -375,9 +377,6 @@ typedef struct {
     char path[PATH_MAX_LEN];
     char folder[PATH_MAX_LEN];
     uint8_t type;
-    /* R1: an unsafe remote name opens its card but never starts a read; the
-     * card states the reason instead. */
-    int unsafe;
     char reason[128];
     uint64_t size;
     int size_known;

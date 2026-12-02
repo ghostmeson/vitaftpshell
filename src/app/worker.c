@@ -274,8 +274,6 @@ typedef enum {
 /* The card's 14 px body inset, repeated here because the worker wraps text
  * against the same body the renderer draws (LAYOUT_PREVIEW is 924 px). */
 #define PREVIEW_TEXT_INSET_PX 28
-#define PREVIEW_SPOOL_PART STORE_SPOOL_FILE ".vftp.part"
-#define PREVIEW_SPOOL_ASIDE STORE_SPOOL_FILE ".vftp.old"
 #define PREVIEW_SWEEP_BATCH 16
 #define PREVIEW_SWEEP_PASSES 4
 
@@ -548,6 +546,7 @@ static void preview_client_progress(Worker *worker,
                                     const FtpClientEvent *event);
 static void preview_emit_progress(Worker *worker);
 static void preview_spool_sweep(Worker *worker);
+static void preview_drop_spool(Worker *worker);
 static void folder_job_cancel(Worker *worker);
 static int folder_job_listing_begin(Worker *worker,
                                     const FtpClientEvent *event);
@@ -6491,9 +6490,14 @@ static void preview_publish_entries(Worker *worker, const UiPreviewEntry *rows,
 static void preview_spool_clear(Worker *worker)
 {
     FsPort *fs = worker->ports.fs;
+    char path[PATH_MAX_LEN];
     (void)fs->remove(fs->ctx, STORE_SPOOL_FILE);
-    (void)fs->remove(fs->ctx, PREVIEW_SPOOL_PART);
-    (void)fs->remove(fs->ctx, PREVIEW_SPOOL_ASIDE);
+    if (path_sidecar_path(path, sizeof(path), STORE_SPOOL_FILE,
+                          PATH_SIDECAR_TEMP) == PATH_OK)
+        (void)fs->remove(fs->ctx, path);
+    if (path_sidecar_path(path, sizeof(path), STORE_SPOOL_FILE,
+                          PATH_SIDECAR_ASIDE) == PATH_OK)
+        (void)fs->remove(fs->ctx, path);
 }
 
 /* R16: every launch starts from an empty spool folder, before the workspace
@@ -6550,6 +6554,14 @@ static void preview_archive_close(Worker *worker)
         preview->archive_file = NULL;
     }
     preview->archive_open = 0;
+}
+
+/* One teardown for every path that leaves a preview: the archive may hold the
+ * spool open, so close it before the spool is removed. */
+static void preview_drop_spool(Worker *worker)
+{
+    preview_archive_close(worker);
+    preview_spool_clear(worker);
 }
 
 /* One cause and one stage through the log port; the card carries the reason
@@ -7421,8 +7433,7 @@ static void preview_finish_cancel(Worker *worker)
 {
     Preview *preview = worker->preview;
     /* The spool is the remote archive's open file: close it before remove. */
-    preview_archive_close(worker);
-    preview_spool_clear(worker);
+    preview_drop_spool(worker);
     preview->download_active = 0;
     preview->stage = PREVIEW_STAGE_DONE;
     preview->active = 0;
@@ -7436,8 +7447,7 @@ static void preview_terminal_cleanup(Worker *worker)
 {
     Preview *preview = worker->preview;
     /* The spool is the remote archive's open file: close it before remove. */
-    preview_archive_close(worker);
-    preview_spool_clear(worker);
+    preview_drop_spool(worker);
     preview->download_active = 0;
     preview->active = 0;
     preview->stage = PREVIEW_STAGE_DONE;
@@ -7594,10 +7604,7 @@ static void preview_client_progress(Worker *worker,
     Preview *preview = worker->preview;
     if (preview == NULL || !preview->download_active)
         return;
-    if (preview->stage != PREVIEW_STAGE_DOWNLOAD &&
-        preview->stage != PREVIEW_STAGE_CANCEL_WAIT)
-        return;
-    if (preview->stage == PREVIEW_STAGE_CANCEL_WAIT)
+    if (preview->stage != PREVIEW_STAGE_DOWNLOAD)
         return;
 
     if (preview->confirmed_known && event->total_known &&
@@ -7877,8 +7884,7 @@ static void preview_cancel_internal(Worker *worker)
         return;
     }
     /* The spool is the remote archive's open file: close it before remove. */
-    preview_archive_close(worker);
-    preview_spool_clear(worker);
+    preview_drop_spool(worker);
     preview->download_active = 0;
     preview->active = 0;
     preview->stage = PREVIEW_STAGE_IDLE;
@@ -8060,8 +8066,7 @@ static void preview_abort(Worker *worker)
         return;
     int was_active = preview->active || preview->stage != PREVIEW_STAGE_IDLE;
     /* The spool is the remote archive's open file: close it before remove. */
-    preview_archive_close(worker);
-    preview_spool_clear(worker);
+    preview_drop_spool(worker);
     preview->download_active = 0;
     preview->begin_pending = 0;
     preview->peek_outstanding = 0;

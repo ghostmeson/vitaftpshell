@@ -52,6 +52,8 @@ struct App {
     int last_screen;
 
     int listing_held[UI_PANE_COUNT];
+    uint32_t preview_generation;
+    int preview_generation_valid;
     int listing_truncated[UI_PANE_COUNT];
     uint32_t listing_generation[UI_PANE_COUNT];
 
@@ -778,6 +780,7 @@ static void preview_apply_content(App *app, const HandoffPreview *record)
     payload.len = record->len;
     payload.width = record->width;
     payload.height = record->height;
+    payload.is_text = record->tag == HANDOFF_PREVIEW_TEXT;
     if (archive && app->preview_entries_valid) {
         payload.entries = app->preview_entries;
         payload.entry_count = app->preview_entry_count;
@@ -851,6 +854,7 @@ static void preview_lane_invalidate(App *app)
     handoff_preview_invalidate(&app->handoff);
     app->preview_entries_valid = 0;
     app->preview_entry_count = 0;
+    app->preview_generation_valid = 0;
 }
 
 static void preview_lane_adopt(App *app)
@@ -862,6 +866,11 @@ static void preview_lane_adopt(App *app)
     if (!handoff_preview_adopt(&app->handoff, &record))
         return;
     app->preview_held = 1;
+    if (app->preview_generation_valid &&
+        record.generation == app->preview_generation)
+        return;
+    app->preview_generation = record.generation;
+    app->preview_generation_valid = 1;
     preview_apply_record(app, &record);
 }
 

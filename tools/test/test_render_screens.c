@@ -961,6 +961,7 @@ static void preview_text_payload(const char *text)
     memset(&payload, 0, sizeof(payload));
     payload.data = (const unsigned char *)s_pv_text;
     payload.len = n;
+    payload.is_text = 1;
     payload.scrolling = 1;
     ui_state_set_preview_payload(&s_state, &payload);
 }
@@ -994,6 +995,7 @@ static void preview_entry_text_payload(const char *text, int count, int total)
     memset(&payload, 0, sizeof(payload));
     payload.data = (const unsigned char *)s_pv_text;
     payload.len = n;
+    payload.is_text = 1;
     payload.scrolling = 1;
     payload.entries = s_pv_entries;
     payload.entry_count = count;
