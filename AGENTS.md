@@ -107,9 +107,10 @@ policy. Policy is compilable and testable on the host without a Vita header.
 | Policy | `src/core/` | FTP client/server state machines, listing parsing, path and risk rules, site book, store, log events, transfer queue, file-operation policy, UI state | C standard library only |
 | Platform ports | `src/platform/*.h` | Plain-C contracts for net, filesystem, input, text entry, clock, log | no `psp2/` types |
 | Platform adapters | `src/platform/psp2_*.c` | SceNet, sceIo, SceCtrl, IME, clock, log | `psp2/` headers |
-| Renderer | `src/gfx/` | theme, font, draw primitives | `vita2d.h` only in `draw.c` |
+| Decode | `src/decode/` | image/text decoders and the libarchive reader behind plain-C contracts | codec headers only here |
+| Renderer | `src/gfx/` | theme, font, draw primitives, the one image slot | `vita2d.h` only in `draw.c` |
 | Presentation | `src/ui/` | draws `UiState` and maps input to commands | core and gfx headers only |
-| Runtime | `src/app/` | frame loop, worker thread, rings, snapshot handoff; constructs nothing | core, ports, ui, gfx headers |
+| Runtime | `src/app/` | frame loop, worker thread, rings, snapshot handoff; constructs nothing | core, ports, decode, ui, gfx headers |
 | Composition | `src/main.c` | constructs adapters, starts the runtime, owns the app lifetime | platform and ui headers |
 
 ### Allowed platform includes
@@ -124,6 +125,9 @@ Only these files may include a `psp2/` or `vita2d.h` header:
 - `src/platform/psp2_log.c` — session log writes and rotation.
 - `src/gfx/draw.c` — `vita2d` only.
 
+Only `src/decode/*.c` may include a codec header (`png.h`, `jpeglib.h`,
+`turbojpeg.h`, `webp/*`, `archive.h`).
+
 A new file that reaches for a platform header is a layering bug. Split the
 concern or extend the relevant adapter; do not widen this list without a
 decision in `docs/DECISIONS.md`.
@@ -132,8 +136,9 @@ decision in `docs/DECISIONS.md`.
 
 - `NetPort` — resolve, connect, send, receive, close, listen, accept, and
   non-blocking state. The FTP engine takes this contract, not a socket number.
-- `FsPort` — list, stat, open, read, write, close, mkdir, rmdir, rename, remove,
-  and free space.
+- `FsPort` — list, stat, open, read, read_at, write, close, mkdir, rmdir,
+  rename, remove, and free space. `read_at` takes an absolute offset and may
+  move the handle's position; never mix it with `read` on one handle.
 - `InputPort` — button edges and stick position.
 - `TextInputPort` — open the IME, return UTF-8, report cancellation.
 - `ClockPort` — monotonic milliseconds and sleep.
@@ -369,7 +374,7 @@ vitaFTPShell/
     PROJECT.md         scope, non-goals, roadmap, failure policy
     ARCHITECTURE.md    layers, ports, allowed platform files
     DESIGN.md          the settled layout, states, and input
-    DECISIONS.md       numbered decisions, D1-D112
+    DECISIONS.md       numbered decisions, D1-D120
     FIXES.md           chronological fix index with HW/HOST/PENDING status
     VERIFICATION.md    hardware matrix, build evidence, and the test record
     THIRD_PARTY.md     reused code, licenses, protocol references

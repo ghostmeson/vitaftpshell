@@ -1265,7 +1265,8 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
         /* R6/R21: an archive listing moves its own entry cursor; any other
          * card moves the pane selection and rebinds (R6). */
         if (preview->state == UI_PREVIEW_ARCHIVE_ROOT ||
-            preview->state == UI_PREVIEW_ARCHIVE_SUB) {
+            preview->state == UI_PREVIEW_ARCHIVE_SUB ||
+            preview->state == UI_PREVIEW_PACKAGE) {
             if (preview->entry_count <= 0)
                 return 1;
             if (event->key == UI_KEY_UP) {
@@ -1304,7 +1305,8 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
     case UI_KEY_CROSS:
         switch (preview->state) {
         case UI_PREVIEW_FOLDER:
-        case UI_PREVIEW_EMPTY_FOLDER: {
+        case UI_PREVIEW_EMPTY_FOLDER:
+        case UI_PREVIEW_REFUSED: {
             /* R20: Cross opens a folder peek and closes the card. */
             if (!local_pane && !pane->connected) {
                 set_status(state, "NOT CONNECTED");
@@ -1341,7 +1343,8 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
             return 1;
         }
         case UI_PREVIEW_ARCHIVE_ROOT:
-        case UI_PREVIEW_ARCHIVE_SUB: {
+        case UI_PREVIEW_ARCHIVE_SUB:
+        case UI_PREVIEW_PACKAGE: {
             /* R10: descend into a folder entry or render a file entry; the
              * reader owns which of the two the selected entry needs. */
             if (preview->entry_count <= 0)
@@ -1356,9 +1359,7 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
         }
         case UI_PREVIEW_ARCHIVE_ENTRY:
             return 1;
-        case UI_PREVIEW_PACKAGE:
         case UI_PREVIEW_PACKAGE_UNLISTABLE:
-            preview_install_refusal(state, preview->path);
             return 1;
         default:
             /* No Cross in the other legends (R21). */
@@ -3051,6 +3052,9 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
          * X RECONNECT stays reachable. The session is gone, so no cancel is
          * sent; the worker dropped the transfer with the connection. */
         preview_clear(state);
+        if (state->screen == UI_SCREEN_CONFIRM &&
+            state->confirm.kind == UI_CONFIRM_PREVIEW_SIZE)
+            close_confirm(state, 0);
         /* Only a connect that started on SITES blames the site card; a session
          * that drops while browsing reports on its pane and dock instead. */
         int from_sites = state->sites.connect_from_sites &&

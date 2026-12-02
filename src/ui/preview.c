@@ -129,7 +129,14 @@ static void archive_dir_prefix(const UiPreview *preview, char *out, size_t cap)
         return;
 
     first = payload->entries[0].name;
-    slash = strrchr(first, '/');
+    size_t first_len = strlen(first);
+    while (first_len > 0 && first[first_len - 1] == '/')
+        first_len--;
+    slash = NULL;
+    for (size_t i = 0; i < first_len; ++i) {
+        if (first[i] == '/')
+            slash = first + i;
+    }
     if (slash == NULL)
         return;
     n = (size_t)(slash - first);

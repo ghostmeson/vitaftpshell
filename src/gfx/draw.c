@@ -32,7 +32,9 @@
 
 static vita2d_pvf *s_pvf;
 /* The worker measures text for wrapping while the UI thread draws; libvita2d's
- * PVF state is not thread-safe, so every width/measure/draw call serializes. */
+ * PVF state is not thread-safe, so every width/measure/draw call serializes.
+ * [C] The concurrent PVF query is unverified on hardware; the host shim is
+ * single-threaded, so the console pass is the evidence for this lock. */
 static pthread_mutex_t s_text_lock = PTHREAD_MUTEX_INITIALIZER;
 static const char *s_face_name = "none";
 static int s_text_ready;

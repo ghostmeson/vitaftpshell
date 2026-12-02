@@ -22,6 +22,7 @@ void handoff_init(Handoff *handoff)
     for (int pane = 0; pane < UI_PANE_COUNT; ++pane)
         handoff->listings[pane].reader_slot = -1;
     handoff->preview.reader_slot = -1;
+    pthread_mutex_init(&handoff->preview.lock, NULL);
 }
 
 int handoff_command_push(Handoff *handoff, const UiCommand *command)
@@ -534,7 +535,7 @@ int handoff_preview_begin(Handoff *handoff)
 
     if (handoff == NULL)
         return -1;
-
+    pthread_mutex_lock(&handoff->preview.lock);
     for (int i = 0; i < HANDOFF_PREVIEW_SLOTS; ++i) {
         HandoffPreviewSlot *slot = &handoff->preview.slots[i];
         if (LOAD_ACQ(&slot->held) || LOAD_ACQ(&slot->writing))
@@ -548,12 +549,13 @@ int handoff_preview_begin(Handoff *handoff)
             chosen = i;
         }
     }
-
     if (chosen < 0) {
         handoff->preview.lost++;
+        pthread_mutex_unlock(&handoff->preview.lock);
         return -1;
     }
     STORE_REL(&handoff->preview.slots[chosen].writing, 1);
+    pthread_mutex_unlock(&handoff->preview.lock);
     return chosen;
 }
 
@@ -565,11 +567,19 @@ int handoff_preview_publish(Handoff *handoff, int slot,
     if (handoff == NULL || preview == NULL || slot < 0 ||
         slot >= HANDOFF_PREVIEW_SLOTS)
         return 0;
+    pthread_mutex_lock(&handoff->preview.lock);
     entry = &handoff->preview.slots[slot];
+    /* The UI invalidated the lane after our begin: do not publish a record the
+     * new card would never own. */
+    if (!LOAD_ACQ(&entry->writing)) {
+        pthread_mutex_unlock(&handoff->preview.lock);
+        return 0;
+    }
     entry->preview = *preview;
     entry->preview.generation = ++handoff->preview.next_generation;
     STORE_REL(&entry->published, 1);
     STORE_REL(&entry->writing, 0);
+    pthread_mutex_unlock(&handoff->preview.lock);
     return 1;
 }
 
@@ -580,9 +590,11 @@ int handoff_preview_acquire(Handoff *handoff, HandoffPreview *out)
 
     if (handoff == NULL)
         return 0;
+    pthread_mutex_lock(&handoff->preview.lock);
     if (handoff->preview.reader_slot >= 0) {
         if (out != NULL)
             *out = handoff->preview.slots[handoff->preview.reader_slot].preview;
+        pthread_mutex_unlock(&handoff->preview.lock);
         return 1;
     }
     for (int i = 0; i < HANDOFF_PREVIEW_SLOTS; ++i) {
@@ -594,12 +606,15 @@ int handoff_preview_acquire(Handoff *handoff, HandoffPreview *out)
             newest = slot->preview.generation;
         }
     }
-    if (chosen < 0)
+    if (chosen < 0) {
+        pthread_mutex_unlock(&handoff->preview.lock);
         return 0;
+    }
     STORE_REL(&handoff->preview.slots[chosen].held, 1);
     handoff->preview.reader_slot = chosen;
     if (out != NULL)
         *out = handoff->preview.slots[chosen].preview;
+    pthread_mutex_unlock(&handoff->preview.lock);
     return 1;
 }
 
@@ -610,6 +625,7 @@ int handoff_preview_adopt(Handoff *handoff, HandoffPreview *out)
 
     if (handoff == NULL)
         return 0;
+    pthread_mutex_lock(&handoff->preview.lock);
     for (int i = 0; i < HANDOFF_PREVIEW_SLOTS; ++i) {
         HandoffPreviewSlot *slot = &handoff->preview.slots[i];
         if (LOAD_ACQ(&slot->writing) || !LOAD_ACQ(&slot->published))
@@ -619,25 +635,25 @@ int handoff_preview_adopt(Handoff *handoff, HandoffPreview *out)
             newest = slot->preview.generation;
         }
     }
-    if (chosen < 0)
+    if (chosen < 0) {
+        pthread_mutex_unlock(&handoff->preview.lock);
         return 0;
-
+    }
     if (handoff->preview.reader_slot >= 0) {
         HandoffPreviewSlot *held =
             &handoff->preview.slots[handoff->preview.reader_slot];
         if (held->preview.generation >= newest) {
             if (out != NULL)
                 *out = held->preview;
+            pthread_mutex_unlock(&handoff->preview.lock);
             return 1;
         }
     }
-
-    /* Claim the new slot before releasing the old one, as the listing lane
-     * does. A writer that started into it keeps the current record. */
     HandoffPreviewSlot *slot = &handoff->preview.slots[chosen];
     STORE_REL(&slot->held, 1);
     if (LOAD_ACQ(&slot->writing) || slot->preview.generation != newest) {
         STORE_REL(&slot->held, 0);
+        pthread_mutex_unlock(&handoff->preview.lock);
         return 0;
     }
     if (handoff->preview.reader_slot >= 0)
@@ -645,21 +661,28 @@ int handoff_preview_adopt(Handoff *handoff, HandoffPreview *out)
     handoff->preview.reader_slot = chosen;
     if (out != NULL)
         *out = slot->preview;
+    pthread_mutex_unlock(&handoff->preview.lock);
     return 1;
 }
 
 void handoff_preview_release(Handoff *handoff)
 {
-    if (handoff == NULL || handoff->preview.reader_slot < 0)
+    if (handoff == NULL)
         return;
-    STORE_REL(&handoff->preview.slots[handoff->preview.reader_slot].held, 0);
-    handoff->preview.reader_slot = -1;
+    pthread_mutex_lock(&handoff->preview.lock);
+    if (handoff->preview.reader_slot >= 0) {
+        STORE_REL(&handoff->preview.slots[handoff->preview.reader_slot].held,
+                  0);
+        handoff->preview.reader_slot = -1;
+    }
+    pthread_mutex_unlock(&handoff->preview.lock);
 }
 
 void handoff_preview_invalidate(Handoff *handoff)
 {
     if (handoff == NULL)
         return;
+    pthread_mutex_lock(&handoff->preview.lock);
     for (int i = 0; i < HANDOFF_PREVIEW_SLOTS; ++i) {
         HandoffPreviewSlot *slot = &handoff->preview.slots[i];
         memset(&slot->preview, 0, sizeof(slot->preview));
@@ -668,8 +691,25 @@ void handoff_preview_invalidate(Handoff *handoff)
         STORE_REL(&slot->published, 0);
     }
     handoff->preview.reader_slot = -1;
-    /* Any generation minted before the invalidate stays below this one. */
     handoff->preview.next_generation++;
+    pthread_mutex_unlock(&handoff->preview.lock);
+}
+
+int handoff_preview_snapshot_live(Handoff *handoff, const void *data)
+{
+    int live = 0;
+
+    if (handoff == NULL || data == NULL)
+        return 0;
+    pthread_mutex_lock(&handoff->preview.lock);
+    for (int i = 0; i < HANDOFF_PREVIEW_SLOTS; ++i) {
+        if (handoff->preview.slots[i].preview.data == data) {
+            live = 1;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&handoff->preview.lock);
+    return live;
 }
 
 unsigned handoff_preview_lost(const Handoff *handoff)

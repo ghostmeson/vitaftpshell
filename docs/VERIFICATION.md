@@ -1,12 +1,12 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b109.vpk (packaged 2026-12-02)
-**SHA-256:** 25ec118dd66e81d6980abe81659ca8bb9bfbf596787e8e7dd1dba65ef7ba57fb
-**ELF:** build/vitaftpshell, 2,804,820 bytes
-**Commit:** `feat/pgf-ui-type` (the preview card pass on the PVF type branch)
+**Build:** vitaftpshell-v01.00-b110.vpk (packaged 2026-12-02)
+**SHA-256:** a8e194b28038910183d375b66fec6f06b417d151f397fcafdd13c7a85bcd2f6b
+**ELF:** build/vitaftpshell, 2,805,024 bytes
+**Commit:** `feat/file-preview-panel` (the preview card, stacked on the PVF type branch)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-03
-**Status:** b109 is the current host-tested artifact; b101 is a throwaway
+**Status:** b110 is the current host-tested artifact; b101 is a throwaway
 face/size specimen the operator looked at on the PCH-1000. b77 remains the
 latest product build observed on hardware (2026-11-17). The operator report
 confirms both local panes' file operations, the ACTIONS menu, the local/remote
@@ -17,17 +17,22 @@ row M35, the PVF type rows M36-M38, the preview rows M39-M44, and the art rows
 M33-M34 are PENDING until the v1 code-freeze pass (D95). `imc0:` stays BLOCKED
 on this console.
 
-## Preview card (b109, host)
+## Preview card (b110, host)
 
 **Date:** 2026-12-03
 **Result:** the 33 host suites pass, including `test_previewfmt`, `test_decode`,
 `test_ports`, the expanded `test_uistate`, `test_render_screens`, and
 `test_app_thread_xfer`; `tools/test/asan.sh` reports clean; `tools/test/tsan.sh`
-is clean after the scripted FTP peer's command ring gained its lock; the
-68-state preview renders every card state plus the 47 existing states; the
-worker stack gate reports `preview_pump` in the fixed chain at 36,904 B, all
-inside budget; the app links PVF and no PGF or Spleen; the VPK is 1,450,096
-bytes. Every preview console row is PENDING: M39-M44 record the image, text and
+is clean; the 68-state preview renders every card state plus the 47 existing
+states; the worker stack gate reports `preview_pump` in the fixed chain at
+41,020 B, all inside budget; the app links PVF and no PGF or Spleen; the VPK is
+1,451,250 bytes. The formal `ce-code-review` receipt is complete (run
+`20261203-000559-1328d147`, 26 confirmed and 1 rejected of 27 selected); the
+confirmed fixes are in b110: the preview lane's two-writer lock, the local and
+confirmed-remote image caps, package-card navigation, the refused-peek Cross,
+the session-loss confirm, the remote archive spool cleanup, the archive text
+cap, the bounded archive listing, the UTF-8 cap tail, the covered-pane skip,
+and the AGENTS/FIXES/test corrections. Every preview console row is PENDING: M39-M44 record the image, text and
 hex, folder peek, archive and package, remote gate and spool, and the card
 input and refusal. The archive path still needs the two hardware `read_at`
 probes in D119; the LZMA 7z row is unsupported on the VitaSDK build and the

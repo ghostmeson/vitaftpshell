@@ -724,13 +724,14 @@ static void test_preview_package_refusal(void)
     CHECK(strcmp(s_state.preview.path, "ux0:data/GAME.VPK") == 0);
     CHECK(command(UI_CMD_RUN_ACTION) == NULL);
 
-    /* Cross on the open package card is still the refusal. */
+    /* Cross on the open package card is the listing's OPEN, not the install
+     * refusal; R24's refusal belongs to Cross on the pane row. */
+    s_state.preview.entry_count = 1;
+    s_state.preview.entry_selected = 0;
     send_key(UI_KEY_CROSS);
-    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
-    CHECK(s_state.confirm.kind == UI_CONFIRM_INSTALL);
+    CHECK(command(UI_CMD_PREVIEW_ENTRY) != NULL);
     CHECK(s_state.preview.state == UI_PREVIEW_PACKAGE);
-    send_key(UI_KEY_CIRCLE);
-    CHECK(s_state.preview.state == UI_PREVIEW_PACKAGE);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
     send_key(UI_KEY_CIRCLE);
     CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
 

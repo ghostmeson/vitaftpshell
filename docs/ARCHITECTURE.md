@@ -32,7 +32,7 @@ place.
 | Decode | `src/decode/` | Image/text decoders behind a plain-C contract, the libarchive reader over a random-access byte source, and the decode caps | no | the codec headers: `png.h`, `jpeglib.h`, `turbojpeg.h`, `webp/*`, `archive.h` |
 | Renderer | `src/gfx/` | Theme, the D115 system-face roles and the 5x7 wordmark/fallback stencil, 16x16 1-bit icon masks, rectangles, lines, clipping, the one image slot; `vita2d` only in `draw.c` | no | `vita2d.h` in `draw.c` only |
 | Presentation | `src/ui/` | Draws `UiState` and maps input to commands; returns nothing | no | core, gfx |
-| Runtime | `src/app/` | Frame loop, worker thread, command and event rings, snapshot handoff | no | core, ports, ui, gfx |
+| Runtime | `src/app/` | Frame loop, worker thread, command and event rings, snapshot handoff | no | core, ports, decode, ui, gfx |
 | Composition | `src/main.c` | Constructs the adapters, starts the runtime, owns shutdown | yes | everything below |
 
 `main()` is the only composition root. `src/app/` runs what `main()` built and

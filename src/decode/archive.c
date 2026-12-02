@@ -44,6 +44,10 @@
 #define ARCHIVE_REASON_UNREADABLE "ENTRY UNREADABLE"
 #define ARCHIVE_REASON_TOO_LARGE "ENTRY TOO LARGE"
 #define ARCHIVE_REASON_NO_ENTRY "NO SUCH ENTRY"
+/* A listing is bounded work: a stream-compressed archive must not inflate the
+ * whole stream, and a header flood must not stall the only worker. */
+#define ARCHIVE_LIST_ENTRIES_MAX 4096
+#define ARCHIVE_LIST_BYTES_MAX (32u * 1024u * 1024u)
 
 struct ArchiveReader {
     ArchiveIo io;
@@ -334,6 +338,7 @@ ArchiveResult archive_list(ArchiveReader *reader, ArchiveEntry *rows, int cap,
     ArchiveResult result;
     int seen = 0;
     int kept = 0;
+    uint64_t work = 0;
 
     if (reason != NULL)
         *reason = NULL;
@@ -361,6 +366,22 @@ ArchiveResult archive_list(ArchiveReader *reader, ArchiveEntry *rows, int cap,
             break;
         }
 
+        if (seen >= ARCHIVE_LIST_ENTRIES_MAX) {
+            result = fail(reason, ARCHIVE_TOO_LARGE, "ARCHIVE TOO LARGE");
+            break;
+        }
+        if (archive_entry_size_is_set(entry)) {
+            la_int64_t size = archive_entry_size(entry);
+            if (size > 0) {
+                if ((uint64_t)size > ARCHIVE_LIST_BYTES_MAX - work) {
+                    result =
+                        fail(reason, ARCHIVE_TOO_LARGE, "ARCHIVE TOO LARGE");
+                    break;
+                }
+                work += (uint64_t)size;
+            }
+        }
+
         if (kept < cap) {
             fill_entry(&rows[kept], entry);
             kept++;
@@ -369,11 +390,37 @@ ArchiveResult archive_list(ArchiveReader *reader, ArchiveEntry *rows, int cap,
             seen++;
 
         /* Advance to the next header without materializing this entry; a ZIP
-         * jumps to its next local header, so a listing never decompresses. */
-        rc = archive_read_data_skip(a);
-        if (rc < ARCHIVE_WARN) {
-            result = classify_archive(a, reason);
-            break;
+         * jumps to its next local header, so a listing never decompresses. An
+         * unset size goes through a bounded discard, because a stream-compressed
+         * entry has to be inflated to reach the next header. */
+        int bounded = 0;
+        if (archive_entry_size_is_set(entry)) {
+            rc = archive_read_data_skip(a);
+            if (rc < ARCHIVE_WARN) {
+                result = classify_archive(a, reason);
+                break;
+            }
+        } else {
+            char discard[4096];
+            for (;;) {
+                la_ssize_t got = archive_read_data(a, discard, sizeof(discard));
+                if (got == 0)
+                    break;
+                if (got < 0) {
+                    result = classify_archive(a, reason);
+                    bounded = 1;
+                    break;
+                }
+                if ((uint64_t)got > ARCHIVE_LIST_BYTES_MAX - work) {
+                    result =
+                        fail(reason, ARCHIVE_TOO_LARGE, "ARCHIVE TOO LARGE");
+                    bounded = 1;
+                    break;
+                }
+                work += (uint64_t)got;
+            }
+            if (bounded)
+                break;
         }
     }
 

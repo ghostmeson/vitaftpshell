@@ -6344,12 +6344,7 @@ static void preview_snapshot_prune(Worker *worker)
         return;
     for (int i = 0; i < preview->snapshot_count;) {
         const void *ptr = preview->snapshots[i];
-        int referenced = 0;
-        for (int s = 0; s < HANDOFF_PREVIEW_SLOTS; ++s) {
-            if (worker->handoff->preview.slots[s].preview.data == ptr)
-                referenced = 1;
-        }
-        if (referenced) {
+        if (handoff_preview_snapshot_live(worker->handoff, ptr)) {
             i++;
             continue;
         }
@@ -6600,7 +6595,7 @@ static void preview_fail(Worker *worker, const char *reason, OpCause cause,
     if (!preview->mute)
         preview_publish_status(worker, UI_PREVIEW_FAILURE, preview->reason,
                                strlen(preview->reason), 0, 0, 0, 0);
-    preview_archive_close(worker);
+    preview_drop_spool(worker);
     preview->active = 0;
     preview->stage = PREVIEW_STAGE_DONE;
 }
@@ -6732,9 +6727,6 @@ static size_t preview_body_width(Worker *worker)
 static int preview_measure(void *ctx, uint32_t codepoint)
 {
     (void)ctx;
-    /* [C] The PVF advance query is read-only, but it has not been exercised
-     * concurrently with the main thread's draws on hardware; the host shim is
-     * single-threaded. Kept in one place so a console finding is one fix. */
     float width = draw_text_codepoint_width(TEXT_PX, codepoint);
     if (width <= 0.0f)
         return (int)TEXT_PX;
@@ -6803,6 +6795,28 @@ static void preview_decode_image(Worker *worker, const unsigned char *bytes,
     worker->preview->stage = PREVIEW_STAGE_DONE;
 }
 
+/* Drop an incomplete trailing UTF-8 sequence at the read cap. */
+static size_t preview_utf8_trim(const unsigned char *bytes, size_t len)
+{
+    size_t lead = len;
+
+    while (lead > 0 && (bytes[lead - 1] & 0xC0) == 0x80)
+        lead--;
+    if (lead == 0)
+        return len;
+    unsigned char c = bytes[lead - 1];
+    size_t need = 0;
+    if ((c & 0xE0) == 0xC0)
+        need = 1;
+    else if ((c & 0xF0) == 0xE0)
+        need = 2;
+    else if ((c & 0xF8) == 0xF0)
+        need = 3;
+    if (need == 0 || len - lead >= need)
+        return len;
+    return lead - 1;
+}
+
 static void preview_decode_text(Worker *worker, const unsigned char *bytes,
                                 size_t len)
 {
@@ -6810,8 +6824,19 @@ static void preview_decode_text(Worker *worker, const unsigned char *bytes,
     const char *reason = NULL;
     int width = (int)preview_body_width(worker);
 
-    if (decode_text(bytes, len, preview_measure, NULL, width, &text, &reason) !=
-        DECODE_OK) {
+    memset(&text, 0, sizeof(text));
+    DecodeResult result =
+        decode_text(bytes, len, preview_measure, NULL, width, &text, &reason);
+    if (result != DECODE_OK && len == PREVIEW_TEXT_MAX) {
+        size_t trimmed = preview_utf8_trim(bytes, len);
+        if (trimmed < len) {
+            memset(&text, 0, sizeof(text));
+            reason = NULL;
+            result = decode_text(bytes, trimmed, preview_measure, NULL, width,
+                                 &text, &reason);
+        }
+    }
+    if (result != DECODE_OK) {
         /* R9: bytes that do not decode fall to the hex view rather than a
          * failure body. */
         size_t probe = len < PREVIEW_PROBE_BYTES ? len : PREVIEW_PROBE_BYTES;
@@ -6850,12 +6875,14 @@ static void preview_local_text_file(Worker *worker, const char *path)
 static void preview_local_image_file(Worker *worker, const char *path,
                                      uint64_t size, int size_known)
 {
-    if (size_known && size > PREVIEW_ENTRY_MAX) {
+    if (size_known && size > PREVIEW_IMAGE_FILE_MAX) {
         preview_fail(worker, "IMAGE TOO LARGE", OP_CAUSE_STORAGE,
                      OP_STAGE_DATA);
         return;
     }
-    size_t cap = PREVIEW_ENTRY_MAX;
+    size_t cap = PREVIEW_IMAGE_FILE_MAX;
+    if (size_known && size > 0 && size < cap)
+        cap = (size_t)size;
     unsigned char *bytes = malloc(cap);
     size_t len = 0;
     if (bytes == NULL ||
@@ -7068,7 +7095,8 @@ static void preview_archive_entry(Worker *worker, int index)
         DecodeText text;
         const char *decode_reason = NULL;
         int width = (int)preview_body_width(worker);
-        if (decode_text(bytes, len, preview_measure, NULL, width, &text,
+        size_t text_len = len < PREVIEW_TEXT_MAX ? len : PREVIEW_TEXT_MAX;
+        if (decode_text(bytes, text_len, preview_measure, NULL, width, &text,
                         &decode_reason) == DECODE_OK) {
             preview_publish_text(worker, text.text, text.len);
             decode_text_free(&text);
@@ -7518,13 +7546,16 @@ static void preview_download_done(Worker *worker,
 
     switch (preview->kind) {
     case PREVIEW_KIND_IMAGE: {
-        /* A confirmed remote image may be larger than one archive entry; the
-         * spool is bounded by the 5 MB gate, so read what was committed. */
+        /* A confirmed remote image is downloaded in full; the 5 MB constant
+         * is only the confirmation threshold, never a content cap. */
         size_t image_cap = preview->received > 0
                                ? (size_t)preview->received
-                               : (size_t)PREVIEW_ENTRY_MAX;
-        if (image_cap > WORKER_PREVIEW_GATE_BYTES)
-            image_cap = WORKER_PREVIEW_GATE_BYTES;
+                               : (size_t)PREVIEW_IMAGE_FILE_MAX;
+        if (image_cap > PREVIEW_IMAGE_FILE_MAX) {
+            preview_fail(worker, "IMAGE TOO LARGE", OP_CAUSE_STORAGE,
+                         OP_STAGE_DATA);
+            return;
+        }
         unsigned char *bytes = malloc(image_cap);
         size_t len = 0;
         if (bytes == NULL ||

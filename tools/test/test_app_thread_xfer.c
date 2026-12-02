@@ -1603,7 +1603,7 @@ static void test_preview_queues_behind_transfer(void)
         return;
 
     static const char *listing =
-        "type=file;size=5;modify=20240101000000; BUSY.BIN\r\n"
+        "type=file;size=12;modify=20240101000000; BUSY.BIN\r\n"
         "type=file;size=12;modify=20240101000000; NOTES.TXT\r\n";
     PeerThread script;
     memset(&script, 0, sizeof(script));
@@ -1662,9 +1662,10 @@ static void test_preview_queues_behind_transfer(void)
             started = 1;
     }
     CHECK(started);
-    CHECK(app_state(app)->preview.state == UI_PREVIEW_FAILURE ||
-          app_state(app)->preview.state == UI_PREVIEW_TEXT ||
-          app_state(app)->preview.state == UI_PREVIEW_HEX);
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_TEXT);
+    CHECK(app_state(app)->preview.payload.data != NULL);
+    CHECK(strstr((const char *)app_state(app)->preview.payload.data,
+                 "BRAVO") != NULL);
     CHECK(app_state(app)->dock.item_index == 1);
     CHECK(app_state(app)->dock.item_total == 1);
 

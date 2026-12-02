@@ -490,8 +490,10 @@ void workspace_draw(const UiState *state)
     if (count < 5)
         return;
 
-    pane_draw(state, UI_PANE_LOCAL, &r[1]);
-    pane_draw(state, ui_pane_right_view(state), &r[2]);
+    if (state->preview.state == UI_PREVIEW_CLOSED) {
+        pane_draw(state, UI_PANE_LOCAL, &r[1]);
+        pane_draw(state, ui_pane_right_view(state), &r[2]);
+    }
 
     /* KTD1/R3: the card covers the pane region; drawing it before the dock
      * leaves the transfer lane and the legend visible. */

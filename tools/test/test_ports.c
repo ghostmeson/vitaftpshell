@@ -114,16 +114,16 @@ static void test_fs_read_at(void)
     CHECK(fs->read_at(fs->ctx, file, 1000, buf, 4, &got) == FS_END);
     CHECK(got == 0);
 
-    /* read_at never consumes the handle's own position. */
-    got = 0;
-    CHECK(fs->read(fs->ctx, file, buf, 2, &got) == FS_OK);
-    CHECK(got == 2 && memcmp(buf, "01", 2) == 0);
+    /* The platform may move the handle's position after read_at, so the two
+     * calls are never mixed on one handle; reopen for the sequential read. */
     got = 0;
     CHECK(fs->read_at(fs->ctx, file, 8, buf, 2, &got) == FS_OK);
     CHECK(got == 2 && memcmp(buf, "89", 2) == 0);
+    CHECK(fs->close(fs->ctx, file) == FS_OK);
+    CHECK(fs->open(fs->ctx, "ux0:data/ten", FS_OPEN_READ, &file) == FS_OK);
     got = 0;
     CHECK(fs->read(fs->ctx, file, buf, 2, &got) == FS_OK);
-    CHECK(got == 2 && memcmp(buf, "23", 2) == 0);
+    CHECK(got == 2 && memcmp(buf, "01", 2) == 0);
 
     /* A zero-length request asks for nothing and succeeds inside the file. */
     got = 99;

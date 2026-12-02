@@ -1058,7 +1058,7 @@ static void test_preview(void)
     preview_band(UI_PREVIEW_DECODING, "PHOTO.JPG", UI_ROW_FILE, 4821130, 1);
     render();
     CHECK(trace_has_rect(18.0f, 76.0f, 924.0f, 352.0f, C_PANEL));
-    CHECK(trace_count_text_color("LOCAL", C_YELLOW) == 2);
+    CHECK(trace_count_text_color("LOCAL", C_YELLOW) == 1); /* the band; the covered panes are skipped */
     CHECK(trace_text_right("ROW 2 OF 3", 928.0f, 80.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at_face("ux0:data/PHOTOS", 32.0f, 99.0f, FONT_SYSTEM));
     CHECK(trace_text_at("PHOTO.JPG", 32.0f, 126.0f));

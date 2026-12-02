@@ -4,6 +4,7 @@
 #define VFTP_CORE_HANDOFF_H
 
 #include <stddef.h>
+#include <pthread.h>
 #include <stdint.h>
 
 #include "core/cause.h"
@@ -232,6 +233,9 @@ typedef struct {
     uint32_t next_generation;
     int reader_slot;
     unsigned lost;
+    /* The lane has two threads: the worker publishes, the app invalidates and
+     * adopts. One lock serializes the record bytes and the generation. */
+    pthread_mutex_t lock;
 } HandoffPreviewLane;
 
 typedef struct {
@@ -324,6 +328,8 @@ int handoff_preview_publish(Handoff *handoff, int slot,
 /* Keep the held record, or adopt the newest published one. The old slot is
  * released only after the new claim succeeds. */
 int handoff_preview_acquire(Handoff *handoff, HandoffPreview *out);
+/* 1 when a live slot still references `data`; the worker frees only when 0. */
+int handoff_preview_snapshot_live(Handoff *handoff, const void *data);
 int handoff_preview_adopt(Handoff *handoff, HandoffPreview *out);
 void handoff_preview_release(Handoff *handoff);
 /* Closing the card, rebinding it, or cancelling a fetch drops both slots and

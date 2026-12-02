@@ -21,6 +21,9 @@
 #define PREVIEW_MIRROR_BYTES (128u * 1024u)
 /* One archive entry decompresses into at most this much memory (R11). */
 #define PREVIEW_ENTRY_MAX (4u * 1024u * 1024u)
+/* A local image file may be larger than an archive entry; the frame itself is
+ * bounded by PREVIEW_PIXEL_MAX, so this only bounds the compressed read. */
+#define PREVIEW_IMAGE_FILE_MAX (16u * 1024u * 1024u)
 /* The image decoder refuses a header above this pixel count (U5). */
 #define PREVIEW_PIXEL_MAX (24u * 1000u * 1000u)
 
