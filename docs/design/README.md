@@ -110,6 +110,13 @@ invent a second alert colour, a new type size, or a decorative icon.
 | 2026-12-01 | [UI type and assets](2026-12-01-ui-type-assets.md) | Before/after, row anatomy, tofu box, and the 19 masks; D105 as built |
 | 2026-12-02 | [PGF type system](2026-12-02-pgf-type.md) | Role scale, per-call track, and the host result; the device measurement is pending; D113 |
 | 2026-12-02 | [PVF type system](2026-12-02-pvf-type.md) | D115: one native 18 px size, the load ladder, and the measurement sheet; results pending |
+| 2026-12-02 | [Preview card — image](2026-12-02-preview-card-image.png) | Direction only: 3:2 photo fitted, local |
+| 2026-12-02 | [Preview card — text](2026-12-02-preview-card-text.png) | Direction only: UTF-8 text, scroll rail |
+| 2026-12-02 | [Preview card — archive](2026-12-02-preview-card-archive.png) | Direction only: entry list, breadcrumb, entry cursor |
+| 2026-12-02 | [Preview card — folder](2026-12-02-preview-card-folder.png) | Direction only: peeking into a folder without entering it |
+| 2026-12-02 | [Preview card — hex](2026-12-02-preview-card-hex.png) | Direction only: hex and ASCII fallback |
+| 2026-12-02 | [Preview card — remote](2026-12-02-preview-card-remote.png) | Direction only: progressive fill on the network lane |
+| 2026-12-02 | [Preview card — VPK](2026-12-02-preview-card-vpk.png) | Direction only: a VPK listed as the ZIP it is |
 
 The HTML sheets draw at 1:1 with the real 5×7 face; open them in a browser. The
 PNGs are the same canvases at 2× for records.
@@ -132,3 +139,14 @@ six-row record.
 `x+42`, and filenames to Spleen 6×12 at 1.5. The 2026-11-17 local-workspace
 sheet and the earlier workspace sheets predate the row; they remain the layout
 record.
+
+**2026-12-02 preview card (direction only):** the six sheets below render the
+preview card proposed by
+[`../plans/2026-12-02-0049-feat-file-preview-panel-plan.md`](../plans/2026-12-02-0049-feat-file-preview-panel-plan.md)
+over the shipped workspace, through the real draw and font primitives. They are
+a directional probe, not a layout decision: the card's geometry, the input
+model, and the legend strings are still an open `../DESIGN.md` change with its
+own numbered decision. The header, dock, and legend in these images are the
+shipped chrome, so they still read `[X] OPEN/SEND` and `X TO UPLOAD`; the plan
+replaces both.
+
