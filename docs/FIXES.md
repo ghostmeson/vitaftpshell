@@ -27,13 +27,14 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b106.vpk`, 315,401 bytes,
+- **Current product artifact:** `vitaftpshell-v01.00-b108.vpk`, 1,450,222
+  bytes, SHA-256
+  `4e4b69f66360999d72ba82652179662a16a800827ea5e8064dd0fe30babf239c`.
+- **Previous product artifact:** `vitaftpshell-v01.00-b106.vpk`, 315,401 bytes,
   SHA-256 `c52abee3397d1856faa80359ec4e74207607f7602d7d59383d161f2affce9b99`.
-- **Previous product artifact:** `vitaftpshell-v01.00-b97.vpk`, 315,439 bytes,
-  SHA-256 `e82f50d98a9e6a701c749642a3ad15b5a84d1a424cc2de6fab76ee1c4df4cae1`.
-  The b106 build pruned it from `build/`; the source and hash stay recorded.
+  The b108 build pruned it from `build/`; the source and hash stay recorded.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
-  product build. Its source was reverted; `BUILD_NUMBER` is 106.
+  product build. Its source was reverted; `BUILD_NUMBER` is 108.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -76,6 +77,7 @@ passes it superseded. The host suites pass; M36-M38 run in the D95 freeze pass.
 
 | Build | Symptom | Cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|
+| b108 | **A file could only be identified by transferring it.** | The workspace showed a name, size, and icon; checking whether a download was the right file meant transferring and deleting it, and an archive could not be inspected at all. | D116-D120 add the preview card: Cross is OPEN, the ACTIONS PREVIEW row, the card's own input and legends, a codec layer, `FsPort.read_at`, the tagged payload lane, a remote spool with the 5 MB gate and PREVIEW/PREVIEWED words, and the archive/folder peek. | 33 host suites, ASan, TSan, the 68-state preview, the worker stack gate, the PVF link gate, the docs and semantic gates; host run | `HOST b108` |
 | b106 | **The UI type read as several fonts at once.** | The six-size PGF ramp resampled one baked bitmap; small text lost anti-aliasing and large text went soft, with cramped spacing. | D115 moves every UI string to the native PVF 18 px raster at 1.0, one size, with a Japanese + Latin, Japanese-only, default load ladder, a measured ascent, the HERO inversion band, and the size and link gates. | 25 host suites, ASan, the 47-state preview, the PVF link gate, the text-size guard, the docs and semantic gates; host run | `HOST b106` |
 | b97 | **The reading face was too small and stepped on the Vita.** | The Spleen 6x12 reading face at 1.5 was a 9 px x-height bitmap at a fractional scale. | D113 moves every UI string to the PGF system face through the role API; the pixel wordmark and the font-failure fallback stay stencil; the app links no Spleen table. The review fixes gate every transfer/settings writer, measure a refused codepoint as its box, refuse four-byte sequences at the port, and draw the editor preview host in TITLE. | `test_gfx`, `test_render_workspace`, `test_render_screens`, `test_uistate`, the link gate, the 47-state preview; host run | `HOST b97` |
 | b91 | **Filenames folded case and dropped marks.** | The 5x7 stencil upper-cases every letter and carries 51 glyphs, so `README.md` and `readme.md` were one row and eighteen marks advanced silently; a CJK name drew nothing. | Rows, paths, and hosts use Spleen 6x12 at 1.5 with a UTF-8 decoder and one tofu box per unsupported codepoint; icons join the row on a shared rail and the risk diamond is red. | `test_gfx`, `test_fileicon`, `test_render_workspace`, `test_render_screens`; host run | `HOST b91` |

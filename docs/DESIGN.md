@@ -176,7 +176,7 @@ allowed outside the hazard band.
   +16 (px 2); path micro cyan; right readouts right-aligned at 928 (micro); a
   4 px bar at y 473 spanning 32..928; line three at 483 (micro).
 - **Idle:** `IDLE` dim; the active pane and path; the mark count and total on the
-  right; the action hint (`X TO DOWNLOAD n ITEMS`) on line three.
+  right; the action hint (`△ ACTIONS TO TRANSFER`) on line three.
 - **Active:** `DOWNLOAD` or `UPLOAD` yellow; filename; `n OF m`; a yellow
   continuous bar; transferred and total bytes, percentage, and rate. A download
   total comes from the listing row and is visible before the first byte. When
@@ -277,18 +277,52 @@ allowed outside the hazard band.
   the stick wraps with the list.
 - Down from the last row enters the dock instead of wrapping only when either
   lane has an active transfer or a queued item.
-- Cross opens a directory, or transfers the selected file or marked set.
+- Cross opens a directory, or opens the selected file's preview card. A package row reports the install refusal; transfers are the ACTIONS DOWNLOAD and UPLOAD rows (D116).
 - Circle goes to the parent; at a volume root or `/` it says so.
 - Square marks; Triangle opens ACTIONS; Start opens SERVER; Select opens SITES.
 - On the session-lost state, Cross reconnects and Circle dismisses.
 
 ### Legend
 
-- Standard: `[X] OPEN/SEND  [O] UP  [□] MARK  [△] ACTIONS  L/R PANE  START SERVER
+- Standard: `[X] OPEN  [O] UP  [□] MARK  [△] ACTIONS  L/R PANE  START SERVER
   SELECT SITES`.
-- Both local: `[X] OPEN` replaces `OPEN/SEND`; the rest of the standard legend is
-  unchanged.
+- Both local: `[X] OPEN`; the rest of the standard legend is unchanged.
 - Reconnect: `[X] RECONNECT  [O] DISMISS  L/R PANE  START SERVER  SELECT SITES`.
+
+## PREVIEW
+
+The card is workspace state, not a screen (D116). It covers the pane region at
+`{18, 76, 924, 352}`, leaves the dock and control legend visible, and is drawn
+above the panes and below the dock.
+
+- **Band:** the originating pane (`LOCAL`, `REMOTE`, or `LOCAL RIGHT`), the
+  folder, `ROW n OF m` with the selected row's name, and the row's size and type
+  (`--` when unknown). Inside an archive the position and count follow the
+  entry cursor and the breadcrumb is the body's first line.
+- **Body:** one of the R21 states: `DECODING`, `READING`, `WAITING FOR NETWORK
+  LANE`, a fetching prefix or `FETCHING n OF m`, `TRUNCATED AT 5 MB`, the fitted
+  image, wrapped text, hex at 16 bytes per line, `EMPTY FILE`, a folder peek
+  with entries, `EMPTY FOLDER`, an archive listing with the entry slab, an
+  archive entry rendering, `EMPTY ARCHIVE - 0 ENTRIES`, `PACKAGE CONTENTS
+  CANNOT BE LISTED`, `NETWORK BUSY`, or the failure reason.
+- **Legend:** only the keys that act. `[O] CLOSE`; `[O] CANCEL` for a fetch;
+  `[X] OPEN   [O] CLOSE` for a folder, a listable package, or a refused peek;
+  `[X] UP   [O] CLOSE` for `..`; `[X] OPEN   [O] BACK` inside an archive
+  subfolder; `[O] BACK` on an archive entry. `STICK SCROLL` appears only when
+  the body overflows.
+- **Input:** the d-pad moves the pane selection and rebinds (an archive listing
+  moves its entry cursor instead); the stick scrolls; Cross acts only where the
+  legend names it; Circle closes or ascends one archive level; L/R cancels a
+  fetch, switches slots, and rebinds; Square still marks; Triangle/Start/Select
+  close first; Down on the last row enters an active dock.
+- **Remote:** a file above 5 MB or with an unknown size asks in CONFIRM, CANCEL
+  first and `PREVIEW` second. Text and hex stream from the worker's mirror; an
+  image appears after the commit rename. The dock reads `PREVIEW`/`PREVIEWED`,
+  `n OF 1`, and the spool is removed on close, rebind, cancel, failure, session
+  loss, and at launch.
+- **Package:** `.vpk` lists as a ZIP; `.pkg` states that its contents cannot be
+  listed. The card never installs, extracts, or promotes either.
+- **No card** is drawn over the ALL DRIVES root.
 
 ## SITES
 
@@ -522,14 +556,14 @@ the both-local state and the seven-row panel are in
   `n MARKED`, `COPY n`, `MOVE n`, `NO SELECTION`, `VOLUME ROOT`, or
   `PROTECTED PATH`.
 - A hairline at 119; rows from 124 at 44 px. Seven whole rows fit inside the
-  panel. At rest the local ledgers show six rows (seven in the right local view,
-  whose switch is last) and the remote ledger nine. While a set is armed the
-  order is PASTE, COPY, MOVE, CLEAR, then the pane's remaining rows, so the
-  left local ledger is eight rows, the right local view nine, and the remote
-  ten. Every armed ledger scrolls in place by whole rows; at rest only the
-  remote one does. The window starts at the top and follows the selection, and
-  a 2 px scroll indicator at the panel's right edge appears when the set
-  overflows. The 44 px pitch never changes.
+  panel. At rest the local ledgers show seven rows (eight in the right local
+  view, whose switch is last) and the remote ledger ten. While a set is armed
+  the order is PASTE, COPY, MOVE, CLEAR, then the pane's remaining rows, so the
+  left local ledger is nine rows, the right local view ten, and the remote
+  eleven. Every armed ledger scrolls in place by whole rows; at rest the right
+  local view and the remote one do. The window starts at the top and follows
+  the selection, and a 2 px scroll indicator at the panel's right edge appears
+  when the set overflows. The 44 px pitch never changes.
 - Each row: label at 50 (px 2), description at 50 (micro, `y+23`). Disabled rows
   are dim and carry the reason (`NO SELECTION`, `PROTECTED PATH`, `VOLUME ROOT`,
   `READ ONLY`, `READ-ONLY MOUNT`, `SAME SERVER`, `TRANSFER IN PROGRESS`).

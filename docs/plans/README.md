@@ -12,7 +12,7 @@ unit; do not use this folder as a scratchpad.
 | Plan | Kind | Status |
 |---|---|---|
 | [`2026-11-08-1103-feat-vitaftpshell-v1-plan.md`](2026-11-08-1103-feat-vitaftpshell-v1-plan.md) | Implementation-ready unified plan | Behavior source of truth; the 2026-11-14 and 2026-11-16 correction passes applied; R22/R23 are built on the host and the console matrix is the open row |
-| [`2026-12-02-0049-feat-file-preview-panel-plan.md`](2026-12-02-0049-feat-file-preview-panel-plan.md) | Implementation-ready unified plan | Enriched and reviewed 2026-12-02: 24 requirements, 14 KTDs, eight units, the verification contract and the definition of done. Awaiting implementation in the main session; no code or matrix row yet |
+| [`2026-12-02-0049-feat-file-preview-panel-plan.md`](2026-12-02-0049-feat-file-preview-panel-plan.md) | Implementation-ready unified plan | Implemented on the host 2026-12-02: 24 requirements, 14 KTDs, eight units, the verification contract and the definition of done. D116-D120; 33 host suites, the 68-state preview, and the gates pass. M39-M44 remain PENDING for the D95 console pass; the preview ships after it |
 | [`2026-12-02-1442-feat-pvf-one-size-type-plan.md`](2026-12-02-1442-feat-pvf-one-size-type-plan.md) | Implementation-ready unified plan | Implemented on the host 2026-12-02: 9 KTDs, 8 units, the verification contract, and the definition of done; the doc review applied 20 fixes. One native PVF size at 18 px, full chrome, D115 supersedes D113's face and ladder; M36/M38 remain PENDING for the console pass |
 
 Completed plans move to [`archive/`](archive/README.md), one index row each.

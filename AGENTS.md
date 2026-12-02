@@ -13,10 +13,11 @@ read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, and the one-size PVF type pass
-are host-complete, and the earlier review fixes are applied. The console matrix
-runs once at v1 code freeze (D95), so the project is `building`, not
-`verified`.
+read-only state — the remote clipboard, the one-size PVF type pass, and the
+preview card (D116-D120) are host-complete, and the earlier review fixes are
+applied. The console matrix covers M36-M44 at the one pass that runs at v1 code
+freeze (D95); the preview ships after that pass, so the project is `building`,
+not `verified`.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
@@ -62,6 +63,10 @@ shape; the transfer dock is where work is visible.
 - Passwords are always remembered and stored unencrypted; they are never logged.
 - Multi-select and local recursive folder operations are v1; remote recursive
   transfer is built on the host; its console rows are PENDING (R22/R23, D100).
+- The preview card is D116-D120: one card over both panes, Cross is OPEN,
+  transfers are the ACTIONS rows, the decode layer, the tagged payload lane,
+  `FsPort.read_at`, and the remote spool with the 5 MB gate. It is host-complete;
+  M39-M44 are PENDING, and it ships after the v1 freeze pass.
 - The clipboard is one origin-tagged set: COPY on either pane arms it, a remote
   set pastes as a download into a local view, the remote pane refuses with
   `SAME SERVER`, a remote clip dies with its session, and the armed order is
@@ -300,7 +305,9 @@ composition with its boot frame. D105 records the reading face and the icon
 set. D106-D112 record the remote clipboard: the origin-tagged set, COPY versus
 MOVE, the download paste, the Copy/Move lifecycle, the session-owned clip, the
 armed order, and the silent replace. D115 records the one-size PVF face; D114
-records its CJK box and kept-name gates. The PVF console rows remain PENDING.
+records its CJK box and kept-name gates. D116-D120 record the preview card, the
+decode layer, the payload lane, the random-access port member, and the remote
+preview lane. The PVF and preview console rows remain PENDING.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:
@@ -339,6 +346,8 @@ vitaFTPShell/
     core/              policy: parsers, path, store, log, queue, planner,
                        executor, input/UI state, handoff, file-icon mapping
     core/ftp/          passive FTP client and server state machines
+    decode/            the codec layer: image/text decode and the archive
+                       reader; the only files that include a codec header
     gfx/               theme, the stencil and Spleen faces, the icon masks,
                        draw primitives; draw.c owns vita2d
     ui/                the seven screens, dock, legends, shared parts, render

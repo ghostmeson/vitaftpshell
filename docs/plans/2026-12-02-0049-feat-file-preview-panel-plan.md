@@ -93,7 +93,7 @@ This plan covers the preview card. The wider request split into four areas, and 
 **Rendering**
 
 - R8. JPEG, PNG, BMP, and WebP render fitted inside the card body with EXIF rotation applied and a decode-time downscale to card size; there is no zoom or pan.
-- R9. A file whose bytes decode as UTF-8 renders as wrapped text in the reading face the type system currently ships (D113), and Markdown is shown as raw text; a file whose bytes do not decode falls to R12's hex view.
+- R9. A file whose bytes decode as UTF-8 renders as wrapped text in the reading face the type system currently ships (D115), and Markdown is shown as raw text; a file whose bytes do not decode falls to R12's hex view.
 - R10. An archive lists its entries with name, type, and size; folder rows descend, Circle ascends, and a breadcrumb names the current path inside the archive; nesting stops at one archive. A VPK is a ZIP and lists the same way; a PKG is not a ZIP, so its card states that its contents cannot be listed. The card never installs, extracts, or promotes either.
 - R11. A file inside an archive previews by decompressing that entry into a bounded memory buffer; an entry above the cap reports as too large rather than spooling.
 - R12. Any file without a renderer shows its name, size, and type with the first 4096 bytes as hex and ASCII; for a remote file the stream stops once those bytes have arrived.
@@ -225,7 +225,7 @@ Audio, video, and VPK installation sit behind a settled boundary rather than on 
 - A folder peek needs its own bounded listing sink rather than the pane's 2000-row arena, and a settle delay so a held d-pad does not issue one listing per row; both are planning constants.
 - `FsPort` has no random access, and a forward-only pass covers ZIP only: the 7z and RAR readers must seek. Archive reading therefore requires a random-access member with its own decision, and the forward-only option is not an equivalent alternative.
 - The card's geometry, the Cross and stick bindings in the Input section, the ACTIONS row counts, the control legend strings, and the idle dock hint are all `docs/DESIGN.md` changes needing one numbered decision before implementation; the hint must stop naming Cross as the transfer key, and no coordinate is invented in code.
-- The input-model change supersedes v1 R6 and R9, the WORKSPACE row of the v1 screen-binding table, and the Cross and input lines in `docs/DESIGN.md`; it amends the unsafe-name refusal for the preview path only. A numbered decision records both, and the preview ships after the v1 freeze pass so the matrix is not re-baselined by accident.
+- The input-model change supersedes v1 R6, R9's Cross-on-marks clause, the WORKSPACE row of the v1 screen-binding table, and the Cross and input lines in `docs/DESIGN.md`; it amends the unsafe-name refusal for the preview path only. A numbered decision records both, and the preview ships after the v1 freeze pass so the matrix is not re-baselined by accident.
 - `UiScreen` and `UiFocus` are closed enums in `src/core/uiact.h` and `src/core/uistate.h`; the card adds `UiPreview` state to `UiState` and no `UiScreen` value, which is exactly why KTD1 keeps key dispatch in the workspace.
 - The install refusal needs a CONFIRM kind of its own and a `CLOSE` choice, neither of which exists today; both are enum additions recorded with the card's DESIGN decision.
 - Preview buffers and the frame lane take their own budget rather than the named 6 MB listing arena.
@@ -233,7 +233,7 @@ Audio, video, and VPK installation sit behind a settled boundary rather than on 
 
 ### Outstanding Questions
 
-- Resolve before planning: none.
+- Blocking questions for planning: none.
 - Resolved by this plan: the archive-entry cap, the text render cap, the spool slot, the random-access read, the hex renderer, the dock word, and the metric question are settled in the Planning Contract.
 - Deferred to implementation: the geometry values and the DESIGN decision that records them (the next free number in `docs/DECISIONS.md`), and the two `[C]` probes for reading a file another handle appends to and for a `stat` that reports a growing size.
 
@@ -343,7 +343,7 @@ sequenceDiagram
 - Reading a committed spool is safe because the worker owns the file and no other handle holds it.
 - `ftp_client_size` stays available as a sequential preflight, as the upload path already uses it.
 - A PKG is the Vita package container with an encrypted item table, so no library in this toolchain lists one.
-- The PGF type pass lands before or with this work; the card draws through the face API and carries no typeface name of its own.
+- The PVF one-size type pass (D115) has landed; the card draws through the face API and carries no typeface name of its own.
 
 ## Implementation Units
 

@@ -29,7 +29,8 @@ place.
 | Policy | `src/core/` | Protocol state machines, replies, listings, paths and risk, site book, store, log events, transfer queue, file-operation planner, input reducer, UI state | no | C standard library |
 | Ports | `src/platform/*.h` | Plain-C contracts for net, filesystem, input, text entry, clock, log | no | C standard library |
 | Adapters | `src/platform/psp2_*.c` | SceNet, sceIo, SceCtrl, IME, clock, session log | no | `psp2/*` |
-| Renderer | `src/gfx/` | Theme, the D113 system-face roles and the 5x7 wordmark/fallback stencil, 16x16 1-bit icon masks, rectangles, lines, clipping; `vita2d` only in `draw.c` | no | `vita2d.h` in `draw.c` only |
+| Decode | `src/decode/` | Image/text decoders behind a plain-C contract, the libarchive reader over a random-access byte source, and the decode caps | no | the codec headers: `png.h`, `jpeglib.h`, `turbojpeg.h`, `webp/*`, `archive.h` |
+| Renderer | `src/gfx/` | Theme, the D115 system-face roles and the 5x7 wordmark/fallback stencil, 16x16 1-bit icon masks, rectangles, lines, clipping, the one image slot; `vita2d` only in `draw.c` | no | `vita2d.h` in `draw.c` only |
 | Presentation | `src/ui/` | Draws `UiState` and maps input to commands; returns nothing | no | core, gfx |
 | Runtime | `src/app/` | Frame loop, worker thread, command and event rings, snapshot handoff | no | core, ports, ui, gfx |
 | Composition | `src/main.c` | Constructs the adapters, starts the runtime, owns shutdown | yes | everything below |
@@ -497,6 +498,20 @@ the wordmark, the launcher-art generator, and the failure fallback. The plan is
 [`plans/2026-12-02-1442-feat-pvf-one-size-type-plan.md`](plans/2026-12-02-1442-feat-pvf-one-size-type-plan.md);
 the host evidence is in [`VERIFICATION.md`](VERIFICATION.md), and the console
 rows are PENDING.
+
+The preview card adds one layer and one port member (D116-D120). `src/decode/`
+is the only directory that includes a codec header; it exposes `decode.h` and
+`archive.h` in plain C, and `src/core/previewfmt.c` stays codec-free. The
+worker reads a local file through `FsPort.read_at` (D119), opens an archive
+through libarchive's callback API, and fills a tagged handoff lane
+(`PIXELS`/`TEXT`/`HEX`/`ENTRIES`/`STATE`) that the main thread adopts at a
+frame boundary (D118). The image slot is opaque: `src/gfx/draw.c` owns the
+`vita2d_texture` and the UI passes bytes and a rect. A remote preview is an
+ordinary occupant of the network lane with its own `PREVIEW`/`PREVIEWED` words,
+a 128 KiB mirror, a 5 MB gate, and one reserved spool slot under the app data
+folder (D120); the spool is removed on close, rebind, cancel, failure, session
+loss, and at launch. `src/ui/preview.c` draws every `UiPreviewState`; the
+workspace keeps the card between the panes and the dock.
 
 The host preview links the same `src/ui/` code against a software `vita2d` shim,
 so a rendered state is the shipped composition, not a copy. Under D115 the type

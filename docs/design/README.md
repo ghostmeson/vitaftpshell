@@ -140,13 +140,12 @@ six-row record.
 sheet and the earlier workspace sheets predate the row; they remain the layout
 record.
 
-**2026-12-02 preview card (direction only):** the six sheets below render the
-preview card proposed by
-[`../plans/2026-12-02-0049-feat-file-preview-panel-plan.md`](../plans/2026-12-02-0049-feat-file-preview-panel-plan.md)
-over the shipped workspace, through the real draw and font primitives. They are
-a directional probe, not a layout decision: the card's geometry, the input
-model, and the legend strings are still an open `../DESIGN.md` change with its
-own numbered decision. The header, dock, and legend in these images are the
-shipped chrome, so they still read `[X] OPEN/SEND` and `X TO UPLOAD`; the plan
-replaces both.
+**2026-12-02 preview card (settled by D116):** the six sheets below render the
+preview card over the shipped workspace, through the real draw and font
+primitives. They are the directional record of the card now settled by D116:
+the card covers the pane region at `{18, 76, 924, 352}`, the header, dock, and
+legend are the shipped chrome, and the card's own legend replaces the workspace
+legend while it is open. The sheets still read `[X] OPEN/SEND` and
+`X TO UPLOAD`; the shipped chrome now reads `[X] OPEN` and
+`△ ACTIONS TO TRANSFER`. The live layout is `../DESIGN.md` § PREVIEW.
 
