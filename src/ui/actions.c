@@ -238,6 +238,19 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
     }
 }
 
+static void hero_count(const char *count)
+{
+    if (draw_text_ready()) {
+        float w = font_width_role(TEXT_HERO, count, TEXT_TRACK_NONE);
+        draw_rect(592.0f, 148.0f, w + 8.0f, TEXT_PX, C_YELLOW);
+        font_text_role(TEXT_HERO, count, 596.0f, 148.0f, C_FIELD,
+                       TEXT_TRACK_NONE);
+    } else {
+        font_text_role(TEXT_HERO, count, 596.0f, 148.0f, C_WHITE,
+                       TEXT_TRACK_NONE);
+    }
+}
+
 static int target_size(const UiState *state, const UiActions *actions,
                        uint64_t *bytes, int *known)
 {
@@ -292,7 +305,7 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     } else if (selected == UI_ACTION_PASTE && state->clip_mode != UI_CLIP_NONE) {
         char count[32];
         snprintf(count, sizeof(count), "%d", state->clip_count);
-        font_text_role(TEXT_HERO, count, 596.0f, 148.0f, C_WHITE, TEXT_TRACK_NONE);
+        hero_count(count);
         font_text_role(TEXT_LABEL, "CLIPBOARD", 596.0f, 169.0f, C_DIM, TEXT_TRACK_NONE);
     } else if (selected == UI_ACTION_REFRESH) {
         font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
@@ -309,7 +322,7 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     } else if (actions->marked > 0) {
         char count[32];
         snprintf(count, sizeof(count), "%d", actions->marked);
-        font_text_role(TEXT_HERO, count, 596.0f, 148.0f, C_WHITE, TEXT_TRACK_NONE);
+        hero_count(count);
         font_text_role(TEXT_LABEL, "MARKED", 596.0f, 169.0f, C_DIM, TEXT_TRACK_NONE);
         char total[32];
         fmt_size(total, sizeof(total), bytes, known);

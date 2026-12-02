@@ -47,8 +47,17 @@ static void status_draw(const UiState *state, const LayoutRect *r)
 
     font_text_role(TEXT_TITLE, "STATUS", 32.0f, 84.0f, C_DIM,
                    TEXT_TRACK_TITLE);
-    font_text_role(TEXT_HERO, state_word(server), 32.0f, 108.0f,
-                   state_color(server), TEXT_TRACK_NONE);
+    if (draw_text_ready()) {
+        float word_w = font_width_role(TEXT_HERO, state_word(server),
+                                       TEXT_TRACK_NONE);
+        draw_rect(28.0f, 108.0f, word_w + 8.0f, TEXT_PX,
+                  state_color(server));
+        font_text_role(TEXT_HERO, state_word(server), 32.0f, 108.0f, C_FIELD,
+                       TEXT_TRACK_NONE);
+    } else {
+        font_text_role(TEXT_HERO, state_word(server), 32.0f, 108.0f,
+                       state_color(server), TEXT_TRACK_NONE);
+    }
 
     font_text_role(TEXT_LABEL, "FTP://", 32.0f, 156.0f, C_DIM,
                    TEXT_TRACK_NONE);

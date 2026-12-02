@@ -41,6 +41,11 @@ settled value is a design change and needs a numbered decision.
   The name column targets 35 kept characters beside a six-character value; a
   measured shortfall is recorded and accepted when the value column and the
   `..` fit hold, rather than shrinking the reading step (D114).
+  At one size, HERO keeps its emphasis with an inversion band rather than a
+  larger word: the server state and the ACTIONS count draw in an 18 px filled
+  band (green for ON, yellow for STARTING and the count, dim for OFF) with
+  field-coloured text, inside the existing rects. The band is suppressed when
+  the stencil fallback is active.
   The per-screen lines below that still quote the 1.5/2.0/3.0/5.0 stencil steps
   record the D105 geometry; this role list supersedes the face and size, not
   the rectangles, row pitch, or baselines.

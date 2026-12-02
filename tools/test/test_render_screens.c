@@ -313,6 +313,10 @@ static void test_actions(void)
     ui_actions_prepare(&s_state);
     render();
     CHECK(trace_text_right("2 MARKED", 556.0f, 84.0f, TEXT_LABEL, C_YELLOW));
+    CHECK(trace_text_at_color("2", 596.0f, 148.0f, C_FIELD));
+    CHECK(trace_has_rect(592.0f, 148.0f,
+                         font_width_role(TEXT_HERO, "2", TEXT_TRACK_NONE) + 8.0f,
+                         TEXT_PX, C_YELLOW));
     CHECK(trace_text_at("2", 596.0f, 148.0f));
     CHECK(trace_text_at("MARKED", 596.0f, 169.0f));
     CHECK(trace_text_right("1.0 KB", 928.0f, 169.0f, TEXT_LABEL, C_WHITE));
@@ -504,7 +508,10 @@ static void test_server(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 552.0f, 352.0f, C_PANEL));
     CHECK(trace_has_rect(582.0f, 76.0f, 360.0f, 352.0f, C_PANEL));
     CHECK(trace_text_at("STATUS", 32.0f, 84.0f));
-    CHECK(trace_text_at_color("OFF", 32.0f, 108.0f, C_DIM));
+    CHECK(trace_text_at_color("OFF", 32.0f, 108.0f, C_FIELD));
+    CHECK(trace_has_rect(28.0f, 108.0f,
+                         font_width_role(TEXT_HERO, "OFF", TEXT_TRACK_NONE) + 8.0f,
+                         TEXT_PX, C_DIM));
     CHECK(trace_text_at("FTP://", 32.0f, 156.0f));
     float ip_x = 32.0f + font_width_role(TEXT_LABEL, "FTP://", TEXT_TRACK_NONE) + 8.0f;
     CHECK(trace_text_at("192.168.1.10", ip_x, 156.0f));
@@ -534,7 +541,10 @@ static void test_server(void)
     s_state.server.run = UI_SERVER_STARTING;
     s_state.server.focus_start = 1;
     render();
-    CHECK(trace_text_at_color("STARTING", 32.0f, 108.0f, C_YELLOW));
+    CHECK(trace_text_at_color("STARTING", 32.0f, 108.0f, C_FIELD));
+    CHECK(trace_has_rect(28.0f, 108.0f,
+                         font_width_role(TEXT_HERO, "STARTING", TEXT_TRACK_NONE) + 8.0f,
+                         TEXT_PX, C_YELLOW));
     CHECK(trace_has_text("CANCEL"));
     CHECK(trace_has_text("X TO CANCEL"));
     CHECK(trace_has_text_color("STARTING", C_YELLOW));
@@ -553,7 +563,10 @@ static void test_server(void)
     s_state.server.client_total = 30932992;
     s_state.server.client_total_known = 1;
     render();
-    CHECK(trace_text_at_color("ON", 32.0f, 108.0f, C_GREEN));
+    CHECK(trace_text_at_color("ON", 32.0f, 108.0f, C_FIELD));
+    CHECK(trace_has_rect(28.0f, 108.0f,
+                         font_width_role(TEXT_HERO, "ON", TEXT_TRACK_NONE) + 8.0f,
+                         TEXT_PX, C_GREEN));
     CHECK(trace_has_text("RUNNING"));
     CHECK(trace_has_text_role("1 CLIENT", TEXT_TITLE));
     CHECK(trace_has_text("X TO STOP"));
