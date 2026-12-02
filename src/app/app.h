@@ -37,6 +37,9 @@ typedef struct {
     /* The adapter-owned install-tree path for the local `app0:` token; NULL
      * clears the alias for this app instance. */
     const char *install_alias;
+    /* D113: the renderer's startup state. 1 when the system face loaded; 0
+     * makes every write refuse while browsing still works. */
+    int font_ready;
 } AppPorts;
 
 typedef struct App App;

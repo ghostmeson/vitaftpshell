@@ -51,6 +51,7 @@ static App *start_app(void)
     ports.log = fake_log_port();
     /* The host stand-in for the adapter-owned install-tree value (D99). */
     ports.install_alias = "ux0:app/VFTPSHELL";
+    ports.font_ready = 1;
 
     App *app = app_create(&ports, 0);
     CHECK(app != NULL);

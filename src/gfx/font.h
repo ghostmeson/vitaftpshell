@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "gfx/draw.h"
+#include "gfx/type.h"
 
 /*
  * The hand-built 5x7 bitmap face. Adapted from COCKPIT (MIT); see
@@ -27,14 +28,13 @@
 #define FONT_MAX_RUNS 24
 
 /*
- * Two faces, two jobs (R8, R11). The stencil keeps the app's voice: labels,
- * titles, values, and buttons. The Spleen reading face carries names, paths,
- * and hosts at the 1.5 step; it decodes UTF-8 and draws a tofu box for a
- * codepoint it does not carry. A face is chosen by role, never by screen.
+ * D113: the screen path is the role API below; the stencil API stays for the
+ * wordmark and the font-failure fallback. `FONT_SYSTEM` marks a system-face
+ * trace; `FONT_STENCIL` marks the wordmark or a fallback run.
  */
 typedef enum {
     FONT_STENCIL = 0,
-    FONT_SPLEEN = 1
+    FONT_SYSTEM = 1
 } FontFace;
 
 void font_text(const char *s, float x, float y, float px, uint32_t c);
@@ -54,13 +54,30 @@ float font_width_face(FontFace face, const char *s, float px);
 float font_advance_face(FontFace face, float px);
 
 /*
- * Position a face by its baseline. The draw origin is derived from the face's
- * ascent (Spleen 9 rows, stencil 7), so a call site states the line's baseline
- * once and both faces agree (KTD3).
+ * Position the stencil by its baseline. The draw origin is the 7-row ascent;
+ * the role API derives the system face's origin from the measured ascent.
  */
 void font_text_face_baseline(FontFace face, const char *s, float x,
                              float baseline, float px, uint32_t c);
 
+
+/*
+ * The D113 role API. Every screen string chooses a role, a top origin, and a
+ * per-call track. The role draws the system face when it is ready and the
+ * stencil fallback at its fallback scale otherwise. The wordmark uses
+ * font_stencil_text.
+ */
+void font_text_role(TextRole role, const char *s, float x, float y,
+                    uint32_t c, float track);
+void font_text_role_right(TextRole role, const char *s, float x_right, float y,
+                          uint32_t c, float track);
+void font_text_role_baseline(TextRole role, const char *s, float x,
+                             float baseline, uint32_t c, float track);
+float font_width_role(TextRole role, const char *s, float track);
+float font_advance_role(TextRole role);
+void font_fit_role(TextRole role, const char *s, float max_w, char *out,
+                   size_t out_n, float track);
+void font_stencil_text(const char *s, float x, float y, float px, uint32_t c);
 
 /*
  * Host-test trace hook. The render suites assert that a required label was
@@ -69,14 +86,13 @@ void font_text_face_baseline(FontFace face, const char *s, float x,
  * so the hook costs one branch.
  */
 typedef void (*FontTraceFn)(const char *text, float x, float y, float px,
-                            uint32_t color, FontFace face);
+                            uint32_t color, FontFace face, int role,
+                            float track);
 void font_set_trace(FontTraceFn fn);
 
 /*
- * Copy the longest prefix of `s` that fits `max_w` at `px`, appending `..` when
- * it was truncated. The result never exceeds `max_w`. The stencil advances
- * over a glyph it does not have; the reading face decodes UTF-8, draws a tofu
- * box for an unsupported codepoint, and never cuts a codepoint when fitting.
+ * The stencil fit. The role fit (`font_fit_role`) decodes UTF-8, draws a box
+ * for an unsupported codepoint, and never cuts a codepoint.
  */
 void font_fit(const char *s, float px, float max_w, char *out, size_t out_n);
 void font_fit_face(FontFace face, const char *s, float px, float max_w,

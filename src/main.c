@@ -27,6 +27,7 @@ int main(void)
 
     if (!draw_init())
         return 1;
+    ports.font_ready = draw_text_ready();
 
     App *app = app_create(&ports, 1);
     if (app == NULL) {

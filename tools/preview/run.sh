@@ -31,3 +31,4 @@ CC="${CC:-cc}"
   -o "$OUT/preview"
 
 "$OUT/preview" "$OUT" "$SCALE"
+python3 "$ROOT/tools/check_font_link.py" --preview "$OUT/preview"

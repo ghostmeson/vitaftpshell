@@ -340,6 +340,8 @@ typedef struct {
 
     char status[128];
     int quit;
+    /* D113: 0 while the PGF face is unavailable; every writer refuses. */
+    int font_ready;
 
     char site_name[SITE_NAME_MAX];
     char site_host[SITE_HOST_MAX];
@@ -442,6 +444,9 @@ typedef struct {
  * shape as panes[]). */
 void ui_state_init(UiState *state, UiMark *marks[UI_PANE_COUNT],
                    const int caps[UI_PANE_COUNT]);
+
+/* D113: the fallback still browses and reads, but every write is refused. */
+int ui_state_writes_allowed(const UiState *state);
 
 /* The view key helpers. The right slot's view is state; a pane is local when
  * it is either local view, and the remote view is the one FTP session. */

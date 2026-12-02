@@ -65,6 +65,7 @@ cmake --build "$ROOT/build" --parallel
 # A stack overflow in the worker thread costs a console run and a core dump to
 # find. The host cannot measure the target stack, so check the linked ELF.
 python3 "$ROOT/tools/check_worker_stack.py" "$ROOT/build/vitaftpshell"
+python3 "$ROOT/tools/check_font_link.py" --app "$ROOT/build/vitaftpshell"
 
 EXPECTED="$ROOT/build/vitaftpshell-v${VERSION}-b${BUILD}.vpk"
 

@@ -588,6 +588,7 @@ App *app_create(const AppPorts *ports, int worker_thread)
                                     app->local_right_marks};
     int caps[UI_PANE_COUNT] = {APP_MARK_CAP, APP_MARK_CAP, APP_MARK_CAP};
     ui_state_init(&app->state, marks, caps);
+    app->state.font_ready = ports->font_ready != 0;
     input_repeat_init(&app->repeat);
 
     const Settings *settings = worker_settings(app->worker);

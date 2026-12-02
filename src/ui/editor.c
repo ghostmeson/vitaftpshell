@@ -22,16 +22,19 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     Rect card = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(card, 1, C_CYAN);
 
-    font_text("SITE PREVIEW", 32.0f, 86.0f, PX_MICRO, C_DIM);
+    font_text_role(TEXT_LABEL, "SITE PREVIEW", 32.0f, 86.0f, C_DIM,
+                   TEXT_TRACK_NONE);
 
     char name[128];
     if (editor->name[0] != '\0') {
-        font_fit(editor->name, PX_VALUE, 540.0f, name, sizeof(name));
+        font_fit_role(TEXT_EMPHASIS, editor->name, 540.0f, name, sizeof(name),
+                      TEXT_TRACK_NONE);
     } else {
         snprintf(name, sizeof(name), "NEW SITE");
     }
-    font_text(name, 32.0f, 100.0f, PX_VALUE,
-              editor->name[0] != '\0' ? C_WHITE : C_DIM);
+    font_text_role(TEXT_EMPHASIS, name, 32.0f, 100.0f,
+                   editor->name[0] != '\0' ? C_WHITE : C_DIM,
+                   TEXT_TRACK_NONE);
 
     char host[320];
     char fitted_host[192];
@@ -39,17 +42,22 @@ static void card_draw(const UiState *state, const LayoutRect *r)
         snprintf(host, sizeof(host), "%s:%d", editor->host, editor->port);
     else
         snprintf(host, sizeof(host), "--");
-    font_fit(host, PX_MICRO, 540.0f, fitted_host, sizeof(fitted_host));
-    font_text(fitted_host, 32.0f, 128.0f, PX_MICRO, C_CYAN);
+    font_fit_role(TEXT_READING, host, 540.0f, fitted_host,
+                  sizeof(fitted_host), TEXT_TRACK_NONE);
+    font_text_role(TEXT_READING, fitted_host, 32.0f, 128.0f, C_CYAN,
+                   TEXT_TRACK_NONE);
 
-    font_text("LOGIN", 600.0f, 100.0f, PX_LABEL, C_DIM);
-    font_text_right(editor->anonymous
-                        ? "ANONYMOUS"
-                        : (editor->username[0] != '\0' ? editor->username
-                                                       : "--"),
-                    928.0f, 100.0f, PX_LABEL, C_WHITE);
+    font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 100.0f, C_DIM,
+                   TEXT_TRACK_NONE);
+    font_text_role_right(TEXT_TITLE,
+                         editor->anonymous
+                             ? "ANONYMOUS"
+                             : (editor->username[0] != '\0' ? editor->username
+                                                            : "--"),
+                         928.0f, 100.0f, C_WHITE, TEXT_TRACK_NONE);
 
-    font_text("PASSWORD", 600.0f, 130.0f, PX_LABEL, C_DIM);
+    font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, 130.0f, C_DIM,
+                   TEXT_TRACK_NONE);
     const char *password;
     if (editor->anonymous)
         password = "NOT NEEDED";
@@ -57,24 +65,29 @@ static void card_draw(const UiState *state, const LayoutRect *r)
         password = "NOT SET";
     else
         password = editor->new_site ? "SET" : "STORED";
-    font_text_right(password, 928.0f, 130.0f, PX_LABEL, C_WHITE);
+    font_text_role_right(TEXT_TITLE, password, 928.0f, 130.0f, C_WHITE,
+                         TEXT_TRACK_NONE);
 
     if (editor->error[0] != '\0') {
-        font_text(editor->error, 32.0f, 160.0f, PX_MICRO, C_RED);
+        font_text_role(TEXT_LABEL, editor->error, 32.0f, 160.0f, C_RED,
+                       TEXT_TRACK_NONE);
     } else if (!editor->anonymous && editor->dirty && editor->password_set) {
-        font_text("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 160.0f,
-                  PX_MICRO, C_RED);
+        font_text_role(TEXT_LABEL, "PASSWORDS ARE STORED UNENCRYPTED", 32.0f,
+                       160.0f, C_RED, TEXT_TRACK_NONE);
     } else if (!editor->anonymous && !editor->password_set) {
-        font_text("NO PASSWORD STORED", 32.0f, 160.0f, PX_MICRO, C_DIM);
+        font_text_role(TEXT_LABEL, "NO PASSWORD STORED", 32.0f, 160.0f, C_DIM,
+                       TEXT_TRACK_NONE);
     } else if (editor->anonymous) {
-        font_text("NO PASSWORD STORED", 32.0f, 160.0f, PX_MICRO, C_DIM);
+        font_text_role(TEXT_LABEL, "NO PASSWORD STORED", 32.0f, 160.0f, C_DIM,
+                       TEXT_TRACK_NONE);
     } else {
-        font_text("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 160.0f,
-                  PX_MICRO, C_DIM);
+        font_text_role(TEXT_LABEL, "PASSWORDS ARE STORED UNENCRYPTED", 32.0f,
+                       160.0f, C_DIM, TEXT_TRACK_NONE);
     }
 
-    font_text_right(editor->dirty ? "UNSAVED" : "NO CHANGES", 928.0f, 160.0f,
-                    PX_MICRO, editor->dirty ? C_WHITE : C_DIM);
+    font_text_role_right(TEXT_LABEL, editor->dirty ? "UNSAVED" : "NO CHANGES",
+                         928.0f, 160.0f,
+                         editor->dirty ? C_WHITE : C_DIM, TEXT_TRACK_NONE);
 }
 
 static void field_value(const UiEditor *editor, int field, char *out,
@@ -133,7 +146,8 @@ static void fields_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text_tracked("SITE FIELDS", 32.0f, 206.0f, PX_LABEL, C_DIM, 2.0f);
+    font_text_role(TEXT_TITLE, "SITE FIELDS", 32.0f, 206.0f, C_DIM,
+                   TEXT_TRACK_TITLE);
     ui_hair(32.0f, 241.0f, 896.0f);
 
     for (int i = 0; i < UI_FIELD_COUNT; ++i) {
@@ -147,7 +161,8 @@ static void fields_draw(const UiState *state, const LayoutRect *r)
         }
 
         uint32_t label_color = error ? C_RED : (focused ? C_WHITE : C_DIM);
-        font_text(field_labels[i], 50.0f, y + 8.0f, PX_LABEL, label_color);
+        font_text_role(TEXT_TITLE, field_labels[i], 50.0f, y + 8.0f, label_color,
+                       TEXT_TRACK_NONE);
 
         char value[256];
         int valid = 1;
@@ -159,7 +174,8 @@ static void fields_draw(const UiState *state, const LayoutRect *r)
             value_color = editor->anonymous ? C_GREEN : C_DIM;
         else
             value_color = valid ? C_WHITE : C_DIM;
-        font_text_right(value, 928.0f, y + 8.0f, PX_LABEL, value_color);
+        font_text_role_right(TEXT_EMPHASIS, value, 928.0f, y + 8.0f, value_color,
+                         TEXT_TRACK_NONE);
     }
 }
 

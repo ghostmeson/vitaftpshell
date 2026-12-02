@@ -78,7 +78,7 @@ float draw_text_native_ascent(void)
      * claim measured on the D95 pass; the role layer uses it only to derive a
      * top-origin baseline. If the measurement disagrees, only this value moves.
      */
-    return h * 0.78f;
+    return h * 0.75f;
 }
 
 static float text_scale(float px)

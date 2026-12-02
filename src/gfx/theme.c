@@ -89,20 +89,33 @@ void theme_panel(Rect r, const char *title, uint32_t accent,
                         : r.y + PANEL_TITLE_Y;
 
     draw_rect(r.x + PANEL_PAD, title_y, TITLE_BAR_W, title_h, accent);
-    font_text_tracked(title, r.x + PANEL_PAD + TITLE_BAR_GAP, title_y,
-                      PANEL_TITLE_PX, accent, PANEL_TITLE_TRACK);
+    font_text_role(TEXT_TITLE, title, r.x + PANEL_PAD + TITLE_BAR_GAP, title_y,
+                   accent, TEXT_TRACK_TITLE);
 
     if (!inline_title)
         draw_rect(r.x + PANEL_PAD, r.y + PANEL_RULE_Y, r.w - 2.0f * PANEL_PAD,
                   1.0f, draw_dim(accent, RULE_DIM));
 }
 
+static TextRole role_for_px(float px)
+{
+    if (px >= PX_HERO - 0.01f)
+        return TEXT_HERO;
+    if (px >= PX_VALUE - 0.01f)
+        return TEXT_EMPHASIS;
+    if (px >= PX_LABEL - 0.01f)
+        return TEXT_TITLE;
+    return TEXT_LABEL;
+}
+
 void theme_readout_px(const char *label, const char *value, int valid, float x,
                       float y, float w, float label_px, float value_px)
 {
-    font_text(label, x, y + LINE_H(value_px) - LINE_H(label_px), label_px,
-              C_DIM);
-    font_text_right(value, x + w, y, value_px, valid ? C_WHITE : C_DIM);
+    font_text_role(role_for_px(label_px), label, x,
+                   y + LINE_H(value_px) - LINE_H(label_px), C_DIM,
+                   TEXT_TRACK_NONE);
+    font_text_role_right(role_for_px(value_px), value, x + w, y,
+                         valid ? C_WHITE : C_DIM, TEXT_TRACK_NONE);
 }
 
 void theme_readout(const char *label, const char *value, int valid, float x,

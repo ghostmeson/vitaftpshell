@@ -57,16 +57,14 @@ static void items_draw(const UiConfirm *confirm)
         uint32_t color = C_WHITE;
         item_size(item, sizes[i], sizeof(sizes[i]), &color);
 
-        float size_w = font_width(sizes[i], PX_MICRO);
+        float size_w = font_width_role(TEXT_LABEL, sizes[i], TEXT_TRACK_NONE);
         float name_max = 750.0f - size_w - 12.0f - CONFIRM_ITEM_X;
         if (name_max < 24.0f)
             name_max = 24.0f;
-        font_fit_face(FONT_SPLEEN, item->name, PX_MICRO, name_max, names[i],
-                      sizeof(names[i]));
-        font_text_face_baseline(FONT_SPLEEN, names[i], CONFIRM_ITEM_X,
-                                y + 14.0f, PX_MICRO, C_WHITE);
+        font_fit_role(TEXT_READING, item->name, name_max, names[i], sizeof(names[i]), TEXT_TRACK_NONE);
+        font_text_role_baseline(TEXT_READING, names[i], CONFIRM_ITEM_X, y + 14.0f, C_WHITE, TEXT_TRACK_NONE);
 
-        font_text_right(sizes[i], 750.0f, y + 3.5f, PX_MICRO, color);
+        font_text_role_right(TEXT_LABEL, sizes[i], 750.0f, y + 3.5f, color, TEXT_TRACK_NONE);
         shown++;
     }
 
@@ -101,7 +99,7 @@ static void items_draw(const UiConfirm *confirm)
         } else {
             snprintf(line, sizeof(line), "%d ITEMS", confirm->item_count);
         }
-        font_text(line, CONFIRM_ITEM_X, 314.0f, PX_MICRO, C_DIM);
+        font_text_role(TEXT_LABEL, line, CONFIRM_ITEM_X, 314.0f, C_DIM, TEXT_TRACK_NONE);
     }
 }
 
@@ -119,88 +117,65 @@ static void body_draw(const UiConfirm *confirm)
         } else {
             snprintf(line, sizeof(line), "DESTINATIONS ALREADY EXIST.");
         }
-        font_text(line, CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
-        font_text("SKIP KEEPS THE EXISTING FILES.", CONFIRM_ITEM_X, y + 24.0f,
-                  PX_LABEL, C_DIM);
-        font_text("OVERWRITE REPLACES THEM.", CONFIRM_ITEM_X, y + 48.0f,
-                  PX_LABEL, C_DIM);
+        font_text_role(TEXT_TITLE, line, CONFIRM_ITEM_X, y, C_WHITE, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "SKIP KEEPS THE EXISTING FILES.", CONFIRM_ITEM_X, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "OVERWRITE REPLACES THEM.", CONFIRM_ITEM_X, y + 48.0f, C_DIM, TEXT_TRACK_NONE);
         break;
     case UI_CONFIRM_CANCEL_LANES:
-        font_text("THE NETWORK TRANSFER AND THE LOCAL JOB BOTH RUN.",
-                  CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
-        font_text("KEEP LEAVES BOTH RUNNING.", CONFIRM_ITEM_X, y + 24.0f,
-                  PX_LABEL, C_DIM);
+        font_text_role(TEXT_TITLE, "THE NETWORK TRANSFER AND THE LOCAL JOB BOTH RUN.", CONFIRM_ITEM_X, y, C_WHITE, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "KEEP LEAVES BOTH RUNNING.", CONFIRM_ITEM_X, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
         break;
     case UI_CONFIRM_PATH_BUSY:
-        font_text("THE PATH IS HELD BY ANOTHER OPERATION.", CONFIRM_ITEM_X, y,
-                  PX_LABEL, C_WHITE);
-        font_text("WAIT RESUMES IT WHEN FREE.", CONFIRM_ITEM_X, y + 24.0f,
-                  PX_LABEL, C_DIM);
-        font_text("SKIP DROPS THIS ITEM; CANCEL ENDS THE SET.", CONFIRM_ITEM_X,
-                  y + 48.0f, PX_LABEL, C_DIM);
+        font_text_role(TEXT_TITLE, "THE PATH IS HELD BY ANOTHER OPERATION.", CONFIRM_ITEM_X, y, C_WHITE, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "WAIT RESUMES IT WHEN FREE.", CONFIRM_ITEM_X, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "SKIP DROPS THIS ITEM; CANCEL ENDS THE SET.", CONFIRM_ITEM_X, y + 48.0f, C_DIM, TEXT_TRACK_NONE);
         break;
     case UI_CONFIRM_CANCEL_XFER: {
         if (confirm->context[0] != '\0') {
             char fitted[PATH_NAME_MAX + 4];
-            font_fit_face(FONT_SPLEEN, confirm->context, PX_MICRO,
-                          CONFIRM_INNER_RIGHT - CONFIRM_ITEM_X, fitted,
-                          sizeof(fitted));
-            font_text_face_baseline(FONT_SPLEEN, fitted, CONFIRM_ITEM_X,
-                                    y + 14.0f, PX_MICRO, C_WHITE);
+            font_fit_role(TEXT_READING, confirm->context, CONFIRM_INNER_RIGHT - CONFIRM_ITEM_X, fitted, sizeof(fitted), TEXT_TRACK_NONE);
+            font_text_role_baseline(TEXT_READING, fitted, CONFIRM_ITEM_X, y + 14.0f, C_WHITE, TEXT_TRACK_NONE);
         } else {
-            font_text("THE ACTIVE TRANSFER", CONFIRM_ITEM_X, y, PX_LABEL,
-                      C_WHITE);
+            font_text_role(TEXT_TITLE, "THE ACTIVE TRANSFER", CONFIRM_ITEM_X, y, C_WHITE, TEXT_TRACK_NONE);
         }
-        font_text("KEEP LEAVES IT RUNNING.", CONFIRM_ITEM_X, y + 24.0f,
-                  PX_LABEL, C_DIM);
+        font_text_role(TEXT_TITLE, "KEEP LEAVES IT RUNNING.", CONFIRM_ITEM_X, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
         break;
     }
     case UI_CONFIRM_STOP_SERVER: {
         if (confirm->context_label[0] != '\0') {
-            font_text(confirm->context_label, CONFIRM_ITEM_X, y, PX_LABEL,
-                      C_WHITE);
+            font_text_role(TEXT_TITLE, confirm->context_label, CONFIRM_ITEM_X, y, C_WHITE, TEXT_TRACK_NONE);
 
-            float x = CONFIRM_ITEM_X + font_width(confirm->context_label,
-                                                  PX_LABEL) + 8.0f;
+            float x = CONFIRM_ITEM_X + font_width_role(TEXT_TITLE, confirm->context_label, TEXT_TRACK_NONE) + 8.0f;
             char fitted[PATH_NAME_MAX + 4];
-            font_fit_face(FONT_SPLEEN, confirm->context, PX_MICRO,
-                          CONFIRM_INNER_RIGHT - x, fitted, sizeof(fitted));
-            font_text_face_baseline(FONT_SPLEEN, fitted, x, y + 14.0f,
-                                    PX_MICRO, C_WHITE);
+            font_fit_role(TEXT_READING, confirm->context, CONFIRM_INNER_RIGHT - x, fitted, sizeof(fitted), TEXT_TRACK_NONE);
+            font_text_role_baseline(TEXT_READING, fitted, x, y + 14.0f, C_WHITE, TEXT_TRACK_NONE);
         } else {
             const char *text = confirm->context[0] != '\0'
                                    ? confirm->context
                                    : "THE ACTIVE CLIENT";
-            font_text(text, CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
+            font_text_role(TEXT_TITLE, text, CONFIRM_ITEM_X, y, C_WHITE, TEXT_TRACK_NONE);
         }
-        font_text("THE WRITE IS INTERRUPTED.", CONFIRM_ITEM_X, y + 24.0f,
-                  PX_LABEL, C_DIM);
-        font_text("THE PARTIAL FILE IS REMOVED.", CONFIRM_ITEM_X, y + 48.0f,
-                  PX_LABEL, C_DIM);
+        font_text_role(TEXT_TITLE, "THE WRITE IS INTERRUPTED.", CONFIRM_ITEM_X, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "THE PARTIAL FILE IS REMOVED.", CONFIRM_ITEM_X, y + 48.0f, C_DIM, TEXT_TRACK_NONE);
         break;
     }
     case UI_CONFIRM_DISCARD:
-        font_text("UNSAVED CHANGES ARE LOST.", CONFIRM_ITEM_X, y, PX_LABEL,
-                  C_YELLOW);
+        font_text_role(TEXT_TITLE, "UNSAVED CHANGES ARE LOST.", CONFIRM_ITEM_X, y, C_YELLOW, TEXT_TRACK_NONE);
         break;
     case UI_CONFIRM_DELETE_SITE:
-        font_text("THE SITE IS REMOVED FROM THE BOOK.", CONFIRM_ITEM_X, y,
-                  PX_LABEL, C_DIM);
+        font_text_role(TEXT_TITLE, "THE SITE IS REMOVED FROM THE BOOK.", CONFIRM_ITEM_X, y, C_DIM, TEXT_TRACK_NONE);
         break;
     case UI_CONFIRM_DUPLICATE:
         /* The list already names the items; this body is the no-list fallback
          * so the question still explains itself (KTD6). */
-        font_text("EVERY ITEM ALREADY LIVES IN THIS FOLDER.", CONFIRM_ITEM_X, y,
-                  PX_LABEL, C_WHITE);
+        font_text_role(TEXT_TITLE, "EVERY ITEM ALREADY LIVES IN THIS FOLDER.", CONFIRM_ITEM_X, y, C_WHITE, TEXT_TRACK_NONE);
         break;
     case UI_CONFIRM_MOVE:
         /* The list names the roots and the context carries the walk's entry
          * count (R15); this fallback states the one rule that cannot be
          * missed when the list is absent. */
-        font_text("THE COPY IS CHECKED BEFORE ANY SOURCE IS DELETED.",
-                  CONFIRM_ITEM_X, y, PX_LABEL, C_WHITE);
-        font_text("A SKIP OR AN UNVERIFIED ENTRY KEEPS EVERY SOURCE.",
-                  CONFIRM_ITEM_X, y + 24.0f, PX_LABEL, C_DIM);
+        font_text_role(TEXT_TITLE, "THE COPY IS CHECKED BEFORE ANY SOURCE IS DELETED.", CONFIRM_ITEM_X, y, C_WHITE, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "A SKIP OR AN UNVERIFIED ENTRY KEEPS EVERY SOURCE.", CONFIRM_ITEM_X, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
         break;
     default:
         break;
@@ -316,14 +291,14 @@ static void legend_draw(const UiConfirm *confirm)
     x = ui_keycap("X", "SELECT", x, 510.0f);
     x = ui_keycap("O", "CANCEL", x, 510.0f);
     if (confirm->item_count > CONFIRM_ITEM_VIEW) {
-        font_text("UP/DOWN", x, 512.0f, PX_MICRO, C_DIM);
-        x += font_width("UP/DOWN", PX_MICRO) + 6.0f;
-        font_text("SCROLL", x, 512.0f, PX_MICRO, C_DIM);
-        x += font_width("SCROLL", PX_MICRO) + 20.0f;
+        font_text_role(TEXT_SMALL, "UP/DOWN", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+        x += font_width_role(TEXT_SMALL, "UP/DOWN", TEXT_TRACK_NONE) + 6.0f;
+        font_text_role(TEXT_SMALL, "SCROLL", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+        x += font_width_role(TEXT_SMALL, "SCROLL", TEXT_TRACK_NONE) + 20.0f;
     }
-    font_text("LEFT/RIGHT", x, 512.0f, PX_MICRO, C_DIM);
-    x += font_width("LEFT/RIGHT", PX_MICRO) + 6.0f;
-    font_text("CHOOSE", x, 512.0f, PX_MICRO, C_DIM);
+    font_text_role(TEXT_SMALL, "LEFT/RIGHT", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+    x += font_width_role(TEXT_SMALL, "LEFT/RIGHT", TEXT_TRACK_NONE) + 6.0f;
+    font_text_role(TEXT_SMALL, "CHOOSE", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
 }
 
 /* A prompt shows its item list when it has one and its body otherwise. The
@@ -372,37 +347,29 @@ void confirm_draw(const UiState *state)
     Rect panel = {CONFIRM_X, CONFIRM_Y, CONFIRM_W, CONFIRM_H};
     ui_panel_frame(panel, 0, C_YELLOW);
 
-    font_text(confirm->title, CONFIRM_ITEM_X, 140.0f, PX_VALUE, C_YELLOW);
+    font_text_role(TEXT_EMPHASIS, confirm->title, CONFIRM_ITEM_X, 140.0f, C_YELLOW, TEXT_TRACK_NONE);
 
     if (confirm->context_label[0] != '\0') {
-        font_text(confirm->context_label, CONFIRM_ITEM_X, 168.0f, PX_MICRO,
-                  C_CYAN_DIM);
+        font_text_role(TEXT_LABEL, confirm->context_label, CONFIRM_ITEM_X, 168.0f, C_CYAN_DIM, TEXT_TRACK_NONE);
 
-        float x = CONFIRM_ITEM_X + font_width(confirm->context_label,
-                                              PX_MICRO) + 8.0f;
+        float x = CONFIRM_ITEM_X + font_width_role(TEXT_LABEL, confirm->context_label, TEXT_TRACK_NONE) + 8.0f;
         char fitted[PATH_NAME_MAX + 4];
-        font_fit_face(FONT_SPLEEN, confirm->context, PX_MICRO,
-                      CONFIRM_INNER_RIGHT - x, fitted, sizeof(fitted));
-        font_text_face_baseline(FONT_SPLEEN, fitted, x, 178.5f, PX_MICRO,
-                                C_CYAN_DIM);
+        font_fit_role(TEXT_READING, confirm->context, CONFIRM_INNER_RIGHT - x, fitted, sizeof(fitted), TEXT_TRACK_NONE);
+        font_text_role_baseline(TEXT_READING, fitted, x, 178.5f, C_CYAN_DIM, TEXT_TRACK_NONE);
     } else if (confirm->context[0] != '\0') {
         if (context_is_data(confirm->kind)) {
             char fitted[PATH_NAME_MAX + 4];
-            font_fit_face(FONT_SPLEEN, confirm->context, PX_MICRO,
-                          CONFIRM_INNER_RIGHT - CONFIRM_ITEM_X, fitted,
-                          sizeof(fitted));
-            font_text_face_baseline(FONT_SPLEEN, fitted, CONFIRM_ITEM_X,
-                                    178.5f, PX_MICRO, C_CYAN_DIM);
+            font_fit_role(TEXT_READING, confirm->context, CONFIRM_INNER_RIGHT - CONFIRM_ITEM_X, fitted, sizeof(fitted), TEXT_TRACK_NONE);
+            font_text_role_baseline(TEXT_READING, fitted, CONFIRM_ITEM_X, 178.5f, C_CYAN_DIM, TEXT_TRACK_NONE);
         } else {
-            font_text(confirm->context, CONFIRM_ITEM_X, 168.0f, PX_MICRO,
-                      C_CYAN_DIM);
+            font_text_role(TEXT_LABEL, confirm->context, CONFIRM_ITEM_X, 168.0f, C_CYAN_DIM, TEXT_TRACK_NONE);
         }
     }
 
     panel_draw(confirm);
 
     if (confirm->warning[0] != '\0')
-        font_text(confirm->warning, CONFIRM_ITEM_X, 336.0f, PX_LABEL, C_YELLOW);
+        font_text_role(TEXT_EMPHASIS, confirm->warning, CONFIRM_ITEM_X, 336.0f, C_YELLOW, TEXT_TRACK_NONE);
 
     options_draw(confirm);
     legend_draw(confirm);

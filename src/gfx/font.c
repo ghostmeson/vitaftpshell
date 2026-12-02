@@ -11,7 +11,6 @@
 #include <string.h>
 
 #include "gfx/draw.h"
-#include "gfx/font_spleen.h"
 
 /*
  * Adapted from COCKPIT (MIT). See docs/THIRD_PARTY.md.
@@ -166,7 +165,7 @@ void font_text_tracked(const char *s, float x, float y, float px, uint32_t c,
         return;
 
     if (s_trace != NULL)
-        s_trace(s, x, y, px, c, FONT_STENCIL);
+        s_trace(s, x, y, px, c, FONT_STENCIL, -1, extra);
 
     stencil_run(s, x, y, px, c, extra);
 }
@@ -174,7 +173,7 @@ void font_text_tracked(const char *s, float x, float y, float px, uint32_t c,
 /* --- The reading face ---------------------------------------------------- */
 
 /* The design's reading step; R5 fixes the tofu box in its pixels. */
-#define FONT_SPLEEN_STEP 1.5f
+#define FALLBACK_BOX_STEP 1.5f
 #define FONT_CP_INVALID 0xFFFFFFFFu
 
 #define TOFU_INSET_X 1.0f
@@ -233,58 +232,6 @@ static size_t utf8_next(const char *s, uint32_t *cp)
     return 1;
 }
 
-static void spleen_glyph(const uint8_t *rows, float x, float y, float px,
-                         uint32_t c)
-{
-    Rect runs[FONT_SPLEEN_MAX_RUNS];
-    int n = emit_glyph(rows, FONT_SPLEEN_ROWS, FONT_SPLEEN_ADVANCE, x, y, px,
-                       runs, FONT_SPLEEN_MAX_RUNS, 0);
-
-    if (n > FONT_SPLEEN_MAX_RUNS)
-        n = FONT_SPLEEN_MAX_RUNS;
-
-    draw_rects(runs, n, c);
-}
-
-/* One hollow box per unsupported codepoint, inset in the 9 px cell (R5). */
-static void tofu_box(float x, float y, float px, uint32_t c)
-{
-    float scale = px / FONT_SPLEEN_STEP;
-    float left = x + TOFU_INSET_X * scale;
-    float top = y + TOFU_TOP * scale;
-    float w = TOFU_W * scale;
-    float h = TOFU_H * scale;
-    float stroke = TOFU_STROKE * scale;
-
-    Rect runs[4] = {
-        {left, top, w, stroke},
-        {left, top + h - stroke, w, stroke},
-        {left, top, stroke, h},
-        {left + w - stroke, top, stroke, h},
-    };
-
-    draw_rects(runs, 4, c);
-}
-
-static void spleen_text(const char *s, float x, float y, float px, uint32_t c)
-{
-    float cx = x;
-
-    for (const char *p = s; *p != '\0';) {
-        uint32_t cp;
-        size_t len = utf8_next(p, &cp);
-        const uint8_t *rows = font_spleen_lookup(cp);
-
-        if (rows != NULL)
-            spleen_glyph(rows, cx, y, px, c);
-        else
-            tofu_box(cx, y, px, c);
-
-        cx += (float)FONT_SPLEEN_ADVANCE * px;
-        p += len;
-    }
-}
-
 static void stencil_text(const char *s, float x, float y, float px,
                          uint32_t c)
 {
@@ -298,12 +245,10 @@ void font_text_face(FontFace face, const char *s, float x, float y, float px,
         return;
 
     if (s_trace != NULL)
-        s_trace(s, x, y, px, c, face);
+        s_trace(s, x, y, px, c, face, -1, 0.0f);
 
-    if (face == FONT_SPLEEN)
-        spleen_text(s, x, y, px, c);
-    else
-        stencil_text(s, x, y, px, c);
+    (void)face;
+    stencil_text(s, x, y, px, c);
 }
 
 void font_text(const char *s, float x, float y, float px, uint32_t c)
@@ -345,17 +290,8 @@ float font_width_face(FontFace face, const char *s, float px)
     if (s == NULL || px <= 0.0f)
         return 0.0f;
 
-    if (face != FONT_SPLEEN)
-        return font_width(s, px);
-
-    size_t n = 0;
-    for (const char *p = s; *p != '\0';) {
-        uint32_t cp;
-        p += utf8_next(p, &cp);
-        ++n;
-    }
-
-    return (float)n * (float)FONT_SPLEEN_ADVANCE * px;
+    (void)face;
+    return font_width(s, px);
 }
 
 float font_advance_face(FontFace face, float px)
@@ -363,18 +299,16 @@ float font_advance_face(FontFace face, float px)
     if (px <= 0.0f)
         return 0.0f;
 
-    if (face == FONT_SPLEEN)
-        return (float)FONT_SPLEEN_ADVANCE * px;
+    (void)face;
     return (float)FONT_ADVANCE * px;
 }
 
 void font_text_face_baseline(FontFace face, const char *s, float x,
                              float baseline, float px, uint32_t c)
 {
-    float ascent = (face == FONT_SPLEEN) ? (float)FONT_SPLEEN_ASCENT
-                                         : (float)FONT_GLYPH_H;
-
-    font_text_face(face, s, x, baseline - ascent * px, px, c);
+    (void)face;
+    font_text_face(FONT_STENCIL, s, x, baseline - (float)FONT_GLYPH_H * px,
+                   px, c);
 }
 
 void font_fit(const char *s, float px, float max_w, char *out, size_t out_n)
@@ -419,50 +353,275 @@ void font_fit(const char *s, float px, float max_w, char *out, size_t out_n)
 void font_fit_face(FontFace face, const char *s, float px, float max_w,
                    char *out, size_t out_n)
 {
-    if (face != FONT_SPLEEN) {
-        font_fit(s, px, max_w, out, out_n);
-        return;
+    (void)face;
+    font_fit(s, px, max_w, out, out_n);
+}
+
+/* --- The D113 role API --------------------------------------------------- */
+
+static size_t utf8_put(char out[5], uint32_t cp)
+{
+    if (cp < 0x80u) {
+        out[0] = (char)cp;
+        out[1] = '\0';
+        return 1;
     }
+    if (cp < 0x800u) {
+        out[0] = (char)(0xC0u | (cp >> 6));
+        out[1] = (char)(0x80u | (cp & 0x3Fu));
+        out[2] = '\0';
+        return 2;
+    }
+    if (cp < 0x10000u) {
+        out[0] = (char)(0xE0u | (cp >> 12));
+        out[1] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+        out[2] = (char)(0x80u | (cp & 0x3Fu));
+        out[3] = '\0';
+        return 3;
+    }
+    out[0] = (char)(0xF0u | (cp >> 18));
+    out[1] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+    out[2] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+    out[3] = (char)(0x80u | (cp & 0x3Fu));
+    out[4] = '\0';
+    return 4;
+}
 
-    if (out == NULL || out_n == 0)
+static float role_ascent(TextRole role)
+{
+    const TypeSpec *spec = type_spec(role);
+    float native;
+
+    if (spec == NULL)
+        return 0.0f;
+    if (!draw_text_ready())
+        return (float)FONT_GLYPH_H * spec->fallback_px;
+    native = draw_text_native_height();
+    if (native <= 0.0f)
+        return 0.0f;
+    return draw_text_native_ascent() * (spec->start_px / native);
+}
+
+static void tofu_box_role(float x, float y, float px, uint32_t c)
+{
+    float s = px / 18.0f;
+
+    if (s < 0.5f)
+        s = 0.5f;
+    float left = x + 1.0f * s;
+    float top = y + 2.5f * s;
+    float w = 7.0f * s;
+    float h = 10.0f * s;
+    float stroke = 1.0f * s;
+    Rect runs[4] = {
+        {left, top, w, stroke},
+        {left, top + h - stroke, w, stroke},
+        {left, top, stroke, h},
+        {left + w - stroke, top, stroke, h},
+    };
+
+    if (stroke < 1.0f)
+        stroke = 1.0f;
+    runs[0].h = stroke;
+    runs[1].h = stroke;
+    runs[2].w = stroke;
+    runs[3].w = stroke;
+    draw_rects(runs, 4, c);
+}
+
+static void tofu_box_stencil(float x, float y, float px, uint32_t c)
+{
+    float scale = px / FALLBACK_BOX_STEP;
+    float left = x + TOFU_INSET_X * scale;
+    float top = y + TOFU_TOP * scale;
+    float w = TOFU_W * scale;
+    float h = TOFU_H * scale;
+    float stroke = TOFU_STROKE * scale;
+
+    Rect runs[4] = {
+        {left, top, w, stroke},
+        {left, top + h - stroke, w, stroke},
+        {left, top, stroke, h},
+        {left + w - stroke, top, stroke, h},
+    };
+
+    draw_rects(runs, 4, c);
+}
+
+static void role_system_text(TextRole role, const TypeSpec *spec, const char *s,
+                             float x, float y, uint32_t c, float track)
+{
+    float pen = x;
+    float baseline = y + role_ascent(role);
+    float px = spec->start_px;
+
+    for (const char *p = s; *p != '\0';) {
+        uint32_t cp;
+        char buf[5];
+        size_t len = utf8_next(p, &cp);
+        float advance;
+
+        if (cp == FONT_CP_INVALID) {
+            tofu_box_role(pen, y, px, c);
+            advance = draw_text_codepoint_width(px, 'M');
+            if (advance <= 0.0f)
+                advance = px;
+        } else {
+            advance = draw_text_codepoint_width(px, cp);
+            if (advance <= 0.0f) {
+                tofu_box_role(pen, y, px, c);
+                advance = draw_text_codepoint_width(px, 'M');
+                if (advance <= 0.0f)
+                    advance = px;
+            } else {
+                utf8_put(buf, cp);
+                draw_text(pen, baseline, px, c, buf);
+            }
+        }
+        pen += advance + track;
+        p += len;
+    }
+}
+
+static void role_stencil_text(const TypeSpec *spec, const char *s, float x,
+                              float y, uint32_t c, float track)
+{
+    float pen = x;
+    float px = spec->fallback_px;
+
+    for (const char *p = s; *p != '\0';) {
+        uint32_t cp;
+        size_t len = utf8_next(p, &cp);
+        const uint8_t *rows = NULL;
+
+        if (cp < 0x80u)
+            rows = lookup((char)cp);
+        if (rows != NULL)
+            draw_glyph(rows, pen, y, px, c);
+        else
+            tofu_box_stencil(pen, y, px, c);
+        pen += (float)FONT_ADVANCE * px + track;
+        p += len;
+    }
+}
+
+void font_text_role(TextRole role, const char *s, float x, float y,
+                    uint32_t c, float track)
+{
+    const TypeSpec *spec = type_spec(role);
+
+    if (spec == NULL || s == NULL || s[0] == '\0')
         return;
+    if (s_trace != NULL)
+        s_trace(s, x, y, draw_text_ready() ? spec->start_px : spec->fallback_px,
+                c, draw_text_ready() ? FONT_SYSTEM : FONT_STENCIL, (int)role,
+                track);
+    if (draw_text_ready())
+        role_system_text(role, spec, s, x, y, c, track);
+    else
+        role_stencil_text(spec, s, x, y, c, track);
+}
 
+void font_text_role_right(TextRole role, const char *s, float x_right, float y,
+                          uint32_t c, float track)
+{
+    font_text_role(role, s, x_right - font_width_role(role, s, track), y, c,
+                   track);
+}
+
+void font_text_role_baseline(TextRole role, const char *s, float x,
+                             float baseline, uint32_t c, float track)
+{
+    font_text_role(role, s, x, baseline - role_ascent(role), c, track);
+}
+
+float font_width_role(TextRole role, const char *s, float track)
+{
+    const TypeSpec *spec = type_spec(role);
+    size_t cells = 0;
+
+    if (spec == NULL || s == NULL || s[0] == '\0')
+        return 0.0f;
+    for (const char *p = s; *p != '\0';) {
+        uint32_t cp;
+        p += utf8_next(p, &cp);
+        ++cells;
+    }
+    if (cells == 0)
+        return 0.0f;
+    if (draw_text_ready()) {
+        float w = draw_text_width(spec->start_px, s);
+        if (w <= 0.0f)
+            return 0.0f;
+        return w + track * (float)(cells - 1);
+    }
+    {
+        float w = (float)cells * (float)FONT_ADVANCE * spec->fallback_px -
+                  spec->fallback_px;
+        return w + track * (float)(cells - 1);
+    }
+}
+
+float font_advance_role(TextRole role)
+{
+    const TypeSpec *spec = type_spec(role);
+
+    if (spec == NULL)
+        return 0.0f;
+    if (draw_text_ready()) {
+        float w = draw_text_codepoint_width(spec->start_px, 'M');
+        return w > 0.0f ? w : spec->start_px;
+    }
+    return (float)FONT_ADVANCE * spec->fallback_px;
+}
+
+void font_fit_role(TextRole role, const char *s, float max_w, char *out,
+                   size_t out_n, float track)
+{
+    const TypeSpec *spec = type_spec(role);
+    char candidate[256];
+
+    if (spec == NULL || out == NULL || out_n == 0)
+        return;
     out[0] = '\0';
-    if (s == NULL || px <= 0.0f || max_w <= 0.0f || out_n < 3)
+    if (s == NULL || max_w <= 0.0f || out_n < 3)
         return;
-
-    size_t len = strlen(s);
-    if (font_width_face(FONT_SPLEEN, s, px) <= max_w && len + 1 <= out_n) {
-        memcpy(out, s, len + 1);
+    if (font_width_role(role, s, track) <= max_w) {
+        strncpy(out, s, out_n - 1);
+        out[out_n - 1] = '\0';
         return;
     }
-
-    float cell = (float)FONT_SPLEEN_ADVANCE * px;
-    float ellipsis = 2.0f * cell;
-    if (ellipsis > max_w)
-        return;
-
-    /* No last-cell correction: every codepoint fills one cell at 1.5. */
-    int cells = (int)(max_w / cell + 0.001f);
-    int keep = cells - 2;
-    if (keep < 0)
-        keep = 0;
 
     size_t used = 0;
-    int kept = 0;
-    for (const char *p = s; *p != '\0' && kept < keep;) {
+    candidate[0] = '\0';
+    for (const char *p = s; *p != '\0';) {
         uint32_t cp;
-        size_t n = utf8_next(p, &cp);
+        size_t len = utf8_next(p, &cp);
+        char next[256];
 
-        if (used + n + 3 > out_n)
+        if (used + len + 3 > sizeof(candidate) || used + len + 3 > out_n)
             break;
-        memcpy(out + used, p, n);
-        used += n;
-        p += n;
-        ++kept;
+        memcpy(next, candidate, used);
+        memcpy(next + used, p, len);
+        next[used + len] = '\0';
+        strncat(next, "..", sizeof(next) - strlen(next) - 1);
+        if (font_width_role(role, next, track) > max_w)
+            break;
+        memcpy(candidate, next, strlen(next) + 1);
+        used += len;
+        p += len;
     }
-
+    memcpy(out, candidate, used);
     out[used] = '.';
     out[used + 1] = '.';
     out[used + 2] = '\0';
+}
+
+void font_stencil_text(const char *s, float x, float y, float px, uint32_t c)
+{
+    if (s == NULL || px <= 0.0f)
+        return;
+    if (s_trace != NULL)
+        s_trace(s, x, y, px, c, FONT_STENCIL, -1, 0.0f);
+    stencil_run(s, x, y, px, c, 0.0f);
 }

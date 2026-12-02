@@ -44,6 +44,8 @@ void ui_hair(float x, float y, float w)
     draw_rect(x, y, w, 1.0f, C_HAIR);
 }
 
+static TextRole role_for_px(float px);
+
 void ui_slab(float x, float y, float w, float h, const char *label, int primary,
              int focused, float px)
 {
@@ -86,7 +88,20 @@ void ui_center(const char *s, float x, float w, float y, float px,
 {
     if (s == NULL)
         return;
-    font_text(s, x + (w - font_width(s, px)) * 0.5f, y, px, color);
+    TextRole role = role_for_px(px);
+    font_text_role(role, s, x + (w - font_width_role(role, s, TEXT_TRACK_NONE)) * 0.5f,
+                   y, color, TEXT_TRACK_NONE);
+}
+
+static TextRole role_for_px(float px)
+{
+    if (px >= PX_HERO - 0.01f)
+        return TEXT_HERO;
+    if (px >= PX_VALUE - 0.01f)
+        return TEXT_EMPHASIS;
+    if (px >= PX_LABEL - 0.01f)
+        return TEXT_TITLE;
+    return TEXT_LABEL;
 }
 
 static void keycap_shape(const char *glyph, float x, float y)
@@ -100,7 +115,8 @@ static void keycap_shape(const char *glyph, float x, float y)
         draw_tri(x + 7.0f, y + 3.0f, x + 11.0f, y + 10.0f, x + 3.0f, y + 10.0f,
                  C_WHITE);
     } else {
-        font_text(glyph, x + 4.5f, y + 3.5f, 1.0f, C_WHITE);
+        font_text_role(TEXT_SMALL, glyph, x + 4.5f, y + 3.5f, C_WHITE,
+                           TEXT_TRACK_NONE);
     }
 }
 
@@ -111,15 +127,17 @@ float ui_keycap(const char *glyph, const char *label, float x, float y)
     keycap_shape(glyph, x, y);
 
     float label_x = x + 22.0f;
-    font_text(label, label_x, y + 2.0f, PX_MICRO, C_DIM);
-    return label_x + font_width(label, PX_MICRO) + 18.0f;
+    font_text_role(TEXT_SMALL, label, label_x, y + 2.0f, C_DIM,
+                   TEXT_TRACK_NONE);
+    return label_x + font_width_role(TEXT_SMALL, label, TEXT_TRACK_NONE) + 18.0f;
 }
 
 float ui_legend_right(const char *text, float x_right, float y, float px,
                       uint32_t color)
 {
-    float w = font_width(text, px);
-    font_text(text, x_right - w, y, px, color);
+    TextRole role = role_for_px(px);
+    float w = font_width_role(role, text, TEXT_TRACK_NONE);
+    font_text_role(role, text, x_right - w, y, color, TEXT_TRACK_NONE);
     return x_right - w;
 }
 
@@ -129,8 +147,11 @@ void ui_lines(const char *const *lines, int count, float x, float y,
     if (lines == NULL)
         return;
     for (int i = 0; i < count; ++i) {
-        if (lines[i] != NULL)
-            font_text(lines[i], x, y + (float)i * stride, px, color);
+        if (lines[i] != NULL) {
+            TextRole role = role_for_px(px);
+            font_text_role(role, lines[i], x, y + (float)i * stride, color,
+                           TEXT_TRACK_NONE);
+        }
     }
 }
 
@@ -141,22 +162,24 @@ void ui_header_identity(const char *host, int port, const char *state,
     if (label == NULL || label[0] == '\0')
         label = connected ? "CONNECTED" : "NOT CONNECTED";
 
-    float state_w = font_width(label, PX_MICRO);
+    float state_w = font_width_role(TEXT_SMALL, label, TEXT_TRACK_NONE);
     float state_x = 942.0f - state_w;
-    font_text(label, state_x, 25.5f, PX_MICRO, connected ? C_GREEN : C_DIM);
+    font_text_role(TEXT_SMALL, label, state_x, 25.5f, connected ? C_GREEN : C_DIM,
+                   TEXT_TRACK_NONE);
 
     if (!connected || host == NULL || host[0] == '\0')
         return;
 
     char port_text[8];
     snprintf(port_text, sizeof(port_text), ":%d", port);
-    float port_w = font_width(port_text, PX_MICRO);
+    float port_w = font_width_role(TEXT_SMALL, port_text, TEXT_TRACK_NONE);
     float port_x = state_x - 12.0f - port_w;
-    font_text(port_text, port_x, 25.5f, PX_MICRO, C_CYAN_DIM);
+    font_text_role(TEXT_SMALL, port_text, port_x, 25.5f, C_CYAN_DIM,
+                   TEXT_TRACK_NONE);
 
-    float host_w = font_width(host, PX_LABEL);
+    float host_w = font_width_role(TEXT_TITLE, host, TEXT_TRACK_NONE);
     float host_x = port_x - host_w;
     if (host_x < 600.0f)
         host_x = 600.0f;
-    font_text(host, host_x, 22.0f, PX_LABEL, C_CYAN);
+    font_text_role(TEXT_TITLE, host, host_x, 22.0f, C_CYAN, TEXT_TRACK_NONE);
 }
