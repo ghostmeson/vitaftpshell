@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "vita2d.h"
+#include "gfx/font_spleen.h"
 
 /*
  * Software stand-in for vita2d, used only by tools/preview. Adapted from
@@ -259,4 +260,134 @@ int preview_width(void)
 int preview_height(void)
 {
     return s_h;
+}
+
+/* --- PGF stand-in -------------------------------------------------------- */
+
+struct vita2d_pgf {
+    int unused;
+};
+
+static struct vita2d_pgf s_pgf;
+
+static size_t text_utf8_next(const char *s, uint32_t *cp)
+{
+    const unsigned char *p = (const unsigned char *)s;
+    unsigned char b0 = p[0];
+
+    if (b0 < 0x80u) {
+        *cp = b0;
+        return 1;
+    }
+    if (b0 >= 0xC2u && b0 <= 0xDFu && (p[1] & 0xC0u) == 0x80u) {
+        *cp = ((uint32_t)(b0 & 0x1Fu) << 6) | (uint32_t)(p[1] & 0x3Fu);
+        return 2;
+    }
+    if (b0 >= 0xE0u && b0 <= 0xEFu && (p[1] & 0xC0u) == 0x80u &&
+        (p[2] & 0xC0u) == 0x80u) {
+        uint32_t v = ((uint32_t)(b0 & 0x0Fu) << 12) |
+                     ((uint32_t)(p[1] & 0x3Fu) << 6) |
+                     (uint32_t)(p[2] & 0x3Fu);
+        if (v >= 0x800u && (v < 0xD800u || v > 0xDFFFu)) {
+            *cp = v;
+            return 3;
+        }
+    }
+    if (b0 >= 0xF0u && b0 <= 0xF4u && (p[1] & 0xC0u) == 0x80u &&
+        (p[2] & 0xC0u) == 0x80u && (p[3] & 0xC0u) == 0x80u) {
+        uint32_t v = ((uint32_t)(b0 & 0x07u) << 18) |
+                     ((uint32_t)(p[1] & 0x3Fu) << 12) |
+                     ((uint32_t)(p[2] & 0x3Fu) << 6) |
+                     (uint32_t)(p[3] & 0x3Fu);
+        if (v >= 0x10000u && v <= 0x10FFFFu) {
+            *cp = v;
+            return 4;
+        }
+    }
+    *cp = 0xFFFFFFFFu;
+    return 1;
+}
+
+vita2d_pgf *vita2d_load_default_pgf(void)
+{
+    return &s_pgf;
+}
+
+void vita2d_free_pgf(vita2d_pgf *font)
+{
+    (void)font;
+}
+
+int vita2d_pgf_text_width(vita2d_pgf *font, float scale, const char *text)
+{
+    int cells = 0;
+
+    (void)font;
+    if (text == NULL || scale <= 0.0f)
+        return 0;
+    for (const char *p = text; *p != '\0';) {
+        uint32_t cp;
+        p += text_utf8_next(p, &cp);
+        if (font_spleen_lookup(cp) != NULL)
+            ++cells;
+    }
+    return (int)((float)cells * (float)FONT_SPLEEN_ADVANCE * 1.5f * scale +
+                 0.5f);
+}
+
+int vita2d_pgf_text_height(vita2d_pgf *font, float scale, const char *text)
+{
+    (void)font;
+    (void)text;
+    if (scale <= 0.0f)
+        return 0;
+    return (int)((float)FONT_SPLEEN_ROWS * 1.5f * scale + 0.5f);
+}
+
+void vita2d_pgf_text_dimensions(vita2d_pgf *font, float scale,
+                                const char *text, int *width, int *height)
+{
+    if (width != NULL)
+        *width = vita2d_pgf_text_width(font, scale, text);
+    if (height != NULL)
+        *height = vita2d_pgf_text_height(font, scale, text);
+}
+
+int vita2d_pgf_draw_text(vita2d_pgf *font, int x, int y, unsigned int color,
+                         float scale, const char *text)
+{
+    float s;
+    float baseline = (float)y;
+    float pen = (float)x;
+
+    (void)font;
+    if (text == NULL || scale <= 0.0f)
+        return 0;
+    s = 1.5f * scale;
+    for (const char *p = text; *p != '\0';) {
+        uint32_t cp;
+        const uint8_t *rows;
+        size_t len = text_utf8_next(p, &cp);
+
+        rows = font_spleen_lookup(cp);
+        if (rows != NULL) {
+            float top = baseline - (float)FONT_SPLEEN_ASCENT * s;
+            for (int row = 0; row < FONT_SPLEEN_ROWS; ++row) {
+                for (int col = 0; col < FONT_SPLEEN_ADVANCE; ++col) {
+                    if ((rows[row] & (1u << (FONT_SPLEEN_ADVANCE - 1 - col))) == 0)
+                        continue;
+                    int x0 = (int)lroundf((pen + (float)col * s) * (float)s_scale);
+                    int x1 = (int)lroundf((pen + (float)(col + 1) * s) * (float)s_scale);
+                    int y0 = (int)lroundf((top + (float)row * s) * (float)s_scale);
+                    int y1 = (int)lroundf((top + (float)(row + 1) * s) * (float)s_scale);
+                    for (int yy = y0; yy < y1; ++yy)
+                        for (int xx = x0; xx < x1; ++xx)
+                            put(xx, yy, color);
+                }
+            }
+            pen += (float)FONT_SPLEEN_ADVANCE * s;
+        }
+        p += len;
+    }
+    return (int)(pen - (float)x);
 }

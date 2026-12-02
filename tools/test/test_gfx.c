@@ -43,6 +43,29 @@ static void test_font(void)
     CHECK(out[0] == '\0');
 }
 
+static void test_text_port(void)
+{
+    CHECK(draw_text_init() == 1);
+    CHECK(draw_text_ready() == 1);
+    CHECK(draw_text_native_height() == 18.0f);
+    CHECK(draw_text_native_ascent() > 0.0f);
+
+    float one = draw_text_width(18.0f, "M");
+    float two = draw_text_width(36.0f, "M");
+    CHECK(one > 0.0f);
+    CHECK(two > one);
+
+    CHECK(draw_text_codepoint_width(18.0f, 'A') > 0.0f);
+    CHECK(draw_text_codepoint_width(18.0f, 0x4E00u) == 0.0f);
+
+    draw_text_set_ready_for_test(0);
+    CHECK(draw_text_ready() == 0);
+    draw_text(0.0f, 18.0f, 18.0f, C_WHITE, "M");
+    draw_text_tracked(0.0f, 18.0f, 18.0f, 2.0f, C_WHITE, "AB");
+    draw_text_set_ready_for_test(-1);
+    CHECK(draw_text_ready() == 1);
+}
+
 static void test_palette(void)
 {
     CHECK(C_FIELD == 0xFF000000u);
@@ -400,6 +423,7 @@ int main(void)
     test_font_tofu();
     test_font_fit_face();
     test_font_stencil_ink();
+    test_text_port();
     test_file_icons();
     test_palette();
     test_layout();

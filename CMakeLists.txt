@@ -78,6 +78,8 @@ target_compile_definitions(vitaftpshell PRIVATE
 
 target_link_libraries(vitaftpshell
   vita2d
+  ScePgf_stub
+  freetype
   SceDisplay_stub
   SceGxm_stub
   SceCtrl_stub
