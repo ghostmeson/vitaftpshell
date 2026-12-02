@@ -147,8 +147,8 @@ static void test_truncation_and_value(void)
     CHECK(trace_has_text_suffix(".."));
     CHECK(trace_text_at_face("SHORT.BIN", 60.0f, 162.5f, FONT_SYSTEM));
     CHECK(!trace_has_text("THIS IS A VERY LONG FILE NAME THAT CANNOT FIT IN THE COLUMN"));
-    CHECK(trace_text_right("12.4 MB", 460.0f, 135.5f, PX_MICRO, C_WHITE));
-    CHECK(trace_text_right("--", 460.0f, 165.5f, PX_MICRO, C_DIM));
+    CHECK(trace_text_right("12.4 MB", 460.0f, 132.0f, TEXT_LABEL, C_WHITE));
+    CHECK(trace_text_right("--", 460.0f, 162.0f, TEXT_LABEL, C_DIM));
 }
 
 static void test_active_pane(void)
@@ -160,8 +160,8 @@ static void test_active_pane(void)
                          C_YELLOW));
     CHECK(!trace_has_line(486.0f, 76.0f, 486.0f + 456.0f - 14.0f, 76.0f,
                           C_YELLOW));
-    CHECK(trace_text_at_color("LOCAL", 32.0f, 84.0f, C_YELLOW));
-    CHECK(trace_text_at_color("REMOTE", 500.0f, 84.0f, C_DIM));
+    CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_YELLOW));
+    CHECK(trace_text_at_color("REMOTE", 500.0f, 80.0f, C_DIM));
 
     s_state.active_pane = UI_PANE_REMOTE;
     render();
@@ -169,9 +169,9 @@ static void test_active_pane(void)
                          C_YELLOW));
     CHECK(!trace_has_line(18.0f, 76.0f, 18.0f + 456.0f - 14.0f, 76.0f,
                           C_YELLOW));
-    CHECK(trace_text_at_color("REMOTE", 500.0f, 84.0f, C_YELLOW));
-    CHECK(trace_text_at_face("REMOTE", 500.0f, 84.0f, FONT_SYSTEM));
-    CHECK(trace_text_at_color("LOCAL", 32.0f, 84.0f, C_DIM));
+    CHECK(trace_text_at_color("REMOTE", 500.0f, 80.0f, C_YELLOW));
+    CHECK(trace_text_at_face("REMOTE", 500.0f, 80.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_DIM));
 }
 
 static void test_first_2000(void)
@@ -183,7 +183,7 @@ static void test_first_2000(void)
 
     CHECK(trace_text_at_color("FIRST 2000",
                               460.0f - font_width_role(TEXT_LABEL, "FIRST 2000", TEXT_TRACK_NONE),
-                              87.5f, C_YELLOW));
+                              80.0f, C_YELLOW));
 
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     s_state.panes[UI_PANE_LOCAL].marks = s_local_marks;
@@ -562,9 +562,9 @@ static void test_pane_error(void)
              sizeof(s_state.panes[UI_PANE_REMOTE].error), "CWD FAILED");
     render();
 
-    CHECK(trace_text_at_color("CWD FAILED", 500.0f, 102.0f, C_RED));
-    CHECK(trace_text_at_face("CWD FAILED", 500.0f, 102.0f, FONT_SYSTEM));
-    CHECK(!trace_text_at("/GNU/", 500.0f, 102.0f));
+    CHECK(trace_text_at_color("CWD FAILED", 500.0f, 98.5f, C_RED));
+    CHECK(trace_text_at_face("CWD FAILED", 500.0f, 98.5f, FONT_SYSTEM));
+    CHECK(!trace_text_at("/GNU/", 500.0f, 98.5f));
 }
 
 /* A successful rename with a kept aside keeps the green operation word and
@@ -602,8 +602,8 @@ static void test_both_local(void)
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     render();
 
-    CHECK(trace_text_at_color("LOCAL", 32.0f, 84.0f, C_DIM));
-    CHECK(trace_text_at_color("LOCAL", 500.0f, 84.0f, C_YELLOW));
+    CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_DIM));
+    CHECK(trace_text_at_color("LOCAL", 500.0f, 80.0f, C_YELLOW));
     CHECK(!trace_has_text("REMOTE"));
     CHECK(trace_text_at_face("ur0:data", 500.0f, 99.0f, FONT_SYSTEM));
     CHECK(trace_has_text("3.1 GB"));
@@ -703,7 +703,7 @@ static void test_reading_face_paths(void)
               path_max);
     }
     CHECK(trace_has_text_color("FREE", C_DIM));
-    CHECK(trace_text_right("23.4 GB", 460.0f, 102.0f, PX_MICRO, C_WHITE));
+    CHECK(trace_text_right("23.4 GB", 460.0f, 98.5f, TEXT_LABEL, C_WHITE));
 
     setup();
     UiPaneState *remote = &s_state.panes[UI_PANE_REMOTE];

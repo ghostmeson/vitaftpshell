@@ -32,7 +32,7 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     } else {
         snprintf(name, sizeof(name), "NEW SITE");
     }
-    font_text_role(TEXT_EMPHASIS, name, 32.0f, 100.0f,
+    font_text_role(TEXT_EMPHASIS, name, 32.0f, 104.0f,
                    editor->name[0] != '\0' ? C_WHITE : C_DIM,
                    TEXT_TRACK_NONE);
 
@@ -47,16 +47,16 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     font_text_role(TEXT_TITLE, fitted_host, 32.0f, 128.0f, C_CYAN,
                    TEXT_TRACK_NONE);
 
-    font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 100.0f, C_DIM,
+    font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 104.0f, C_DIM,
                    TEXT_TRACK_NONE);
     font_text_role_right(TEXT_TITLE,
                          editor->anonymous
                              ? "ANONYMOUS"
                              : (editor->username[0] != '\0' ? editor->username
                                                             : "--"),
-                         928.0f, 100.0f, C_WHITE, TEXT_TRACK_NONE);
+                         928.0f, 104.0f, C_WHITE, TEXT_TRACK_NONE);
 
-    font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, 130.0f, C_DIM,
+    font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, 134.0f, C_DIM,
                    TEXT_TRACK_NONE);
     const char *password;
     if (editor->anonymous)
@@ -65,7 +65,7 @@ static void card_draw(const UiState *state, const LayoutRect *r)
         password = "NOT SET";
     else
         password = editor->new_site ? "SET" : "STORED";
-    font_text_role_right(TEXT_TITLE, password, 928.0f, 130.0f, C_WHITE,
+    font_text_role_right(TEXT_TITLE, password, 928.0f, 134.0f, C_WHITE,
                          TEXT_TRACK_NONE);
 
     if (editor->error[0] != '\0') {

@@ -54,12 +54,12 @@ static void right_parts(const char *a, uint32_t ac, const char *b, uint32_t bc)
     float rx = DOCK_RIGHT;
     if (b != NULL && b[0] != '\0') {
         float w = font_width_role(TEXT_LABEL, b, TEXT_TRACK_NONE);
-        font_text_role_right(TEXT_LABEL, b, rx, 453.0f, bc,
+        font_text_role_right(TEXT_LABEL, b, rx, 450.0f, bc,
                              TEXT_TRACK_NONE);
         rx -= w + DOCK_READOUT_GAP;
     }
     if (a != NULL && a[0] != '\0')
-        font_text_role_right(TEXT_LABEL, a, rx, 453.0f, ac, TEXT_TRACK_NONE);
+        font_text_role_right(TEXT_LABEL, a, rx, 450.0f, ac, TEXT_TRACK_NONE);
 }
 
 static float right_parts_width(const char *a, const char *b)

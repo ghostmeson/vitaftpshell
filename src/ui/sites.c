@@ -26,7 +26,7 @@ static void card_draw(const UiState *state, const LayoutRect *r)
                    TEXT_TRACK_NONE);
 
     if (site == NULL) {
-        font_text_role(TEXT_EMPHASIS, "NO SITE", 32.0f, 100.0f, C_DIM,
+        font_text_role(TEXT_EMPHASIS, "NO SITE", 32.0f, 104.0f, C_DIM,
                    TEXT_TRACK_NONE);
         return;
     }
@@ -34,7 +34,7 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     char name[128];
     font_fit_role(TEXT_EMPHASIS, site->name, 540.0f, name, sizeof(name),
                   TEXT_TRACK_NONE);
-    font_text_role(TEXT_EMPHASIS, name, 32.0f, 100.0f, C_WHITE,
+    font_text_role(TEXT_EMPHASIS, name, 32.0f, 104.0f, C_WHITE,
                    TEXT_TRACK_NONE);
 
     char host[192];
@@ -46,22 +46,22 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     font_text_role_baseline(TEXT_READING, fitted_host, 32.0f, 138.5f,
                             C_CYAN, TEXT_TRACK_NONE);
 
-    font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 100.0f, C_DIM,
+    font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 104.0f, C_DIM,
                    TEXT_TRACK_NONE);
     font_text_role_right(TEXT_TITLE,
                          site->anonymous
                              ? "ANONYMOUS"
                              : (site->username[0] != '\0' ? site->username
                                                            : "--"),
-                         928.0f, 100.0f, C_WHITE, TEXT_TRACK_NONE);
+                         928.0f, 104.0f, C_WHITE, TEXT_TRACK_NONE);
 
-    font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, 130.0f, C_DIM,
+    font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, 134.0f, C_DIM,
                    TEXT_TRACK_NONE);
     font_text_role_right(TEXT_TITLE,
                          site->anonymous
                              ? "NOT NEEDED"
                              : (site->password_set ? "STORED" : "NOT SET"),
-                         928.0f, 130.0f, C_WHITE, TEXT_TRACK_NONE);
+                         928.0f, 134.0f, C_WHITE, TEXT_TRACK_NONE);
 
     if (sites->connecting) {
         font_text_role(TEXT_LABEL, "CONNECTING...", 32.0f, 160.0f, C_CYAN,
@@ -114,7 +114,7 @@ static void row_draw(const UiSiteList *sites, const LayoutRect *r, int index,
 
     const char *badge = site->anonymous ? "ANON" : "LOGIN";
     font_text_role_right(TEXT_LABEL, badge, (float)(r->x + r->w) - 14.0f,
-                         y + 11.5f,
+                         y + 8.0f,
                          selected ? C_FIELD
                                   : (site->anonymous ? C_DIM : C_CYAN),
                          TEXT_TRACK_NONE);
@@ -136,7 +136,7 @@ static void table_draw(const UiState *state, const LayoutRect *r)
     char count[32];
     snprintf(count, sizeof(count), "%d %s", sites->count,
              sites->save_unavailable ? "IN MEMORY" : "SAVED");
-    font_text_role_right(TEXT_LABEL, count, 928.0f, 209.5f, C_DIM,
+    font_text_role_right(TEXT_LABEL, count, 928.0f, 206.0f, C_DIM,
                          TEXT_TRACK_NONE);
 
     ui_hair(32.0f, 241.0f, 896.0f);
@@ -177,12 +177,12 @@ static void empty_draw(const UiState *state, const LayoutRect *r)
     font_text_role_right(TEXT_LABEL,
                          state->sites.save_unavailable ? "0 IN MEMORY"
                                                        : "0 SAVED",
-                         928.0f, 87.5f, C_DIM, TEXT_TRACK_NONE);
+                         928.0f, 84.0f, C_DIM, TEXT_TRACK_NONE);
     ui_hair(32.0f, 119.0f, 896.0f);
 
     float y = 76.0f + (352.0f - 44.0f) * 0.5f - 8.0f;
-    ui_center("NO SITES", 18.0f, 924.0f, y, PX_LABEL, C_DIM);
-    ui_center("TRIANGLE TO ADD A SITE", 18.0f, 924.0f, y + 22.0f, PX_MICRO,
+    ui_center(TEXT_TITLE, "NO SITES", 18.0f, 924.0f, y, C_DIM);
+    ui_center(TEXT_LABEL, "TRIANGLE TO ADD A SITE", 18.0f, 924.0f, y + 22.0f,
               C_DIM);
     (void)r;
 }

@@ -50,7 +50,7 @@ static void status_draw(const UiState *state, const LayoutRect *r)
     font_text_role(TEXT_HERO, state_word(server), 32.0f, 108.0f,
                    state_color(server), TEXT_TRACK_NONE);
 
-    font_text_role(TEXT_LABEL, "FTP://", 32.0f, 166.5f, C_DIM,
+    font_text_role(TEXT_LABEL, "FTP://", 32.0f, 156.0f, C_DIM,
                    TEXT_TRACK_NONE);
     float ip_x = 32.0f + font_width_role(TEXT_LABEL, "FTP://",
                                         TEXT_TRACK_NONE) + 8.0f;
@@ -66,7 +66,7 @@ static void status_draw(const UiState *state, const LayoutRect *r)
     font_text_role(TEXT_LABEL, port,
                    ip_x + font_width_role(TEXT_EMPHASIS, address,
                                           TEXT_TRACK_NONE) + 6.0f,
-                   166.5f, server->run == UI_SERVER_ON ? C_CYAN_DIM : C_DIM,
+                   156.0f, server->run == UI_SERVER_ON ? C_CYAN_DIM : C_DIM,
                    TEXT_TRACK_NONE);
 
     if (server->error[0] != '\0')
@@ -80,18 +80,18 @@ static void status_draw(const UiState *state, const LayoutRect *r)
 
     char value[32];
     snprintf(value, sizeof(value), "%d", server->port);
-    font_text_role(TEXT_TITLE, "PORT", 32.0f, 218.0f, C_DIM,
+    font_text_role(TEXT_TITLE, "PORT", 32.0f, 214.0f, C_DIM,
                    TEXT_TRACK_NONE);
     font_text_role_right(TEXT_EMPHASIS, value, 538.0f, 214.0f, C_WHITE,
                          TEXT_TRACK_NONE);
 
     snprintf(value, sizeof(value), "%d", server->clients);
-    font_text_role(TEXT_TITLE, "CLIENTS", 32.0f, 248.0f, C_DIM,
+    font_text_role(TEXT_TITLE, "CLIENTS", 32.0f, 244.0f, C_DIM,
                    TEXT_TRACK_NONE);
     font_text_role_right(TEXT_EMPHASIS, value, 538.0f, 244.0f, C_WHITE,
                          TEXT_TRACK_NONE);
 
-    font_text_role(TEXT_TITLE, "ACCESS", 32.0f, 278.0f, C_DIM,
+    font_text_role(TEXT_TITLE, "ACCESS", 32.0f, 274.0f, C_DIM,
                    TEXT_TRACK_NONE);
     font_text_role_right(TEXT_EMPHASIS, "READ-WRITE", 538.0f, 274.0f,
                          C_WHITE, TEXT_TRACK_NONE);
@@ -108,7 +108,7 @@ static void status_draw(const UiState *state, const LayoutRect *r)
         slab_label = "STOP SERVER";
     }
     ui_slab(32.0f, 340.0f, 488.0f, 40.0f, slab_label, primary,
-            server->focus_start, PX_LABEL);
+            server->focus_start);
 }
 
 static void client_draw(const UiState *state, const LayoutRect *r)
@@ -129,7 +129,7 @@ static void client_draw(const UiState *state, const LayoutRect *r)
         return;
     }
 
-    font_text_role_right(TEXT_LABEL, "CONNECTED", 928.0f, 87.5f, C_GREEN,
+    font_text_role_right(TEXT_LABEL, "CONNECTED", 928.0f, 84.0f, C_GREEN,
                          TEXT_TRACK_NONE);
     font_text_role(TEXT_READING,
                    server->client_addr[0] != '\0' ? server->client_addr

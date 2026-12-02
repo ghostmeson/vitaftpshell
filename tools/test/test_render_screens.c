@@ -118,28 +118,28 @@ static void test_sites(void)
     CHECK(trace_has_rect(18.0f, 198.0f, 924.0f, 230.0f, C_PANEL));
     CHECK(trace_text_at("SITES", 18.0f, 42.0f));
     CHECK(trace_text_at("SELECTED SITE", 32.0f, 86.0f));
-    CHECK(trace_text_at("HOME NAS", 32.0f, 100.0f));
+    CHECK(trace_text_at("HOME NAS", 32.0f, 104.0f));
     CHECK(trace_text_at_face("192.168.1.20:2121", 32.0f, 125.0f, FONT_SYSTEM));
-    CHECK(trace_text_at("LOGIN", 600.0f, 100.0f));
-    CHECK(trace_text_at("PASSWORD", 600.0f, 130.0f));
-    CHECK(trace_text_right("user", 928.0f, 100.0f, PX_LABEL, C_WHITE));
-    CHECK(trace_text_right("STORED", 928.0f, 130.0f, PX_LABEL, C_WHITE));
+    CHECK(trace_text_at("LOGIN", 600.0f, 104.0f));
+    CHECK(trace_text_at("PASSWORD", 600.0f, 134.0f));
+    CHECK(trace_text_right("user", 928.0f, 104.0f, TEXT_TITLE, C_WHITE));
+    CHECK(trace_text_right("STORED", 928.0f, 134.0f, TEXT_TITLE, C_WHITE));
     CHECK(trace_text_at("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 160.0f));
-    CHECK(trace_text_right("SQUARE TO EDIT", 928.0f, 160.0f, PX_MICRO, C_DIM));
+    CHECK(trace_text_right("SQUARE TO EDIT", 928.0f, 160.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at("ALL SITES", 32.0f, 206.0f));
-    CHECK(trace_text_right("3 SAVED", 928.0f, 209.5f, PX_MICRO, C_DIM));
+    CHECK(trace_text_right("3 SAVED", 928.0f, 206.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_has_rect(32.0f, 241.0f, 896.0f, 1.0f, C_HAIR));
     CHECK(trace_text_at("FTP.GNU.ORG", 50.0f, 254.0f));
     CHECK(trace_text_at_face("ftp.gnu.org:21", 318.0f, 254.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("192.168.1.20:2121", 318.0f, 284.5f, FONT_SYSTEM));
-    CHECK(trace_text_right("LOGIN", 928.0f, 287.5f, PX_MICRO, C_FIELD));
+    CHECK(trace_text_right("LOGIN", 928.0f, 284.0f, TEXT_LABEL, C_FIELD));
     CHECK(!trace_has_rect_at(936.0f, 246.0f, C_HAIR));
 
     s_state.sites.rows[1].anonymous = 1;
     s_state.sites.rows[1].password_set = 0;
     render();
     CHECK(trace_text_at("NO PASSWORD STORED", 32.0f, 160.0f));
-    CHECK(trace_text_right("NOT NEEDED", 928.0f, 130.0f, PX_LABEL, C_WHITE));
+    CHECK(trace_text_right("NOT NEEDED", 928.0f, 134.0f, TEXT_TITLE, C_WHITE));
 
     s_state.sites.login_failed = 1;
     snprintf(s_state.sites.reply, sizeof(s_state.sites.reply),
@@ -165,7 +165,7 @@ static void test_sites(void)
     render();
     CHECK(trace_has_rect(18.0f, 76.0f, 924.0f, 352.0f, C_PANEL));
     CHECK(trace_text_at("ALL SITES", 32.0f, 84.0f));
-    CHECK(trace_text_right("0 SAVED", 928.0f, 87.5f, PX_MICRO, C_DIM));
+    CHECK(trace_text_right("0 SAVED", 928.0f, 84.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at_face("NO SITES",
                              18.0f + (924.0f - font_width_role(TEXT_TITLE, "NO SITES", TEXT_TRACK_NONE)) * 0.5f,
                              222.0f, FONT_SYSTEM));
@@ -183,7 +183,7 @@ static void test_sites(void)
     s_state.sites.save_unavailable = 1;
     render();
     CHECK(trace_text_at_color("SAVE UNAVAILABLE", 178.0f, 206.0f, C_RED));
-    CHECK(trace_text_right("7 IN MEMORY", 928.0f, 209.5f, PX_MICRO, C_DIM));
+    CHECK(trace_text_right("7 IN MEMORY", 928.0f, 206.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_has_rect(936.0f, 246.0f, 2.0f, 180.0f, C_HAIR));
     CHECK(trace_text_at("SITE0", 50.0f, 254.0f));
     CHECK(!trace_has_text("SITE6"));
@@ -226,14 +226,14 @@ static void test_editor(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 924.0f, 110.0f, C_PANEL));
     CHECK(trace_has_rect(18.0f, 198.0f, 924.0f, 230.0f, C_PANEL));
     CHECK(trace_text_at("SITE PREVIEW", 32.0f, 86.0f));
-    CHECK(trace_text_at("HOME NAS", 32.0f, 100.0f));
+    CHECK(trace_text_at("HOME NAS", 32.0f, 104.0f));
     CHECK(trace_text_at_face("192.168.1.20:2121", 32.0f, 128.0f,
                              FONT_SYSTEM));
     CHECK(trace_has_text_role_face("192.168.1.20:2121", TEXT_TITLE,
                                    FONT_SYSTEM));
-    CHECK(trace_text_right("SET", 928.0f, 130.0f, PX_LABEL, C_WHITE));
+    CHECK(trace_text_right("SET", 928.0f, 134.0f, TEXT_TITLE, C_WHITE));
     CHECK(trace_text_at("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 160.0f));
-    CHECK(trace_text_right("UNSAVED", 928.0f, 160.0f, PX_MICRO, C_WHITE));
+    CHECK(trace_text_right("UNSAVED", 928.0f, 160.0f, TEXT_LABEL, C_WHITE));
     CHECK(trace_text_at("SITE FIELDS", 32.0f, 206.0f));
     CHECK(trace_has_rect(32.0f, 241.0f, 896.0f, 1.0f, C_HAIR));
     CHECK(trace_text_at("NAME", 50.0f, 254.0f));
@@ -250,7 +250,7 @@ static void test_editor(void)
     render();
     CHECK(trace_count_text_color("NOT USED", C_DIM) == 2);
     CHECK(trace_text_at("NO PASSWORD STORED", 32.0f, 160.0f));
-    CHECK(trace_text_right("NO CHANGES", 928.0f, 160.0f, PX_MICRO, C_DIM));
+    CHECK(trace_text_right("NO CHANGES", 928.0f, 160.0f, TEXT_LABEL, C_DIM));
 
     editor->anonymous = 0;
     editor->field = UI_FIELD_NAME;
@@ -285,13 +285,13 @@ static void test_actions(void)
     CHECK(trace_has_rect(582.0f, 76.0f, 360.0f, 360.0f, C_PANEL));
     CHECK(trace_text_at("LOCAL ACTIONS", 32.0f, 84.0f));
     CHECK(trace_text_at_face("ux0:data/FILE.BIN", 32.0f, 99.0f, FONT_SYSTEM));
-    CHECK(trace_text_right("1 ITEM", 556.0f, 86.0f, PX_MICRO, C_DIM));
-    CHECK(trace_text_at_face("COPY", 50.0f, 130.0f, FONT_SYSTEM));
-    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 147.0f));
-    CHECK(trace_text_at("MOVE", 50.0f, 174.0f));
-    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 191.0f));
-    CHECK(trace_text_at("DELETE", 50.0f, 350.0f));
-    CHECK(trace_text_at_color("CANNOT BE UNDONE", 50.0f, 367.0f, C_YELLOW));
+    CHECK(trace_text_right("1 ITEM", 556.0f, 84.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_at_face("COPY", 50.0f, 128.0f, FONT_SYSTEM));
+    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 148.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 172.0f));
+    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 192.0f));
+    CHECK(trace_text_at("DELETE", 50.0f, 348.0f));
+    CHECK(trace_text_at_color("CANNOT BE UNDONE", 50.0f, 368.0f, C_YELLOW));
     CHECK(!trace_has_text("SWITCH TO LOCAL"));
     CHECK(!trace_has_text("SWITCH TO REMOTE"));
     CHECK(trace_text_at("TARGET", 596.0f, 84.0f));
@@ -312,10 +312,10 @@ static void test_actions(void)
     s_state.panes[UI_PANE_LOCAL].marked_bytes_known = 1;
     ui_actions_prepare(&s_state);
     render();
-    CHECK(trace_text_right("2 MARKED", 556.0f, 86.0f, PX_MICRO, C_YELLOW));
+    CHECK(trace_text_right("2 MARKED", 556.0f, 84.0f, TEXT_LABEL, C_YELLOW));
     CHECK(trace_text_at("2", 596.0f, 148.0f));
     CHECK(trace_text_at("MARKED", 596.0f, 169.0f));
-    CHECK(trace_text_right("1.0 KB", 928.0f, 169.0f, PX_MICRO, C_WHITE));
+    CHECK(trace_text_right("1.0 KB", 928.0f, 169.0f, TEXT_LABEL, C_WHITE));
 
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
@@ -339,15 +339,15 @@ static void test_actions(void)
     ui_actions_prepare(&s_state);
     render();
     CHECK(trace_text_at("REMOTE ACTIONS", 32.0f, 84.0f));
-    CHECK(trace_text_at("DOWNLOAD", 50.0f, 130.0f));
-    CHECK(trace_text_at("TO LOCAL PANE", 50.0f, 147.0f));
-    CHECK(trace_text_at("COPY", 50.0f, 174.0f));
-    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 191.0f));
-    CHECK(trace_text_at("MOVE", 50.0f, 218.0f));
-    CHECK(trace_text_at("NEW FOLDER", 50.0f, 262.0f));
-    CHECK(trace_text_at("RENAME", 50.0f, 306.0f));
-    CHECK(trace_text_at("DELETE", 50.0f, 350.0f));
-    CHECK(trace_text_at("REFRESH", 50.0f, 394.0f));
+    CHECK(trace_text_at("DOWNLOAD", 50.0f, 128.0f));
+    CHECK(trace_text_at("TO LOCAL PANE", 50.0f, 148.0f));
+    CHECK(trace_text_at("COPY", 50.0f, 172.0f));
+    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 192.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 216.0f));
+    CHECK(trace_text_at("NEW FOLDER", 50.0f, 260.0f));
+    CHECK(trace_text_at("RENAME", 50.0f, 304.0f));
+    CHECK(trace_text_at("DELETE", 50.0f, 348.0f));
+    CHECK(trace_text_at("REFRESH", 50.0f, 392.0f));
     /* Nine rows at the unchanged pitch: DISCONNECT and the switch sit below
      * the panel until the window follows the selection (KTD6). */
     CHECK(!trace_has_text("DISCONNECT"));
@@ -359,20 +359,20 @@ static void test_actions(void)
      * says the source is deleted only after the copy verifies. */
     s_state.actions.selected = UI_ACTION_MOVE;
     render();
-    CHECK(trace_text_at("MOVE", 50.0f, 218.0f));
-    CHECK(trace_text_at("TO LOCAL PANE", 50.0f, 235.0f));
-    CHECK(trace_text_right_face(FONT_SYSTEM, "ux0:data", 928.0f, 221.0f, PX_MICRO, C_CYAN));
+    CHECK(trace_text_at("MOVE", 50.0f, 216.0f));
+    CHECK(trace_text_at("TO LOCAL PANE", 50.0f, 236.0f));
+    CHECK(trace_text_right_face(FONT_SYSTEM, "ux0:data", 928.0f, 224.0f, TEXT_READING, C_CYAN));
     CHECK(trace_text_at("DELETES THE SOURCE AFTER", 596.0f, 320.0f));
-    CHECK(trace_text_at("THE COPY VERIFIES.", 596.0f, 332.0f));
+    CHECK(trace_text_at("THE COPY VERIFIES.", 596.0f, 338.0f));
 
     /* Scrolled two rows, the window starts at MOVE and the switch fits. */
     s_state.actions.first = 2;
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     render();
     CHECK(!trace_has_text("DOWNLOAD"));
-    CHECK(trace_text_at("MOVE", 50.0f, 130.0f));
-    CHECK(trace_text_at("SWITCH TO LOCAL", 50.0f, 394.0f));
-    CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 411.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 128.0f));
+    CHECK(trace_text_at("SWITCH TO LOCAL", 50.0f, 392.0f));
+    CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 412.0f));
     CHECK(trace_has_rect(564.0f, 192.44f, 2.0f, 239.56f, C_DIM));
 
     /* The last row is inside the frame and its target is a pane. */
@@ -381,7 +381,7 @@ static void test_actions(void)
     CHECK(trace_text_at_face("--", 596.0f, 123.0f, FONT_SYSTEM));
     CHECK(trace_text_at("--", 596.0f, 148.0f));
     CHECK(trace_text_at("PANE", 596.0f, 178.0f));
-    CHECK(trace_text_right_face(FONT_SYSTEM, "--", 928.0f, 221.0f, PX_MICRO, C_CYAN));
+    CHECK(trace_text_right_face(FONT_SYSTEM, "--", 928.0f, 224.0f, TEXT_READING, C_CYAN));
     CHECK(trace_text_at("SWITCH TO LOCAL", 596.0f, 300.0f));
     CHECK(trace_text_at("THE OTHER VIEW KEEPS ITS PLACE.", 596.0f, 320.0f));
 
@@ -396,12 +396,12 @@ static void test_actions(void)
     ui_actions_prepare(&s_state);
     render();
     CHECK(s_state.actions.visible_count == 10);
-    CHECK(trace_text_at("PASTE", 50.0f, 130.0f));
-    CHECK(trace_text_at("COPY HERE", 50.0f, 147.0f));
+    CHECK(trace_text_at("PASTE", 50.0f, 128.0f));
+    CHECK(trace_text_at("COPY HERE", 50.0f, 148.0f));
     CHECK(!trace_has_text("DOWNLOAD"));
-    CHECK(trace_text_at("COPY", 50.0f, 174.0f));
-    CHECK(trace_text_at("MOVE", 50.0f, 218.0f));
-    CHECK(trace_text_at("CLEAR", 50.0f, 262.0f));
+    CHECK(trace_text_at("COPY", 50.0f, 172.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 216.0f));
+    CHECK(trace_text_at("CLEAR", 50.0f, 260.0f));
     CHECK(trace_text_at("2", 596.0f, 148.0f));
     CHECK(trace_text_at("CLIPBOARD", 596.0f, 169.0f));
 
@@ -416,11 +416,11 @@ static void test_actions(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 552.0f, 360.0f, C_PANEL));
     CHECK(trace_text_at("LOCAL ACTIONS", 32.0f, 84.0f));
     CHECK(trace_text_at("LOCAL", 596.0f, 108.0f));
-    CHECK(trace_text_at_face("COPY", 50.0f, 130.0f, FONT_SYSTEM));
-    CHECK(trace_text_at("UPLOAD", 50.0f, 218.0f));
-    CHECK(trace_text_at("DELETE", 50.0f, 350.0f));
-    CHECK(trace_text_at("SWITCH TO REMOTE", 50.0f, 394.0f));
-    CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 411.0f));
+    CHECK(trace_text_at_face("COPY", 50.0f, 128.0f, FONT_SYSTEM));
+    CHECK(trace_text_at("UPLOAD", 50.0f, 216.0f));
+    CHECK(trace_text_at("DELETE", 50.0f, 348.0f));
+    CHECK(trace_text_at("SWITCH TO REMOTE", 50.0f, 392.0f));
+    CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 412.0f));
 
     /* D108: a remote-origin set refuses the remote pane's PASTE, and that
      * reason is applied last so no other refusal can mask it. */
@@ -430,10 +430,10 @@ static void test_actions(void)
     arm_clip(UI_CLIP_ORIGIN_REMOTE, "/FILE.BIN");
     ui_actions_prepare(&s_state);
     render();
-    CHECK(trace_text_at("PASTE", 50.0f, 130.0f));
-    CHECK(trace_text_at("SAME SERVER", 50.0f, 147.0f));
-    CHECK(trace_text_at("COPY", 50.0f, 174.0f));
-    CHECK(trace_text_at("CLEAR", 50.0f, 262.0f));
+    CHECK(trace_text_at("PASTE", 50.0f, 128.0f));
+    CHECK(trace_text_at("SAME SERVER", 50.0f, 148.0f));
+    CHECK(trace_text_at("COPY", 50.0f, 172.0f));
+    CHECK(trace_text_at("CLEAR", 50.0f, 260.0f));
 
     /* D108: the same set on a local pane reads as a download and names the
      * server as its source. */
@@ -443,7 +443,7 @@ static void test_actions(void)
     arm_clip(UI_CLIP_ORIGIN_REMOTE, "/FILE.BIN");
     ui_actions_prepare(&s_state);
     render();
-    CHECK(trace_text_at("DOWNLOAD HERE", 50.0f, 147.0f));
+    CHECK(trace_text_at("DOWNLOAD HERE", 50.0f, 148.0f));
     CHECK(trace_text_at("PASTE", 596.0f, 300.0f));
     CHECK(trace_text_at("RECEIVES THE SERVER ITEMS HERE.", 596.0f, 320.0f));
 
@@ -456,7 +456,7 @@ static void test_actions(void)
     ui_actions_prepare(&s_state);
     s_state.actions.selected = UI_ACTION_COPY;
     render();
-    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 191.0f));
+    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 192.0f));
     CHECK(trace_text_at("ARMS THE SET. PASTE IN A LOCAL PANE.", 596.0f,
                         320.0f));
 
@@ -469,10 +469,10 @@ static void test_actions(void)
     ui_actions_prepare(&s_state);
     CHECK(s_state.actions.visible_count == 8);
     render();
-    CHECK(trace_text_at("PASTE", 50.0f, 130.0f));
-    CHECK(trace_text_at("COPY", 50.0f, 174.0f));
-    CHECK(trace_text_at("MOVE", 50.0f, 218.0f));
-    CHECK(trace_text_at("CLEAR", 50.0f, 262.0f));
+    CHECK(trace_text_at("PASTE", 50.0f, 128.0f));
+    CHECK(trace_text_at("COPY", 50.0f, 172.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 216.0f));
+    CHECK(trace_text_at("CLEAR", 50.0f, 260.0f));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 269.5f, C_DIM));
 
@@ -505,25 +505,25 @@ static void test_server(void)
     CHECK(trace_has_rect(582.0f, 76.0f, 360.0f, 352.0f, C_PANEL));
     CHECK(trace_text_at("STATUS", 32.0f, 84.0f));
     CHECK(trace_text_at_color("OFF", 32.0f, 108.0f, C_DIM));
-    CHECK(trace_text_at("FTP://", 32.0f, 166.5f));
+    CHECK(trace_text_at("FTP://", 32.0f, 156.0f));
     float ip_x = 32.0f + font_width_role(TEXT_LABEL, "FTP://", TEXT_TRACK_NONE) + 8.0f;
     CHECK(trace_text_at("192.168.1.10", ip_x, 156.0f));
     CHECK(trace_text_at(":1337",
                         ip_x + font_width_role(TEXT_EMPHASIS, "192.168.1.10", TEXT_TRACK_NONE) + 6.0f,
-                        166.5f));
-    CHECK(trace_text_at("PORT", 32.0f, 218.0f));
-    CHECK(trace_text_right("1337", 538.0f, 214.0f, PX_VALUE, C_WHITE));
-    CHECK(trace_text_at("CLIENTS", 32.0f, 248.0f));
-    CHECK(trace_text_right("0", 538.0f, 244.0f, PX_VALUE, C_WHITE));
-    CHECK(trace_text_at("ACCESS", 32.0f, 278.0f));
-    CHECK(trace_text_right("READ-WRITE", 538.0f, 274.0f, PX_VALUE, C_WHITE));
+                        156.0f));
+    CHECK(trace_text_at("PORT", 32.0f, 214.0f));
+    CHECK(trace_text_right("1337", 538.0f, 214.0f, TEXT_EMPHASIS, C_WHITE));
+    CHECK(trace_text_at("CLIENTS", 32.0f, 244.0f));
+    CHECK(trace_text_right("0", 538.0f, 244.0f, TEXT_EMPHASIS, C_WHITE));
+    CHECK(trace_text_at("ACCESS", 32.0f, 274.0f));
+    CHECK(trace_text_right("READ-WRITE", 538.0f, 274.0f, TEXT_EMPHASIS, C_WHITE));
     CHECK(trace_text_at("CLIENT", 596.0f, 84.0f));
     CHECK(trace_has_text("NO CLIENT"));
     CHECK(trace_text_at("NO CLIENT", 596.0f, 108.0f));
     CHECK(trace_text_at("UP TO 4 CLIENTS", 596.0f, 130.0f));
     CHECK(trace_text_at_color("START SERVER", 32.0f + (488.0f -
                               font_width_role(TEXT_TITLE, "START SERVER", TEXT_TRACK_NONE)) * 0.5f,
-                              340.0f + (40.0f - 14.0f) * 0.5f, C_FIELD));
+                              340.0f + (40.0f - TEXT_PX) * 0.5f, C_FIELD));
     CHECK(trace_text_at_color("IDLE", 32.0f, 450.0f, C_DIM));
     CHECK(trace_has_text("SERVER OFF"));
     CHECK(trace_has_text_face("SERVER OFF", FONT_SYSTEM));
@@ -557,7 +557,7 @@ static void test_server(void)
     CHECK(trace_has_text("RUNNING"));
     CHECK(trace_has_text_role("1 CLIENT", TEXT_TITLE));
     CHECK(trace_has_text("X TO STOP"));
-    CHECK(trace_text_right("CONNECTED", 928.0f, 87.5f, PX_MICRO, C_GREEN));
+    CHECK(trace_text_right("CONNECTED", 928.0f, 84.0f, TEXT_LABEL, C_GREEN));
     CHECK(trace_text_at("192.168.1.50", 596.0f, 108.0f));
     CHECK(trace_text_at("UPLOAD", 596.0f, 130.0f));
     CHECK(trace_text_at_face("/UX0:/DATA/FILE.VPK",
@@ -628,7 +628,7 @@ static void test_confirm(void)
     CHECK(trace_text_at_face("SCREENSHOTS/", 210.0f, 190.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("CONFIG.TXT", 210.0f, 214.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("NOTES.TXT", 210.0f, 238.5f, FONT_SYSTEM));
-    CHECK(trace_text_right("DIR", 750.0f, 193.5f, PX_MICRO, C_DIM));
+    CHECK(trace_text_right("DIR", 750.0f, 190.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at("4 ITEMS - 1.5 KB KNOWN", 210.0f, 314.0f));
     CHECK(trace_has_text_face("4 ITEMS - 1.5 KB KNOWN", FONT_SYSTEM));
     CHECK(trace_text_at_color("THIS CANNOT BE UNDONE.", 210.0f, 336.0f,
@@ -689,7 +689,7 @@ static void test_confirm(void)
     CHECK(trace_text_at_face("ux0:data", 210.0f, 165.0f, FONT_SYSTEM));
     CHECK(trace_text_at_face("A.TXT", 210.0f, 190.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("B.TXT", 210.0f, 214.5, FONT_SYSTEM));
-    CHECK(trace_text_right("STAYS", 750.0f, 217.5f, PX_MICRO, C_DIM));
+    CHECK(trace_text_right("STAYS", 750.0f, 214.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at_color("SAVE DUPLICATES KEEPS THE ORIGINAL.", 210.0f,
                               336.0f, C_YELLOW));
     CHECK(trace_has_text("CANCEL"));
@@ -722,10 +722,10 @@ static void test_confirm(void)
     confirm->choice_count = 2;
     render();
     CHECK(trace_text_at("MOVE", 210.0f, 140.0f));
-    CHECK(trace_text_at_face("4 ENTRIES", 210.0f, 168.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("4 ENTRIES", 210.0f, 164.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("SRC", 210.0f, 190.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("OTHER", 210.0f, 214.5, FONT_SYSTEM));
-    CHECK(trace_text_right("DIR", 750.0f, 193.5f, PX_MICRO, C_DIM));
+    CHECK(trace_text_right("DIR", 750.0f, 190.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at("2 ITEMS", 210.0f, 314.0f));
     CHECK(trace_text_at_color(
         "IF ANY ENTRY IS SKIPPED OR UNVERIFIED, NO SOURCE IS DELETED.",
@@ -778,7 +778,7 @@ static void test_confirm(void)
              "DOWNLOAD");
     snprintf(confirm->context, sizeof(confirm->context), "FILE.BIN");
     render();
-    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 168.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 164.5f, FONT_SYSTEM));
     CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));
     CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 196.0f, FONT_SYSTEM));
     CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));

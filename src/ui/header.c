@@ -12,7 +12,7 @@
 
 #define HEADER_RIGHT 942.0f
 #define HEADER_NAME_Y 42.0f
-#define HEADER_SERVER_Y 45.5f
+#define HEADER_SERVER_Y 42.0f
 
 static uint32_t alpha_color(uint32_t color, float alpha)
 {

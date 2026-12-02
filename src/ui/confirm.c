@@ -64,7 +64,7 @@ static void items_draw(const UiConfirm *confirm)
         font_fit_role(TEXT_READING, item->name, name_max, names[i], sizeof(names[i]), TEXT_TRACK_NONE);
         font_text_role_baseline(TEXT_READING, names[i], CONFIRM_ITEM_X, y + 14.0f, C_WHITE, TEXT_TRACK_NONE);
 
-        font_text_role_right(TEXT_LABEL, sizes[i], 750.0f, y + 3.5f, color, TEXT_TRACK_NONE);
+        font_text_role_right(TEXT_LABEL, sizes[i], 750.0f, y, color, TEXT_TRACK_NONE);
         shown++;
     }
 
@@ -217,7 +217,7 @@ static void options_draw(const UiConfirm *confirm)
                           confirm->choices[i] == UI_CHOICE_WAIT ||
                           confirm->choices[i] == UI_CHOICE_KEEP;
             ui_slab(xs[i], 366.0f, 170.0f, 40.0f, label, primary,
-                    confirm->choice_focus == i, PX_MICRO);
+                    confirm->choice_focus == i);
         }
         return;
     }
@@ -281,7 +281,7 @@ static void options_draw(const UiConfirm *confirm)
             label = "KEEP EDITING";
 
         ui_slab(xs[i], 366.0f, 200.0f, 40.0f, label, primary,
-                confirm->choice_focus == i, PX_LABEL);
+                confirm->choice_focus == i);
     }
 }
 
@@ -350,7 +350,7 @@ void confirm_draw(const UiState *state)
     font_text_role(TEXT_EMPHASIS, confirm->title, CONFIRM_ITEM_X, 140.0f, C_YELLOW, TEXT_TRACK_NONE);
 
     if (confirm->context_label[0] != '\0') {
-        font_text_role(TEXT_LABEL, confirm->context_label, CONFIRM_ITEM_X, 168.0f, C_CYAN_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_LABEL, confirm->context_label, CONFIRM_ITEM_X, 164.5f, C_CYAN_DIM, TEXT_TRACK_NONE);
 
         float x = CONFIRM_ITEM_X + font_width_role(TEXT_LABEL, confirm->context_label, TEXT_TRACK_NONE) + 8.0f;
         char fitted[PATH_NAME_MAX + 4];
@@ -362,7 +362,7 @@ void confirm_draw(const UiState *state)
             font_fit_role(TEXT_READING, confirm->context, CONFIRM_INNER_RIGHT - CONFIRM_ITEM_X, fitted, sizeof(fitted), TEXT_TRACK_NONE);
             font_text_role_baseline(TEXT_READING, fitted, CONFIRM_ITEM_X, 178.5f, C_CYAN_DIM, TEXT_TRACK_NONE);
         } else {
-            font_text_role(TEXT_LABEL, confirm->context, CONFIRM_ITEM_X, 168.0f, C_CYAN_DIM, TEXT_TRACK_NONE);
+            font_text_role(TEXT_LABEL, confirm->context, CONFIRM_ITEM_X, 164.5f, C_CYAN_DIM, TEXT_TRACK_NONE);
         }
     }
 

@@ -12,7 +12,6 @@
 #include <stdint.h>
 
 #include "gfx/draw.h"
-#include "gfx/font.h"
 
 /*
  * The visual vocabulary: palette, panel chrome, readouts, meters. Adapted from
@@ -49,21 +48,14 @@ typedef enum {
 
 #define PANEL_PAD 14.0f
 #define PANEL_INSET 34.0f
-#define PANEL_TITLE_PX 2.0f
 #define PANEL_TITLE_TRACK 2.0f
 #define PANEL_TITLE_Y 11.0f
 #define PANEL_RULE_Y 36.0f
 #define PANEL_BODY_Y (PANEL_RULE_Y + SP_4)
 #define STRIP_BODY_X 110.0f
 
-/* Font scale ladder. No size between these. */
-#define PX_MICRO 1.5f
-#define PX_LABEL 2.0f
-#define PX_VALUE 3.0f
+/* The wordmark keeps its own stencil scale; UI text has one size. */
 #define PX_HERO 4.0f
-#define PX_PRIMARY 5.0f
-
-#define LINE_H(px) ((px) * (float)FONT_GLYPH_H)
 
 /* Spacing scale: 4 px base, dividing the 12 px gutter and 18 px margin. */
 #define SP_1 4.0f
@@ -73,17 +65,10 @@ typedef enum {
 #define SP_5 24.0f
 #define SP_6 32.0f
 
-#define READOUT_STRIDE (LINE_H(PX_VALUE) + SP_4)
 #define THEME_ABSENT "--"
 
 void theme_panel(Rect r, const char *title, uint32_t accent,
                  PanelChrome chrome);
-void theme_readout(const char *label, const char *value, int valid, float x,
-                   float y, float w);
-void theme_readout_px(const char *label, const char *value, int valid, float x,
-                      float y, float w, float label_px, float value_px);
-void theme_readout_int(const char *label, int value, int valid, float x,
-                       float y, float w);
 void theme_meter(float x, float y, float w, float h, float fill, int valid,
                  uint32_t accent);
 

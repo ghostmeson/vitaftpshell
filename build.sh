@@ -27,6 +27,7 @@ fi
 
 # Install-time guard: the Vita promoter rejects 24-bit truecolor LiveArea art.
 "$ROOT/tools/check_assets.sh"
+python3 "$ROOT/tools/test/check_text_size.py"
 
 # A build number identifies a *distinct* build, not a compiler invocation.
 #

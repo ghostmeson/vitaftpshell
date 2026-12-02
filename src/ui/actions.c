@@ -178,7 +178,7 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
     } else {
         snprintf(band, sizeof(band), "1 ITEM");
     }
-    font_text_role_right(TEXT_LABEL, band, 556.0f, 86.0f, band_color, TEXT_TRACK_NONE);
+    font_text_role_right(TEXT_LABEL, band, 556.0f, 84.0f, band_color, TEXT_TRACK_NONE);
 
     ui_hair(32.0f, 119.0f, 512.0f);
 
@@ -210,7 +210,7 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
         if (selected)
             ui_row_select((float)r->x + 1.0f, y, (float)r->w - 2.0f, 44.0f);
 
-        font_text_role(TEXT_TITLE, action_label(action), 50.0f, y + 6.0f, selected ? C_FIELD : (enabled ? C_WHITE : C_DIM), TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, action_label(action), 50.0f, y + 4.0f, selected ? C_FIELD : (enabled ? C_WHITE : C_DIM), TEXT_TRACK_NONE);
 
         const char *desc =
             enabled ? action_desc(state, action, local)
@@ -220,7 +220,7 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
                      : (enabled
                             ? (action == UI_ACTION_DELETE ? C_YELLOW : C_DIM)
                             : C_DIM);
-        font_text_role(TEXT_LABEL, desc, 50.0f, y + 23.0f, desc_color, TEXT_TRACK_NONE);
+        font_text_role(TEXT_LABEL, desc, 50.0f, y + 24.0f, desc_color, TEXT_TRACK_NONE);
     }
 
     if (count > fit) {
@@ -340,7 +340,7 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     float dest_x = 596.0f + font_width_role(TEXT_LABEL, "DESTINATION", TEXT_TRACK_NONE) + 8.0f;
     char fitted_destination[PATH_MAX_LEN + 4];
     font_fit_role(TEXT_READING, destination, 928.0f - dest_x, fitted_destination, sizeof(fitted_destination), TEXT_TRACK_NONE);
-    font_text_role_right(TEXT_READING, fitted_destination, 928.0f, 221.0f, C_CYAN, TEXT_TRACK_NONE);
+    font_text_role_right(TEXT_READING, fitted_destination, 928.0f, 224.0f, C_CYAN, TEXT_TRACK_NONE);
 
     font_text_role(TEXT_TITLE, action_label(selected), 596.0f, 300.0f, C_WHITE, TEXT_TRACK_NONE);
     char consequence[128];
@@ -348,7 +348,7 @@ static void target_draw(const UiState *state, const LayoutRect *r)
         /* R10 names this consequence in full; it is wider than the panel's
          * one-line fit, so it wraps as two micro lines. */
         font_text_role(TEXT_LABEL, "DELETES THE SOURCE AFTER", 596.0f, 320.0f, C_DIM, TEXT_TRACK_NONE);
-        font_text_role(TEXT_LABEL, "THE COPY VERIFIES.", 596.0f, 332.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_LABEL, "THE COPY VERIFIES.", 596.0f, 338.0f, C_DIM, TEXT_TRACK_NONE);
     } else {
         font_fit_role(TEXT_LABEL, action_consequence(state, selected, local), 344.0f, consequence, sizeof(consequence), TEXT_TRACK_NONE);
         font_text_role(TEXT_LABEL, consequence, 596.0f, 320.0f, C_DIM, TEXT_TRACK_NONE);

@@ -213,17 +213,6 @@ static __attribute__((unused)) int trace_text_at(const char *text, float x, floa
     return 0;
 }
 
-static __attribute__((unused)) TextRole trace_role_for_px(float px)
-{
-    if (px >= PX_HERO - 0.01f)
-        return TEXT_HERO;
-    if (px >= PX_VALUE - 0.01f)
-        return TEXT_EMPHASIS;
-    if (px >= PX_LABEL - 0.01f)
-        return TEXT_TITLE;
-    return TEXT_LABEL;
-}
-
 static __attribute__((unused)) int trace_text_right_role(TextRole role,
                                                          const char *text,
                                                          float x_right,
@@ -272,21 +261,20 @@ static __attribute__((unused)) int trace_text_at_color(const char *text, float x
     return 0;
 }
 
-static __attribute__((unused)) int trace_text_right(const char *text, float x_right, float y,
-                            float px, uint32_t color)
+static __attribute__((unused)) int trace_text_right(const char *text,
+                            float x_right, float y, TextRole role,
+                            uint32_t color)
 {
-    TextRole role = trace_role_for_px(px);
     float expected = x_right - font_width_role(role, text, TEXT_TRACK_NONE);
     return trace_text_at_color(text, expected, y, color);
 }
 
 static __attribute__((unused)) int trace_text_right_face(FontFace face,
-                            const char *text, float x_right, float y, float px,
-                            uint32_t color)
+                            const char *text, float x_right, float y,
+                            TextRole role, uint32_t color)
 {
-    (void)px;
     if (face == FONT_SYSTEM)
-        return trace_text_right_role(TEXT_READING, text, x_right, y, color);
+        return trace_text_right_role(role, text, x_right, y, color);
     return trace_text_at_color_face(text, x_right, y, color, face);
 }
 
