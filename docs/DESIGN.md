@@ -38,6 +38,9 @@ settled value is a design change and needs a numbered decision.
   each rendered line box, and a class below its line-box target is an accepted
   shrink. The 18 px reading step is conditional on the measured native raster;
   the bundled face is the fallback if the raster or the CJK glyph cache fails.
+  The name column targets 35 kept characters beside a six-character value; a
+  measured shortfall is recorded and accepted when the value column and the
+  `..` fit hold, rather than shrinking the reading step (D114).
   The per-screen lines below that still quote the 1.5/2.0/3.0/5.0 stencil steps
   record the D105 geometry; this role list supersedes the face and size, not
   the rectangles, row pitch, or baselines.

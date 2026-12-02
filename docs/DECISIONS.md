@@ -2818,3 +2818,44 @@ weak-import comment is stale for this SDK. `docs/DESIGN.md`'s type section,
 Matrix rows M36 and M38 are redefined for PGF; M37 (the icon rail) stays. The
 project cannot claim `verified` until the D95 pass records the new rows. The
 plan is `docs/plans/2026-12-02-0910-feat-pgf-ui-type-plan.md`.
+
+## D114. The PGF coverage gates record boxes and the measured name budget
+
+**Date:** 2026-12-02
+**Status:** accepted; resolves the two deferred PGF measurement questions. It
+does not supersede D113.
+
+**Context:** The PGF plan left two pass thresholds open. R9 says every codepoint
+must be drawn or boxed, but it did not say whether a zero box count is required.
+R7 names b91's 35 kept characters, but it did not say what happens when the
+measured PGF advance keeps fewer. Requiring zero boxes would force a bundled
+face for one out-of-face codepoint. Requiring 35 at any cost would shrink the
+reading step back toward the b91 problem. The face and the reading size are the
+product choice; the counts are evidence.
+
+**Decision:**
+
+1. **The CJK row passes on drawn-or-boxed, not zero boxes.** M36 passes when
+   every codepoint in the Japanese sample and the 300-codepoint folder is drawn
+   by the face or one hollow box, and the row records the box count, the
+   codepoints that boxed, and the loaded language or font group. A boxed
+   ordinary kana or kanji codepoint first tries an explicit Japanese/CJK font
+   group. A residual box count for codepoints outside that group is accepted
+   and named. A face that predominantly boxes ordinary Japanese fails R9 and
+   moves to the bundled face.
+2. **The 35-character name count is a recorded reference, not a hard floor.**
+   M36 measures how many mixed-case name characters remain beside a
+   six-character value at the reading step. A count of 35 or more passes. A
+   measured count below 35 is accepted when the name ends in `..` before the
+   value column, the value column and both paths hold, and the reading step is
+   not reduced to chase the count. The row records the count. If the native
+   raster forces the reading step to move, the count is re-measured at the new
+   step.
+
+**Consequences:** M36 and the measurement sheet carry both counts. The CJK gate
+can pass with a named residual box count, but not with a face that boxes
+ordinary Japanese. The name gate can pass below 35, but not with a crossed
+value column or a shrunken reading step. No code changes: the app already draws
+a box for a refused codepoint and fits to the column; the D95 pass records the
+measurements. If the explicit font group or the bundled face becomes necessary,
+that is a new implementation change, not a silent pass.

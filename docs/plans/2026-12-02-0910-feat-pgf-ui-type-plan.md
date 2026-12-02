@@ -39,6 +39,7 @@ The cost is scanning speed: the user reads a row twice before acting on it. The 
 - **One system face for the UI; the wordmark and the explicit font-failure fallback are the only stencil uses.** (session-settled: user-directed - chosen over the bundled-face and hybrid options: exact VitaShell texture was the priority.) Governs R1, R2, R11, R12.
 - **The C2 scale: 18 px reading, 15 px titles, 13 px labels and values.** (session-settled: user-directed - chosen over the 20 px C3 step: 18 px keeps the 16 px icon rail and the 30 px row balanced.) Governs R3, R4.
 - **The system font's native raster and glyph cache are measured, not assumed; the bundled face is the fallback.** (session-settled: user-approved - accepted the measured-scale and coverage gate over switching mechanisms now: keeps the system face with a documented fallback.) Governs R3, R8, R9, R10.
+- **The coverage gates record boxes and the measured name count; neither shrinks the face to force a number.** The CJK row passes on drawn-or-boxed, and a recorded name count below 35 is accepted when the column and `..` hold (D114). Governs R7, R9, R16.
 - **Hierarchy comes from size, uppercase tracking, and color; no bold is faked.** (session-settled: user-approved - the one-weight PGF panel showed this result before the plan.) Governs R5.
 - **The host preview uses a documented stand-in and is not claimed pixel-identical for type.** (session-settled: user-approved - accepted the weaker visual evidence path for exact system-font parity.) Governs R9, R10.
 - **The stencil table stays for the wordmark, the launcher-art generator, and a PGF-failure fallback; Spleen retires.** The stencil table is the only one the art pipeline and the fallback can share. Governs R2, R11, R12.
@@ -73,9 +74,9 @@ This plan covers the type system. The wider UI type and asset work is the curren
 - R4. For normal UI text the old 1.5/2.0/3.0/4.0/5.0 stencil ladder is replaced by the named PGF steps; a fourth small step covers the legend and header status. The old ladder stays for the R12 fallback, and no screen invents a size between steps.
 - R5. PGF's one weight is the only weight; hierarchy comes from size, uppercase tracking, and color. No synthesized bold and no second face. Screen names track 1 px; panel titles, strip words, and dock words track 2 px; paths, values, and readouts are untracked. The exact track is confirmed with the measured scale.
 - R6. Text is anti-aliased by PGF. No UI string draws as stencil runs or Spleen BDF glyphs, except the header wordmark in R2 and the PGF-failure state in R12.
-- R7. Every fitted string measures against PGF's advance; an overlong string ends in `..` and never crosses its column or its right-aligned value. The name column keeps at least b91's 35 kept characters beside a six-character value, and M36 records the count.
+- R7. Every fitted string measures against PGF's advance; an overlong string ends in `..` and never crosses its column or its right-aligned value. The name column targets b91's 35 kept characters beside a six-character value. M36 records the measured count; a count below 35 is accepted when the name ends in `..` before the value column, the value column and both paths hold, and the reading step is not reduced to chase the count (D114).
 - R8. An unsupported codepoint draws the system face's own missing-glyph mark at the string's step; a codepoint the glyph cache refuses draws one hollow box at that step, never one per UTF-8 byte.
-- R9. Japanese names render while the system face and its glyph cache hold them; M36 records a font-heavy Japanese folder with more than 300 distinct codepoints and asserts every character is drawn or boxed. Chinese and Korean coverage is recorded in the same row, and the default language or an explicit Japanese/CJK font group is recorded.
+- R9. Japanese names render while the system face and its glyph cache hold them. M36 records a font-heavy Japanese folder with more than 300 distinct codepoints and asserts every character is drawn or one box; the row records the box count, the boxed codepoints, and the loaded language or font group. A boxed ordinary kana or kanji codepoint first tries an explicit Japanese/CJK font group; a residual box count for codepoints outside that group is accepted and named. A face that predominantly boxes ordinary Japanese fails. Chinese and Korean coverage is recorded in the same row.
 - R10. The host preview draws every screen with the existing Spleen 6x12 table as its documented stand-in; the table, BDF, generator, drift check, and notice stay host-only. The preview is labelled approximate for type and truncation, and the device's PGF measurement is authoritative.
 - R11. The stencil table stays in `src/gfx/font.c` for the wordmark, the launcher-art generator, and the fallback. The Spleen table, BDF, generator, drift check, and notice stay for the host preview only and are not linked into the app. `tools/test/check_font_tables.py` survives as the stencil-to-launcher-art guard; only its Spleen assertion retires.
 - R12. If PGF fails to load, the app degrades to the stencil at the old ladder and refuses every write and destructive action while the state is active: download, upload, paste, delete, rename, move, overwrite, new folder, editor and settings saves, server start, and the server's write commands. Browsing and reading stay available. The app shows a visible font-failure notice that names are uppercase-only and non-ASCII names are boxed, and does not crash. This is the only UI use of the stencil outside the wordmark.
@@ -85,12 +86,12 @@ This plan covers the type system. The wider UI type and asset work is the curren
 **Docs and verification**
 
 - R15. D113 supersedes D105; `docs/DESIGN.md`'s type section, `docs/ARCHITECTURE.md`'s renderer notes, `docs/THIRD_PARTY.md`, and the plan index record the system face.
-- R16. M36 is redefined for PGF: mixed-case, accented, Japanese, Chinese, and Korean names, a font-heavy Japanese folder over 300 distinct codepoints, the missing-glyph result, the measured native raster and reading scale, truncation, the selected row, the 35-character budget, and one tracked title. M38 covers the other data surfaces, including the server ON state and its PORT, CLIENTS, and ACCESS readouts; M37 (icon rail) is unchanged.
+- R16. M36 is redefined for PGF: mixed-case, accented, Japanese, Chinese, and Korean names, a font-heavy Japanese folder over 300 distinct codepoints, the missing-glyph result, the measured native raster and reading scale, truncation, the selected row, the measured name count against the 35-character target, and one tracked title. M38 covers the other data surfaces, including the server ON state and its PORT, CLIENTS, and ACCESS readouts; M37 (icon rail) is unchanged.
 - R17. No `verified` claim until the D95 freeze pass records the PGF rows on hardware; the project stays `building` until then.
 
 ### Acceptance Examples
 
-- AE1. **Long mixed-case name.** Given a name wider than the column, when the row draws on device, then it is fitted against PGF, ends in `..`, and the right-aligned value stays clear; two names that differ only in their final character within the 35-character budget both show that character. Covers R3, R7, R13.
+- AE1. **Long mixed-case name.** Given a name wider than the column, when the row draws on device, then it is fitted against PGF, ends in `..`, and the right-aligned value stays clear; two names that differ only in their final character within the kept-name count (the 35-character target when it fits) both show that character. Covers R3, R7, R13.
 - AE2. **Japanese name.** Given `報告書.pdf` in a local or remote pane, when the row draws on device, then PGF renders the characters, the row height and value column hold, and an uncovered or refused codepoint draws the face's mark or one box at the string's step. M36 records the result, including a folder with more than 300 distinct codepoints. Covers R8, R9, R13, R16.
 - AE3. **Wordmark and fallback.** Given any screen, when the header draws, then the wordmark is the 5x7 stencil and every other string is PGF; given a PGF load failure, then the app draws the stencil fallback with a visible notice, shows a case-distinct name pair folded, refuses write and destructive actions, and does not crash. Covers R1, R2, R11, R12.
 - AE4. **Host preview.** Given `./tools/preview/run.sh`, when a screen renders, then the text uses the documented stand-in, the preview is labelled approximate for type, and no host test asserts a retired Spleen face. Covers R10, R11.
@@ -98,7 +99,7 @@ This plan covers the type system. The wider UI type and asset work is the curren
 
 ### Success Criteria
 
-- On the Vita at 1x, a mixed-case name, a long name, an accented name, a Japanese name, a path, and the selected row read smoothly with no visible staircase or 1 px stem gaps; the 30 px row, the icon rail, and the value column hold. The server ON state and its PORT, CLIENTS, and ACCESS readouts meet their accepted caps. A font-heavy Japanese folder over 300 distinct codepoints draws every character or a box, and the native raster is recorded before the reading scale is fixed.
+- On the Vita at 1x, a mixed-case name, a long name, an accented name, a Japanese name, a path, and the selected row read smoothly with no visible staircase or 1 px stem gaps; the 30 px row, the icon rail, and the value column hold. The server ON state and its PORT, CLIENTS, and ACCESS readouts meet their accepted caps. A font-heavy Japanese folder over 300 distinct codepoints draws every character or one box, and its box count and loaded group are recorded. The kept-name count is recorded against the 35-character target, and the native raster is recorded before the reading scale is fixed.
 - A repo render trace shows no UI string drawn with `FONT_SPLEEN` or the stencil except the wordmark and the explicit PGF-failure state.
 - The host gate passes: layering, docs, font, icon, art, semantic checks, and every suite. The 1x and 2x preview renders, and the build produces one uniquely named VPK with an incremented build number.
 - The D95 pass records M36 and M38 PASS, or the exact failing row; the project remains `building` otherwise.
@@ -140,8 +141,7 @@ This plan covers the type system. The wider UI type and asset work is the curren
 - The measured native raster and the resulting reading scale; if the reading target is below native, native versus the bundled face.
 - The exact PGF scale factors for the 18/15/13 targets.
 - The small step for the legend and header status: 11 or 12 px.
-- The CJK row's pass threshold: zero refused codepoints in the 300-codepoint folder, or a recorded box count; R9 currently accepts a box.
-- If the measured name count is below 35, accept the measured count or change the reading scale; R7 currently requires 35.
+- Resolved by D114: the CJK row passes on drawn-or-boxed with a recorded box count and loaded group; the name count below 35 is recorded and accepted when the column and `..` hold, without shrinking the reading step.
 
 ### Sources and Research
 
@@ -412,7 +412,7 @@ flowchart TB
 - Rewrite the DESIGN type section to the role table, the measured scale, the fallback, and the wordmark exception; update the per-screen type lines.
 - Pin the semantic gate to the new facts: the reading role, the 22 px name baseline and 36.5 path baseline, the risk diamond, and the absence of a site name in reading on the selected-site card. Add the new sheet's row to `docs/design/README.md`.
 - Record D113's implementation status, the Spleen host-only stand-in, the PGF link, and the fallback gate. Update ARCHITECTURE and THIRD_PARTY.
-- Redefine M36/M38 in `docs/VERIFICATION.md` with the native raster and ascent, each role's line box, the CJK folder's box count, the 35-character count, the tracked title, the server readouts, and the fallback. Add the measurement sheet with the exact console steps.
+- Redefine M36/M38 in `docs/VERIFICATION.md` with the native raster and ascent, each role's line box, the CJK folder's box count and loaded group, the kept-name count against the 35-character target, the tracked title, the server readouts, and the fallback. Add the measurement sheet with the exact console steps.
 - Build one VPK; keep the unstripped ELF; update the plan index and the board.
 
 **Patterns to follow:** the D105 implementation record and the b91 verification section.
@@ -421,7 +421,7 @@ flowchart TB
 - `check_ui_semantics.py` fails on the old two-face prose and passes on the new role prose.
 - The docs guard finds no dead D/R/U references; the plan index lists this plan; the board names the freeze build.
 - The build produces one `vitaftpshell-v01.00-b<N>.vpk`, increments `BUILD_NUMBER`, and keeps `build/vitaftpshell`.
-- The measurement sheet names the native raster and ascent, each role's line box, the 300-codepoint folder's box count, the 35-character count, the fallback, and the M36/M38 rows.
+- The measurement sheet names the native raster and ascent, each role's line box, the 300-codepoint folder's box count and loaded group, the kept-name count against the 35-character target, the fallback, and the M36/M38 rows.
 
 **Verification:** `./tools/test/run.sh` and `./build.sh` pass; the VPK and ELF exist; the console rows are recorded as PENDING until the user runs the D95 pass.
 
