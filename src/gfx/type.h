@@ -6,12 +6,11 @@
 #define VFTP_GFX_TYPE_H
 
 /*
- * The D113 type classes. A role owns the line-box target, the starting PGF
- * pixel size, and the fallback stencil scale. The C2 sizes are the starting
- * points; the D95 measurement replaces a starting size with the measured line
- * box. Track is a per-call value, not a role property: the screen name tracks
- * 1 px, panel titles and dock words track 2 px, and paths and values are
- * untracked.
+ * The D115 type classes. One size serves every role: the system PVF face at
+ * its native 18 px raster. A role owns only its fallback stencil scale.
+ * Hierarchy comes from colour, case, tracking, and placement. Track is a
+ * per-call value, not a role property: the screen name tracks 1 px, panel
+ * titles and dock words track 2 px, and paths and values are untracked.
  */
 
 typedef enum {
@@ -28,9 +27,9 @@ typedef enum {
 #define TEXT_TRACK_SCREEN 1.0f
 #define TEXT_TRACK_TITLE 2.0f
 
+#define TEXT_PX 18.0f
+
 typedef struct {
-    float line_box;
-    float start_px;
     float fallback_px;
 } TypeSpec;
 

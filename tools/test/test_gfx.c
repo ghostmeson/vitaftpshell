@@ -79,7 +79,8 @@ static void test_text_port(void)
     CHECK(draw_text_ready() == 1);
 
     CHECK(type_spec(TEXT_READING) != NULL);
-    CHECK(type_spec(TEXT_READING)->line_box == 18.0f);
+    CHECK(TEXT_PX == 18.0f);
+    CHECK(type_spec(TEXT_HERO)->fallback_px == 5.0f);
     CHECK(type_spec(TEXT_READING)->fallback_px == 1.5f);
     CHECK(type_spec(TEXT_ROLE_COUNT) == NULL);
 

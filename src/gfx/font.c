@@ -390,16 +390,12 @@ static size_t utf8_put(char out[5], uint32_t cp)
 static float role_ascent(TextRole role)
 {
     const TypeSpec *spec = type_spec(role);
-    float native;
 
     if (spec == NULL)
         return 0.0f;
     if (!draw_text_ready())
         return (float)FONT_GLYPH_H * spec->fallback_px;
-    native = draw_text_native_height();
-    if (native <= 0.0f)
-        return 0.0f;
-    return draw_text_native_ascent() * (spec->start_px / native);
+    return draw_text_native_ascent();
 }
 
 static void tofu_box_role(float x, float y, float px, uint32_t c)
@@ -463,12 +459,12 @@ static float system_advance(float px, uint32_t cp)
     return advance;
 }
 
-static void role_system_text(TextRole role, const TypeSpec *spec, const char *s,
-                             float x, float y, uint32_t c, float track)
+static void role_system_text(TextRole role, const char *s, float x, float y,
+                             uint32_t c, float track)
 {
     float pen = x;
     float baseline = y + role_ascent(role);
-    float px = spec->start_px;
+    float px = TEXT_PX;
 
     for (const char *p = s; *p != '\0';) {
         uint32_t cp;
@@ -524,11 +520,11 @@ void font_text_role(TextRole role, const char *s, float x, float y,
     if (spec == NULL || s == NULL || s[0] == '\0')
         return;
     if (s_trace != NULL)
-        s_trace(s, x, y, draw_text_ready() ? spec->start_px : spec->fallback_px,
+        s_trace(s, x, y, draw_text_ready() ? TEXT_PX : spec->fallback_px,
                 c, draw_text_ready() ? FONT_SYSTEM : FONT_STENCIL, (int)role,
                 track);
     if (draw_text_ready())
-        role_system_text(role, spec, s, x, y, c, track);
+        role_system_text(role, s, x, y, c, track);
     else
         role_stencil_text(spec, s, x, y, c, track);
 }
@@ -565,7 +561,7 @@ float font_width_role(TextRole role, const char *s, float track)
         for (const char *p = s; *p != '\0';) {
             uint32_t cp;
             p += utf8_next(p, &cp);
-            w += system_advance(spec->start_px, cp);
+            w += system_advance(TEXT_PX, cp);
         }
         return w + track * (float)(cells - 1);
     }
@@ -583,8 +579,8 @@ float font_advance_role(TextRole role)
     if (spec == NULL)
         return 0.0f;
     if (draw_text_ready()) {
-        float w = draw_text_codepoint_width(spec->start_px, 'M');
-        return w > 0.0f ? w : spec->start_px;
+        float w = draw_text_codepoint_width(TEXT_PX, 'M');
+        return w > 0.0f ? w : TEXT_PX;
     }
     return (float)FONT_ADVANCE * spec->fallback_px;
 }

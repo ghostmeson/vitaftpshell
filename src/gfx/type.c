@@ -7,18 +7,16 @@
 #include <stddef.h>
 
 /*
- * The C2 starting sizes: 18 reading, 15 title, 13 label, 12 small. Hero and
- * emphasis start at their line-box targets. The targets are the old ladder's
- * rendered line boxes, not cap heights; the D95 measurement records the PGF
- * line box each role produces.
+ * The D115 fallback ladder only. Every role draws at TEXT_PX in the system
+ * face; the stencil sizes below are the failure state's deliberate exception.
  */
 static const TypeSpec SPECS[TEXT_ROLE_COUNT] = {
-    {35.0f, 35.0f, 5.0f},   /* HERO */
-    {21.0f, 21.0f, 3.0f},   /* EMPHASIS */
-    {14.0f, 15.0f, 2.0f},   /* TITLE */
-    {18.0f, 18.0f, 1.5f},   /* READING */
-    {10.5f, 13.0f, 1.5f},   /* LABEL */
-    {10.5f, 12.0f, 1.5f}    /* SMALL */
+    {5.0f},   /* HERO */
+    {3.0f},   /* EMPHASIS */
+    {2.0f},   /* TITLE */
+    {1.5f},   /* READING */
+    {1.5f},   /* LABEL */
+    {1.5f}    /* SMALL */
 };
 
 static const char *const NAMES[TEXT_ROLE_COUNT] = {
