@@ -21,6 +21,7 @@ void handoff_init(Handoff *handoff)
     memset(handoff, 0, sizeof(*handoff));
     for (int pane = 0; pane < UI_PANE_COUNT; ++pane)
         handoff->listings[pane].reader_slot = -1;
+    handoff->preview.reader_slot = -1;
 }
 
 int handoff_command_push(Handoff *handoff, const UiCommand *command)
@@ -519,4 +520,159 @@ int handoff_bulk_read(Handoff *handoff, void *out, size_t cap, size_t *len,
         *generation = handoff->bulk.generation;
     STORE_REL(&handoff->bulk.valid, 0);
     return 1;
+}
+
+/*
+ * The preview payload lane. Two slots are enough: the worker alternates while
+ * the reader holds one record, and the held slot is never a publish target.
+ */
+
+int handoff_preview_begin(Handoff *handoff)
+{
+    int chosen = -1;
+    uint32_t oldest = UINT32_MAX;
+
+    if (handoff == NULL)
+        return -1;
+
+    for (int i = 0; i < HANDOFF_PREVIEW_SLOTS; ++i) {
+        HandoffPreviewSlot *slot = &handoff->preview.slots[i];
+        if (LOAD_ACQ(&slot->held) || LOAD_ACQ(&slot->writing))
+            continue;
+        if (!LOAD_ACQ(&slot->published)) {
+            chosen = i;
+            break;
+        }
+        if (slot->preview.generation < oldest) {
+            oldest = slot->preview.generation;
+            chosen = i;
+        }
+    }
+
+    if (chosen < 0) {
+        handoff->preview.lost++;
+        return -1;
+    }
+    STORE_REL(&handoff->preview.slots[chosen].writing, 1);
+    return chosen;
+}
+
+int handoff_preview_publish(Handoff *handoff, int slot,
+                            const HandoffPreview *preview)
+{
+    HandoffPreviewSlot *entry;
+
+    if (handoff == NULL || preview == NULL || slot < 0 ||
+        slot >= HANDOFF_PREVIEW_SLOTS)
+        return 0;
+    entry = &handoff->preview.slots[slot];
+    entry->preview = *preview;
+    entry->preview.generation = ++handoff->preview.next_generation;
+    STORE_REL(&entry->published, 1);
+    STORE_REL(&entry->writing, 0);
+    return 1;
+}
+
+int handoff_preview_acquire(Handoff *handoff, HandoffPreview *out)
+{
+    int chosen = -1;
+    uint32_t newest = 0;
+
+    if (handoff == NULL)
+        return 0;
+    if (handoff->preview.reader_slot >= 0) {
+        if (out != NULL)
+            *out = handoff->preview.slots[handoff->preview.reader_slot].preview;
+        return 1;
+    }
+    for (int i = 0; i < HANDOFF_PREVIEW_SLOTS; ++i) {
+        HandoffPreviewSlot *slot = &handoff->preview.slots[i];
+        if (LOAD_ACQ(&slot->writing) || !LOAD_ACQ(&slot->published))
+            continue;
+        if (chosen < 0 || slot->preview.generation > newest) {
+            chosen = i;
+            newest = slot->preview.generation;
+        }
+    }
+    if (chosen < 0)
+        return 0;
+    STORE_REL(&handoff->preview.slots[chosen].held, 1);
+    handoff->preview.reader_slot = chosen;
+    if (out != NULL)
+        *out = handoff->preview.slots[chosen].preview;
+    return 1;
+}
+
+int handoff_preview_adopt(Handoff *handoff, HandoffPreview *out)
+{
+    int chosen = -1;
+    uint32_t newest = 0;
+
+    if (handoff == NULL)
+        return 0;
+    for (int i = 0; i < HANDOFF_PREVIEW_SLOTS; ++i) {
+        HandoffPreviewSlot *slot = &handoff->preview.slots[i];
+        if (LOAD_ACQ(&slot->writing) || !LOAD_ACQ(&slot->published))
+            continue;
+        if (chosen < 0 || slot->preview.generation > newest) {
+            chosen = i;
+            newest = slot->preview.generation;
+        }
+    }
+    if (chosen < 0)
+        return 0;
+
+    if (handoff->preview.reader_slot >= 0) {
+        HandoffPreviewSlot *held =
+            &handoff->preview.slots[handoff->preview.reader_slot];
+        if (held->preview.generation >= newest) {
+            if (out != NULL)
+                *out = held->preview;
+            return 1;
+        }
+    }
+
+    /* Claim the new slot before releasing the old one, as the listing lane
+     * does. A writer that started into it keeps the current record. */
+    HandoffPreviewSlot *slot = &handoff->preview.slots[chosen];
+    STORE_REL(&slot->held, 1);
+    if (LOAD_ACQ(&slot->writing) || slot->preview.generation != newest) {
+        STORE_REL(&slot->held, 0);
+        return 0;
+    }
+    if (handoff->preview.reader_slot >= 0)
+        STORE_REL(&handoff->preview.slots[handoff->preview.reader_slot].held, 0);
+    handoff->preview.reader_slot = chosen;
+    if (out != NULL)
+        *out = slot->preview;
+    return 1;
+}
+
+void handoff_preview_release(Handoff *handoff)
+{
+    if (handoff == NULL || handoff->preview.reader_slot < 0)
+        return;
+    STORE_REL(&handoff->preview.slots[handoff->preview.reader_slot].held, 0);
+    handoff->preview.reader_slot = -1;
+}
+
+void handoff_preview_invalidate(Handoff *handoff)
+{
+    if (handoff == NULL)
+        return;
+    for (int i = 0; i < HANDOFF_PREVIEW_SLOTS; ++i) {
+        HandoffPreviewSlot *slot = &handoff->preview.slots[i];
+        memset(&slot->preview, 0, sizeof(slot->preview));
+        STORE_REL(&slot->held, 0);
+        STORE_REL(&slot->writing, 0);
+        STORE_REL(&slot->published, 0);
+    }
+    handoff->preview.reader_slot = -1;
+    /* Any generation minted before the invalidate stays below this one. */
+    handoff->preview.next_generation++;
+}
+
+unsigned handoff_preview_lost(const Handoff *handoff)
+{
+    return handoff != NULL ? handoff->preview.lost : 0;
 }

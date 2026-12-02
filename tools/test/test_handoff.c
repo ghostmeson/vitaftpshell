@@ -341,6 +341,115 @@ static void test_listing_arena_budget(void)
     CHECK(total <= WORKER_LISTING_ARENA_BUDGET_BYTES);
 }
 
+
+static void test_preview_lane(void)
+{
+    static const unsigned char text_a[] = {'a'};
+    static const unsigned char text_b[] = {'b'};
+    static const unsigned char text_c[] = {'c'};
+    static const unsigned char text_d[] = {'d'};
+    HandoffPreview p;
+    HandoffPreview out;
+
+    handoff_init(&s_handoff);
+
+    memset(&p, 0, sizeof(p));
+    p.tag = HANDOFF_PREVIEW_TEXT;
+    p.pane = UI_PANE_REMOTE;
+    p.data = text_a;
+    p.len = sizeof(text_a);
+    p.scrolling = 1;
+    snprintf(p.path, sizeof(p.path), "ux0:data/A.TXT");
+
+    int slot = handoff_preview_begin(&s_handoff);
+    CHECK(slot == 0);
+    CHECK(handoff_preview_publish(&s_handoff, slot, &p) == 1);
+
+    memset(&out, 0, sizeof(out));
+    CHECK(handoff_preview_acquire(&s_handoff, &out) == 1);
+    CHECK(out.tag == HANDOFF_PREVIEW_TEXT);
+    CHECK(out.data == text_a);
+    CHECK(out.len == sizeof(text_a));
+    CHECK(out.generation == 1);
+    CHECK(out.pane == UI_PANE_REMOTE);
+    CHECK(out.scrolling == 1);
+    CHECK(strcmp(out.path, "ux0:data/A.TXT") == 0);
+
+    /* A second publish while the first record is held must use the other
+     * slot and leave the held one alone. */
+    p.data = text_b;
+    p.len = sizeof(text_b);
+    slot = handoff_preview_begin(&s_handoff);
+    CHECK(slot == 1);
+    CHECK(handoff_preview_publish(&s_handoff, slot, &p) == 1);
+    CHECK(s_handoff.preview.slots[0].preview.data == text_a);
+    CHECK(handoff_preview_acquire(&s_handoff, &out) == 1);
+    CHECK(out.data == text_a);
+    CHECK(out.generation == 1);
+
+    /* A third publish overwrites the unheld slot; adopt moves to it and
+     * releases the old one only after the claim. */
+    p.data = text_c;
+    p.len = sizeof(text_c);
+    slot = handoff_preview_begin(&s_handoff);
+    CHECK(slot == 1);
+    CHECK(handoff_preview_publish(&s_handoff, slot, &p) == 1);
+    CHECK(handoff_preview_adopt(&s_handoff, &out) == 1);
+    CHECK(out.data == text_c);
+    CHECK(out.generation == 3);
+    CHECK(s_handoff.preview.slots[0].held == 0);
+    CHECK(s_handoff.preview.slots[1].held == 1);
+    handoff_preview_release(&s_handoff);
+    CHECK(s_handoff.preview.slots[1].held == 0);
+
+    /* Closing the card invalidates both slots and makes the old generation
+     * stale; the next publish carries a higher one. */
+    uint32_t old_generation = out.generation;
+    handoff_preview_invalidate(&s_handoff);
+    CHECK(handoff_preview_adopt(&s_handoff, &out) == 0);
+    p.data = text_d;
+    p.len = sizeof(text_d);
+    slot = handoff_preview_begin(&s_handoff);
+    CHECK(slot == 0);
+    CHECK(handoff_preview_publish(&s_handoff, slot, &p) == 1);
+    CHECK(handoff_preview_adopt(&s_handoff, &out) == 1);
+    CHECK(out.data == text_d);
+    CHECK(out.generation > old_generation);
+    handoff_preview_release(&s_handoff);
+}
+
+static void test_preview_tags(void)
+{
+    HandoffPreview p;
+    HandoffPreview out;
+
+    handoff_init(&s_handoff);
+    memset(&p, 0, sizeof(p));
+    p.pane = UI_PANE_LOCAL;
+    p.data = "0123456789";
+    p.len = 10;
+
+    const HandoffPreviewTag tags[] = {
+        HANDOFF_PREVIEW_PIXELS, HANDOFF_PREVIEW_TEXT, HANDOFF_PREVIEW_HEX,
+        HANDOFF_PREVIEW_ENTRIES, HANDOFF_PREVIEW_STATE,
+    };
+    for (size_t i = 0; i < sizeof(tags) / sizeof(tags[0]); ++i) {
+        p.tag = tags[i];
+        p.width = (int)i + 1;
+        p.height = (int)i + 2;
+        p.count = (int)i + 3;
+        int slot = handoff_preview_begin(&s_handoff);
+        CHECK(slot >= 0);
+        CHECK(handoff_preview_publish(&s_handoff, slot, &p) == 1);
+        CHECK(handoff_preview_adopt(&s_handoff, &out) == 1);
+        CHECK(out.tag == tags[i]);
+        CHECK(out.width == (int)i + 1);
+        CHECK(out.height == (int)i + 2);
+        CHECK(out.count == (int)i + 3);
+        handoff_preview_release(&s_handoff);
+    }
+}
+
 static void test_log_ring(void)
 {
     handoff_init(&s_handoff);
@@ -628,6 +737,8 @@ int main(void)
     test_listing_arena_budget();
     test_log_ring();
     test_bulk();
+    test_preview_lane();
+    test_preview_tags();
     test_record_integrity();
     test_progress_stress();
     test_event_stress();

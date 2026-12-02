@@ -189,6 +189,51 @@ typedef struct {
     int valid;
 } HandoffBulk;
 
+/*
+ * The preview payload lane (KTD2): one tagged record carries what the card
+ * draws. The writer owns the bytes and keeps them alive until the reader
+ * releases the slot; the lane carries only the pointer.
+ */
+typedef enum {
+    HANDOFF_PREVIEW_NONE = 0,
+    HANDOFF_PREVIEW_PIXELS,
+    HANDOFF_PREVIEW_TEXT,
+    HANDOFF_PREVIEW_HEX,
+    HANDOFF_PREVIEW_ENTRIES,
+    HANDOFF_PREVIEW_STATE
+} HandoffPreviewTag;
+
+#define HANDOFF_PREVIEW_SLOTS 2
+
+typedef struct {
+    HandoffPreviewTag tag;
+    UiPane pane;
+    uint32_t generation;
+    const void *data;
+    size_t len;
+    int width;
+    int height;
+    /* Entries: the row count. Text/hex: the body exceeds the card. */
+    int count;
+    int scrolling;
+    int truncated;
+    char path[PATH_MAX_LEN];
+} HandoffPreview;
+
+typedef struct {
+    HandoffPreview preview;
+    int published;
+    int held;
+    int writing;
+} HandoffPreviewSlot;
+
+typedef struct {
+    HandoffPreviewSlot slots[HANDOFF_PREVIEW_SLOTS];
+    uint32_t next_generation;
+    int reader_slot;
+    unsigned lost;
+} HandoffPreviewLane;
+
 typedef struct {
     HandoffCommand commands[HANDOFF_CMD_CAP];
     uint32_t cmd_head;
@@ -219,6 +264,7 @@ typedef struct {
 
     HandoffListings listings[UI_PANE_COUNT];
     HandoffBulk bulk;
+    HandoffPreviewLane preview;
 
     HandoffLog log;
     int confirm_valid;
@@ -269,5 +315,20 @@ int handoff_bulk_write(Handoff *handoff, const void *data, size_t len,
                        uint32_t generation);
 int handoff_bulk_read(Handoff *handoff, void *out, size_t cap, size_t *len,
                       uint32_t *generation);
+
+/* The preview payload lane (KTD2). The writer reserves a slot, fills its own
+ * bytes, then publishes the record; -1 when both slots are held. */
+int handoff_preview_begin(Handoff *handoff);
+int handoff_preview_publish(Handoff *handoff, int slot,
+                            const HandoffPreview *preview);
+/* Keep the held record, or adopt the newest published one. The old slot is
+ * released only after the new claim succeeds. */
+int handoff_preview_acquire(Handoff *handoff, HandoffPreview *out);
+int handoff_preview_adopt(Handoff *handoff, HandoffPreview *out);
+void handoff_preview_release(Handoff *handoff);
+/* Closing the card, rebinding it, or cancelling a fetch drops both slots and
+ * makes every earlier generation stale. */
+void handoff_preview_invalidate(Handoff *handoff);
+unsigned handoff_preview_lost(const Handoff *handoff);
 
 #endif
