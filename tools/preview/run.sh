@@ -24,7 +24,7 @@ CC="${CC:-cc}"
 source "$ROOT/tools/test/codec_flags.sh"
 
 "$CC" -std=c99 -O1 -g \
-  -Wall -Wextra \
+  -Wall -Wextra -pthread \
   -I"$ROOT/tools/preview" \
   -I"$ROOT/src" \
   ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \

@@ -182,6 +182,8 @@ static const char *direction_word(XferDirection direction)
         return "DOWNLOAD";
     case XFER_DIR_SERVER_UPLOAD:
         return "UPLOAD";
+    case XFER_DIR_PREVIEW:
+        return "PREVIEW";
     default:
         return "TRANSFER";
     }
@@ -206,6 +208,8 @@ static const char *direction_done_word(XferDirection direction)
         return "RENAMED";
     case XFER_DIR_LOCAL_MKDIR:
         return "FOLDER CREATED";
+    case XFER_DIR_PREVIEW:
+        return "PREVIEWED";
     default:
         return "DONE";
     }

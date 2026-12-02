@@ -13,10 +13,15 @@
 #include "core/fsop_run.h"
 #include "core/logev.h"
 #include "core/path.h"
+#include "core/previewfmt.h"
 #include "core/report.h"
 #include "core/reserve.h"
 #include "core/store.h"
+#include "decode/archive.h"
+#include "decode/decode.h"
 #include "gfx/draw.h"
+#include "gfx/layout.h"
+#include "gfx/type.h"
 
 #ifndef VFTPSHELL_VERSION
 #define VFTPSHELL_VERSION "dev"
@@ -243,6 +248,95 @@ typedef struct {
     char detail[160];
 } FolderJob;
 
+/*
+ * U8: the one preview job (KTD6-KTD11). Heap-owned beside the Worker because
+ * the mirror and the entry sinks are large. One job exists at a time; a
+ * cancel drains before the next begin starts.
+ */
+typedef enum {
+    PREVIEW_STAGE_IDLE = 0,
+    PREVIEW_STAGE_START,     /* the job is bound and wants the lane */
+    PREVIEW_STAGE_PREFLIGHT, /* our SIZE query is in flight */
+    PREVIEW_STAGE_CONFIRM,   /* the size confirm is open */
+    PREVIEW_STAGE_QUEUED,    /* the lane is busy; the card says so */
+    PREVIEW_STAGE_DOWNLOAD,  /* RETR is running into the spool */
+    PREVIEW_STAGE_CANCEL_WAIT, /* the client is aborting; clean on terminal */
+    PREVIEW_STAGE_PEEK,      /* our own remote listing is running */
+    PREVIEW_STAGE_DONE       /* the card's content is published */
+} PreviewStage;
+
+/* Snapshot buffers published to the lane. The writer may free one only when
+ * neither slot references it, so a slow reader never draws freed bytes. */
+#define PREVIEW_SNAPSHOT_MAX 4
+/* A conservative visible-line count for the card body: the stick legend
+ * appears only when the body really scrolls (R22). */
+#define PREVIEW_VISIBLE_LINES 11
+/* The card's 14 px body inset, repeated here because the worker wraps text
+ * against the same body the renderer draws (LAYOUT_PREVIEW is 924 px). */
+#define PREVIEW_TEXT_INSET_PX 28
+#define PREVIEW_SPOOL_PART STORE_SPOOL_FILE ".vftp.part"
+#define PREVIEW_SPOOL_ASIDE STORE_SPOOL_FILE ".vftp.old"
+#define PREVIEW_SWEEP_BATCH 16
+#define PREVIEW_SWEEP_PASSES 4
+
+typedef struct {
+    PreviewStage stage;
+    int active; /* a bound card job exists */
+    int mute;   /* a user cancel: publish nothing more */
+    int remote;
+    UiPane pane;
+    char path[PATH_MAX_LEN]; /* the bound row, as the card names it */
+    char name[PATH_NAME_MAX];
+    uint64_t hint_size;
+    int hint_known;
+    uint64_t confirmed;
+    int confirmed_known;
+    uint64_t received;
+    uint64_t start_ms;
+    int need_preflight;
+    int queued_published;
+    int oversize;
+    int hex_stop;
+    int ceiling;
+    char reason[128];
+    PreviewKind kind;
+    int classified;
+    int download_active;
+    int lane_started; /* the PREVIEW started event owns a dock item */
+    /* A begin that arrived while the previous transfer was still aborting. */
+    int begin_pending;
+    UiPane pending_pane;
+    char pending_path[PATH_MAX_LEN];
+    uint8_t pending_type;
+    uint64_t pending_size;
+    int pending_size_known;
+    /* The local file's bytes, and the probe of either source. */
+    unsigned char *mirror; /* PREVIEW_MIRROR_BYTES, heap */
+    unsigned char *scratch; /* PREVIEW_PROBE_BYTES, heap */
+    size_t mirror_len;
+    /* The remote folder peek's own sink (KTD11). */
+    int peek_outstanding;
+    int peek_discard;
+    int peek_waiting; /* a rebind peek waits for the client to settle */
+    UiPreviewEntry *peek_rows;
+    int peek_count;
+    /* One archive reader and its flat listing. The level rows keep the paths
+     * the archive stores so the renderer derives the breadcrumb. */
+    int archive_open;
+    FsFile *archive_file;
+    ArchiveReader *archive;
+    ArchiveEntry *archive_rows;
+    int archive_row_count;
+    char archive_dir[PATH_MAX_LEN];
+    int archive_depth;
+    UiPreviewEntry *level_rows;
+    int *level_map;
+    int level_count;
+    /* The published snapshots the writer still owns. */
+    const void *snapshots[PREVIEW_SNAPSHOT_MAX];
+    int snapshot_count;
+} Preview;
+
 struct Worker {
     WorkerPorts ports;
     Handoff *handoff;
@@ -400,6 +494,8 @@ struct Worker {
     unsigned folder_terminals;
     int folder_last_skipped;
 
+    Preview *preview; /* U8: the one card job, NULL before create */
+
     char last_error[160];
     unsigned log_lost_seen;
 };
@@ -438,6 +534,20 @@ static void folder_job_pump(Worker *worker) __attribute__((noinline));
 static void folder_job_end(Worker *worker, int ok, int cancelled,
                            const char *detail, OpCause cause, OpStage stage,
                            XferPhase phase);
+/* U8: the card job. The pump runs from worker_step, and the client event
+ * handlers claim their own events before the pane collectors. */
+static void preview_pump(Worker *worker) __attribute__((noinline));
+static void preview_command(Worker *worker, const UiCommand *command);
+static void preview_abort(Worker *worker);
+static int preview_owns_lane(const Worker *worker);
+static int preview_listing_begin(Worker *worker, const FtpClientEvent *event);
+static int preview_listing_row(Worker *worker, const FtpClientEvent *event);
+static int preview_listing_end(Worker *worker, const FtpClientEvent *event);
+static int preview_client_done(Worker *worker, const FtpClientEvent *event);
+static void preview_client_progress(Worker *worker,
+                                    const FtpClientEvent *event);
+static void preview_emit_progress(Worker *worker);
+static void preview_spool_sweep(Worker *worker);
 static void folder_job_cancel(Worker *worker);
 static int folder_job_listing_begin(Worker *worker,
                                     const FtpClientEvent *event);
@@ -5057,6 +5167,9 @@ static void batch_reset(Worker *worker)
  */
 static void reset_remote_session(Worker *worker)
 {
+    /* U8: the card's spool and lane item die with the session; the reducer
+     * closes the card so RECONNECT stays reachable (R19). */
+    preview_abort(worker);
     if (worker->folder_job != NULL) {
         XferPhase phase = folder_phase_for_stage(worker->folder_job->stage);
         folder_job_end(worker, 0, 0, "SESSION LOST", OP_CAUSE_NETWORK,
@@ -5545,6 +5658,11 @@ static void pump_queue(Worker *worker)
     for (;;) {
         if (worker->folder_job != NULL)
             return; /* a folder job owns the network lane (KTD1) */
+        /* KTD10: a preview owns the lane under its own direction. A preview
+         * that is merely queued does not hold it, so a user batch keeps its
+         * order and its n OF m. */
+        if (preview_owns_lane(worker))
+            return;
         if (worker->transfer_active || worker->pending.valid)
             return;
         if (ftp_server_busy(worker->server))
@@ -6212,6 +6330,1750 @@ static void client_operation_done(Worker *worker, const FtpClientEvent *event)
      * inside the client call that produced this event. */
 }
 
+/* --- preview card (U8) -------------------------------------------------- */
+
+/*
+ * The spool has one fixed home under the app data folder (R18); nothing here
+ * ever builds a local path from a remote name. Every buffer is heap-owned by
+ * the Preview or by a published snapshot, never a worker stack local.
+ */
+
+static void preview_snapshot_prune(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+    for (int i = 0; i < preview->snapshot_count;) {
+        const void *ptr = preview->snapshots[i];
+        int referenced = 0;
+        for (int s = 0; s < HANDOFF_PREVIEW_SLOTS; ++s) {
+            if (worker->handoff->preview.slots[s].preview.data == ptr)
+                referenced = 1;
+        }
+        if (referenced) {
+            i++;
+            continue;
+        }
+        free((void *)ptr);
+        preview->snapshots[i] =
+            preview->snapshots[preview->snapshot_count - 1];
+        preview->snapshot_count--;
+    }
+}
+
+static void preview_snapshots_free(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+    for (int i = 0; i < preview->snapshot_count; ++i)
+        free((void *)preview->snapshots[i]);
+    preview->snapshot_count = 0;
+}
+
+/* Publish one record, copying the bytes into a writer-owned snapshot. The
+ * reader may hold the previous two records, so the copy is freed only once no
+ * lane slot references it. */
+static void preview_publish(Worker *worker, HandoffPreviewTag tag,
+                            const void *data, size_t len, int width, int height,
+                            int count, int scrolling, int truncated)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || preview->mute)
+        return;
+    preview_snapshot_prune(worker);
+    if (data != NULL && len > 0 &&
+        preview->snapshot_count >= PREVIEW_SNAPSHOT_MAX)
+        return; /* the reader has not released enough room; drop this frame */
+
+    void *copy = NULL;
+    if (data != NULL && len > 0) {
+        copy = malloc(len);
+        if (copy == NULL)
+            return;
+        memcpy(copy, data, len);
+    }
+
+    int slot = handoff_preview_begin(worker->handoff);
+    if (slot < 0) {
+        free(copy);
+        return;
+    }
+    HandoffPreview record;
+    memset(&record, 0, sizeof(record));
+    record.tag = tag;
+    record.pane = (UiPane)preview->pane;
+    record.data = copy;
+    record.len = len;
+    record.width = width;
+    record.height = height;
+    record.count = count;
+    record.scrolling = scrolling;
+    record.truncated = truncated;
+    fmt_copy(record.path, sizeof(record.path), preview->path);
+    handoff_preview_publish(worker->handoff, slot, &record);
+    if (copy != NULL && preview->snapshot_count < PREVIEW_SNAPSHOT_MAX)
+        preview->snapshots[preview->snapshot_count++] = copy;
+    preview_snapshot_prune(worker);
+}
+
+static int preview_text_lines(const void *data, size_t len)
+{
+    const unsigned char *bytes = data;
+    int lines = 0;
+    if (bytes == NULL || len == 0)
+        return 0;
+    lines = 1;
+    for (size_t i = 0; i < len; ++i) {
+        if (bytes[i] == '\n')
+            lines++;
+    }
+    if (bytes[len - 1] == '\n')
+        lines--;
+    return lines;
+}
+
+static int preview_hex_lines(size_t len)
+{
+    return (int)((len + 15u) / 16u);
+}
+
+static void preview_publish_text(Worker *worker, const void *text, size_t len)
+{
+    int lines = preview_text_lines(text, len);
+    int scrolling = lines > PREVIEW_VISIBLE_LINES;
+    preview_publish(worker, HANDOFF_PREVIEW_TEXT, text, len, 0, 0, scrolling,
+                    scrolling, 0);
+}
+
+static void preview_publish_hex(Worker *worker, const void *bytes, size_t len)
+{
+    int scrolling = preview_hex_lines(len) > PREVIEW_VISIBLE_LINES;
+    preview_publish(worker, HANDOFF_PREVIEW_HEX, bytes, len, 0, 0, scrolling,
+                    scrolling, 0);
+}
+
+static void preview_publish_pixels(Worker *worker, const void *rgba, int width,
+                                   int height)
+{
+    size_t len = (size_t)width * (size_t)height * 4u;
+    preview_publish(worker, HANDOFF_PREVIEW_PIXELS, rgba, len, width, height,
+                    0, 0, 0);
+}
+
+/* A status record; `body` is the progressive text or the truncated prefix, and
+ * NULL for the states that draw only their own words. */
+static void preview_publish_status(Worker *worker, UiPreviewState state,
+                                   const void *body, size_t body_len,
+                                   int width, int height, int scrolling,
+                                   int truncated)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+    size_t len = body != NULL
+                     ? body_len
+                     : (state == UI_PREVIEW_FETCHING_IMAGE
+                            ? (size_t)preview->received
+                            : 0);
+    preview_publish(worker, HANDOFF_PREVIEW_STATE, body, len, width, height,
+                    (int)state, scrolling, truncated);
+}
+
+static void preview_publish_entries(Worker *worker, const UiPreviewEntry *rows,
+                                    int count, int depth, int archive)
+{
+    preview_publish(worker, HANDOFF_PREVIEW_ENTRIES, rows,
+                    (size_t)count * sizeof(UiPreviewEntry), archive, depth,
+                    count, 0, 0);
+}
+
+static void preview_spool_clear(Worker *worker)
+{
+    FsPort *fs = worker->ports.fs;
+    (void)fs->remove(fs->ctx, STORE_SPOOL_FILE);
+    (void)fs->remove(fs->ctx, PREVIEW_SPOOL_PART);
+    (void)fs->remove(fs->ctx, PREVIEW_SPOOL_ASIDE);
+}
+
+/* R16: every launch starts from an empty spool folder, before the workspace
+ * accepts input. Only files directly under the app's own spool folder are
+ * removed; a directory there is left untouched. */
+static void preview_spool_sweep(Worker *worker)
+{
+    FsPort *fs = worker->ports.fs;
+    (void)fs->mkdir(fs->ctx, STORE_SPOOL_DIR);
+    preview_spool_clear(worker);
+
+    /* Collect the leaves before removing any: a platform directory handle
+     * need not survive removing an entry it is positioned on. The batch is
+     * heap-owned; a spool never holds more than the app's own files. */
+    char(*names)[PATH_MAX_LEN] =
+        malloc(PREVIEW_SWEEP_BATCH * PATH_MAX_LEN);
+    if (names == NULL)
+        return;
+    for (int pass = 0; pass < PREVIEW_SWEEP_PASSES; ++pass) {
+        FsDir *dir = NULL;
+        if (fs->list_open(fs->ctx, STORE_SPOOL_DIR, &dir) != FS_OK)
+            break;
+        int count = 0;
+        FsEntry entry;
+        while (count < PREVIEW_SWEEP_BATCH &&
+               fs->list_next(fs->ctx, dir, &entry) == FS_OK) {
+            if (entry.type != FS_ENTRY_FILE)
+                continue;
+            int n = snprintf(names[count], PATH_MAX_LEN, "%s/%s",
+                             STORE_SPOOL_DIR, entry.name);
+            if (n > 0 && n < PATH_MAX_LEN)
+                count++;
+        }
+        fs->list_close(fs->ctx, dir);
+        if (count == 0)
+            break;
+        for (int i = 0; i < count; ++i)
+            (void)fs->remove(fs->ctx, names[i]);
+    }
+    free(names);
+}
+
+static void preview_archive_close(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+    if (preview->archive != NULL) {
+        archive_close(preview->archive);
+        preview->archive = NULL;
+    }
+    if (preview->archive_file != NULL) {
+        worker->ports.fs->close(worker->ports.fs->ctx, preview->archive_file);
+        preview->archive_file = NULL;
+    }
+    preview->archive_open = 0;
+}
+
+/* One cause and one stage through the log port; the card carries the reason
+ * and no raw library string reaches either (SC2). */
+static void preview_record_failure(Worker *worker, const char *reason,
+                                   OpCause cause, OpStage stage)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+    fmt_copy(preview->reason, sizeof(preview->reason),
+             reason != NULL ? reason : "PREVIEW FAILED");
+    if (worker->ports.log != NULL) {
+        LogRecord record;
+        logev_init(&record, LOGEV_ERROR);
+        if (worker->connecting_valid) {
+            record.site = worker->connecting_site.name;
+            record.host = worker->connecting_site.host;
+        }
+        record.path = preview->path;
+        record.stage = op_stage_name(stage);
+        record.cls = op_cause_name(cause);
+        record.detail = preview->reason;
+        (void)logev_emit(worker->ports.log, now_ms(worker), &record);
+    }
+}
+
+/* The job ends with a reason and no content. The card stays open (R19). */
+static void preview_fail(Worker *worker, const char *reason, OpCause cause,
+                         OpStage stage)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+    preview_record_failure(worker, reason, cause, stage);
+    if (!preview->mute)
+        preview_publish_status(worker, UI_PREVIEW_FAILURE, preview->reason,
+                               strlen(preview->reason), 0, 0, 0, 0);
+    preview_archive_close(worker);
+    preview->active = 0;
+    preview->stage = PREVIEW_STAGE_DONE;
+}
+
+static void preview_emit_terminal(Worker *worker, int ok, int cancelled,
+                                  const char *detail)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+    if (!preview->lane_started)
+        return;
+    preview->lane_started = 0;
+    HandoffEvent event;
+    event_init(&event, cancelled ? HANDOFF_EVT_TRANSFER_CANCELLED
+                                 : HANDOFF_EVT_TRANSFER_DONE);
+    event.ok = ok;
+    event.direction = XFER_DIR_PREVIEW;
+    event.direction_known = 1;
+    event.bytes = preview->received;
+    event.total = preview->confirmed_known ? preview->confirmed
+                                           : WORKER_PREVIEW_GATE_BYTES;
+    event.total_known = preview->confirmed_known;
+    event.item_index = 1;
+    event.item_total = 1;
+    if (preview->start_ms != 0) {
+        uint64_t elapsed = now_ms(worker) - preview->start_ms;
+        event.elapsed_ms = elapsed;
+        event.elapsed_known = elapsed > 0;
+        if (elapsed > 0)
+            event.rate = preview->received * 1000u / elapsed;
+        event.rate_known = elapsed > 0;
+    }
+    if (detail != NULL)
+        fmt_copy(event.detail, sizeof(event.detail), detail);
+    fmt_copy(event.path, sizeof(event.path), preview->path);
+    emit(worker, &event);
+
+    if (worker->ports.log != NULL) {
+        LogRecord record;
+        logev_init(&record, LOGEV_LOG);
+        if (worker->connecting_valid) {
+            record.site = worker->connecting_site.name;
+            record.host = worker->connecting_site.host;
+        }
+        record.path = preview->path;
+        record.detail = cancelled ? "preview cancelled"
+                                  : (ok ? "preview done" : "preview failed");
+        (void)logev_emit(worker->ports.log, now_ms(worker), &record);
+    }
+}
+
+static void preview_reset_fields(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+    preview_archive_close(worker);
+    preview->stage = PREVIEW_STAGE_IDLE;
+    preview->active = 0;
+    preview->mute = 0;
+    preview->remote = 0;
+    preview->pane = 0;
+    preview->path[0] = '\0';
+    preview->name[0] = '\0';
+    preview->hint_size = 0;
+    preview->hint_known = 0;
+    preview->confirmed = 0;
+    preview->confirmed_known = 0;
+    preview->received = 0;
+    preview->start_ms = 0;
+    preview->need_preflight = 0;
+    preview->queued_published = 0;
+    preview->oversize = 0;
+    preview->hex_stop = 0;
+    preview->ceiling = 0;
+    preview->reason[0] = '\0';
+    preview->kind = PREVIEW_KIND_TEXT;
+    preview->classified = 0;
+    preview->download_active = 0;
+    preview->lane_started = 0;
+    preview->mirror_len = 0;
+    preview->peek_outstanding = 0;
+    preview->peek_discard = 0;
+    preview->peek_waiting = 0;
+    preview->peek_count = 0;
+    preview->archive_open = 0;
+    preview->archive_rows[0].name[0] = '\0';
+    preview->archive_row_count = 0;
+    preview->archive_dir[0] = '\0';
+    preview->archive_depth = 0;
+    preview->level_count = 0;
+}
+
+static int preview_lane_free(const Worker *worker)
+{
+    return worker->connected && worker->folder_job == NULL &&
+           !worker->transfer_active && !xfer_busy(&worker->queue) &&
+           !worker->remote_perm_active && !worker->upload_stat_active &&
+           !worker->upload_stat_refresh_active && !worker->pending.valid &&
+           !worker_walk_active(worker) && !ftp_server_busy(worker->server) &&
+           !ftp_client_busy(worker->client) &&
+           ftp_client_state(worker->client) == FTP_CLIENT_READY;
+}
+
+/* True while a preview owns the network lane, so the queue pump yields. A
+ * preview that is merely queued does not hold it. */
+static int preview_owns_lane(const Worker *worker)
+{
+    const Preview *preview = worker->preview;
+    if (preview == NULL || !preview->active)
+        return 0;
+    return preview->stage == PREVIEW_STAGE_PREFLIGHT ||
+           preview->stage == PREVIEW_STAGE_DOWNLOAD ||
+           preview->stage == PREVIEW_STAGE_CANCEL_WAIT ||
+           preview->stage == PREVIEW_STAGE_PEEK;
+}
+
+static size_t preview_body_width(Worker *worker)
+{
+    (void)worker;
+    unsigned count = 0;
+    const LayoutRect *regions = layout_regions(LAYOUT_PREVIEW, &count);
+    if (regions == NULL || count == 0)
+        return 860u;
+    return (size_t)(regions[0].w - PREVIEW_TEXT_INSET_PX);
+}
+
+static int preview_measure(void *ctx, uint32_t codepoint)
+{
+    (void)ctx;
+    /* [C] The PVF advance query is read-only, but it has not been exercised
+     * concurrently with the main thread's draws on hardware; the host shim is
+     * single-threaded. Kept in one place so a console finding is one fix. */
+    float width = draw_text_codepoint_width(TEXT_PX, codepoint);
+    if (width <= 0.0f)
+        return (int)TEXT_PX;
+    return (int)(width + 0.5f);
+}
+
+static int preview_read_prefix(Worker *worker, const char *path,
+                               unsigned char *buf, size_t cap, size_t *len)
+{
+    FsFile *file = NULL;
+    FsResult open = worker->ports.fs->open(worker->ports.fs->ctx, path,
+                                           FS_OPEN_READ, &file);
+    if (open != FS_OK)
+        return 0;
+
+    size_t total = 0;
+    while (total < cap) {
+        size_t got = 0;
+        FsResult result = worker->ports.fs->read(worker->ports.fs->ctx, file,
+                                                 buf + total, cap - total,
+                                                 &got);
+        if (result == FS_END)
+            break;
+        if (result != FS_OK || got == 0) {
+            worker->ports.fs->close(worker->ports.fs->ctx, file);
+            *len = total;
+            return result == FS_OK || result == FS_END;
+        }
+        total += got;
+    }
+    worker->ports.fs->close(worker->ports.fs->ctx, file);
+    *len = total;
+    return 1;
+}
+
+static int preview_stat_size(Worker *worker, const char *path,
+                             uint64_t *size, int *known)
+{
+    FsEntry entry;
+    if (worker->ports.fs->stat(worker->ports.fs->ctx, path, &entry) != FS_OK ||
+        entry.type != FS_ENTRY_FILE)
+        return 0;
+    *size = entry.size;
+    *known = entry.size_known;
+    return 1;
+}
+
+static void preview_decode_image(Worker *worker, const unsigned char *bytes,
+                                 size_t len)
+{
+    unsigned count = 0;
+    const LayoutRect *regions = layout_regions(LAYOUT_PREVIEW, &count);
+    int max_width = regions != NULL && count > 0 ? regions[0].w : 900;
+    int max_height = regions != NULL && count > 0 ? regions[0].h : 350;
+    DecodeImage image;
+    const char *reason = NULL;
+
+    if (decode_image(bytes, len, max_width, max_height, &image, &reason) !=
+        DECODE_OK) {
+        preview_fail(worker, reason != NULL ? reason : "IMAGE DECODE FAILED",
+                     OP_CAUSE_APP, OP_STAGE_DATA);
+        return;
+    }
+    preview_publish_pixels(worker, image.rgba, image.width, image.height);
+    decode_image_free(&image);
+    worker->preview->stage = PREVIEW_STAGE_DONE;
+}
+
+static void preview_decode_text(Worker *worker, const unsigned char *bytes,
+                                size_t len)
+{
+    DecodeText text;
+    const char *reason = NULL;
+    int width = (int)preview_body_width(worker);
+
+    if (decode_text(bytes, len, preview_measure, NULL, width, &text, &reason) !=
+        DECODE_OK) {
+        /* R9: bytes that do not decode fall to the hex view rather than a
+         * failure body. */
+        size_t probe = len < PREVIEW_PROBE_BYTES ? len : PREVIEW_PROBE_BYTES;
+        preview_publish_hex(worker, bytes, probe);
+        worker->preview->stage = PREVIEW_STAGE_DONE;
+        return;
+    }
+    preview_publish_text(worker, text.text, text.len);
+    decode_text_free(&text);
+    worker->preview->stage = PREVIEW_STAGE_DONE;
+}
+
+static void preview_local_text_file(Worker *worker, const char *path)
+{
+    unsigned char *bytes = malloc(PREVIEW_TEXT_MAX);
+    size_t len = 0;
+    if (bytes == NULL ||
+        !preview_read_prefix(worker, path, bytes, PREVIEW_TEXT_MAX, &len)) {
+        free(bytes);
+        preview_fail(worker, "FILE UNREADABLE", OP_CAUSE_STORAGE,
+                     OP_STAGE_DATA);
+        return;
+    }
+    if (len == 0) {
+        free(bytes);
+        preview_publish_status(worker, UI_PREVIEW_EMPTY, NULL, 0, 0, 0, 0, 0);
+        worker->preview->stage = PREVIEW_STAGE_DONE;
+        worker->preview->active = 0;
+        return;
+    }
+    preview_decode_text(worker, bytes, len);
+    worker->preview->active = 0;
+    free(bytes);
+}
+
+static void preview_local_image_file(Worker *worker, const char *path,
+                                     uint64_t size, int size_known)
+{
+    if (size_known && size > PREVIEW_ENTRY_MAX) {
+        preview_fail(worker, "IMAGE TOO LARGE", OP_CAUSE_STORAGE,
+                     OP_STAGE_DATA);
+        return;
+    }
+    size_t cap = PREVIEW_ENTRY_MAX;
+    unsigned char *bytes = malloc(cap);
+    size_t len = 0;
+    if (bytes == NULL ||
+        !preview_read_prefix(worker, path, bytes, cap, &len)) {
+        free(bytes);
+        preview_fail(worker, "FILE UNREADABLE", OP_CAUSE_STORAGE,
+                     OP_STAGE_DATA);
+        return;
+    }
+    preview_decode_image(worker, bytes, len);
+    worker->preview->active = 0;
+    free(bytes);
+}
+
+static void preview_local_hex_file(Worker *worker, const char *path)
+{
+    Preview *preview = worker->preview;
+    unsigned char *probe = preview->scratch;
+    size_t len = 0;
+    if (probe == NULL ||
+        !preview_read_prefix(worker, path, probe, PREVIEW_PROBE_BYTES,
+                             &len)) {
+        preview_fail(worker, "FILE UNREADABLE", OP_CAUSE_STORAGE,
+                     OP_STAGE_DATA);
+        return;
+    }
+    preview_publish_hex(worker, probe, len);
+    preview->stage = PREVIEW_STAGE_DONE;
+    preview->active = 0;
+}
+
+/* --- archives ---------------------------------------------------------- */
+
+static int preview_archive_read_at(void *ctx, uint64_t offset, void *buf,
+                                   size_t cap, size_t *got)
+{
+    Worker *worker = ctx;
+    Preview *preview = worker != NULL ? worker->preview : NULL;
+    if (preview == NULL || preview->archive_file == NULL)
+        return -1;
+    FsResult result = worker->ports.fs->read_at(
+        worker->ports.fs->ctx, preview->archive_file, offset, buf, cap, got);
+    return result == FS_OK || result == FS_END ? 0 : -1;
+}
+
+static int preview_archive_begin(Worker *worker, const char *path)
+{
+    Preview *preview = worker->preview;
+    uint64_t size = 0;
+    int known = 0;
+    if (!preview_stat_size(worker, path, &size, &known) || !known) {
+        preview_fail(worker, "ARCHIVE UNAVAILABLE", OP_CAUSE_STORAGE,
+                     OP_STAGE_DATA);
+        return 0;
+    }
+    if (worker->ports.fs->open(worker->ports.fs->ctx, path, FS_OPEN_READ,
+                               &preview->archive_file) != FS_OK) {
+        preview->archive_file = NULL;
+        preview_fail(worker, "ARCHIVE UNAVAILABLE", OP_CAUSE_STORAGE,
+                     OP_STAGE_DATA);
+        return 0;
+    }
+    int archive_total = 0;
+    ArchiveIo io;
+    io.ctx = worker;
+    io.read_at = preview_archive_read_at;
+    io.size = size;
+    const char *reason = NULL;
+    if (archive_open(&io, &preview->archive, &reason) != ARCHIVE_OK) {
+        preview_archive_close(worker);
+        preview_fail(worker, reason != NULL ? reason : "UNSUPPORTED ARCHIVE",
+                     OP_CAUSE_APP, OP_STAGE_DATA);
+        return 0;
+    }
+    if (archive_list(preview->archive, preview->archive_rows,
+                     WORKER_LIST_CAP, &preview->archive_row_count,
+                     &archive_total, &reason) != ARCHIVE_OK) {
+        preview_archive_close(worker);
+        preview_fail(worker, reason != NULL ? reason : "ARCHIVE CORRUPT",
+                     OP_CAUSE_APP, OP_STAGE_DATA);
+        return 0;
+    }
+    preview->archive_open = 1;
+    preview->archive_dir[0] = '\0';
+    preview->archive_depth = 0;
+    return 1;
+}
+
+/* Copy the leaf and parent of a stored archive path. A trailing slash marks a
+ * directory and is not part of its name. */
+static void preview_split_archive_path(const char *stored, char *parent,
+                                       size_t parent_cap, char *leaf,
+                                       size_t leaf_cap)
+{
+    size_t len = stored != NULL ? strlen(stored) : 0;
+    while (len > 0 && stored[len - 1] == '/')
+        len--;
+    size_t slash = len;
+    while (slash > 0 && stored[slash - 1] != '/')
+        slash--;
+    size_t parent_len = slash > 0 ? slash - 1 : 0;
+    if (parent_len >= parent_cap)
+        parent_len = parent_cap > 0 ? parent_cap - 1 : 0;
+    if (parent != NULL && parent_cap > 0) {
+        memcpy(parent, stored, parent_len);
+        parent[parent_len] = '\0';
+    }
+    size_t leaf_len = len > slash ? len - slash : 0;
+    if (leaf_len >= leaf_cap)
+        leaf_len = leaf_cap > 0 ? leaf_cap - 1 : 0;
+    if (leaf != NULL && leaf_cap > 0) {
+        memcpy(leaf, stored + slash, leaf_len);
+        leaf[leaf_len] = '\0';
+    }
+}
+
+static void preview_archive_publish_level(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    int count = 0;
+    char parent[PATH_MAX_LEN];
+    char leaf[PATH_NAME_MAX];
+
+    for (int i = 0; i < preview->archive_row_count &&
+                    count < WORKER_PREVIEW_ENTRIES;
+         ++i) {
+        ArchiveEntry *entry = &preview->archive_rows[i];
+        preview_split_archive_path(entry->name, parent, sizeof(parent), leaf,
+                                   sizeof(leaf));
+        if (leaf[0] == '\0' || strcmp(parent, preview->archive_dir) != 0)
+            continue;
+        UiPreviewEntry *row = &preview->level_rows[count];
+        memset(row, 0, sizeof(*row));
+        /* The stored path keeps the breadcrumb derivable (R10). */
+        fmt_copy(row->name, sizeof(row->name), entry->name);
+        row->is_dir = entry->is_dir;
+        row->size = entry->size;
+        row->size_known = entry->size_known;
+        preview->level_map[count] = i;
+        count++;
+    }
+    preview->level_count = count;
+    preview_publish_entries(worker, preview->level_rows, count,
+                            preview->archive_depth, 1);
+    preview->stage = PREVIEW_STAGE_DONE;
+}
+
+static void preview_archive_entry(Worker *worker, int index)
+{
+    Preview *preview = worker->preview;
+    if (index < 0 || index >= preview->level_count)
+        return;
+    int flat = preview->level_map[index];
+    ArchiveEntry *entry = &preview->archive_rows[flat];
+
+    if (entry->is_dir) {
+        /* Descend: the stored path minus its trailing slash is the prefix. */
+        size_t len = strlen(entry->name);
+        while (len > 0 && entry->name[len - 1] == '/')
+            len--;
+        if (len >= sizeof(preview->archive_dir))
+            len = sizeof(preview->archive_dir) - 1;
+        memcpy(preview->archive_dir, entry->name, len);
+        preview->archive_dir[len] = '\0';
+        preview->archive_depth++;
+        preview_archive_publish_level(worker);
+        return;
+    }
+
+    unsigned char *bytes = malloc(PREVIEW_ENTRY_MAX);
+    if (bytes == NULL) {
+        preview_fail(worker, "ENTRY TOO LARGE", OP_CAUSE_APP, OP_STAGE_DATA);
+        return;
+    }
+    size_t len = 0;
+    int too_large = 0;
+    const char *reason = NULL;
+    ArchiveResult result = archive_read_entry(
+        preview->archive, flat, bytes, PREVIEW_ENTRY_MAX, &len, &too_large,
+        &reason);
+    if (result != ARCHIVE_OK) {
+        free(bytes);
+        preview_fail(worker, reason != NULL ? reason : "ENTRY UNREADABLE",
+                     too_large ? OP_CAUSE_APP : OP_CAUSE_STORAGE,
+                     OP_STAGE_DATA);
+        return;
+    }
+
+    PreviewKind kind = preview_classify(entry->name, bytes, len);
+    if (kind == PREVIEW_KIND_IMAGE) {
+        unsigned count = 0;
+        const LayoutRect *regions = layout_regions(LAYOUT_PREVIEW, &count);
+        int max_width = regions != NULL && count > 0 ? regions[0].w : 900;
+        int max_height = regions != NULL && count > 0 ? regions[0].h : 350;
+        DecodeImage image;
+        const char *decode_reason = NULL;
+        if (decode_image(bytes, len, max_width, max_height, &image,
+                         &decode_reason) == DECODE_OK) {
+            preview_publish_pixels(worker, image.rgba, image.width,
+                                   image.height);
+            decode_image_free(&image);
+            preview->stage = PREVIEW_STAGE_DONE;
+        } else {
+            preview_fail(worker,
+                         decode_reason != NULL ? decode_reason
+                                               : "IMAGE DECODE FAILED",
+                         OP_CAUSE_APP, OP_STAGE_DATA);
+        }
+    } else if (kind == PREVIEW_KIND_TEXT) {
+        DecodeText text;
+        const char *decode_reason = NULL;
+        int width = (int)preview_body_width(worker);
+        if (decode_text(bytes, len, preview_measure, NULL, width, &text,
+                        &decode_reason) == DECODE_OK) {
+            preview_publish_text(worker, text.text, text.len);
+            decode_text_free(&text);
+            preview->stage = PREVIEW_STAGE_DONE;
+        } else if (len == 0) {
+            preview_publish_text(worker, NULL, 0);
+            preview->stage = PREVIEW_STAGE_DONE;
+        } else {
+            preview_publish_hex(worker, bytes,
+                                len < PREVIEW_PROBE_BYTES ? len
+                                                          : PREVIEW_PROBE_BYTES);
+            preview->stage = PREVIEW_STAGE_DONE;
+        }
+    } else {
+        preview_publish_hex(worker, bytes,
+                            len < PREVIEW_PROBE_BYTES ? len
+                                                      : PREVIEW_PROBE_BYTES);
+        preview->stage = PREVIEW_STAGE_DONE;
+    }
+    free(bytes);
+}
+
+/* --- folders and local files ------------------------------------------- */
+
+static int preview_entry_compare(const void *a, const void *b)
+{
+    const UiPreviewEntry *left = a;
+    const UiPreviewEntry *right = b;
+    if (left->is_dir != right->is_dir)
+        return left->is_dir ? -1 : 1;
+    const char *l = left->name;
+    const char *r = right->name;
+    while (*l != '\0' && *r != '\0') {
+        char lc = *l;
+        char rc = *r;
+        if (lc >= 'A' && lc <= 'Z')
+            lc = (char)(lc - 'A' + 'a');
+        if (rc >= 'A' && rc <= 'Z')
+            rc = (char)(rc - 'A' + 'a');
+        if (lc != rc)
+            return lc < rc ? -1 : 1;
+        l++;
+        r++;
+    }
+    if (*l == *r)
+        return 0;
+    return *l == '\0' ? -1 : 1;
+}
+
+static void preview_local_folder(Worker *worker, const char *path)
+{
+    Preview *preview = worker->preview;
+    FsPort *fs = worker->ports.fs;
+    FsDir *dir = NULL;
+
+    if (fs->list_open(fs->ctx, path, &dir) != FS_OK) {
+        preview_fail(worker, "FOLDER UNREADABLE", OP_CAUSE_STORAGE,
+                     OP_STAGE_DATA);
+        return;
+    }
+    int count = 0;
+    FsEntry entry;
+    FsResult listed = FS_END;
+    while ((listed = fs->list_next(fs->ctx, dir, &entry)) == FS_OK) {
+        if (strcmp(entry.name, ".") == 0 || strcmp(entry.name, "..") == 0)
+            continue;
+        if (count >= WORKER_PREVIEW_ENTRIES)
+            continue;
+        UiPreviewEntry *row = &preview->peek_rows[count];
+        memset(row, 0, sizeof(*row));
+        fmt_copy(row->name, sizeof(row->name), entry.name);
+        row->is_dir = entry.type == FS_ENTRY_DIR;
+        row->size = entry.size;
+        row->size_known = entry.size_known;
+        count++;
+    }
+    fs->list_close(fs->ctx, dir);
+    if (listed != FS_END) {
+        preview_fail(worker, "FOLDER UNREADABLE", OP_CAUSE_STORAGE,
+                     OP_STAGE_DATA);
+        return;
+    }
+    preview->peek_count = count;
+    qsort(preview->peek_rows, (size_t)count, sizeof(UiPreviewEntry),
+          preview_entry_compare);
+    preview_publish_entries(worker, preview->peek_rows, count, 0, 0);
+    preview->stage = PREVIEW_STAGE_DONE;
+    preview->active = 0;
+}
+
+static void preview_local_file(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    unsigned char *probe = preview->scratch;
+    size_t probe_len = 0;
+    uint64_t size = 0;
+    int size_known = 0;
+
+    if (probe == NULL ||
+        !preview_stat_size(worker, preview->path, &size, &size_known) ||
+        !preview_read_prefix(worker, preview->path, probe,
+                             PREVIEW_PROBE_BYTES, &probe_len)) {
+        preview_fail(worker, "FILE UNREADABLE", OP_CAUSE_STORAGE,
+                     OP_STAGE_DATA);
+        return;
+    }
+    if (size_known && size == 0) {
+        preview_publish_status(worker, UI_PREVIEW_EMPTY, NULL, 0, 0, 0, 0, 0);
+        preview->stage = PREVIEW_STAGE_DONE;
+        preview->active = 0;
+        return;
+    }
+
+    PreviewKind kind = preview_classify(preview->name, probe, probe_len);
+    preview->kind = kind;
+    preview->classified = 1;
+    switch (kind) {
+    case PREVIEW_KIND_IMAGE:
+        preview_local_image_file(worker, preview->path, size, size_known);
+        break;
+    case PREVIEW_KIND_ARCHIVE:
+        if (preview_archive_begin(worker, preview->path))
+            preview_archive_publish_level(worker);
+        break;
+    case PREVIEW_KIND_PACKAGE:
+        preview_publish_status(worker, UI_PREVIEW_PACKAGE_UNLISTABLE, NULL, 0,
+                               0, 0, 0, 0);
+        preview->stage = PREVIEW_STAGE_DONE;
+        preview->active = 0;
+        break;
+    case PREVIEW_KIND_TEXT:
+        preview_local_text_file(worker, preview->path);
+        break;
+    case PREVIEW_KIND_HEX:
+    default:
+        preview_local_hex_file(worker, preview->path);
+        break;
+    }
+}
+
+/* --- remote folder peek ------------------------------------------------ */
+
+static void preview_remote_peek(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    char normalized[PATH_MAX_LEN];
+
+    int hard_busy = worker->transfer_active || xfer_busy(&worker->queue) ||
+                    worker->folder_job != NULL ||
+                    worker_walk_active(worker) ||
+                    ftp_server_busy(worker->server) || worker->pending.valid;
+    if (!hard_busy && !preview_lane_free(worker)) {
+        /* The client is finishing our own previous operation or the folder
+         * probe; wait a step rather than refusing a rebind (KTD11). */
+        preview->peek_waiting = 1;
+        preview->stage = PREVIEW_STAGE_START;
+        return;
+    }
+    if (hard_busy ||
+        !ftp_remote_normalize(ftp_client_cwd_text(worker->client),
+                              preview->path, normalized,
+                              sizeof(normalized))) {
+        preview_publish_status(worker, UI_PREVIEW_REFUSED, NULL, 0, 0, 0, 0,
+                               0);
+        preview->stage = PREVIEW_STAGE_DONE;
+        preview->active = 0;
+        if (!preview->mute)
+            preview_record_failure(worker, "NETWORK BUSY", OP_CAUSE_APP,
+                                   OP_STAGE_COMMAND);
+        return;
+    }
+    preview->peek_waiting = 0;
+    preview->peek_outstanding = 1;
+    preview->peek_discard = 0;
+    preview->peek_count = 0;
+    preview->stage = PREVIEW_STAGE_PEEK;
+    if (ftp_client_list(worker->client, normalized) != FTP_CLIENT_OK) {
+        preview->peek_outstanding = 0;
+        preview_fail(worker, "NETWORK BUSY", OP_CAUSE_APP, OP_STAGE_COMMAND);
+        return;
+    }
+    preview_publish_status(worker, UI_PREVIEW_READING, NULL, 0, 0, 0, 0, 0);
+}
+
+/* --- remote file download ---------------------------------------------- */
+
+static void preview_request_confirm(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    HandoffConfirm request;
+    memset(&request, 0, sizeof(request));
+    request.valid = 1;
+    request.kind = UI_CONFIRM_PREVIEW_SIZE;
+    request.pane = (int)preview->pane;
+    request.item_count = 1;
+    request.items[0].size = preview->hint_size;
+    request.items[0].size_known = preview->hint_known;
+    fmt_copy(request.items[0].name, sizeof(request.items[0].name),
+             preview->name);
+    if (preview->hint_known) {
+        char size[32];
+        char name[80];
+        fmt_size(size, sizeof(size), preview->hint_size, 1);
+        fmt_copy(name, sizeof(name), preview->name);
+        snprintf(request.context, sizeof(request.context), "%s  %s", name,
+                 size);
+    } else {
+        fmt_copy(request.context, sizeof(request.context), preview->name);
+    }
+    confirm_request(worker, &request);
+    preview->stage = PREVIEW_STAGE_CONFIRM;
+}
+
+static void preview_start_download(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    FsPort *fs = worker->ports.fs;
+
+    preview->need_preflight = 0;
+    if (!worker->connected) {
+        preview_fail(worker, "NOT CONNECTED", OP_CAUSE_NETWORK,
+                     OP_STAGE_CONNECT);
+        return;
+    }
+    if (!preview_lane_free(worker)) {
+        preview->stage = PREVIEW_STAGE_QUEUED;
+        if (!preview->queued_published) {
+            preview_publish_status(worker, UI_PREVIEW_QUEUED, NULL, 0, 0, 0, 0,
+                                   0);
+            preview->queued_published = 1;
+        }
+        return;
+    }
+
+    uint64_t need = preview->confirmed_known ? preview->confirmed
+                                             : WORKER_PREVIEW_GATE_BYTES;
+    FsResult mkdir = fs->mkdir(fs->ctx, STORE_SPOOL_DIR);
+    FsEntry entry;
+    int spool_dir = mkdir == FS_OK ||
+                    (fs->stat(fs->ctx, STORE_SPOOL_DIR, &entry) == FS_OK &&
+                     entry.type == FS_ENTRY_DIR);
+    if (!spool_dir) {
+        preview_fail(worker, "SPOOL UNAVAILABLE", OP_CAUSE_STORAGE,
+                     OP_STAGE_PLAN);
+        return;
+    }
+    FsFreeSpace space;
+    memset(&space, 0, sizeof(space));
+    if (fs->free_space(fs->ctx, STORE_SPOOL_DIR, &space) == FS_OK &&
+        space.known && space.bytes < need) {
+        preview_fail(worker, "NOT ENOUGH SPACE", OP_CAUSE_STORAGE,
+                     OP_STAGE_PLAN);
+        return;
+    }
+
+    preview->stage = PREVIEW_STAGE_DOWNLOAD;
+    preview->download_active = 1;
+    preview->received = 0;
+    preview->start_ms = now_ms(worker);
+    preview->mirror_len = 0;
+    preview->classified = 0;
+    preview->hex_stop = 0;
+    preview->ceiling = 0;
+    preview->oversize = 0;
+
+    FtpClientTransfer transfer;
+    memset(&transfer, 0, sizeof(transfer));
+    transfer.remote_path = preview->path;
+    transfer.local_path = STORE_SPOOL_FILE;
+    transfer.total = preview->confirmed_known ? preview->confirmed : 0;
+    transfer.total_known = preview->confirmed_known;
+    FtpClientResult result =
+        ftp_client_download(worker->client, &transfer, NULL);
+    if (result != FTP_CLIENT_OK) {
+        preview->download_active = 0;
+        preview_fail(worker,
+                     result == FTP_CLIENT_LOCAL_FAILED
+                         ? "SPOOL OPEN FAILED"
+                         : "TRANSFER REFUSED",
+                     result == FTP_CLIENT_LOCAL_FAILED ? OP_CAUSE_STORAGE
+                                                       : OP_CAUSE_APP,
+                     OP_STAGE_TRANSFER);
+        return;
+    }
+
+    HandoffEvent started;
+    event_init(&started, HANDOFF_EVT_TRANSFER_STARTED);
+    started.pane = (int)preview->pane;
+    started.direction = XFER_DIR_PREVIEW;
+    started.direction_known = 1;
+    started.total = transfer.total;
+    started.total_known = transfer.total_known;
+    started.item_index = 1;
+    started.item_total = 1;
+    fmt_copy(started.detail, sizeof(started.detail), preview->name);
+    fmt_copy(started.path, sizeof(started.path), preview->path);
+    preview->lane_started = 1;
+    emit(worker, &started);
+}
+
+static void preview_remote_gate(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    if (preview->hint_known &&
+        preview->hint_size > WORKER_PREVIEW_GATE_BYTES) {
+        preview_request_confirm(worker);
+        return;
+    }
+    if (!preview->hint_known) {
+        preview_request_confirm(worker);
+        return;
+    }
+    preview->confirmed = preview->hint_size;
+    preview->confirmed_known = 1;
+    preview_start_download(worker);
+}
+
+static void preview_preflight_done(Worker *worker,
+                                   const FtpClientEvent *event)
+{
+    Preview *preview = worker->preview;
+    if (event->ok && event->exists && event->file_size_known) {
+        preview->hint_size = event->file_size;
+        preview->hint_known = 1;
+    }
+    preview_remote_gate(worker);
+}
+
+static void preview_start_preflight(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    if (preview->hint_known &&
+        preview->hint_size <= WORKER_PREVIEW_GATE_BYTES) {
+        /* The listing already answers. The download's own SIZE stays the
+         * authority (KTD7), and it runs inside the RETR. */
+        preview->confirmed = preview->hint_size;
+        preview->confirmed_known = 1;
+        preview_start_download(worker);
+        return;
+    }
+    if (!preview_lane_free(worker)) {
+        preview->stage = PREVIEW_STAGE_QUEUED;
+        if (!preview->queued_published) {
+            preview_publish_status(worker, UI_PREVIEW_QUEUED, NULL, 0, 0, 0, 0,
+                                   0);
+            preview->queued_published = 1;
+        }
+        return;
+    }
+    preview->stage = PREVIEW_STAGE_PREFLIGHT;
+    FtpClientResult result =
+        ftp_client_size(worker->client, preview->path);
+    if (result != FTP_CLIENT_OK) {
+        /* SIZE is a preflight, not the authority: an unavailable answer falls
+         * back to the listing hint, and an unknown one asks (KTD7). */
+        preview->stage = PREVIEW_STAGE_START;
+        preview_remote_gate(worker);
+    }
+}
+
+static void preview_finish_cancel(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    /* The spool is the remote archive's open file: close it before remove. */
+    preview_archive_close(worker);
+    preview_spool_clear(worker);
+    preview->download_active = 0;
+    preview->stage = PREVIEW_STAGE_DONE;
+    preview->active = 0;
+    preview_emit_terminal(worker, 0, 1, "PREVIEW CANCELLED");
+    preview->mute = 0;
+    /* A begin that arrived during the abort starts from preview_pump once the
+     * client is READY and the lane is actually free. */
+}
+
+static void preview_terminal_cleanup(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    /* The spool is the remote archive's open file: close it before remove. */
+    preview_archive_close(worker);
+    preview_spool_clear(worker);
+    preview->download_active = 0;
+    preview->active = 0;
+    preview->stage = PREVIEW_STAGE_DONE;
+}
+
+static void preview_download_done(Worker *worker,
+                                  const FtpClientEvent *event)
+{
+    Preview *preview = worker->preview;
+    preview->download_active = 0;
+
+    if (preview->mute) {
+        preview_finish_cancel(worker);
+        return;
+    }
+
+    if (preview->oversize) {
+        preview_terminal_cleanup(worker);
+        if (!preview->mute)
+            preview_publish_status(worker, UI_PREVIEW_FAILURE,
+                                   "FILE LARGER THAN CONFIRMED",
+                                   strlen("FILE LARGER THAN CONFIRMED"), 0, 0,
+                                   0, 0);
+        preview_emit_terminal(worker, 0, 0, "FILE LARGER THAN CONFIRMED");
+        preview->stage = PREVIEW_STAGE_DONE;
+        return;
+    }
+
+    if (preview->hex_stop) {
+        preview_terminal_cleanup(worker);
+        preview_emit_terminal(worker, 1, 0, "STOPPED AT 4096 BYTES");
+        preview->stage = PREVIEW_STAGE_DONE;
+        return;
+    }
+
+    if (preview->ceiling) {
+        preview_terminal_cleanup(worker);
+        preview_emit_terminal(worker, 1, 0, "TRUNCATED AT 5 MB");
+        preview->stage = PREVIEW_STAGE_DONE;
+        return;
+    }
+
+    if (!event->ok) {
+        preview_terminal_cleanup(worker);
+        preview_fail(worker,
+                     event->detail != NULL ? event->detail
+                                           : "TRANSFER FAILED",
+                     event->cause, event->stage);
+        preview_emit_terminal(worker, 0, 0,
+                              event->detail != NULL ? event->detail
+                                                    : "TRANSFER FAILED");
+        return;
+    }
+
+    /* The commit rename has landed; read the spool only now (KTD6). */
+    if (!preview->classified) {
+        preview->kind = preview_classify(preview->name, preview->mirror,
+                                         preview->mirror_len);
+        preview->classified = 1;
+    }
+
+    if (preview->received == 0) {
+        preview_terminal_cleanup(worker);
+        preview_publish_status(worker, UI_PREVIEW_EMPTY, NULL, 0, 0, 0, 0, 0);
+        preview_emit_terminal(worker, 1, 0, NULL);
+        return;
+    }
+
+    switch (preview->kind) {
+    case PREVIEW_KIND_IMAGE: {
+        /* A confirmed remote image may be larger than one archive entry; the
+         * spool is bounded by the 5 MB gate, so read what was committed. */
+        size_t image_cap = preview->received > 0
+                               ? (size_t)preview->received
+                               : (size_t)PREVIEW_ENTRY_MAX;
+        if (image_cap > WORKER_PREVIEW_GATE_BYTES)
+            image_cap = WORKER_PREVIEW_GATE_BYTES;
+        unsigned char *bytes = malloc(image_cap);
+        size_t len = 0;
+        if (bytes == NULL ||
+            !preview_read_prefix(worker, STORE_SPOOL_FILE, bytes,
+                                 image_cap, &len)) {
+            free(bytes);
+            preview_terminal_cleanup(worker);
+            preview_fail(worker, "FILE UNREADABLE", OP_CAUSE_STORAGE,
+                         OP_STAGE_DATA);
+            preview_emit_terminal(worker, 0, 0, "FILE UNREADABLE");
+            return;
+        }
+        preview_terminal_cleanup(worker);
+        preview_decode_image(worker, bytes, len);
+        free(bytes);
+        preview_emit_terminal(
+            worker, preview->stage == PREVIEW_STAGE_DONE &&
+                        preview->reason[0] == '\0',
+            0, preview->reason[0] != '\0' ? preview->reason : NULL);
+        break;
+    }
+    case PREVIEW_KIND_TEXT: {
+        unsigned char *bytes = malloc(PREVIEW_TEXT_MAX);
+        size_t len = 0;
+        if (bytes == NULL ||
+            !preview_read_prefix(worker, STORE_SPOOL_FILE, bytes,
+                                 PREVIEW_TEXT_MAX, &len)) {
+            free(bytes);
+            preview_terminal_cleanup(worker);
+            preview_fail(worker, "FILE UNREADABLE", OP_CAUSE_STORAGE,
+                         OP_STAGE_DATA);
+            preview_emit_terminal(worker, 0, 0, "FILE UNREADABLE");
+            return;
+        }
+        preview_terminal_cleanup(worker);
+        preview_decode_text(worker, bytes, len);
+        free(bytes);
+        preview_emit_terminal(worker, 1, 0, NULL);
+        break;
+    }
+    case PREVIEW_KIND_ARCHIVE:
+        /* R10: the committed spool is the archive. Keep it open for the
+         * card's listing; closing the card removes it (R16). */
+        preview->download_active = 0;
+        preview->stage = PREVIEW_STAGE_DONE;
+        if (preview_archive_begin(worker, STORE_SPOOL_FILE)) {
+            preview->active = 1;
+            preview_archive_publish_level(worker);
+            preview->stage = PREVIEW_STAGE_DONE;
+            preview_emit_terminal(worker, 1, 0, NULL);
+        } else {
+            preview_terminal_cleanup(worker);
+            preview_emit_terminal(worker, 0, 0,
+                                  preview->reason[0] != '\0'
+                                      ? preview->reason
+                                      : "UNSUPPORTED ARCHIVE");
+        }
+        break;
+    case PREVIEW_KIND_HEX:
+    case PREVIEW_KIND_PACKAGE:
+    default: {
+        preview_terminal_cleanup(worker);
+        preview_publish_hex(worker, preview->mirror,
+                            preview->mirror_len < PREVIEW_PROBE_BYTES
+                                ? preview->mirror_len
+                                : PREVIEW_PROBE_BYTES);
+        preview->stage = PREVIEW_STAGE_DONE;
+        preview_emit_terminal(worker, 1, 0, NULL);
+        break;
+    }
+    }
+}
+
+static void preview_client_progress(Worker *worker,
+                                    const FtpClientEvent *event)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || !preview->download_active)
+        return;
+    if (preview->stage != PREVIEW_STAGE_DOWNLOAD &&
+        preview->stage != PREVIEW_STAGE_CANCEL_WAIT)
+        return;
+    if (preview->stage == PREVIEW_STAGE_CANCEL_WAIT)
+        return;
+
+    if (preview->confirmed_known && event->total_known &&
+        event->total > preview->confirmed) {
+        preview->oversize = 1;
+        preview->stage = PREVIEW_STAGE_CANCEL_WAIT;
+        preview_publish_status(worker, UI_PREVIEW_FAILURE,
+                               "FILE LARGER THAN CONFIRMED",
+                               strlen("FILE LARGER THAN CONFIRMED"), 0, 0, 0,
+                               0);
+        if (ftp_client_cancel(worker->client) != FTP_CLIENT_OK) {
+            preview->download_active = 0;
+            preview_finish_cancel(worker);
+        }
+        return;
+    }
+
+    preview->received = event->bytes;
+    if (event->data != NULL && event->data_len > 0) {
+        size_t room = PREVIEW_MIRROR_BYTES - preview->mirror_len;
+        size_t copy = event->data_len < room ? event->data_len : room;
+        if (copy > 0) {
+            memcpy(preview->mirror + preview->mirror_len, event->data, copy);
+            preview->mirror_len += copy;
+        }
+    }
+
+    /* A file that outgrows what the confirmation approved is the one case the
+     * download's own SIZE may not report (a server without SIZE). */
+    if (preview->confirmed_known &&
+        preview->received > preview->confirmed) {
+        preview->oversize = 1;
+        preview->stage = PREVIEW_STAGE_CANCEL_WAIT;
+        preview_publish_status(worker, UI_PREVIEW_FAILURE,
+                               "FILE LARGER THAN CONFIRMED",
+                               strlen("FILE LARGER THAN CONFIRMED"), 0, 0, 0,
+                               0);
+        if (ftp_client_cancel(worker->client) != FTP_CLIENT_OK) {
+            preview->download_active = 0;
+            preview_finish_cancel(worker);
+        }
+        return;
+    }
+
+    int complete = event->total_known && event->bytes >= event->total;
+    if (!preview->classified &&
+        (preview->mirror_len >= PREVIEW_PROBE_BYTES || complete)) {
+        size_t probe = preview->mirror_len < PREVIEW_PROBE_BYTES
+                           ? preview->mirror_len
+                           : PREVIEW_PROBE_BYTES;
+        preview->kind =
+            preview_classify(preview->name, preview->mirror, probe);
+        preview->classified = 1;
+        if (preview->kind == PREVIEW_KIND_IMAGE) {
+            preview_publish_status(worker, UI_PREVIEW_FETCHING_IMAGE, NULL, 0,
+                                   0, 0, 0, 0);
+        } else if (preview->kind == PREVIEW_KIND_TEXT) {
+            int lines = preview_text_lines(preview->mirror,
+                                           preview->mirror_len);
+            preview_publish_status(
+                worker, UI_PREVIEW_FETCHING_TEXT, preview->mirror,
+                preview->mirror_len, 0, 0, lines > PREVIEW_VISIBLE_LINES, 0);
+        } else if (preview->mirror_len >= PREVIEW_PROBE_BYTES) {
+            preview->hex_stop = 1;
+            preview->stage = PREVIEW_STAGE_CANCEL_WAIT;
+            preview_publish_hex(worker, preview->mirror,
+                                PREVIEW_PROBE_BYTES);
+            if (ftp_client_cancel(worker->client) != FTP_CLIENT_OK) {
+                preview->download_active = 0;
+                preview_finish_cancel(worker);
+            }
+            return;
+        }
+    } else if (preview->classified &&
+               preview->kind == PREVIEW_KIND_TEXT) {
+        int lines = preview_text_lines(preview->mirror, preview->mirror_len);
+        preview_publish_status(worker, UI_PREVIEW_FETCHING_TEXT,
+                               preview->mirror, preview->mirror_len, 0, 0,
+                               lines > PREVIEW_VISIBLE_LINES, 0);
+    } else if (preview->classified &&
+               preview->kind == PREVIEW_KIND_IMAGE) {
+        preview_publish_status(worker, UI_PREVIEW_FETCHING_IMAGE, NULL, 0, 0,
+                               0, 0, 0);
+    }
+
+    if (!preview->confirmed_known &&
+        preview->received >= WORKER_PREVIEW_GATE_BYTES) {
+        preview->ceiling = 1;
+        preview->stage = PREVIEW_STAGE_CANCEL_WAIT;
+        if (preview->kind == PREVIEW_KIND_TEXT) {
+            int lines =
+                preview_text_lines(preview->mirror, preview->mirror_len);
+            preview_publish_status(worker, UI_PREVIEW_TRUNCATED,
+                                   preview->mirror, preview->mirror_len, 0, 0,
+                                   lines > PREVIEW_VISIBLE_LINES, 1);
+        } else {
+            preview_publish_status(worker, UI_PREVIEW_TRUNCATED, NULL, 0, 0,
+                                   0, 0, 1);
+        }
+        if (ftp_client_cancel(worker->client) != FTP_CLIENT_OK) {
+            preview->download_active = 0;
+            preview_finish_cancel(worker);
+        }
+    }
+
+    preview_emit_progress(worker);
+}
+
+static void preview_emit_progress(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+    HandoffEvent progress;
+    event_init(&progress, HANDOFF_EVT_PROGRESS);
+    progress.pane = (int)preview->pane;
+    progress.direction = XFER_DIR_PREVIEW;
+    progress.direction_known = 1;
+    progress.bytes = preview->received;
+    progress.total = preview->confirmed_known ? preview->confirmed
+                                              : WORKER_PREVIEW_GATE_BYTES;
+    progress.total_known = preview->confirmed_known;
+    progress.item_index = 1;
+    progress.item_total = 1;
+    if (preview->start_ms != 0) {
+        uint64_t elapsed = now_ms(worker) - preview->start_ms;
+        progress.elapsed_ms = elapsed;
+        progress.elapsed_known = elapsed > 0;
+        if (elapsed > 0)
+            progress.rate = preview->received * 1000u / elapsed;
+        progress.rate_known = elapsed > 0;
+    }
+    emit(worker, &progress);
+}
+
+static int preview_client_done(Worker *worker, const FtpClientEvent *event)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || !preview->active)
+        return 0;
+    if (event->operation == FTP_CLIENT_OP_STAT &&
+        preview->stage == PREVIEW_STAGE_PREFLIGHT) {
+        preview_preflight_done(worker, event);
+        return 1;
+    }
+    if (event->operation == FTP_CLIENT_OP_STAT &&
+        preview->stage == PREVIEW_STAGE_CANCEL_WAIT &&
+        !preview->download_active) {
+        preview_finish_cancel(worker);
+        return 1;
+    }
+    if (event->operation == FTP_CLIENT_OP_DOWNLOAD &&
+        (preview->stage == PREVIEW_STAGE_DOWNLOAD ||
+         preview->stage == PREVIEW_STAGE_CANCEL_WAIT)) {
+        preview_download_done(worker, event);
+        return 1;
+    }
+    return 0;
+}
+
+static int preview_listing_begin(Worker *worker, const FtpClientEvent *event)
+{
+    (void)event;
+    Preview *preview = worker->preview;
+    if (preview == NULL || !preview->peek_outstanding)
+        return 0;
+    preview->peek_count = 0;
+    return 1;
+}
+
+static int preview_listing_row(Worker *worker, const FtpClientEvent *event)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || !preview->peek_outstanding || event->row == NULL)
+        return 0;
+    if (preview->peek_discard || !preview->active ||
+        preview->stage != PREVIEW_STAGE_PEEK)
+        return 1;
+    if (preview->peek_count >= WORKER_PREVIEW_ENTRIES)
+        return 1;
+    UiPreviewEntry *row = &preview->peek_rows[preview->peek_count];
+    memset(row, 0, sizeof(*row));
+    fmt_copy(row->name, sizeof(row->name), event->row->name);
+    row->is_dir = event->row->type == LISTING_DIR;
+    row->size = event->row->size;
+    row->size_known = event->row->size_known;
+    preview->peek_count++;
+    return 1;
+}
+
+static int preview_listing_end(Worker *worker, const FtpClientEvent *event)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || !preview->peek_outstanding)
+        return 0;
+    preview->peek_outstanding = 0;
+    if (preview->peek_discard || !preview->active ||
+        preview->stage != PREVIEW_STAGE_PEEK) {
+        preview->peek_discard = 0;
+        return 1;
+    }
+    if (!event->ok) {
+        preview_fail(worker, "READING FAILED", OP_CAUSE_NETWORK,
+                     OP_STAGE_DATA);
+        return 1;
+    }
+    qsort(preview->peek_rows, (size_t)preview->peek_count,
+          sizeof(UiPreviewEntry), preview_entry_compare);
+    preview_publish_entries(worker, preview->peek_rows, preview->peek_count,
+                            0, 0);
+    preview->stage = PREVIEW_STAGE_DONE;
+    preview->active = 0;
+    return 1;
+}
+
+/* --- begin, cancel, and the command surface ---------------------------- */
+
+static void preview_start(Worker *worker, const UiCommand *command)
+{
+    Preview *preview = worker->preview;
+    preview_reset_fields(worker);
+    preview->active = 1;
+    preview->mute = 0;
+    preview->pane = command->pane;
+    preview->remote = !ui_pane_is_local(command->pane);
+    preview->hint_size = command->total;
+    preview->hint_known = command->total_known;
+    fmt_copy(preview->path, sizeof(preview->path), command->path);
+    fmt_copy(preview->name, sizeof(preview->name),
+             preview->remote ? remote_last_name(command->path)
+                             : last_name(command->path));
+    preview->stage = PREVIEW_STAGE_START;
+
+    if (command->source_type == UI_ROW_DIR ||
+        command->source_type == UI_ROW_UP) {
+        char path[PATH_MAX_LEN];
+        fmt_copy(path, sizeof(path), command->path);
+        if (!preview->remote) {
+            Path canonical;
+            if (path_canonicalize(path, &canonical) == PATH_OK)
+                preview_local_folder(worker, canonical.text);
+            else
+                preview_fail(worker, "FOLDER UNREADABLE", OP_CAUSE_APP,
+                             OP_STAGE_DATA);
+        } else {
+            preview_remote_peek(worker);
+        }
+        return;
+    }
+
+    if (!preview->remote) {
+        preview_local_file(worker);
+        return;
+    }
+    preview->need_preflight = 1;
+    /* START is pumped from worker_step, where the lane is known idle or not. */
+}
+
+static void preview_cancel_internal(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    preview->mute = 1;
+    if (preview->stage == PREVIEW_STAGE_DOWNLOAD ||
+        preview->stage == PREVIEW_STAGE_PREFLIGHT) {
+        preview->stage = PREVIEW_STAGE_CANCEL_WAIT;
+        if (ftp_client_cancel(worker->client) != FTP_CLIENT_OK)
+            preview_finish_cancel(worker);
+        return;
+    }
+    if (preview->stage == PREVIEW_STAGE_PEEK &&
+        preview->peek_outstanding) {
+        /* KTD11: never abort a started peek. Its rows are dropped at the end
+         * and nothing is published after this. */
+        preview->peek_discard = 1;
+        preview->active = 0;
+        preview->stage = PREVIEW_STAGE_IDLE;
+        return;
+    }
+    /* The spool is the remote archive's open file: close it before remove. */
+    preview_archive_close(worker);
+    preview_spool_clear(worker);
+    preview->download_active = 0;
+    preview->active = 0;
+    preview->stage = PREVIEW_STAGE_IDLE;
+    preview->mute = 0;
+}
+
+static void preview_begin(Worker *worker, const UiCommand *command)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+
+    if (preview->begin_pending) {
+        /* A newer begin supersedes the one waiting for the old transfer. */
+        preview->begin_pending = 0;
+    }
+    if (preview->active || preview->stage != PREVIEW_STAGE_IDLE ||
+        preview->peek_outstanding) {
+        if (preview->stage == PREVIEW_STAGE_CANCEL_WAIT ||
+            preview->stage == PREVIEW_STAGE_PREFLIGHT ||
+            preview->stage == PREVIEW_STAGE_DOWNLOAD ||
+            (preview->stage == PREVIEW_STAGE_PEEK &&
+             preview->peek_outstanding)) {
+            preview->begin_pending = 1;
+            preview->pending_pane = command->pane;
+            preview->pending_type = (uint8_t)command->source_type;
+            preview->pending_size = command->total;
+            preview->pending_size_known = command->total_known;
+            fmt_copy(preview->pending_path, sizeof(preview->pending_path),
+                     command->path);
+            preview_cancel_internal(worker);
+            return;
+        }
+        preview_cancel_internal(worker);
+    }
+    preview_start(worker, command);
+}
+
+static void preview_cancel_command(Worker *worker, const UiCommand *command)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || !preview->active)
+        return;
+    if (command->path[0] != '\0' && strcmp(command->path, preview->path) != 0)
+        return;
+    if (preview->stage == PREVIEW_STAGE_CONFIRM) {
+        /* R19: a refused size confirmation leaves the card open with its
+         * reason and starts nothing (KTD7). */
+        preview->stage = PREVIEW_STAGE_DONE;
+        preview->active = 0;
+        preview_publish_status(worker, UI_PREVIEW_FAILURE, "NOT PREVIEWED",
+                               strlen("NOT PREVIEWED"), 0, 0, 0, 0);
+        return;
+    }
+    preview_cancel_internal(worker);
+}
+
+static void preview_fetch(Worker *worker, const UiCommand *command)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || preview->stage != PREVIEW_STAGE_CONFIRM)
+        return;
+    if (command->path[0] != '\0' && strcmp(command->path, preview->path) != 0)
+        return;
+    preview->confirmed = command->total;
+    preview->confirmed_known = command->total_known;
+    preview_start_download(worker);
+}
+
+static void preview_archive_back(Worker *worker, const UiCommand *command)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || !preview->archive_open || !preview->active)
+        return;
+    int target = command->value - 1;
+    if (target < 0)
+        target = 0;
+    while (preview->archive_depth > target &&
+           preview->archive_dir[0] != '\0') {
+        char *slash = strrchr(preview->archive_dir, '/');
+        if (slash != NULL)
+            *slash = '\0';
+        else
+            preview->archive_dir[0] = '\0';
+        preview->archive_depth--;
+    }
+    preview_archive_publish_level(worker);
+}
+
+static void preview_command(Worker *worker, const UiCommand *command)
+{
+    switch (command->type) {
+    case UI_CMD_PREVIEW_BEGIN:
+        preview_begin(worker, command);
+        break;
+    case UI_CMD_PREVIEW_CANCEL:
+        preview_cancel_command(worker, command);
+        break;
+    case UI_CMD_PREVIEW_FETCH:
+        preview_fetch(worker, command);
+        break;
+    case UI_CMD_PREVIEW_BACK:
+        preview_archive_back(worker, command);
+        break;
+    case UI_CMD_PREVIEW_ENTRY:
+        if (worker->preview != NULL && worker->preview->archive_open &&
+            worker->preview->active)
+            preview_archive_entry(worker, command->value);
+        break;
+    default:
+        break;
+    }
+}
+
+static void preview_pump(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+
+    preview_snapshot_prune(worker);
+
+    if (preview->begin_pending && !preview_owns_lane(worker) &&
+        !preview->peek_outstanding && !ftp_client_busy(worker->client) &&
+        (ui_pane_is_local(preview->pending_pane) ||
+         preview_lane_free(worker))) {
+        UiCommand pending;
+        memset(&pending, 0, sizeof(pending));
+        pending.type = UI_CMD_PREVIEW_BEGIN;
+        pending.pane = preview->pending_pane;
+        pending.source_type = preview->pending_type;
+        pending.total = preview->pending_size;
+        pending.total_known = preview->pending_size_known;
+        fmt_copy(pending.path, sizeof(pending.path), preview->pending_path);
+        preview->begin_pending = 0;
+        preview_command(worker, &pending);
+        return;
+    }
+
+    if (preview->stage == PREVIEW_STAGE_CANCEL_WAIT &&
+        !ftp_client_busy(worker->client)) {
+        preview_finish_cancel(worker);
+        return;
+    }
+
+    if (preview->stage == PREVIEW_STAGE_START && preview->peek_waiting &&
+        preview_lane_free(worker)) {
+        preview->peek_waiting = 0;
+        preview_remote_peek(worker);
+        return;
+    }
+
+    if (preview->stage == PREVIEW_STAGE_START && preview->need_preflight) {
+        preview_start_preflight(worker);
+        return;
+    }
+
+    if (preview->stage == PREVIEW_STAGE_QUEUED &&
+        preview->need_preflight && preview_lane_free(worker)) {
+        preview->stage = PREVIEW_STAGE_START;
+        preview_start_preflight(worker);
+        return;
+    }
+
+    if (preview->stage == PREVIEW_STAGE_QUEUED &&
+        !preview->need_preflight && preview_lane_free(worker)) {
+        /* The size was already confirmed (or the listing supplied it); only
+         * the lane was busy, so start the download without asking again. */
+        preview_start_download(worker);
+    }
+}
+
+/* A session loss drops the card's job without a client round trip; the
+ * reducer closes the card and the app invalidates the lane. */
+static void preview_abort(Worker *worker)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+    int was_active = preview->active || preview->stage != PREVIEW_STAGE_IDLE;
+    /* The spool is the remote archive's open file: close it before remove. */
+    preview_archive_close(worker);
+    preview_spool_clear(worker);
+    preview->download_active = 0;
+    preview->begin_pending = 0;
+    preview->peek_outstanding = 0;
+    preview->peek_discard = 0;
+    preview->peek_waiting = 0;
+    preview->active = 0;
+    preview->mute = 1;
+    preview->stage = PREVIEW_STAGE_IDLE;
+    if (was_active)
+        preview_emit_terminal(worker, 0, 1, "CONNECTION LOST");
+}
+
 static void client_event(void *ctx, const FtpClientEvent *event)
 {
     Worker *worker = ctx;
@@ -6321,6 +8183,10 @@ static void client_event(void *ctx, const FtpClientEvent *event)
         }
         break;
     case FTP_CLIENT_EVENT_LISTING_BEGIN:
+        /* U8: a folder peek starts only when the lane is otherwise idle, so
+         * its rows are its own and never reach a pane generation (KTD11). */
+        if (preview_listing_begin(worker, event))
+            break;
         /* U3: the job's own destination scan and verification run first; its
          * rows never take a pane slot (KTD3). */
         if (folder_job_listing_begin(worker, event))
@@ -6332,6 +8198,8 @@ static void client_event(void *ctx, const FtpClientEvent *event)
         remote_listing_begin(worker, worker->listing_pane, event->path);
         break;
     case FTP_CLIENT_EVENT_LISTING_ROW:
+        if (preview_listing_row(worker, event))
+            break;
         if (folder_job_listing_row(worker, event))
             break;
         if (walk_listing_row(worker, event))
@@ -6339,6 +8207,8 @@ static void client_event(void *ctx, const FtpClientEvent *event)
         remote_listing_row(worker, event->row);
         break;
     case FTP_CLIENT_EVENT_LISTING_END:
+        if (preview_listing_end(worker, event))
+            break;
         if (folder_job_listing_end(worker, event))
             break;
         if (walk_listing_end(worker, event))
@@ -6346,6 +8216,11 @@ static void client_event(void *ctx, const FtpClientEvent *event)
         client_listing_end(worker, event);
         break;
     case FTP_CLIENT_EVENT_PROGRESS: {
+        /* U8: the card's download mirrors this chunk (KTD6). */
+        if (worker->preview != NULL && worker->preview->download_active) {
+            preview_client_progress(worker, event);
+            break;
+        }
         if (worker->folder_job != NULL) {
             FolderJob *job = worker->folder_job;
             /* R8: the server accepted the STOR (the 150/125 reply emits
@@ -6384,6 +8259,10 @@ static void client_event(void *ctx, const FtpClientEvent *event)
         break;
     }
     case FTP_CLIENT_EVENT_OPERATION_DONE:
+        /* U8: the preview's own SIZE query and RETR are claimed before the
+         * pane's upload preflight and transfer paths see them. */
+        if (preview_client_done(worker, event))
+            break;
         if (folder_job_client_done(worker, event))
             break;
         client_operation_done(worker, event);
@@ -6551,6 +8430,14 @@ static void cancel_network_transfer(Worker *worker)
         folder_job_cancel(worker);
         return;
     }
+    /* KTD10: a preview owns the network lane under its own item. A queued
+     * preview never swallows the user's cancel of the transfer ahead of it. */
+    if (worker->preview != NULL && worker->preview->active &&
+        (worker->preview->stage == PREVIEW_STAGE_DOWNLOAD ||
+         worker->preview->stage == PREVIEW_STAGE_PREFLIGHT)) {
+        preview_cancel_internal(worker);
+        return;
+    }
     /* The probe and its refresh are two commands but one preflight; a cancel
      * between them would leave the item undecided, so both latches refuse. */
     if (worker->upload_stat_active || worker->upload_stat_refresh_active) {
@@ -6704,6 +8591,13 @@ static void handle_command(Worker *worker, const UiCommand *command)
         if (worker->batch_total > 0)
             worker->batch_total = worker->batch_done > 0 ? worker->batch_done : 0;
         batch_finish(worker);
+        break;
+    case UI_CMD_PREVIEW_BEGIN:
+    case UI_CMD_PREVIEW_CANCEL:
+    case UI_CMD_PREVIEW_FETCH:
+    case UI_CMD_PREVIEW_BACK:
+    case UI_CMD_PREVIEW_ENTRY:
+        preview_command(worker, command);
         break;
     case UI_CMD_EDIT_SITE: {
         const Site *site = site_book_at(&worker->book,
@@ -7073,12 +8967,66 @@ Worker *worker_create(const WorkerPorts *ports, Handoff *handoff)
 
     xfer_init(&worker->queue);
     fmt_copy(worker->store_dir, sizeof(worker->store_dir), ports->store_dir != NULL ? ports->store_dir : STORE_DIR);
+
+    /* U8: the preview's mirror and sinks are one heap budget. A failed
+     * allocation leaves previews unavailable rather than the app dead. */
+    worker->preview = calloc(1, sizeof(*worker->preview));
+    if (worker->preview != NULL) {
+        Preview *preview = worker->preview;
+        preview->mirror = malloc(PREVIEW_MIRROR_BYTES);
+        preview->scratch = malloc(PREVIEW_PROBE_BYTES);
+        preview->peek_rows =
+            malloc((size_t)WORKER_PREVIEW_ENTRIES * sizeof(UiPreviewEntry));
+        preview->level_rows =
+            malloc((size_t)WORKER_PREVIEW_ENTRIES * sizeof(UiPreviewEntry));
+        preview->level_map =
+            malloc((size_t)WORKER_PREVIEW_ENTRIES * sizeof(int));
+        preview->archive_rows =
+            malloc((size_t)WORKER_LIST_CAP * sizeof(ArchiveEntry));
+        if (preview->mirror == NULL || preview->scratch == NULL ||
+            preview->peek_rows == NULL ||
+            preview->level_rows == NULL || preview->level_map == NULL ||
+            preview->archive_rows == NULL) {
+            free(preview->mirror);
+            free(preview->scratch);
+            free(preview->peek_rows);
+            free(preview->level_rows);
+            free(preview->level_map);
+            free(preview->archive_rows);
+            free(preview);
+            worker->preview = NULL;
+            if (worker->ports.log != NULL) {
+                LogRecord record;
+                logev_init(&record, LOGEV_LOG);
+                record.detail = "worker: preview allocation failed";
+                record.cls = "app";
+                (void)logev_emit(worker->ports.log,
+                                 now_ms(worker), &record);
+            }
+        }
+    }
     return worker;
 }
 
 void worker_destroy(Worker *worker)
 {
     if (worker != NULL) {
+        if (worker->preview != NULL) {
+            Preview *preview = worker->preview;
+            preview_archive_close(worker);
+            /* A shutdown during a fetch leaves the client's temp behind; the
+             * next launch sweeps it, but this app owns the slot now. */
+            preview_spool_clear(worker);
+            preview_snapshots_free(worker);
+            free(preview->mirror);
+            free(preview->scratch);
+            free(preview->peek_rows);
+            free(preview->level_rows);
+            free(preview->level_map);
+            free(preview->archive_rows);
+            free(preview);
+            worker->preview = NULL;
+        }
         fsop_run_abort(worker->local_run, worker->ports.fs);
         fsop_run_destroy(worker->local_run);
         free(worker->busy_plan);
@@ -7138,6 +9086,8 @@ void worker_start(Worker *worker)
         return;
 
     (void)worker->ports.fs->mkdir(worker->ports.fs->ctx, worker->store_dir);
+    /* R16: the spool folder is emptied at every launch, before input. */
+    preview_spool_sweep(worker);
 
     if (worker->ports.log != NULL && worker->ports.log->append != NULL) {
         char font_line[128];
@@ -7230,6 +9180,9 @@ void worker_step(Worker *worker)
     /* The folder probe goes first after a connect, a navigation, or a refresh,
      * so the pane learns the write facts before the new rows are acted on. */
     remote_perm_pump(worker);
+    /* U8: the card's job starts, queues, or advances before the queue pump can
+     * claim the lane; a preview that already owns it makes that pump yield. */
+    preview_pump(worker);
     /* U2: a running walk owns the listing stream; a latched pane refresh waits
      * for its terminal instead of publishing rows over it. */
     worker_walk_pump(worker);

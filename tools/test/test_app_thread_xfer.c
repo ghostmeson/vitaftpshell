@@ -22,6 +22,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -35,8 +36,35 @@
 #include "fake_log.h"
 #include "fake_net.h"
 #include "fake_peer.h"
+#include "fake_ftpd.h"
 
 static int s_failures;
+
+/* Fixture bytes read once, before the app's filesystem singleton is reset. */
+static unsigned char s_fixture[64 * 1024];
+static size_t s_fixture_len;
+/* A per-test hook that seeds the fake filesystem after reset and before the
+ * workspace lists it. make_app consumes it once. */
+static void (*s_seed)(void);
+
+static int read_fixture(const char *name, unsigned char *out, size_t cap,
+                        size_t *len)
+{
+    static const char *const dirs[] = {
+        "tools/test/fixtures", "./fixtures", "../tools/test/fixtures"};
+    char path[512];
+    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); ++i) {
+        snprintf(path, sizeof(path), "%s/%s", dirs[i], name);
+        FILE *file = fopen(path, "rb");
+        if (file == NULL)
+            continue;
+        size_t got = fread(out, 1, cap, file);
+        fclose(file);
+        *len = got;
+        return 1;
+    }
+    return 0;
+}
 
 /*
  * The worker's real cadence is 8 ms of fake time per step, but the host worker
@@ -65,6 +93,349 @@ static void paced_sleep(void *ctx, unsigned ms)
 }
 
 static ClockPort s_clock = {NULL, paced_now, paced_sleep};
+
+/*
+ * A test-local filesystem over the fake one that gives the preview spool a
+ * growable backing. The stock fake caps every file at 16 KiB, which cannot
+ * hold the 600 KB image or the 5 MB ceiling the card contract names; the
+ * spool is one fixed path, so only that path needs the larger store. Every
+ * other call delegates to fake_fs.
+ */
+#define BIG_SPOOL_SLOTS 2
+#define BIG_SPOOL_CHUNK 2048
+
+typedef struct {
+    int used;
+    char path[512];
+    unsigned char *data;
+    size_t len;
+    size_t cap;
+    size_t pos;
+} BigSpoolFile;
+
+static BigSpoolFile s_big_slots[BIG_SPOOL_SLOTS];
+static FsPort s_big_port;
+static FsPort *s_big_base;
+static FsPort *s_fs_override;
+static int s_worker_thread = 1;
+static int s_big_free_known = 1;
+static uint64_t s_big_free_bytes = 64u * 1024u * 1024u;
+
+static int big_path_equal(const char *a, const char *b)
+{
+    while (*a != '\0' && *b != '\0') {
+        char ca = *a++;
+        char cb = *b++;
+        if (ca >= 'A' && ca <= 'Z')
+            ca = (char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z')
+            cb = (char)(cb - 'A' + 'a');
+        if (ca != cb)
+            return 0;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static int big_is_spool(const char *path)
+{
+    const char *prefix = "ux0:data/vitaFTPShell/spool/";
+    while (*prefix != '\0') {
+        char ca = *path;
+        char cb = *prefix;
+        if (ca >= 'A' && ca <= 'Z')
+            ca = (char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z')
+            cb = (char)(cb - 'A' + 'a');
+        if (ca != cb)
+            return 0;
+        path++;
+        prefix++;
+    }
+    return 1;
+}
+
+static BigSpoolFile *big_find(const char *path, int create)
+{
+    for (int i = 0; i < BIG_SPOOL_SLOTS; ++i) {
+        if (s_big_slots[i].used && big_path_equal(s_big_slots[i].path, path))
+            return &s_big_slots[i];
+    }
+    if (!create)
+        return NULL;
+    for (int i = 0; i < BIG_SPOOL_SLOTS; ++i) {
+        if (!s_big_slots[i].used) {
+            s_big_slots[i].used = 1;
+            snprintf(s_big_slots[i].path, sizeof(s_big_slots[i].path), "%s",
+                     path);
+            s_big_slots[i].data = NULL;
+            s_big_slots[i].len = 0;
+            s_big_slots[i].cap = 0;
+            s_big_slots[i].pos = 0;
+            return &s_big_slots[i];
+        }
+    }
+    return NULL;
+}
+
+static int big_is_spool(const char *path);
+static FsResult big_stat(void *ctx, const char *path, FsEntry *out);
+static FsResult big_open(void *ctx, const char *path, FsOpenMode mode,
+                         FsFile **out);
+static FsResult big_read(void *ctx, FsFile *handle, void *buf, size_t cap,
+                         size_t *got);
+static FsResult big_read_at(void *ctx, FsFile *handle, uint64_t offset,
+                            void *buf, size_t cap, size_t *got);
+static FsResult big_write(void *ctx, FsFile *handle, const void *buf,
+                          size_t len, size_t *written);
+static FsResult big_sync(void *ctx, FsFile *handle);
+static FsResult big_close(void *ctx, FsFile *handle);
+static FsResult big_mkdir(void *ctx, const char *path);
+static FsResult big_rmdir(void *ctx, const char *path);
+static FsResult big_remove(void *ctx, const char *path);
+static FsResult big_rename(void *ctx, const char *from, const char *to);
+static FsResult big_free_space(void *ctx, const char *path, FsFreeSpace *out);
+static int big_rename_replaces(void *ctx);
+
+static void big_reset(void)
+{
+    for (int i = 0; i < BIG_SPOOL_SLOTS; ++i) {
+        free(s_big_slots[i].data);
+        memset(&s_big_slots[i], 0, sizeof(s_big_slots[i]));
+    }
+    s_big_free_known = 1;
+    s_big_free_bytes = 64u * 1024u * 1024u;
+    s_big_base = fake_fs_port();
+    s_big_port = *s_big_base;
+    s_big_port.open = big_open;
+    s_big_port.read = big_read;
+    s_big_port.read_at = big_read_at;
+    s_big_port.write = big_write;
+    s_big_port.sync = big_sync;
+    s_big_port.close = big_close;
+    s_big_port.stat = big_stat;
+    s_big_port.mkdir = big_mkdir;
+    s_big_port.rmdir = big_rmdir;
+    s_big_port.rename = big_rename;
+    s_big_port.remove = big_remove;
+    s_big_port.free_space = big_free_space;
+    s_big_port.rename_replaces = big_rename_replaces;
+    s_fs_override = &s_big_port;
+}
+
+/* Only the spool handles in this array are ours; every other handle belongs
+ * to fake_fs and must reach its own callbacks unchanged. */
+static BigSpoolFile *big_handle(void *handle)
+{
+    BigSpoolFile *file = handle;
+    if (file < &s_big_slots[0] || file >= &s_big_slots[BIG_SPOOL_SLOTS])
+        return NULL;
+    return file->used ? file : NULL;
+}
+
+static FsResult big_stat(void *ctx, const char *path, FsEntry *out)
+{
+    (void)ctx;
+    if (big_path_equal(path, "ux0:data/vitaFTPShell/spool")) {
+        memset(out, 0, sizeof(*out));
+        snprintf(out->name, sizeof(out->name), "spool");
+        out->type = FS_ENTRY_DIR;
+        return FS_OK;
+    }
+    if (big_is_spool(path)) {
+        BigSpoolFile *file = big_find(path, 0);
+        if (file == NULL)
+            return FS_NOT_FOUND;
+        memset(out, 0, sizeof(*out));
+        const char *leaf = strrchr(file->path, '/');
+        snprintf(out->name, sizeof(out->name), "%s",
+                 leaf != NULL ? leaf + 1 : file->path);
+        out->type = FS_ENTRY_FILE;
+        out->size = file->len;
+        out->size_known = 1;
+        return FS_OK;
+    }
+    return s_big_base->stat(s_big_base->ctx, path, out);
+}
+
+static FsResult big_open(void *ctx, const char *path, FsOpenMode mode,
+                         FsFile **out)
+{
+    (void)ctx;
+    if (!big_is_spool(path))
+        return s_big_base->open(s_big_base->ctx, path, mode, out);
+    BigSpoolFile *file = big_find(path, mode == FS_OPEN_WRITE_TRUNC);
+    if (file == NULL)
+        return FS_NOT_FOUND;
+    if (mode == FS_OPEN_WRITE_TRUNC) {
+        file->len = 0;
+        file->pos = 0;
+    } else {
+        file->pos = 0;
+    }
+    *out = (FsFile *)file;
+    return FS_OK;
+}
+
+static FsResult big_read(void *ctx, FsFile *handle, void *buf, size_t cap,
+                         size_t *got)
+{
+    (void)ctx;
+    BigSpoolFile *file = big_handle(handle);
+    if (file == NULL)
+        return s_big_base->read(s_big_base->ctx, handle, buf, cap, got);
+    if (file->pos >= file->len) {
+        *got = 0;
+        return FS_END;
+    }
+    size_t n = file->len - file->pos;
+    if (n > cap)
+        n = cap;
+    memcpy(buf, file->data + file->pos, n);
+    file->pos += n;
+    *got = n;
+    return FS_OK;
+}
+
+static FsResult big_read_at(void *ctx, FsFile *handle, uint64_t offset,
+                            void *buf, size_t cap, size_t *got)
+{
+    (void)ctx;
+    BigSpoolFile *file = big_handle(handle);
+    if (file == NULL)
+        return s_big_base->read_at(s_big_base->ctx, handle, offset, buf, cap,
+                                   got);
+    *got = 0;
+    if (offset >= file->len)
+        return FS_END;
+    size_t n = file->len - (size_t)offset;
+    if (n > cap)
+        n = cap;
+    memcpy(buf, file->data + offset, n);
+    *got = n;
+    return FS_OK;
+}
+
+static FsResult big_write(void *ctx, FsFile *handle, const void *buf,
+                          size_t len, size_t *written)
+{
+    (void)ctx;
+    BigSpoolFile *file = big_handle(handle);
+    if (file == NULL)
+        return s_big_base->write(s_big_base->ctx, handle, buf, len, written);
+    size_t need = file->pos + len;
+    if (need > file->cap) {
+        size_t cap = file->cap != 0 ? file->cap : BIG_SPOOL_CHUNK;
+        while (cap < need)
+            cap *= 2;
+        unsigned char *grown = realloc(file->data, cap);
+        if (grown == NULL)
+            return FS_NO_SPACE;
+        file->data = grown;
+        file->cap = cap;
+    }
+    memcpy(file->data + file->pos, buf, len);
+    file->pos += len;
+    if (file->pos > file->len)
+        file->len = file->pos;
+    *written = len;
+    return FS_OK;
+}
+
+static FsResult big_sync(void *ctx, FsFile *handle)
+{
+    (void)ctx;
+    BigSpoolFile *file = big_handle(handle);
+    if (file == NULL)
+        return s_big_base->sync(s_big_base->ctx, handle);
+    return FS_OK;
+}
+
+static FsResult big_close(void *ctx, FsFile *handle)
+{
+    (void)ctx;
+    BigSpoolFile *file = big_handle(handle);
+    if (file == NULL)
+        return s_big_base->close(s_big_base->ctx, handle);
+    return FS_OK;
+}
+
+static FsResult big_mkdir(void *ctx, const char *path)
+{
+    (void)ctx;
+    if (big_path_equal(path, "ux0:data/vitaFTPShell/spool"))
+        return s_big_base->mkdir(s_big_base->ctx, path);
+    if (big_is_spool(path))
+        return FS_INVALID;
+    return s_big_base->mkdir(s_big_base->ctx, path);
+}
+
+static FsResult big_rmdir(void *ctx, const char *path)
+{
+    (void)ctx;
+    if (big_path_equal(path, "ux0:data/vitaFTPShell/spool"))
+        return FS_OK;
+    return s_big_base->rmdir(s_big_base->ctx, path);
+}
+
+static FsResult big_remove(void *ctx, const char *path)
+{
+    (void)ctx;
+    if (big_is_spool(path)) {
+        BigSpoolFile *file = big_find(path, 0);
+        if (file == NULL)
+            return FS_NOT_FOUND;
+        free(file->data);
+        memset(file, 0, sizeof(*file));
+        return FS_OK;
+    }
+    return s_big_base->remove(s_big_base->ctx, path);
+}
+
+static FsResult big_rename(void *ctx, const char *from, const char *to)
+{
+    (void)ctx;
+    if (big_is_spool(from) && big_is_spool(to)) {
+        BigSpoolFile *source = big_find(from, 0);
+        if (source == NULL)
+            return FS_NOT_FOUND;
+        BigSpoolFile *target = big_find(to, 0);
+        if (target != NULL && target != source) {
+            free(target->data);
+            memset(target, 0, sizeof(*target));
+        }
+        snprintf(source->path, sizeof(source->path), "%s", to);
+        return FS_OK;
+    }
+    return s_big_base->rename(s_big_base->ctx, from, to);
+}
+
+static FsResult big_free_space(void *ctx, const char *path, FsFreeSpace *out)
+{
+    (void)ctx;
+    if (big_is_spool(path) ||
+        big_path_equal(path, "ux0:data/vitaFTPShell/spool")) {
+        out->known = s_big_free_known;
+        out->bytes = s_big_free_bytes;
+        return FS_OK;
+    }
+    return s_big_base->free_space(s_big_base->ctx, path, out);
+}
+
+static int big_rename_replaces(void *ctx)
+{
+    (void)ctx;
+    return 1;
+}
+
+static int big_spool_exists(const char *leaf)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "ux0:data/vitaFTPShell/spool/%s", leaf);
+    return big_find(path, 0) != NULL;
+}
+
+
+
 
 #define CHECK(cond)                                                          \
     do {                                                                     \
@@ -130,13 +501,18 @@ static App *make_app(const char *seed_path, const char *seed_text)
     fake_fs_add_dir("ur0:");
     fake_fs_add_dir("ur0:tai");
     fake_fs_add_dir("uma0:");
+    fake_net_set_link(1, 1, PEER_ADDR, 0);
+    if (s_seed != NULL) {
+        void (*seed)(void) = s_seed;
+        s_seed = NULL;
+        seed();
+    }
     if (seed_path != NULL && seed_text != NULL)
         fake_fs_seed_file(seed_path, seed_text, strlen(seed_text));
-    fake_net_set_link(1, 1, PEER_ADDR, 0);
 
     AppPorts ports;
     ports.net = fake_net_port();
-    ports.fs = fake_fs_port();
+    ports.fs = s_fs_override != NULL ? s_fs_override : fake_fs_port();
     ports.input = fake_input_port();
     ports.ime = fake_ime_port();
     ports.clock = &s_clock;
@@ -144,7 +520,9 @@ static App *make_app(const char *seed_path, const char *seed_text)
     ports.install_alias = NULL;
     ports.font_ready = 1;
 
-    App *app = app_create(&ports, 1);
+    App *app = app_create(&ports, s_worker_thread);
+    s_worker_thread = 1;
+    s_fs_override = NULL;
     CHECK(app != NULL);
     if (app != NULL)
         CHECK(app_start(app) == 1);
@@ -214,6 +592,19 @@ static void select_local_named(App *app, const char *name)
         press(app, INPUT_BIT(INPUT_UP));
     for (int i = 0; i < 8; ++i) {
         const UiPaneState *pane = &app_state(app)->panes[UI_PANE_LOCAL];
+        if (pane->selected >= 0 && pane->selected < pane->row_count &&
+            strcmp(pane->rows[pane->selected].name, name) == 0)
+            return;
+        press(app, INPUT_BIT(INPUT_DOWN));
+    }
+}
+
+static void select_remote_named(App *app, const char *name)
+{
+    for (int i = 0; i < 10; ++i)
+        press(app, INPUT_BIT(INPUT_UP));
+    for (int i = 0; i < 10; ++i) {
+        const UiPaneState *pane = &app_state(app)->panes[UI_PANE_REMOTE];
         if (pane->selected >= 0 && pane->selected < pane->row_count &&
             strcmp(pane->rows[pane->selected].name, name) == 0)
             return;
@@ -310,6 +701,97 @@ static void stop_peer_thread(PeerThread *state, pthread_t thread)
     __atomic_store_n(&state->stop, 1, __ATOMIC_RELEASE);
     CHECK(pthread_join(thread, NULL) == 0);
 }
+
+/*
+ * A large RETR is fed from the test thread while the worker runs inline: one
+ * 16 KiB chunk per frame, so the fake data socket's 256 KiB buffer never
+ * overflows. The peer answers the control commands with no payload, sends its
+ * own 150, and this path sends the final 226 after the last byte is queued.
+ */
+typedef struct {
+    const unsigned char *data;
+    size_t len;
+    size_t sent;
+    NetSocket *data_socket;
+    int final_sent;
+    int stopped;
+} PayloadStream;
+
+static void stream_serve(FakePeer *peer, PayloadStream *stream)
+{
+    if (stream->stopped || stream->final_sent)
+        return;
+    if (fake_peer_retr_count(peer) == 0)
+        return;
+    if (fake_peer_abort_count(peer) > 0) {
+        stream->stopped = 1;
+        return;
+    }
+    if (stream->data_socket == NULL) {
+        NetSocket *last = fake_net_last_connected();
+        NetSocket *control = fake_peer_control(peer);
+        if (last != NULL && last != control)
+            stream->data_socket = last;
+    }
+    if (stream->data_socket == NULL)
+        return;
+    if (stream->sent < stream->len) {
+        size_t chunk = stream->len - stream->sent;
+        if (chunk > 16384)
+            chunk = 16384;
+        fake_net_queue_rx(stream->data_socket, stream->data + stream->sent,
+                          chunk);
+        stream->sent += chunk;
+        return;
+    }
+    fake_net_shutdown(stream->data_socket);
+    FakeFtpd reply;
+    fake_ftpd_init(&reply, fake_peer_control(peer));
+    fake_ftpd_reply(&reply, 226, "Transfer complete.");
+    stream->final_sent = 1;
+}
+
+/* Drive the app one frame and the scripted peer one pass, with the large
+ * payload streamed while a RETR is open. */
+static int stream_tick(App *app, FakePeer *peer, PayloadStream *stream,
+                       UiPreviewState target)
+{
+    for (int i = 0; i < TICK_LIMIT; ++i) {
+        fake_peer_serve(peer);
+        stream_serve(peer, stream);
+        if (!app_tick(app))
+            return 0;
+        if (app_state(app)->preview.state == target)
+            return 1;
+        if (stream->stopped)
+            return 0;
+    }
+    return 0;
+}
+
+static void make_bmp(unsigned char *bytes, size_t len, int width, int height)
+{
+    memset(bytes, 0, len);
+    bytes[0] = 'B';
+    bytes[1] = 'M';
+    uint32_t size = (uint32_t)len;
+    bytes[2] = (unsigned char)(size & 0xFF);
+    bytes[3] = (unsigned char)((size >> 8) & 0xFF);
+    bytes[4] = (unsigned char)((size >> 16) & 0xFF);
+    bytes[5] = (unsigned char)((size >> 24) & 0xFF);
+    uint32_t offset = 54;
+    bytes[10] = (unsigned char)offset;
+    bytes[14] = 40;
+    bytes[18] = (unsigned char)(width & 0xFF);
+    bytes[19] = (unsigned char)((width >> 8) & 0xFF);
+    bytes[22] = (unsigned char)(height & 0xFF);
+    bytes[23] = (unsigned char)((height >> 8) & 0xFF);
+    bytes[26] = 1;
+    bytes[28] = 24;
+    for (size_t i = 54; i < len; ++i)
+        bytes[i] = (unsigned char)(i * 13u);
+}
+
 
 /* A download completes: the destination bytes match and the dock says DONE. */
 static void test_download_completes(void)
@@ -655,12 +1137,1084 @@ static void test_server_session_retrieves(void)
     app_destroy(app);
 }
 
+static int wait_preview_state(App *app, UiPreviewState state)
+{
+    for (int i = 0; i < TICK_LIMIT; ++i) {
+        if (!app_tick(app))
+            return 0;
+        if (app_state(app)->preview.state == state)
+            return 1;
+    }
+    return 0;
+}
+
+static int wait_preview_open(App *app)
+{
+    for (int i = 0; i < TICK_LIMIT; ++i) {
+        if (!app_tick(app))
+            return 0;
+        if (app_state(app)->preview.state != UI_PREVIEW_CLOSED)
+            return 1;
+    }
+    return 0;
+}
+
+static void seed_notes(void)
+{
+    static const char text[] = "ALPHA\nBRAVO\nCHARLIE\n";
+    fake_fs_seed_file("ux0:data/NOTES.TXT", text, sizeof(text) - 1);
+}
+
+static void seed_photo(void)
+{
+    fake_fs_seed_file("ux0:data/PHOTO.JPG", s_fixture, s_fixture_len);
+}
+
+static void seed_bundle(void)
+{
+    fake_fs_seed_file("ux0:data/BUNDLE.ZIP", s_fixture, s_fixture_len);
+}
+
+static void seed_blob(void)
+{
+    unsigned char bytes[64];
+    for (size_t i = 0; i < sizeof(bytes); ++i)
+        bytes[i] = (unsigned char)(i == 0 ? 0 : i * 7u);
+    fake_fs_seed_file("ux0:data/BLOB.BIN", bytes, sizeof(bytes));
+}
+
+static void seed_empty(void)
+{
+    fake_fs_seed_file("ux0:data/EMPTY.TXT", "", 0);
+}
+
+static void seed_stale_spool(void)
+{
+    fake_fs_add_dir("ux0:data/vitaFTPShell");
+    fake_fs_add_dir("ux0:data/vitaFTPShell/spool");
+    fake_fs_seed_file("ux0:data/vitaFTPShell/spool/preview.bin", "X", 1);
+    fake_fs_seed_file("ux0:data/vitaFTPShell/spool/preview.bin.vftp.part", "Y",
+                      1);
+    fake_fs_seed_file("ux0:data/vitaFTPShell/spool/old.bin", "Z", 1);
+}
+
+/* U8: a local text file publishes its wrapped body and the app sets it. */
+static void test_local_text_preview(void)
+{
+    s_seed = seed_notes;
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+    enter_ux0_data(app);
+    select_local_named(app, "NOTES.TXT");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int ok = wait_preview_state(app, UI_PREVIEW_TEXT);
+    CHECK(ok);
+    if (ok) {
+        const UiPreview *preview = &app_state(app)->preview;
+        CHECK(preview->payload.data != NULL);
+        CHECK(preview->payload.len > 0);
+        CHECK(strstr((const char *)preview->payload.data, "BRAVO") != NULL);
+        CHECK(strcmp(preview->name, "NOTES.TXT") == 0);
+    }
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    (void)app_tick(app);
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_CLOSED);
+    app_destroy(app);
+}
+
+/* U8: a local image decodes into the card-sized frame and the app uploads it. */
+static void test_local_image_preview(void)
+{
+    CHECK(read_fixture("small.jpg", s_fixture, sizeof(s_fixture),
+                       &s_fixture_len));
+    s_seed = seed_photo;
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+    enter_ux0_data(app);
+    select_local_named(app, "PHOTO.JPG");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int ok = wait_preview_state(app, UI_PREVIEW_IMAGE);
+    CHECK(ok);
+    if (ok) {
+        const UiPreview *preview = &app_state(app)->preview;
+        CHECK(preview->payload.width > 0);
+        CHECK(preview->payload.height > 0);
+        CHECK(preview->payload.data != NULL);
+        CHECK(preview->payload.len ==
+              (size_t)preview->payload.width * (size_t)preview->payload.height *
+                  4u);
+    }
+    app_destroy(app);
+}
+
+/* U8: a local ZIP lists its root, descends one folder, and backs out. */
+static void test_local_archive_preview(void)
+{
+    CHECK(read_fixture("preview.zip", s_fixture, sizeof(s_fixture),
+                       &s_fixture_len));
+    s_seed = seed_bundle;
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+    enter_ux0_data(app);
+    select_local_named(app, "BUNDLE.ZIP");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int ok = wait_preview_state(app, UI_PREVIEW_ARCHIVE_ROOT);
+    CHECK(ok);
+    if (ok) {
+        const UiPreview *preview = &app_state(app)->preview;
+        CHECK(preview->entry_count == 3);
+        CHECK(preview->payload.entry_count == 3);
+        CHECK(preview->archive_depth == 0);
+        CHECK(preview->payload.entries != NULL);
+
+        press(app, INPUT_BIT(INPUT_CROSS));
+        int descended = 0;
+        for (int i = 0; i < TICK_LIMIT && !descended; ++i) {
+            (void)app_tick(app);
+            if (app_state(app)->preview.state == UI_PREVIEW_ARCHIVE_SUB)
+                descended = 1;
+        }
+        CHECK(descended);
+        CHECK(app_state(app)->preview.archive_depth == 1);
+        CHECK(app_state(app)->preview.entry_count == 1);
+
+        press(app, INPUT_BIT(INPUT_CIRCLE));
+        int backed = 0;
+        for (int i = 0; i < TICK_LIMIT && !backed; ++i) {
+            (void)app_tick(app);
+            if (app_state(app)->preview.state == UI_PREVIEW_ARCHIVE_ROOT)
+                backed = 1;
+        }
+        CHECK(backed);
+        CHECK(app_state(app)->preview.archive_depth == 0);
+    }
+    app_destroy(app);
+}
+
+/* U8: a binary local file publishes the first 4096 bytes as hex. */
+static void test_local_hex_preview(void)
+{
+    s_seed = seed_blob;
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+    enter_ux0_data(app);
+    select_local_named(app, "BLOB.BIN");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int ok = wait_preview_state(app, UI_PREVIEW_HEX);
+    CHECK(ok);
+    if (ok) {
+        CHECK(app_state(app)->preview.payload.len == 64);
+        CHECK(app_state(app)->preview.payload.data[0] == 0x00);
+    }
+    app_destroy(app);
+}
+
+/* U8: a zero-byte local file is the EMPTY state, not a decode failure. */
+static void test_local_empty_preview(void)
+{
+    s_seed = seed_empty;
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+    enter_ux0_data(app);
+    select_local_named(app, "EMPTY.TXT");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int ok = wait_preview_state(app, UI_PREVIEW_EMPTY);
+    CHECK(ok);
+    app_destroy(app);
+}
+
+/* R16: a launch after a crash empty the spool folder before input. */
+static void test_launch_empties_spool(void)
+{
+    /* The sweep runs in worker_start before any thread; run the worker inline
+     * so the fake FS node table has one thread. */
+    s_worker_thread = 0;
+    s_seed = seed_stale_spool;
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/spool/preview.bin"));
+    CHECK(!fake_fs_exists(
+        "ux0:data/vitaFTPShell/spool/preview.bin.vftp.part"));
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/spool/old.bin"));
+    app_destroy(app);
+}
+
+/* U8: a small remote text file spools, decodes after the commit rename, and
+ * leaves no spool behind. */
+static void test_remote_text_preview(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=12;modify=20240101000000; NOTES.TXT\r\n"
+        "type=file;size=100;modify=20240101000000; BIG.BIN\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, "ALPHA\nBRAVO\n");
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    select_remote_named(app, "NOTES.TXT");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int ok = wait_preview_state(app, UI_PREVIEW_TEXT);
+    CHECK(ok);
+    if (ok) {
+        const UiPreview *preview = &app_state(app)->preview;
+        CHECK(preview->payload.data != NULL);
+        CHECK(strstr((const char *)preview->payload.data, "BRAVO") != NULL);
+    }
+    CHECK(wait_dock_done(app));
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/spool/preview.bin"));
+    CHECK(!fake_fs_exists(
+        "ux0:data/vitaFTPShell/spool/preview.bin.vftp.part"));
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    CHECK(fake_peer_retr_count(script.peer) == 1);
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
+/* R12/KTD8: a binary remote file stops at 4096 bytes, publishes the HEX body,
+ * and only then removes the spool. */
+static void test_remote_hex_stops_at_probe(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=4096;modify=20240101000000; BLOB.BIN\r\n"
+        "type=file;size=100;modify=20240101000000; BIG.BIN\r\n";
+    static char payload[4097];
+    memset(payload, 0xFF, 4096);
+    payload[4096] = '\0';
+
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, payload);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    select_remote_named(app, "BLOB.BIN");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int ok = wait_preview_state(app, UI_PREVIEW_HEX);
+    CHECK(ok);
+    if (ok) {
+        CHECK(app_state(app)->preview.payload.len == 4096);
+        CHECK(app_state(app)->preview.payload.data[0] == 0xFF);
+    }
+    CHECK(wait_dock_done(app));
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    CHECK(fake_peer_abort_count(script.peer) > 0);
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/spool/preview.bin"));
+    CHECK(!fake_fs_exists(
+        "ux0:data/vitaFTPShell/spool/preview.bin.vftp.part"));
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
+/* R14/KTD7: a 6 MB file asks first; CANCEL starts no RETR and leaves no
+ * sidecar. */
+static void test_remote_size_confirm_cancel(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=6291456;modify=20240101000000; BIG.BIN\r\n"
+        "type=file;size=100;modify=20240101000000; SMALL.BIN\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, "HELLO");
+    fake_peer_set_size_supported(script.peer, 1);
+    fake_peer_set_exists_path(script.peer, "/BIG.BIN");
+    fake_peer_set_exists_size(script.peer, 6u * 1024u * 1024u);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    select_remote_named(app, "BIG.BIN");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int asked = 0;
+    for (int i = 0; i < TICK_LIMIT && !asked; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->screen == UI_SCREEN_CONFIRM &&
+            app_state(app)->confirm.kind == UI_CONFIRM_PREVIEW_SIZE)
+            asked = 1;
+    }
+    CHECK(asked);
+    CHECK(app_state(app)->confirm.choices[0] == UI_CHOICE_CANCEL);
+    CHECK(app_state(app)->confirm.choices[1] == UI_CHOICE_PREVIEW);
+    CHECK(app_state(app)->confirm.item_count == 1);
+    CHECK(strcmp(app_state(app)->confirm.items[0].name, "BIG.BIN") == 0);
+    CHECK(app_state(app)->confirm.items[0].size == 6u * 1024u * 1024u);
+
+    /* The focused choice is CANCEL; one Cross refuses and starts nothing. */
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
+    int settled = 0;
+    for (int i = 0; i < TICK_LIMIT && !settled; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->preview.state == UI_PREVIEW_FAILURE)
+            settled = 1;
+    }
+    CHECK(settled);
+    CHECK(strcmp(app_state(app)->preview.reason, "NOT PREVIEWED") == 0);
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    CHECK(fake_peer_retr_count(script.peer) == 0);
+    CHECK(fake_peer_size_count(script.peer) == 1);
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/spool/preview.bin"));
+    CHECK(!fake_fs_exists(
+        "ux0:data/vitaFTPShell/spool/preview.bin.vftp.part"));
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
+/* R17: a volume short of the confirmed size refuses before any sidecar. */
+static void test_remote_short_volume(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=5000;modify=20240101000000; NOTES.TXT\r\n"
+        "type=file;size=100;modify=20240101000000; BIG.BIN\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, "HELLO");
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    fake_fs_set_free("ux0:", 100, 1);
+    connect_site(app);
+    select_remote(app);
+    select_remote_named(app, "NOTES.TXT");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int ok = wait_preview_state(app, UI_PREVIEW_FAILURE);
+    CHECK(ok);
+    if (ok)
+        CHECK(strcmp(app_state(app)->preview.reason, "NOT ENOUGH SPACE") == 0);
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    CHECK(fake_peer_retr_count(script.peer) == 0);
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/spool/preview.bin"));
+    CHECK(!fake_fs_exists(
+        "ux0:data/vitaFTPShell/spool/preview.bin.vftp.part"));
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
+/* KTD7: the download's own SIZE is the authority; a reply above the confirmed
+ * size cancels the transfer and keeps no partial. */
+static void test_remote_size_overtaken(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=5000;modify=20240101000000; BIG.BIN\r\n"
+        "type=file;size=100;modify=20240101000000; SMALL.BIN\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, "HELLO");
+    fake_peer_set_size_supported(script.peer, 1);
+    fake_peer_set_exists_path(script.peer, "/BIG.BIN");
+    fake_peer_set_exists_size(script.peer, 6000);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    select_remote_named(app, "BIG.BIN");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int ok = wait_preview_state(app, UI_PREVIEW_FAILURE);
+    CHECK(ok);
+    if (ok)
+        CHECK(strcmp(app_state(app)->preview.reason,
+                     "FILE LARGER THAN CONFIRMED") == 0);
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    CHECK(fake_peer_abort_count(script.peer) > 0);
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/spool/preview.bin"));
+    CHECK(!fake_fs_exists(
+        "ux0:data/vitaFTPShell/spool/preview.bin.vftp.part"));
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
+/* R15/KTD10: a preview behind an active download says it is waiting and starts
+ * once the lane frees. It is 1 OF 1 and never shifts a user batch. */
+static void test_preview_queues_behind_transfer(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=5;modify=20240101000000; BUSY.BIN\r\n"
+        "type=file;size=12;modify=20240101000000; NOTES.TXT\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, "ALPHA\nBRAVO\n");
+    fake_peer_set_hold_data(script.peer, 1);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+
+    /* A user download owns the lane and stays there. */
+    select_remote_named(app, "NOTES.TXT");
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_DOWNLOAD);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    int active = 0;
+    for (int i = 0; i < TICK_LIMIT && !active; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->dock.active == 1)
+            active = 1;
+    }
+    CHECK(active);
+
+    /* Open the card on the other file while the lane is busy. The pane cursor
+     * sits on NOTES.TXT (row 1); Up moves to BUSY.BIN without touching the
+     * dock. */
+    press(app, INPUT_BIT(INPUT_UP));
+    press(app, INPUT_BIT(INPUT_CROSS));
+    int queued = 0;
+    for (int i = 0; i < TICK_LIMIT && !queued; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->preview.state == UI_PREVIEW_QUEUED)
+            queued = 1;
+    }
+    CHECK(queued);
+    CHECK(fake_peer_retr_count(script.peer) == 1);
+    CHECK(app_state(app)->preview.state != UI_PREVIEW_CLOSED);
+
+    /* Cancel the user item; the preview starts when the lane frees. */
+    fake_peer_set_hold_data(script.peer, 0);
+    UiCommand cancel;
+    memset(&cancel, 0, sizeof(cancel));
+    cancel.type = UI_CMD_CANCEL_NETWORK;
+    CHECK(handoff_command_push(app_handoff(app), &cancel) == 1);
+
+    int started = 0;
+    for (int i = 0; i < TICK_LIMIT && !started; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->preview.state != UI_PREVIEW_QUEUED &&
+            app_state(app)->preview.state != UI_PREVIEW_DECODING)
+            started = 1;
+    }
+    CHECK(started);
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_FAILURE ||
+          app_state(app)->preview.state == UI_PREVIEW_TEXT ||
+          app_state(app)->preview.state == UI_PREVIEW_HEX);
+    CHECK(app_state(app)->dock.item_index == 1);
+    CHECK(app_state(app)->dock.item_total == 1);
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
+/* R20/KTD11: a remote folder peek while the lane is busy reports NETWORK BUSY
+ * and starts no listing. */
+static void test_remote_peek_refused(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=dir;modify=20240101000000; folder\r\n"
+        "type=file;size=5;modify=20240101000000; BUSY.BIN\r\n";
+    static const char *folder_listing =
+        "type=file;size=3;modify=20240101000000; IN.TXT\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_path_listing(script.peer, "/folder", folder_listing);
+    fake_peer_set_payload(script.peer, "HELLO");
+    fake_peer_set_hold_data(script.peer, 1);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+
+    select_remote_named(app, "BUSY.BIN");
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_CROSS));
+    int active = 0;
+    for (int i = 0; i < TICK_LIMIT && !active; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->dock.active == 1)
+            active = 1;
+    }
+    CHECK(active);
+    unsigned listings_before = fake_peer_listing_count(script.peer);
+
+    /* Open the busy file's card, then move to the folder row: the card peeks
+     * the folder and the lane is still held. */
+    select_remote_named(app, "BUSY.BIN");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(wait_preview_open(app));
+    press(app, INPUT_BIT(INPUT_UP));
+    int refused = 0;
+    for (int i = 0; i < TICK_LIMIT && !refused; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->preview.state == UI_PREVIEW_REFUSED)
+            refused = 1;
+    }
+    CHECK(refused);
+    CHECK(fake_peer_listing_count(script.peer) == listings_before);
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
+/* R19: a network failure leaves the card open with its reason and no spool. */
+static void test_remote_network_failure(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=12;modify=20240101000000; NOTES.TXT\r\n"
+        "type=file;size=100;modify=20240101000000; BIG.BIN\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, "ALPHA\nBRAVO\n");
+    fake_peer_set_hold_data(script.peer, 1);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    select_remote_named(app, "NOTES.TXT");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int active = 0;
+    for (int i = 0; i < TICK_LIMIT && !active; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->dock.active == 1)
+            active = 1;
+    }
+    CHECK(active);
+    NetSocket *data = fake_net_last_connected();
+    CHECK(data != NULL);
+    fake_net_reset_peer(data);
+
+    int failed = 0;
+    for (int i = 0; i < TICK_LIMIT && !failed; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->preview.state == UI_PREVIEW_FAILURE)
+            failed = 1;
+    }
+    CHECK(failed);
+    CHECK(app_state(app)->preview.state != UI_PREVIEW_CLOSED);
+    CHECK(app_state(app)->preview.reason[0] != '\0');
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/spool/preview.bin"));
+    CHECK(!fake_fs_exists(
+        "ux0:data/vitaFTPShell/spool/preview.bin.vftp.part"));
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
+/* R4/R16: Circle during a fetch cancels and closes in one press. */
+static void test_remote_circle_cancels(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=12;modify=20240101000000; NOTES.TXT\r\n"
+        "type=file;size=100;modify=20240101000000; BIG.BIN\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, "ALPHA\nBRAVO\n");
+    fake_peer_set_hold_data(script.peer, 1);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    select_remote_named(app, "NOTES.TXT");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int active = 0;
+    for (int i = 0; i < TICK_LIMIT && !active; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->dock.active == 1)
+            active = 1;
+    }
+    CHECK(active);
+
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_CLOSED);
+    int settled = 0;
+    for (int i = 0; i < TICK_LIMIT && !settled; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->dock.active == 0)
+            settled = 1;
+    }
+    CHECK(settled);
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    CHECK(fake_peer_abort_count(script.peer) > 0);
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/spool/preview.bin"));
+    CHECK(!fake_fs_exists(
+        "ux0:data/vitaFTPShell/spool/preview.bin.vftp.part"));
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
+/* R13/KTD10: a 600 KB remote image spools through one PREVIEW lane item,
+ * renders after the commit rename, and leaves the spool empty. */
+static void test_remote_image_600k(void)
+{
+    s_worker_thread = 0;
+    s_seed = big_reset;
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    size_t width = 448;
+    size_t height = 448;
+    size_t row = ((width * 24u + 31u) / 32u) * 4u;
+    size_t len = 54 + row * height;
+    unsigned char *image = malloc(len);
+    CHECK(image != NULL);
+    if (image == NULL) {
+        app_destroy(app);
+        return;
+    }
+    make_bmp(image, len, (int)width, (int)height);
+
+    char listing[512];
+    snprintf(listing, sizeof(listing),
+             "type=file;size=%llu;modify=20240101000000; PHOTO.BMP\r\n"
+             "type=file;size=100;modify=20240101000000; OTHER.BIN\r\n",
+             (unsigned long long)len);
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_size_supported(script.peer, 0);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    select_remote_named(app, "PHOTO.BMP");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    PayloadStream stream;
+    memset(&stream, 0, sizeof(stream));
+    stream.data = image;
+    stream.len = len;
+    CHECK(stream_tick(app, script.peer, &stream, UI_PREVIEW_IMAGE));
+
+    int ok = 0;
+    for (int i = 0; i < TICK_LIMIT && !ok; ++i) {
+        fake_peer_serve(script.peer);
+        (void)app_tick(app);
+        if (app_state(app)->preview.state == UI_PREVIEW_IMAGE)
+            ok = 1;
+    }
+    CHECK(ok);
+    if (ok) {
+        const UiPreview *preview = &app_state(app)->preview;
+        CHECK(preview->payload.width > 0);
+        CHECK(preview->payload.height > 0);
+        CHECK(preview->payload.data != NULL);
+    }
+    for (int i = 0; i < 50; ++i) {
+        fake_peer_serve(script.peer);
+        (void)app_tick(app);
+    }
+    CHECK(app_state(app)->dock.item_index == 1);
+    CHECK(app_state(app)->dock.item_total == 1);
+    CHECK(app_state(app)->dock.active == 0);
+
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    for (int i = 0; i < 20; ++i)
+        (void)app_tick(app);
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_CLOSED);
+    CHECK(!big_spool_exists("preview.bin"));
+    CHECK(!big_spool_exists("preview.bin.vftp.part"));
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    fake_peer_destroy(script.peer);
+    free(image);
+    app_destroy(app);
+}
+
+/* AE1/R14/KTD8: an unknown size confirms, then stops at the 5 MB ceiling with
+ * the stated reason and keeps the card open. */
+static void test_remote_unknown_size_truncates(void)
+{
+    s_worker_thread = 0;
+    s_seed = big_reset;
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    size_t len = (size_t)WORKER_PREVIEW_GATE_BYTES + 65536;
+    unsigned char *image = malloc(len);
+    CHECK(image != NULL);
+    if (image == NULL) {
+        app_destroy(app);
+        return;
+    }
+    make_bmp(image, len, 4, 4);
+
+    static const char *listing =
+        "type=file;modify=20240101000000; HUGE.BMP\r\n"
+        "type=file;size=100;modify=20240101000000; OTHER.BIN\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_size_supported(script.peer, 0);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    select_remote_named(app, "HUGE.BMP");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int asked = 0;
+    for (int i = 0; i < TICK_LIMIT && !asked; ++i) {
+        fake_peer_serve(script.peer);
+        (void)app_tick(app);
+        if (app_state(app)->screen == UI_SCREEN_CONFIRM &&
+            app_state(app)->confirm.kind == UI_CONFIRM_PREVIEW_SIZE)
+            asked = 1;
+    }
+    CHECK(asked);
+    CHECK(app_state(app)->confirm.items[0].size_known == 0);
+
+    press(app, INPUT_BIT(INPUT_RIGHT));
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    PayloadStream stream;
+    memset(&stream, 0, sizeof(stream));
+    stream.data = image;
+    stream.len = len;
+    CHECK(stream_tick(app, script.peer, &stream, UI_PREVIEW_TRUNCATED));
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_TRUNCATED);
+
+    int settled = 0;
+    for (int i = 0; i < TICK_LIMIT && !settled; ++i) {
+        fake_peer_serve(script.peer);
+        (void)app_tick(app);
+        if (app_state(app)->dock.active == 0)
+            settled = 1;
+    }
+    CHECK(settled);
+    CHECK(strstr(app_state(app)->dock.message, "TRUNCATED AT 5 MB") != NULL);
+    CHECK(!big_spool_exists("preview.bin"));
+    CHECK(!big_spool_exists("preview.bin.vftp.part"));
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    fake_peer_destroy(script.peer);
+    free(image);
+    app_destroy(app);
+}
+
+/* R16: moving the cursor during a fetch cancels it and removes the spool
+ * before the next preview starts. */
+static void test_remote_cursor_move_cancels(void)
+{
+    s_worker_thread = 0;
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=12;modify=20240101000000; NOTES.TXT\r\n"
+        "type=file;size=5;modify=20240101000000; BIG.BIN\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, "HELLO");
+    fake_peer_set_hold_data(script.peer, 1);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    select_remote_named(app, "NOTES.TXT");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int active = 0;
+    for (int i = 0; i < TICK_LIMIT && !active; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->dock.active == 1)
+            active = 1;
+    }
+    CHECK(active);
+    CHECK(fake_fs_exists("ux0:data/vitaFTPShell/spool/preview.bin.vftp.part"));
+
+    /* Up rebinds the card to BIG.BIN: U2 cancels first, the worker aborts the
+     * RETR, and only then does the new preview start. Let the peer observe the
+     * released hold before the next RETR is scripted. */
+    fake_peer_set_hold_data(script.peer, 0);
+    for (int i = 0; i < 10; ++i)
+        (void)app_tick(app);
+    press(app, INPUT_BIT(INPUT_UP));
+    int moved = 0;
+    for (int i = 0; i < TICK_LIMIT && !moved; ++i) {
+        (void)app_tick(app);
+        if (strcmp(app_state(app)->preview.name, "BIG.BIN") == 0 &&
+            (app_state(app)->preview.state == UI_PREVIEW_TEXT ||
+             app_state(app)->preview.state == UI_PREVIEW_HEX))
+            moved = 1;
+    }
+    CHECK(moved);
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/spool/preview.bin.vftp.part"));
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/spool/preview.bin"));
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
+/* KTD10: a queued preview never shifts a user batch's n OF m. */
+static void test_preview_keeps_batch_counter(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=5;modify=20240101000000; A.BIN\r\n"
+        "type=file;size=5;modify=20240101000000; B.BIN\r\n"
+        "type=file;size=5;modify=20240101000000; C.TXT\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, "HELLO");
+    fake_peer_set_hold_data(script.peer, 1);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    select_remote_named(app, "A.BIN");
+    press(app, INPUT_BIT(INPUT_SQUARE));
+    press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_SQUARE));
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].mark_count == 2);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_DOWNLOAD);
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int active = 0;
+    for (int i = 0; i < TICK_LIMIT && !active; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->dock.active == 1 &&
+            app_state(app)->dock.item_total == 2)
+            active = 1;
+    }
+    CHECK(active);
+    CHECK(app_state(app)->dock.item_index == 1);
+    CHECK(app_state(app)->dock.item_total == 2);
+
+    /* The cursor is on B.BIN; one Down reaches C.TXT without the dock. */
+    press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_CROSS));
+    int queued = 0;
+    for (int i = 0; i < TICK_LIMIT && !queued; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->preview.state == UI_PREVIEW_QUEUED)
+            queued = 1;
+    }
+    CHECK(queued);
+    CHECK(app_state(app)->dock.item_index == 1);
+    CHECK(app_state(app)->dock.item_total == 2);
+    CHECK(app_state(app)->preview.state != UI_PREVIEW_CLOSED);
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
+/* R20: a remote folder peek lists into its own sink and never touches the
+ * pane's rows or path. */
+static void test_remote_peek_lists(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=dir;modify=20240101000000; folder\r\n"
+        "type=file;size=5;modify=20240101000000; FILE.BIN\r\n";
+    static const char *folder_listing =
+        "type=file;size=3;modify=20240101000000; IN.TXT\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_path_listing(script.peer, "/folder", folder_listing);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    int pane_rows = app_state(app)->panes[UI_PANE_REMOTE].row_count;
+
+    select_remote_named(app, "FILE.BIN");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(wait_preview_open(app));
+    press(app, INPUT_BIT(INPUT_UP));
+
+    int peeked = 0;
+    for (int i = 0; i < TICK_LIMIT && !peeked; ++i) {
+        (void)app_tick(app);
+        const UiPreview *preview = &app_state(app)->preview;
+        if (preview->state == UI_PREVIEW_FOLDER &&
+            preview->payload.entry_count == 1)
+            peeked = 1;
+    }
+    CHECK(peeked);
+    if (peeked) {
+        const UiPreview *preview = &app_state(app)->preview;
+        CHECK(strcmp(preview->name, "folder") == 0);
+        CHECK(strcmp(preview->payload.entries[0].name, "IN.TXT") == 0);
+        CHECK(preview->entry_count == 1);
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].row_count == pane_rows);
+    CHECK(strcmp(app_state(app)->panes[UI_PANE_REMOTE].path, "/") == 0);
+    CHECK(fake_peer_cwd(script.peer)[0] == '/');
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
 int main(void)
 {
     test_download_completes();
     test_upload_refresh_refusal();
     test_cancel_stalled_transfer();
     test_server_session_retrieves();
+    test_local_text_preview();
+    test_local_image_preview();
+    test_local_archive_preview();
+    test_local_hex_preview();
+    test_local_empty_preview();
+    test_launch_empties_spool();
+    test_remote_text_preview();
+    test_remote_hex_stops_at_probe();
+    test_remote_size_confirm_cancel();
+    test_remote_short_volume();
+    test_remote_size_overtaken();
+    test_preview_queues_behind_transfer();
+    test_remote_peek_refused();
+    test_remote_network_failure();
+    test_remote_circle_cancels();
+    test_remote_image_600k();
+    test_remote_unknown_size_truncates();
+    test_remote_cursor_move_cancels();
+    test_preview_keeps_batch_counter();
+    test_remote_peek_lists();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_app_thread_xfer: %d failure(s)\n", s_failures);

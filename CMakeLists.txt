@@ -105,6 +105,8 @@ target_link_libraries(vitaftpshell
   turbojpeg
   webp
   archive
+  bz2
+  zstd
   z
   m
   pthread

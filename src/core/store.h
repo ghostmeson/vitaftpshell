@@ -17,6 +17,14 @@
 #define STORE_DIR "ux0:data/vitaFTPShell"
 #define STORE_SITES_NAME "sites.cfg"
 #define STORE_SETTINGS_NAME "settings.cfg"
+/*
+ * R18: every preview spools to this one reserved slot, never to a path built
+ * from the remote name. The folder is emptied at launch and the file is
+ * removed when its lane item ends.
+ */
+#define STORE_SPOOL_DIR STORE_DIR "/spool"
+#define STORE_SPOOL_NAME "preview.bin"
+#define STORE_SPOOL_FILE STORE_SPOOL_DIR "/" STORE_SPOOL_NAME
 
 typedef enum {
     STORE_OK = 0,

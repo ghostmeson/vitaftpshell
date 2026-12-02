@@ -36,6 +36,23 @@
 /* U2: the roots one walk may list. A folder transfer starts from one pane's
  * marked set, whose ceiling is the clipboard cap. */
 #define WORKER_WALK_ROOTS UI_CLIP_MAX
+/* KTD7/KTD8: the size gate that asks before a remote preview downloads, and
+ * the ceiling an unknown-size file stops at. */
+#define WORKER_PREVIEW_GATE_BYTES (5u * 1024u * 1024u)
+/* The card's own entry sinks: a folder peek and one archive level. The worker
+ * keeps them in its heap preview; the app copies them for the drawn payload. */
+#define WORKER_PREVIEW_ENTRIES 512
+/*
+ * KTD10: the card's own lane word. A preview owns the network lane under
+ * XFER_DIR_PREVIEW, reports 1 OF 1, and never enters the batch counters.
+ *
+ * HANDOFF_PREVIEW_STATE records carry the card's state word in `count` (a
+ * UiPreviewState), the reason bytes in `data` for FAILURE/REFUSED, the body
+ * bytes in `data` for FETCHING_TEXT and TRUNCATED, and the received-byte count
+ * in `len` for FETCHING_IMAGE (data NULL). A HANDOFF_PREVIEW_ENTRIES record
+ * carries the level's rows in `data`/`count`, its archive depth in `height`,
+ * and 1 in `width` when the rows are an archive level (0 for a folder peek).
+ */
 /* KTD8: every view's listing arena must fit inside this named ceiling:
  * UI_PANE_COUNT * HANDOFF_LIST_GENS * WORKER_LIST_CAP * sizeof(UiRow). */
 #define WORKER_LISTING_ARENA_BUDGET_BYTES (6u * 1024u * 1024u)

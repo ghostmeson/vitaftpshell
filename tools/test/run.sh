@@ -133,7 +133,7 @@ for test_src in "${tests[@]}"; do
   fi
 
   if [[ "$name" == "test_render_workspace" || "$name" == "test_render_screens" ]]; then
-    "$CC" -std=c99 -O1 -g -Wall -Wextra \
+    "$CC" -std=c99 -O1 -g -Wall -Wextra -pthread \
       -I"$ROOT/src" -I"$ROOT/tools/preview" -I"$ROOT/tools/test" \
       ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \
       "$test_src" "$ROOT"/src/gfx/*.c "$ROOT"/src/ui/*.c \
@@ -146,7 +146,7 @@ for test_src in "${tests[@]}"; do
   fi
 
   if [[ "$name" == "test_gfx" ]]; then
-    "$CC" -std=c99 -O1 -g -Wall -Wextra \
+    "$CC" -std=c99 -O1 -g -Wall -Wextra -pthread \
       -I"$ROOT/src" -I"$ROOT/tools/preview" \
       ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \
       "$test_src" "$ROOT"/src/gfx/*.c "${decode_sources[@]}" \

@@ -8,6 +8,7 @@
 #include "gfx/draw.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -30,6 +31,9 @@
 #define PVF_ASCENT_PX 13.5f
 
 static vita2d_pvf *s_pvf;
+/* The worker measures text for wrapping while the UI thread draws; libvita2d's
+ * PVF state is not thread-safe, so every width/measure/draw call serializes. */
+static pthread_mutex_t s_text_lock = PTHREAD_MUTEX_INITIALIZER;
 static const char *s_face_name = "none";
 static int s_text_ready;
 static int s_text_ready_override = -1;
@@ -193,7 +197,10 @@ float draw_text_width(float px, const char *s)
     scale = text_scale(px);
     if (scale <= 0.0f)
         return 0.0f;
-    return (float)vita2d_pvf_text_width(s_pvf, scale, s);
+    pthread_mutex_lock(&s_text_lock);
+    float width = (float)vita2d_pvf_text_width(s_pvf, scale, s);
+    pthread_mutex_unlock(&s_text_lock);
+    return width;
 }
 
 static size_t text_utf8_next(const char *s, uint32_t *cp)
@@ -279,7 +286,10 @@ float draw_text_codepoint_width(float px, uint32_t codepoint)
     scale = text_scale(px);
     if (scale <= 0.0f)
         return 0.0f;
-    return (float)vita2d_pvf_text_width(s_pvf, scale, buf);
+    pthread_mutex_lock(&s_text_lock);
+    float width = (float)vita2d_pvf_text_width(s_pvf, scale, buf);
+    pthread_mutex_unlock(&s_text_lock);
+    return width;
 }
 
 void draw_text(float x, float baseline, float px, uint32_t color,
@@ -292,7 +302,9 @@ void draw_text(float x, float baseline, float px, uint32_t color,
     scale = text_scale(px);
     if (scale <= 0.0f)
         return;
+    pthread_mutex_lock(&s_text_lock);
     vita2d_pvf_draw_text(s_pvf, (int)x, (int)baseline, color, scale, s);
+    pthread_mutex_unlock(&s_text_lock);
 }
 
 void draw_text_tracked(float x, float baseline, float px, float track,

@@ -25,7 +25,13 @@ typedef enum {
     XFER_DIR_LOCAL_RENAME,
     XFER_DIR_LOCAL_MKDIR,
     XFER_DIR_SERVER_DOWNLOAD,
-    XFER_DIR_SERVER_UPLOAD
+    XFER_DIR_SERVER_UPLOAD,
+    /*
+     * KTD10: a preview owns the network lane but is not a transfer. Its own
+     * direction keeps it out of the batch counters and the completion metric,
+     * and the dock draws it under its own word.
+     */
+    XFER_DIR_PREVIEW
 } XferDirection;
 
 typedef enum {

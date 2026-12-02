@@ -4422,6 +4422,75 @@ static void test_font_failure_gate(void)
     CHECK(command(UI_CMD_EDIT_PORT) == NULL);
 }
 
+/* R14/KTD7: an unknown size still confirms, and the accepted fetch carries the
+ * unknown size through to the worker (which then applies its 5 MB ceiling). */
+static void test_preview_unknown_size_fetch(void)
+{
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    send_key(UI_KEY_CROSS);
+    /* The bound row's size is unknown, as a remote listing may leave it. */
+    s_state.preview.size = 0;
+    s_state.preview.size_known = 0;
+
+    memset(s_confirm_items, 0, sizeof(s_confirm_items));
+    s_confirm_items[0].name = "A.TXT";
+    s_confirm_items[0].size = 0;
+    s_confirm_items[0].size_known = 0;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_CONFIRM_REQUEST;
+    event.confirm = UI_CONFIRM_PREVIEW_SIZE;
+    event.pane = UI_PANE_LOCAL;
+    event.items = s_confirm_items;
+    event.item_count = 1;
+    send_event(&event);
+
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    const UiCommand *fetch = command(UI_CMD_PREVIEW_FETCH);
+    CHECK(fetch != NULL);
+    if (fetch != NULL) {
+        CHECK(fetch->total == 0);
+        CHECK(fetch->total_known == 0);
+        CHECK(strcmp(fetch->path, "ux0:data/A.TXT") == 0);
+    }
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+}
+
+/* R4/R16: Circle during an image fetch cancels and closes in one press. */
+static void test_preview_circle_cancels_fetch(void)
+{
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+    s_state.preview.state = UI_PREVIEW_FETCHING_IMAGE;
+
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    const UiCommand *cancel = command(UI_CMD_PREVIEW_CANCEL);
+    CHECK(cancel != NULL);
+    if (cancel != NULL)
+        CHECK(strcmp(cancel->path, "ux0:data/A.TXT") == 0);
+    CHECK(s_command_count == 1);
+}
+
+/* R20: a folder peek's begin names the row's kind, so the worker knows to
+ * list rather than read a file. */
+static void test_preview_folder_begin_kind(void)
+{
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+    send_key(UI_KEY_UP);
+    CHECK(s_command_count == 2);
+    CHECK(s_commands[1].type == UI_CMD_PREVIEW_BEGIN);
+    CHECK(s_commands[1].source_type == UI_ROW_DIR);
+    CHECK(strcmp(s_commands[1].path, "ux0:data/folder") == 0);
+}
+
 int main(void)
 {
     test_workspace_nav();
@@ -4448,6 +4517,9 @@ int main(void)
     test_preview_all_drives_exit();
     test_preview_session_loss();
     test_preview_action_availability();
+    test_preview_unknown_size_fetch();
+    test_preview_circle_cancels_fetch();
+    test_preview_folder_begin_kind();
     test_sites_editor();
     test_server_actions();
     test_read_only_actions();

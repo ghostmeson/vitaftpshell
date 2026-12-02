@@ -15,6 +15,13 @@
 #define APP_MARK_CAP 64
 #define APP_EVENT_BUDGET 64
 #define APP_COMMAND_MAX 64
+/* U8: the card's entry cache. The worker's ENTRIES payload points at its own
+ * snapshot; the app keeps the level it last adopted so an archive entry's body
+ * can still draw its breadcrumb and cursor after the listing record is gone. */
+#define APP_PREVIEW_ENTRIES WORKER_PREVIEW_ENTRIES
+/* The card body's visible line count, matching the worker's conservative
+ * scroll test; the renderer clamps the drawn window to the same body. */
+#define APP_PREVIEW_VISIBLE_LINES 11
 
 /*
  * The b20 core shows the worker's default pthread stack at 0x4d2c (19,756
@@ -57,9 +64,18 @@ struct App {
     UiCommand commands[APP_COMMAND_MAX];
     UiStateEvent pending_event;
     int pending_event_valid;
+
+    /* U8: the adopted preview lane record and the app-owned entry cache its
+     * archive bodies point at. */
+    int preview_held;
+    int preview_was_open;
+    int preview_entries_valid;
+    int preview_entry_count;
+    UiPreviewEntry preview_entries[APP_PREVIEW_ENTRIES];
 };
 
 static void feed(App *app, const UiStateEvent *event);
+static void preview_lane_invalidate(App *app);
 
 /* A synthetic event raised from inside the dispatch is applied on the next
  * frame; feeding it here would put a second dispatch frame on the stack. */
@@ -112,6 +128,22 @@ static void push_log(App *app, HandoffLogKind kind, const char *screen,
     record.value = value;
     record.value_set = value_set;
     handoff_log_push(&app->handoff, &record);
+}
+
+/* One session-log line for a renderer-side preview failure the worker cannot
+ * see (a texture upload); the worker owns every other preview cause. */
+static void preview_log_line(App *app, const char *text)
+{
+    if (app->ports.log == NULL || app->ports.log->append == NULL ||
+        text == NULL)
+        return;
+    char line[200];
+    int n = snprintf(line, sizeof(line), "preview: %s", text);
+    if (n <= 0)
+        return;
+    (void)app->ports.log->append(app->ports.log->ctx, line,
+                                 (size_t)n < sizeof(line) ? (size_t)n
+                                                          : strlen(line));
 }
 
 static void log_command(App *app, const UiCommand *command)
@@ -176,6 +208,12 @@ static void app_command(App *app, const UiCommand *command)
         open_ime(app, command);
         return;
     }
+    /* KTD2/R16: the old card's bytes stop being drawable in the same step the
+     * reducer tears its binding down. The worker gets the same command after
+     * this, so it never publishes into a lane the app still holds. */
+    if (command->type == UI_CMD_PREVIEW_BEGIN ||
+        command->type == UI_CMD_PREVIEW_CANCEL)
+        preview_lane_invalidate(app);
     if (!handoff_command_push(&app->handoff, command))
         defer_event(app, UI_EVT_ERROR, "COMMAND QUEUE FULL");
 }
@@ -256,7 +294,8 @@ static void drain_events(App *app)
                 (event.direction >= XFER_DIR_LOCAL_COPY &&
                  event.direction <= XFER_DIR_LOCAL_MKDIR) ||
                 event.direction == XFER_DIR_SERVER_DOWNLOAD ||
-                event.direction == XFER_DIR_SERVER_UPLOAD;
+                event.direction == XFER_DIR_SERVER_UPLOAD ||
+                event.direction == XFER_DIR_PREVIEW;
             ui.bytes = event.bytes;
             ui.total = event.total;
             ui.total_known = event.total_known;
@@ -507,10 +546,12 @@ static void drain_events(App *app)
         request.items = app->confirm_items;
         request.item_count = confirm.item_count;
         request.existing_count = confirm.existing_count;
-        /* Only the duplicate prompt carries a context line: the destination
-         * folder the paste would fill (R16). The other kinds keep their own
-         * text, unchanged. */
-        if (confirm.kind == UI_CONFIRM_DUPLICATE)
+        /* Only the duplicate prompt and the preview-size prompt carry a
+         * context line: the destination folder a paste would fill (R16), or
+         * the file and its size the card cannot show behind the panel (R14).
+         * The other kinds keep their own text, unchanged. */
+        if (confirm.kind == UI_CONFIRM_DUPLICATE ||
+            confirm.kind == UI_CONFIRM_PREVIEW_SIZE)
             snprintf(request.text, sizeof(request.text), "%s",
                      confirm.context);
         feed(app, &request);
@@ -548,6 +589,280 @@ static void poll_input(App *app)
         }
         feed(app, &event);
     }
+}
+
+/* --- preview lane adoption (U8) ---------------------------------------- */
+
+static int preview_state_is_archive(UiPreviewState state)
+{
+    return state == UI_PREVIEW_ARCHIVE_SUB ||
+           state == UI_PREVIEW_ARCHIVE_ROOT ||
+           state == UI_PREVIEW_ARCHIVE_ENTRY;
+}
+
+static void preview_payload_lines(const UiPreviewPayload *payload, int hex,
+                                  int *lines)
+{
+    *lines = 0;
+    if (payload->data == NULL || payload->len == 0 ||
+        (payload->width > 0 && payload->height > 0))
+        return;
+    if (hex) {
+        *lines = (int)((payload->len + 15u) / 16u);
+        return;
+    }
+    *lines = 1;
+    for (size_t i = 0; i < payload->len; ++i) {
+        if (payload->data[i] == '\n')
+            (*lines)++;
+    }
+    if (payload->data[payload->len - 1] == '\n')
+        (*lines)--;
+}
+
+static void preview_set_scroll_max(App *app, int scrolling, int hex)
+{
+    UiPreview *preview = &app->state.preview;
+    int lines = 0;
+
+    if (!scrolling) {
+        preview->scroll_max = 0;
+        preview->scroll = 0;
+        return;
+    }
+    preview_payload_lines(&preview->payload, hex, &lines);
+    preview->scroll_max =
+        lines > APP_PREVIEW_VISIBLE_LINES ? lines - APP_PREVIEW_VISIBLE_LINES
+                                          : 0;
+    if (preview->scroll > preview->scroll_max)
+        preview->scroll = preview->scroll_max;
+}
+
+static void preview_payload_clear(App *app)
+{
+    memset(&app->state.preview.payload, 0,
+           sizeof(app->state.preview.payload));
+}
+
+static void preview_apply_state(App *app, const HandoffPreview *record)
+{
+    UiPreview *preview = &app->state.preview;
+    UiPreviewState state = (UiPreviewState)record->count;
+
+    if (state > UI_PREVIEW_FAILURE)
+        return;
+    if (state == UI_PREVIEW_CLOSED)
+        return; /* only the reducer closes a card */
+
+    switch (state) {
+    case UI_PREVIEW_FAILURE:
+    case UI_PREVIEW_REFUSED:
+        preview_payload_clear(app);
+        preview->reason[0] = '\0';
+        if (record->data != NULL && record->len > 0) {
+            size_t n = record->len < sizeof(preview->reason) - 1
+                           ? record->len
+                           : sizeof(preview->reason) - 1;
+            memcpy(preview->reason, record->data, n);
+            preview->reason[n] = '\0';
+        }
+        preview->scroll = 0;
+        preview->scroll_max = 0;
+        break;
+    case UI_PREVIEW_FETCHING_IMAGE:
+        preview_payload_clear(app);
+        preview->payload.len = record->len;
+        preview->scroll = 0;
+        preview->scroll_max = 0;
+        break;
+    case UI_PREVIEW_FETCHING_TEXT:
+    case UI_PREVIEW_TRUNCATED: {
+        UiPreviewPayload payload;
+        memset(&payload, 0, sizeof(payload));
+        payload.data = record->data;
+        payload.len = record->data != NULL ? record->len : 0;
+        payload.width = record->data != NULL ? record->width : 0;
+        payload.height = record->data != NULL ? record->height : 0;
+        payload.scrolling = record->scrolling;
+        payload.truncated = state == UI_PREVIEW_TRUNCATED ? 1
+                                                          : record->truncated;
+        ui_state_set_preview_payload(&app->state, &payload);
+        preview_set_scroll_max(app, payload.scrolling, 0);
+        break;
+    }
+    case UI_PREVIEW_DECODING:
+    case UI_PREVIEW_READING:
+    case UI_PREVIEW_QUEUED:
+    case UI_PREVIEW_EMPTY:
+        preview_payload_clear(app);
+        preview->scroll = 0;
+        preview->scroll_max = 0;
+        break;
+    case UI_PREVIEW_IMAGE:
+    case UI_PREVIEW_TEXT:
+    case UI_PREVIEW_HEX:
+        /* Content arrives under its own tag; a bare state record keeps the
+         * body the last content record set. */
+        break;
+    default:
+        preview_payload_clear(app);
+        preview->scroll = 0;
+        preview->scroll_max = 0;
+        break;
+    }
+    preview->state = state;
+}
+
+static void preview_cache_entries(App *app, const HandoffPreview *record)
+{
+    int count = record->count;
+    if (count < 0)
+        count = 0;
+    if (record->len < (size_t)count * sizeof(UiPreviewEntry))
+        count = (int)(record->len / sizeof(UiPreviewEntry));
+    if (count > APP_PREVIEW_ENTRIES)
+        count = APP_PREVIEW_ENTRIES;
+    if (record->data != NULL && count > 0)
+        memcpy(app->preview_entries, record->data,
+               (size_t)count * sizeof(UiPreviewEntry));
+    app->preview_entry_count = record->data != NULL ? count : 0;
+    app->preview_entries_valid = 1;
+}
+
+static void preview_apply_entries(App *app, const HandoffPreview *record)
+{
+    UiPreview *preview = &app->state.preview;
+    UiPreviewState state = preview->state;
+    UiPreviewPayload payload;
+
+    preview_cache_entries(app, record);
+    int count = app->preview_entry_count;
+    int archive = record->width != 0;
+    int previous_depth = preview->archive_depth;
+    if (archive && state != UI_PREVIEW_PACKAGE) {
+        preview->archive_depth = record->height;
+        if (record->height != previous_depth)
+            preview->entry_selected = 0;
+        if (record->height > 0)
+            state = UI_PREVIEW_ARCHIVE_SUB;
+        else
+            state = count > 0 ? UI_PREVIEW_ARCHIVE_ROOT
+                              : UI_PREVIEW_ARCHIVE_EMPTY;
+    } else if (archive) {
+        preview->archive_depth = record->height;
+    } else if (state != UI_PREVIEW_UP) {
+        state = count > 0 ? UI_PREVIEW_FOLDER : UI_PREVIEW_EMPTY_FOLDER;
+    }
+    preview->state = state;
+    preview->entry_count = count;
+    if (preview->entry_selected >= count)
+        preview->entry_selected = count > 0 ? count - 1 : 0;
+    preview->scroll = 0;
+    preview->scroll_max = 0;
+    memset(&payload, 0, sizeof(payload));
+    payload.entries = app->preview_entries;
+    payload.entry_count = count;
+    payload.entry_total = count;
+    ui_state_set_preview_payload(&app->state, &payload);
+}
+
+static void preview_apply_content(App *app, const HandoffPreview *record)
+{
+    UiPreview *preview = &app->state.preview;
+    int archive = preview_state_is_archive(preview->state);
+    int scrolling = record->scrolling;
+    UiPreviewPayload payload;
+
+    memset(&payload, 0, sizeof(payload));
+    payload.data = record->data;
+    payload.len = record->len;
+    payload.width = record->width;
+    payload.height = record->height;
+    if (archive && app->preview_entries_valid) {
+        payload.entries = app->preview_entries;
+        payload.entry_count = app->preview_entry_count;
+        payload.entry_total = app->preview_entry_count;
+    }
+
+    if (record->tag == HANDOFF_PREVIEW_PIXELS) {
+        if (record->data == NULL || record->width <= 0 ||
+            record->height <= 0 ||
+            !draw_image_upload(record->data, record->width, record->height)) {
+            preview->state = UI_PREVIEW_FAILURE;
+            snprintf(preview->reason, sizeof(preview->reason),
+                     "IMAGE UPLOAD FAILED");
+            preview_log_line(app, "IMAGE UPLOAD FAILED");
+            preview_payload_clear(app);
+            preview->scroll = 0;
+            preview->scroll_max = 0;
+            return;
+        }
+        preview->state = archive ? UI_PREVIEW_ARCHIVE_ENTRY
+                                 : UI_PREVIEW_IMAGE;
+        scrolling = 0;
+    } else if (record->tag == HANDOFF_PREVIEW_TEXT) {
+        preview->state = archive ? UI_PREVIEW_ARCHIVE_ENTRY
+                                 : UI_PREVIEW_TEXT;
+    } else {
+        preview->state = archive ? UI_PREVIEW_ARCHIVE_ENTRY
+                                 : UI_PREVIEW_HEX;
+    }
+
+    ui_state_set_preview_payload(&app->state, &payload);
+    preview_set_scroll_max(app, scrolling,
+                           record->tag == HANDOFF_PREVIEW_HEX);
+}
+
+static void preview_apply_record(App *app, const HandoffPreview *record)
+{
+    if (app->state.preview.state == UI_PREVIEW_CLOSED)
+        return;
+    if (record->pane != app->state.preview.pane ||
+        strcmp(record->path, app->state.preview.path) != 0)
+        return;
+    switch (record->tag) {
+    case HANDOFF_PREVIEW_STATE:
+        preview_apply_state(app, record);
+        break;
+    case HANDOFF_PREVIEW_ENTRIES:
+        preview_apply_entries(app, record);
+        break;
+    case HANDOFF_PREVIEW_PIXELS:
+    case HANDOFF_PREVIEW_TEXT:
+    case HANDOFF_PREVIEW_HEX:
+        preview_apply_content(app, record);
+        break;
+    default:
+        break;
+    }
+}
+
+static void preview_lane_release(App *app)
+{
+    if (!app->preview_held)
+        return;
+    handoff_preview_release(&app->handoff);
+    app->preview_held = 0;
+}
+
+static void preview_lane_invalidate(App *app)
+{
+    preview_lane_release(app);
+    handoff_preview_invalidate(&app->handoff);
+    app->preview_entries_valid = 0;
+    app->preview_entry_count = 0;
+}
+
+static void preview_lane_adopt(App *app)
+{
+    if (app->state.preview.state == UI_PREVIEW_CLOSED)
+        return;
+    HandoffPreview record;
+    memset(&record, 0, sizeof(record));
+    if (!handoff_preview_adopt(&app->handoff, &record))
+        return;
+    app->preview_held = 1;
+    preview_apply_record(app, &record);
 }
 
 App *app_create(const AppPorts *ports, int worker_thread)
@@ -648,6 +963,14 @@ int app_tick(App *app)
     drain_ime(app);
     poll_input(app);
 
+    /* U8: a card closed by a key or a lost session drops its lane claim in
+     * this frame; the worker's cancel command follows it. */
+    int preview_open = app->state.preview.state != UI_PREVIEW_CLOSED;
+    if (app->preview_was_open && !preview_open)
+        preview_lane_invalidate(app);
+    app->preview_was_open = preview_open;
+    preview_lane_adopt(app);
+
     if ((int)app->state.screen != app->last_screen) {
         push_log(app, HANDOFF_LOG_SCREEN,
                  ui_screen_name(app->state.screen), NULL, NULL, NULL,
@@ -661,6 +984,9 @@ int app_tick(App *app)
     draw_begin_frame();
     ui_render(&app->state);
     draw_present();
+    /* The body the frame just drew may point into the adopted record, so the
+     * claim is released only after present. */
+    preview_lane_release(app);
 
     if (worker_quit(app->worker) || app->state.quit)
         return 0;
@@ -682,6 +1008,9 @@ void app_destroy(App *app)
         pthread_join(app->thread, NULL);
         app->thread_started = 0;
     }
+    /* The worker is stopped, so no writer can touch the lane while the app
+     * drops its last claim and the records' snapshots. */
+    preview_lane_invalidate(app);
     worker_destroy(app->worker);
     free(app);
 }
