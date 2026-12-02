@@ -8,6 +8,9 @@ OUT="$ROOT/build/test-asan"
 CC="${CC:-cc}"
 mkdir -p "$OUT"
 
+# The decode layer's codec flags (U5).
+source "$ROOT/tools/test/codec_flags.sh"
+
 build_and_run() {
   local src="$1"
   local name
@@ -15,10 +18,12 @@ build_and_run() {
   "$CC" -std=c99 -O1 -g -Wall -Wextra -pthread \
     -fsanitize=address,undefined -fno-omit-frame-pointer \
     -I"$ROOT/src" -I"$ROOT/tools/fake" -I"$ROOT/tools/preview" \
+    ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \
     "$src" "$ROOT"/tools/fake/*.c "$ROOT"/src/core/*.c \
     "$ROOT"/src/core/ftp/*.c "$ROOT"/src/gfx/*.c "$ROOT"/src/ui/*.c \
-    "$ROOT"/src/app/*.c "$ROOT/tools/preview/vita2d_soft.c" \
-    -lz -lm -o "$OUT/$name"
+    "$ROOT"/src/app/*.c "$ROOT"/src/decode/*.c \
+    "$ROOT/tools/preview/vita2d_soft.c" \
+    -lz -lm ${CODEC_LIBS[@]+"${CODEC_LIBS[@]}"} -o "$OUT/$name"
   "$OUT/$name"
 }
 

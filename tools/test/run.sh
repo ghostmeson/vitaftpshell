@@ -14,6 +14,10 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUT="$ROOT/build/test"
 CC="${CC:-cc}"
 
+# The decode layer owns the codec include and link flags (U5); the same file
+# feeds the sanitizer and preview scripts.
+source "$ROOT/tools/test/codec_flags.sh"
+
 # --- Layering guard ---------------------------------------------------------
 # Only these files may include a psp2/ or vita2d.h header (AGENTS.md). The scan
 # covers every directory under src/, so a violation in src/app or src/ui fails
@@ -106,6 +110,7 @@ fi
 
 fake_sources=("$ROOT"/tools/fake/*.c)
 core_sources=("$ROOT"/src/core/*.c "$ROOT"/src/core/ftp/*.c)
+decode_sources=("$ROOT"/src/decode/*.c)
 
 for test_src in "${tests[@]}"; do
   name="$(basename "$test_src" .c)"
@@ -117,10 +122,12 @@ for test_src in "${tests[@]}"; do
         "$name" == "test_app_thread_xfer" ]]; then
     "$CC" -std=c99 -O1 -g -Wall -Wextra -pthread \
       -I"$ROOT/src" -I"$ROOT/tools/fake" -I"$ROOT/tools/preview" \
+      ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \
       "$test_src" "$ROOT"/tools/fake/*.c "$ROOT"/src/core/*.c \
       "$ROOT"/src/core/ftp/*.c "$ROOT"/src/gfx/*.c "$ROOT"/src/ui/*.c \
-      "$ROOT"/src/app/*.c "$ROOT/tools/preview/vita2d_soft.c" \
-      -lz -lm -o "$OUT/$name"
+      "$ROOT"/src/app/*.c "${decode_sources[@]}" \
+      "$ROOT/tools/preview/vita2d_soft.c" \
+      -lz -lm ${CODEC_LIBS[@]+"${CODEC_LIBS[@]}"} -o "$OUT/$name"
     "$OUT/$name"
     continue
   fi
@@ -128,10 +135,12 @@ for test_src in "${tests[@]}"; do
   if [[ "$name" == "test_render_workspace" || "$name" == "test_render_screens" ]]; then
     "$CC" -std=c99 -O1 -g -Wall -Wextra \
       -I"$ROOT/src" -I"$ROOT/tools/preview" -I"$ROOT/tools/test" \
+      ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \
       "$test_src" "$ROOT"/src/gfx/*.c "$ROOT"/src/ui/*.c \
       "$ROOT"/src/core/*.c "$ROOT"/src/core/ftp/*.c \
+      "${decode_sources[@]}" \
       "$ROOT/tools/preview/vita2d_soft.c" \
-      -lz -lm -o "$OUT/$name"
+      -lz -lm ${CODEC_LIBS[@]+"${CODEC_LIBS[@]}"} -o "$OUT/$name"
     "$OUT/$name"
     continue
   fi
@@ -139,8 +148,20 @@ for test_src in "${tests[@]}"; do
   if [[ "$name" == "test_gfx" ]]; then
     "$CC" -std=c99 -O1 -g -Wall -Wextra \
       -I"$ROOT/src" -I"$ROOT/tools/preview" \
-      "$test_src" "$ROOT"/src/gfx/*.c "$ROOT/tools/preview/vita2d_soft.c" \
-      -lz -lm -o "$OUT/$name"
+      ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \
+      "$test_src" "$ROOT"/src/gfx/*.c "${decode_sources[@]}" \
+      "$ROOT/tools/preview/vita2d_soft.c" \
+      -lz -lm ${CODEC_LIBS[@]+"${CODEC_LIBS[@]}"} -o "$OUT/$name"
+    "$OUT/$name"
+    continue
+  fi
+
+  if [[ "$name" == "test_decode" ]]; then
+    "$CC" -std=c99 -O1 -g -Wall -Wextra \
+      -I"$ROOT/src" \
+      ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \
+      "$test_src" "${decode_sources[@]}" \
+      ${CODEC_LIBS[@]+"${CODEC_LIBS[@]}"} -o "$OUT/$name"
     "$OUT/$name"
     continue
   fi

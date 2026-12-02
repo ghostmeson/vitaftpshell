@@ -19,6 +19,9 @@ OUT="$ROOT/build/test-tsan"
 CC="${CC:-cc}"
 mkdir -p "$OUT"
 
+# The decode layer's codec flags (U5).
+source "$ROOT/tools/test/codec_flags.sh"
+
 cat > "$OUT/probe.c" <<'EOF'
 int main(void)
 {
@@ -71,10 +74,12 @@ echo "tsan: missing release/acquire was caught"
 # --- Threaded app -----------------------------------------------------------
 if ! "$CC" -std=c99 -O1 -g -pthread -fsanitize=thread \
   -I"$ROOT/src" -I"$ROOT/tools/fake" -I"$ROOT/tools/preview" \
+  ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \
   "$ROOT/tools/test/test_app_thread.c" "$ROOT"/tools/fake/*.c \
   "$ROOT"/src/core/*.c "$ROOT"/src/core/ftp/*.c "$ROOT"/src/gfx/*.c \
-  "$ROOT"/src/ui/*.c "$ROOT"/src/app/*.c \
+  "$ROOT"/src/ui/*.c "$ROOT"/src/app/*.c "$ROOT"/src/decode/*.c \
   "$ROOT/tools/preview/vita2d_soft.c" -lz -lm \
+  ${CODEC_LIBS[@]+"${CODEC_LIBS[@]}"} \
   -o "$OUT/test_app_thread" 2>"$OUT/app-compile.log"; then
   cat "$OUT/app-compile.log" >&2
   echo "tsan: the app-thread build failed after the TSan probe" >&2
@@ -104,10 +109,12 @@ echo "tsan: threaded app clean with the fakes"
 # cancel, and a server session while the scripted peer runs on its own thread.
 if ! "$CC" -std=c99 -O1 -g -pthread -fsanitize=thread \
   -I"$ROOT/src" -I"$ROOT/tools/fake" -I"$ROOT/tools/preview" \
+  ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \
   "$ROOT/tools/test/test_app_thread_xfer.c" "$ROOT"/tools/fake/*.c \
   "$ROOT"/src/core/*.c "$ROOT"/src/core/ftp/*.c "$ROOT"/src/gfx/*.c \
-  "$ROOT"/src/ui/*.c "$ROOT"/src/app/*.c \
+  "$ROOT"/src/ui/*.c "$ROOT"/src/app/*.c "$ROOT"/src/decode/*.c \
   "$ROOT/tools/preview/vita2d_soft.c" -lz -lm \
+  ${CODEC_LIBS[@]+"${CODEC_LIBS[@]}"} \
   -o "$OUT/test_app_thread_xfer" 2>"$OUT/xfer-compile.log"; then
   cat "$OUT/xfer-compile.log" >&2
   echo "tsan: the threaded transfer build failed after the TSan probe" >&2
