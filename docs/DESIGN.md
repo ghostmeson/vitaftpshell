@@ -46,8 +46,9 @@ settled value is a design change and needs a numbered decision.
   the rectangles, row pitch, or baselines.
 - **Provenance:** D105 landed the reading face and the icon masks; D113
   replaced the type system with the role list above, the PGF port, and the
-  pixel wordmark. The D95 measurement of the native raster, the line boxes, and
-  CJK coverage is PENDING.
+  pixel wordmark. D114 fixes the CJK and kept-name gates. The D95 measurement
+  of the native raster, the line boxes, CJK coverage, and the kept-name count
+  is PENDING.
 - **Spacing:** `SP_1`–`SP_6` from the COCKPIT theme. A gap off the scale is a
   bug.
 - **Panel language:** satellite panels get one chamfer; the hero treatment is

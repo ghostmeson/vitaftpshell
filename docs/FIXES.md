@@ -27,8 +27,8 @@ passes.
 
 ## Current state
 
-- **Current artifact:** `vitaftpshell-v01.00-b91.vpk`, 311,020 bytes,
-  SHA-256 `43d50d26594ab25c992e0e41da6628dffe70da49685a6b556abb75322f0e44ce`.
+- **Current artifact:** `vitaftpshell-v01.00-b97.vpk`, 315,439 bytes,
+  SHA-256 `e82f50d98a9e6a701c749642a3ad15b5a84d1a424cc2de6fab76ee1c4df4cae1`.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -55,18 +55,20 @@ passes.
   download pass. b77 ran on a PCH-1000 on 2026-11-17 and moves M25, M26, and M27
   to PART; its report does not exercise M24's mount and read-only surface, and
   M27's site-book wrap, dock entry, and clamping remain unobserved. The feature
-  rows M28-M32 (b85) are PENDING. The launcher and LiveArea rows M33-M34 are
-  PENDING; the art has not been seen on a console. M5 remains
+  rows M28-M32 (b85), the clipboard row M35, and the PGF rows M36-M38 (b97
+  host) are PENDING. The launcher and LiveArea rows M33-M34 are PENDING; the
+  art has not been seen on a console. M5 remains
   PART only for a FileZilla rename/delete and the full three-volume browse;
   M10, M13, M14, M25, M26, and M27 are partly observed; every other row awaits
   the code-freeze pass (D95).
 
-## UI type and assets (b88, host)
+## UI type and assets (b91, host)
 
-The reading face, the icon rail, and the red risk mark land in units U1 through
-U9 of the
-[UI type plan](plans/2026-11-18-0727-feat-ui-type-assets-plan.md). The host
-suites pass; M36-M38 run in the D95 freeze pass.
+The reading face, the icon rail, and the red risk mark landed in units U1
+through U9 of the
+[UI type plan](plans/2026-11-18-0727-feat-ui-type-assets-plan.md). The b97 row
+records the D113 PGF replacement; this section records the b91 reading-face
+pass it superseded. The host suites pass; M36-M38 run in the D95 freeze pass.
 
 | Build | Symptom | Cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|
@@ -77,8 +79,8 @@ suites pass; M36-M38 run in the D95 freeze pass.
 
 The code review of `feat-cross-pane-transfer` (run 20261117-211726-a03f9813)
 returned 19 primary findings. The correctness, data-safety, and gate fixes
-below are applied in `9236f0e` on `main`; b85 is the current host-tested
-artifact. The new rows M28-M32 stay PENDING and no console row is claimed.
+below are applied in `9236f0e` on `main`; b85 was the host-tested artifact
+for that pass. The new rows M28-M32 stay PENDING and no console row is claimed.
 
 | Build | Symptom | Cause and fix | Evidence | Status |
 |---|---|---|---|---|
@@ -461,7 +463,7 @@ here so they do not live only in a review report.
 | b23 | Correct server IP; FTP works | `PROJECTS.md`, `VERIFICATION.md` b22/b23 |
 | b27 | Local rename/delete; server start; localhost control/login; PASV data refusal | `logs/session-b27.log` |
 | b28 | **Not tested** | PASV fix |
-| b32 | **Not tested** | Remote pane fixes; current artifact |
+| b32 | **Not tested** | Remote pane fixes; the artifact for that run |
 
 ## Decisions from this period
 

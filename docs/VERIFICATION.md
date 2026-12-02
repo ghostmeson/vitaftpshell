@@ -44,6 +44,9 @@ and both paths hold. The measurement sheet is
 
 ## UI type and assets (b91, host)
 
+D113 supersedes this pass; b97 is the current host-tested artifact and the PGF
+section above records the replacement.
+
 **Date:** 2026-12-02
 **Build:** `vitaftpshell-v01.00-b91.vpk`, 311,020 bytes, SHA-256
 `43d50d26594ab25c992e0e41da6628dffe70da49685a6b556abb75322f0e44ce`
@@ -622,8 +625,8 @@ exists, the project stays `building`.
   advertised its LAN address in PASV, the client's control peer was
   `127.0.0.1`, and `reply_parse_pasv` refused the different host. b28 ignores
   the PASV host and uses the control peer with the advertised port; it also
-  widens the first-listing/command windows. It is the current build. Launch
-  pending.
+  widens the first-listing/command windows. It was the build under test at that
+  point; launch was pending.
 
 ## Row detail
 

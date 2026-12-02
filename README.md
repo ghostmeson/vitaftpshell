@@ -65,16 +65,17 @@ read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — and the remote clipboard are host-complete, and the earlier
-review fixes are applied. The console matrix runs once at v1 code freeze (D95),
-so the project is `building`, not `verified`.
+read-only state — the remote clipboard, and the PGF UI type pass are
+host-complete, and the earlier review fixes are applied. The console matrix
+runs once at v1 code freeze (D95), so the project is `building`, not
+`verified`.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
 <!-- status:end -->
 
 Every behavior on this page is implemented and covered by the host suites or
-the build-time guards. The 35-row console matrix (28 `PENDING`, 7 `PART`,
+the build-time guards. The 38-row console matrix (31 `PENDING`, 7 `PART`,
 0 `PASS`) is the remaining evidence gate. A host pass is never reported as a
 hardware result. See [`docs/VERIFICATION.md`](docs/VERIFICATION.md) for the
 row-by-row record.
@@ -411,7 +412,7 @@ The policy, presentation, and graphics layers run without VitaSDK:
 ```
 
 The runner compiles the real core, screens, and runtime against fake network,
-filesystem, input, IME, clock, and log ports. The 24 host suites cover reply and
+filesystem, input, IME, clock, and log ports. The 25 host suites cover reply and
 listing parsing, path and protection rules, the transfer queue, the transfer
 plan, the local planner and executor, the server, the input reducer, the
 handoff rings, the real app/worker integration, and the rendered draw calls at
@@ -432,7 +433,7 @@ the host without a Vita header.
 | Policy | `src/core/` | FTP client and server, listing parsing, path and risk rules, site book, settings, store, log events, transfer queue, planners, executor, UI state |
 | Platform ports | `src/platform/*.h` | Plain-C contracts for net, filesystem, input, text entry, clock, and log |
 | Platform adapters | `src/platform/psp2_*.c` | SceNet, sceIo, SceCtrl, IME, clock, and log |
-| Renderer | `src/gfx/` | Theme, font, and draw primitives |
+| Renderer | `src/gfx/` | Theme, the D113 system-face roles, the wordmark/fallback stencil, and draw primitives |
 | Presentation | `src/ui/` | Draws `UiState` and maps input to commands |
 | Runtime | `src/app/` | Frame loop, the one worker, rings, and snapshot handoff |
 | Composition | `src/main.c` | Constructs adapters and starts the runtime |

@@ -13,9 +13,10 @@ read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — and the remote clipboard are host-complete, and the earlier
-review fixes are applied. The console matrix runs once at v1 code freeze (D95),
-so the project is `building`, not `verified`.
+read-only state — the remote clipboard, and the PGF UI type pass are
+host-complete, and the earlier review fixes are applied. The console matrix
+runs once at v1 code freeze (D95), so the project is `building`, not
+`verified`.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).

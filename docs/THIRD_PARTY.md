@@ -21,7 +21,7 @@ and rollback, so reusing it would cost more than it saves.
 
 | Project | License | Use | Status |
 |---|---|---|---|
-| [Spleen](https://github.com/fcambus/spleen) 6x12 2.3.0 — Copyright (c) 2018-2026, Frederic Cambus | BSD-2-Clause | The reading face: `tools/font/spleen-6x12.bdf` generates `src/gfx/font_spleen.c` and `src/gfx/font_spleen.h` | Vendored, with the notice in [`LICENSES/SPLEEN-BSD-2.txt`](../LICENSES/SPLEEN-BSD-2.txt). D113 retires this face from the app; the host preview keeps it as a stand-in |
+| [Spleen](https://github.com/fcambus/spleen) 6x12 2.3.0 — Copyright (c) 2018-2026, Frederic Cambus | BSD-2-Clause | The former reading face: `tools/font/spleen-6x12.bdf` generates `src/gfx/font_spleen.c` and `src/gfx/font_spleen.h` | Vendored, with the notice in [`LICENSES/SPLEEN-BSD-2.txt`](../LICENSES/SPLEEN-BSD-2.txt). D113 retires this face from the app; the host preview keeps it as a stand-in |
 
 The BDF is the source. `tools/font/import_spleen.py` regenerates the C table,
 and the host gate fails when the two drift apart. The 5x7 display face stays
