@@ -108,6 +108,93 @@ static void put(int x, int y, uint32_t c)
     *p = 0xFF000000u | ((uint32_t)db << 16) | ((uint32_t)dg << 8) | (uint32_t)dr;
 }
 
+struct vita2d_texture {
+    unsigned int w;
+    unsigned int h;
+    unsigned int stride;
+    unsigned char *data;
+};
+
+vita2d_texture *vita2d_create_empty_texture(unsigned int w, unsigned int h)
+{
+    vita2d_texture *texture;
+
+    if (w == 0 || h == 0)
+        return NULL;
+    texture = calloc(1, sizeof(*texture));
+    if (texture == NULL)
+        return NULL;
+    texture->w = w;
+    texture->h = h;
+    texture->stride = w * 4;
+    texture->data = calloc((size_t)h, texture->stride);
+    if (texture->data == NULL) {
+        free(texture);
+        return NULL;
+    }
+    return texture;
+}
+
+void vita2d_free_texture(vita2d_texture *texture)
+{
+    if (texture == NULL)
+        return;
+    free(texture->data);
+    free(texture);
+}
+
+unsigned int vita2d_texture_get_stride(const vita2d_texture *texture)
+{
+    return texture != NULL ? texture->stride : 0;
+}
+
+void *vita2d_texture_get_datap(const vita2d_texture *texture)
+{
+    return texture != NULL ? texture->data : NULL;
+}
+
+void vita2d_draw_texture_scale(const vita2d_texture *texture, float x,
+                               float y, float x_scale, float y_scale)
+{
+    float w;
+    float h;
+    int x0;
+    int y0;
+    int dw;
+    int dh;
+
+    if (texture == NULL || texture->data == NULL || x_scale <= 0.0f ||
+        y_scale <= 0.0f)
+        return;
+    ++s_draw_calls;
+    w = (float)texture->w * x_scale;
+    h = (float)texture->h * y_scale;
+    /* A texture draw is a rect in the trace; white marks the sentinel. */
+    trace_push(PREVIEW_TRACE_RECT, x, y, w, h, 0xFFFFFFFFu);
+
+    x0 = (int)lroundf(x * (float)s_scale);
+    y0 = (int)lroundf(y * (float)s_scale);
+    dw = (int)lroundf((x + w) * (float)s_scale) - x0;
+    dh = (int)lroundf((y + h) * (float)s_scale) - y0;
+    for (int yy = 0; yy < dh; ++yy) {
+        int sy = (int)((long long)yy * texture->h / (unsigned)dh);
+        if (sy >= (int)texture->h)
+            sy = (int)texture->h - 1;
+        for (int xx = 0; xx < dw; ++xx) {
+            int sx = (int)((long long)xx * texture->w / (unsigned)dw);
+            const unsigned char *src;
+            uint32_t c;
+
+            if (sx >= (int)texture->w)
+                sx = (int)texture->w - 1;
+            src = texture->data + (size_t)sy * texture->stride + (size_t)sx * 4;
+            c = (uint32_t)src[0] | ((uint32_t)src[1] << 8) |
+                ((uint32_t)src[2] << 16) | ((uint32_t)src[3] << 24);
+            put(x0 + xx, y0 + yy, c);
+        }
+    }
+}
+
 void vita2d_draw_rectangle(float x, float y, float w, float h,
                            unsigned int color)
 {

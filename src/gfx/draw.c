@@ -34,6 +34,11 @@ static const char *s_face_name = "none";
 static int s_text_ready;
 static int s_text_ready_override = -1;
 
+/* The one card image. The thread that uploads owns it; the draw only reads. */
+static vita2d_texture *s_image;
+static int s_image_w;
+static int s_image_h;
+
 int draw_init(void)
 {
     vita2d_init();
@@ -44,8 +49,57 @@ int draw_init(void)
 
 void draw_shutdown(void)
 {
+    draw_image_release();
     draw_text_shutdown();
     vita2d_fini();
+}
+
+int draw_image_upload(const unsigned char *rgba, int width, int height)
+{
+    unsigned stride;
+    unsigned char *dst;
+    vita2d_texture *texture;
+
+    if (rgba == NULL || width <= 0 || height <= 0)
+        return 0;
+    if (width > DRAW_IMAGE_MAX_DIM || height > DRAW_IMAGE_MAX_DIM)
+        return 0;
+
+    draw_image_release();
+    texture = vita2d_create_empty_texture((unsigned)width, (unsigned)height);
+    if (texture == NULL)
+        return 0;
+    stride = vita2d_texture_get_stride(texture);
+    dst = vita2d_texture_get_datap(texture);
+    if (dst == NULL) {
+        vita2d_free_texture(texture);
+        return 0;
+    }
+    for (int y = 0; y < height; ++y)
+        memcpy(dst + (size_t)y * stride, rgba + (size_t)y * width * 4,
+               (size_t)width * 4);
+    s_image = texture;
+    s_image_w = width;
+    s_image_h = height;
+    return 1;
+}
+
+void draw_image(float x, float y, float w, float h)
+{
+    if (s_image == NULL || s_image_w <= 0 || s_image_h <= 0 || w <= 0.0f ||
+        h <= 0.0f)
+        return;
+    vita2d_draw_texture_scale(s_image, x, y, w / (float)s_image_w,
+                              h / (float)s_image_h);
+}
+
+void draw_image_release(void)
+{
+    if (s_image != NULL)
+        vita2d_free_texture(s_image);
+    s_image = NULL;
+    s_image_w = 0;
+    s_image_h = 0;
 }
 
 static int is_cjk(unsigned int c)

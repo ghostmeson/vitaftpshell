@@ -42,6 +42,17 @@ void draw_tri(float x0, float y0, float x1, float y1, float x2, float y2,
 void draw_set_additive(int on);
 
 /*
+ * The card's image slot (KTD13, U4). Bytes in, pixels out: the texture handle
+ * never leaves this module. Upload takes tightly packed RGBA rows, refuses a
+ * zero or above-ceiling size, and returns 0 when the allocation fails. A draw
+ * with no uploaded image draws nothing; release is idempotent.
+ */
+#define DRAW_IMAGE_MAX_DIM 4096
+int draw_image_upload(const unsigned char *rgba, int width, int height);
+void draw_image(float x, float y, float w, float h);
+void draw_image_release(void);
+
+/*
  * The system-face text port. The renderer owns the PVF handle so no platform
  * type crosses into the type policy. A draw takes a baseline; the role layer
  * derives it from the face ascent. The host shim implements the same port with

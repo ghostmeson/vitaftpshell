@@ -58,6 +58,14 @@ static const LayoutRect TEXT_ENTRY[] = {
     {0, 0, 0, 0},
 };
 
+/*
+ * The preview card covers both panes and the gutter, from the header's foot to
+ * the dock's top. The dock and legend below remain visible (R3).
+ */
+static const LayoutRect PREVIEW[] = {
+    {18, 76, 924, 352},
+};
+
 const LayoutRect *layout_regions(LayoutSurface surface, unsigned *count)
 {
     const LayoutRect *regions = NULL;
@@ -92,6 +100,10 @@ const LayoutRect *layout_regions(LayoutSurface surface, unsigned *count)
         regions = TEXT_ENTRY;
         n = 0; /* the zero rect is a placeholder, not a drawable region */
         break;
+    case LAYOUT_PREVIEW:
+        regions = PREVIEW;
+        n = sizeof(PREVIEW) / sizeof(PREVIEW[0]);
+        break;
     default:
         break;
     }
@@ -118,6 +130,8 @@ const char *layout_surface_name(LayoutSurface surface)
         return "CONFIRM";
     case LAYOUT_TEXT_ENTRY:
         return "TEXT ENTRY";
+    case LAYOUT_PREVIEW:
+        return "PREVIEW";
     default:
         return "UNKNOWN";
     }

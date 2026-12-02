@@ -50,6 +50,8 @@ typedef enum {
     LAYOUT_ACTIONS,
     LAYOUT_CONFIRM,
     LAYOUT_TEXT_ENTRY,
+    /* The preview card covers the pane region; the dock and legend stay. */
+    LAYOUT_PREVIEW,
     LAYOUT_SURFACE_COUNT
 } LayoutSurface;
 

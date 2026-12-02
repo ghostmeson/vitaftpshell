@@ -14,6 +14,19 @@ void vita2d_draw_line(float x0, float y0, float x1, float y1,
                       unsigned int color);
 void vita2d_set_blend_mode_add(int enable);
 
+/*
+ * Texture stand-ins for the card's image slot (U4). The shim keeps tightly
+ * packed RGBA and composites the draw into the preview buffer, so an image
+ * state renders as the image rather than a placeholder.
+ */
+typedef struct vita2d_texture vita2d_texture;
+vita2d_texture *vita2d_create_empty_texture(unsigned int w, unsigned int h);
+void vita2d_free_texture(vita2d_texture *texture);
+unsigned int vita2d_texture_get_stride(const vita2d_texture *texture);
+void *vita2d_texture_get_datap(const vita2d_texture *texture);
+void vita2d_draw_texture_scale(const vita2d_texture *texture, float x,
+                               float y, float x_scale, float y_scale);
+
 void vita2d_enable_clipping(void);
 void vita2d_disable_clipping(void);
 void vita2d_set_clip_rectangle(int x_min, int y_min, int x_max, int y_max);
