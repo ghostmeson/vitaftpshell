@@ -487,21 +487,21 @@ from [`DESIGN.md`](DESIGN.md); the colour and panel vocabulary comes from
 in `src/gfx/draw.c`.
 
 The type and the row marks are data. `src/gfx/file_icons.c` holds the 19 masks,
-and `src/core/fileicon.c` maps a row to one. D113 is in the code: the UI draws
-libvita2d's PGF system face through the `src/gfx/type.c` role table and the
-`src/gfx/draw.c` text port, so `vita2d.h` still appears only in `draw.c`.
-`src/gfx/font.c` owns the role API, UTF-8, fitting, and the PGF-failure switch.
-`src/gfx/font_spleen.c` and its BDF generator stay host-only for the preview
-stand-in; the stencil table stays for the wordmark, the launcher-art generator,
-and the failure fallback. The plan is
-[`plans/2026-12-02-0910-feat-pgf-ui-type-plan.md`](plans/2026-12-02-0910-feat-pgf-ui-type-plan.md);
+and `src/core/fileicon.c` maps a row to one. D115 is in the code: the UI draws
+libvita2d's PVF system face at one native 18 px size through the
+`src/gfx/type.c` role table and the `src/gfx/draw.c` text port, so `vita2d.h`
+still appears only in `draw.c`. `src/gfx/font.c` owns the role API, UTF-8,
+fitting, and the PVF-failure switch. `src/gfx/font_spleen.c` and its BDF
+generator stay host-only for the preview stand-in; the stencil table stays for
+the wordmark, the launcher-art generator, and the failure fallback. The plan is
+[`plans/2026-12-02-1442-feat-pvf-one-size-type-plan.md`](plans/2026-12-02-1442-feat-pvf-one-size-type-plan.md);
 the host evidence is in [`VERIFICATION.md`](VERIFICATION.md), and the console
 rows are PENDING.
 
 The host preview links the same `src/ui/` code against a software `vita2d` shim,
-so a rendered state is the shipped composition, not a copy. Under D113 the type
+so a rendered state is the shipped composition, not a copy. Under D115 the type
 is the exception: the preview's stand-in face and its truncation are
-approximate, and the device's PGF measurement is authoritative.
+approximate, and the device's PVF measurement is authoritative.
 
 ## Build shape
 

@@ -65,8 +65,8 @@ read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, and the PGF UI type pass are
-host-complete, and the earlier review fixes are applied. The console matrix
+read-only state — the remote clipboard, and the one-size PVF type pass
+are host-complete, and the earlier review fixes are applied. The console matrix
 runs once at v1 code freeze (D95), so the project is `building`, not
 `verified`.
 
@@ -433,7 +433,7 @@ the host without a Vita header.
 | Policy | `src/core/` | FTP client and server, listing parsing, path and risk rules, site book, settings, store, log events, transfer queue, planners, executor, UI state |
 | Platform ports | `src/platform/*.h` | Plain-C contracts for net, filesystem, input, text entry, clock, and log |
 | Platform adapters | `src/platform/psp2_*.c` | SceNet, sceIo, SceCtrl, IME, clock, and log |
-| Renderer | `src/gfx/` | Theme, the D113 system-face roles, the wordmark/fallback stencil, and draw primitives |
+| Renderer | `src/gfx/` | Theme, the D115 one-size PVF role, the wordmark/fallback stencil, and draw primitives |
 | Presentation | `src/ui/` | Draws `UiState` and maps input to commands |
 | Runtime | `src/app/` | Frame loop, the one worker, rings, and snapshot handoff |
 | Composition | `src/main.c` | Constructs adapters and starts the runtime |

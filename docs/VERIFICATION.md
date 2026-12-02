@@ -1,20 +1,31 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b97.vpk (packaged 2026-12-02)
-**SHA-256:** e82f50d98a9e6a701c749642a3ad15b5a84d1a424cc2de6fab76ee1c4df4cae1
-**ELF:** the b97 unstripped ELF, 617,156 bytes; `build/vitaftpshell` now holds the b101 specimen ELF
-**Commit:** `feat/pgf-ui-type` (the PGF type pass)
+**Build:** vitaftpshell-v01.00-b104.vpk (packaged 2026-12-02)
+**SHA-256:** 5c00bab40ddacdeaf1a3b1f8f1a2070b64d8dde7ed56032699dffb14123677cd
+**ELF:** build/vitaftpshell, 613,704 bytes
+**Commit:** `feat/pgf-ui-type` (the PVF type pass)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-02
-**Status:** b97 is the current product artifact; b101 is a throwaway face/size
-specimen the operator looked at on the PCH-1000. b77 remains the latest product
-build observed on hardware (2026-11-17). The operator report confirms both local
-panes' file operations, the ACTIONS menu, the local/remote switch with its state
-preserved, the SITES connect return, and the remote client and server. No row is
-PASS: 31 are PENDING and 7 are PART (`M5`, `M10`, `M13`, `M14`, `M25`, `M26`,
-`M27`) in 38 rows. The feature rows M28-M32, the clipboard row M35, the type rows
-M36-M38, and the art rows M33-M34 are PENDING until the v1 code-freeze pass
-(D95). `imc0:` stays BLOCKED on this console.
+**Status:** b104 is the current host-tested artifact; b101 is a throwaway
+face/size specimen the operator looked at on the PCH-1000. b77 remains the
+latest product build observed on hardware (2026-11-17). The operator report
+confirms both local panes' file operations, the ACTIONS menu, the local/remote
+switch with its state preserved, the SITES connect return, and the remote client
+and server. No row is PASS: 31 are PENDING and 7 are PART (`M5`, `M10`, `M13`,
+`M14`, `M25`, `M26`, `M27`) in 38 rows. The feature rows M28-M32, the clipboard
+row M35, the PVF type rows M36-M38, and the art rows M33-M34 are PENDING until
+the v1 code-freeze pass (D95). `imc0:` stays BLOCKED on this console.
+
+## PVF type pass (b104, host)
+
+**Date:** 2026-12-02
+**Result:** the 25 host suites pass; `tools/test/asan.sh` reports clean; the
+47-state preview renders through the Spleen stand-in at 18 px; the link gate
+reports the app has PVF and no PGF or Spleen; the text-size guard passes; the
+docs gate and the semantic pin pass. The VPK is 315,104 bytes. M36 and M38
+remain PENDING: the console pass records the native raster, the ascent, the
+loaded group, the CJK box count, the kept-name count, and the seven-surface
+screenshot set.
 
 ## Type specimen (b101, hardware)
 
@@ -23,8 +34,7 @@ M36-M38, and the art rows M33-M34 are PENDING until the v1 code-freeze pass
 **Date:** 2026-12-02
 **Result:** the operator compared three 1:1 bands on the PCH-1000 — PGF at its
 native raster, PVF at 20 px, and PVF at 18 px — and chose the PVF 18 band, with
-the full chrome. The specimen source was reverted; the VPK stays until the next
-product build. This settled the face and size for the requirements plan; it is
+the full chrome. The specimen source was reverted; the b104 product build pruned the VPK. This settled the face and size for the requirements plan; it is
 not a matrix row, and M36/M38 remain PENDING. The screenshot and the font-list
 log were not returned, so the CJK line and the exact native metrics still need
 the console pass.
@@ -577,9 +587,9 @@ exists, the project stays `building`.
 | M31 | Read-only remote folder | A server that reports `perm`; a folder that grants no write; a server that reports no `perm`. Passes when: the read-only folder dims UPLOAD, PASTE, MOVE, NEW FOLDER, RENAME, and DELETE with `READ ONLY` while DOWNLOAD, COPY, and REFRESH stay live; the armed PASTE holds DOWNLOAD's row and CLEAR restores it; a 550 fails only its entry; a folder that reports nothing stays enabled; a read-only destination subtree is skipped in the walk and named in the report | pending | pending | PENDING |
 | M32 | Nine-row ledger and folder actions | The remote ACTIONS panel at a connected site; a local folder; a running folder job. Passes when: the remote ledger reads DOWNLOAD, COPY, MOVE, NEW FOLDER, RENAME, DELETE, REFRESH, DISCONNECT, SWITCH and scrolls to the last row in whole rows; a folder DOWNLOAD and UPLOAD are live; COPY reads `TO CLIPBOARD` and stays live in a read-only folder and during a job; MOVE reads `TO LOCAL PANE` and warns about the delete; an armed PASTE takes DOWNLOAD's row, and the armed order is PASTE, COPY, MOVE, CLEAR; during a job a folder open and the write rows dim with `TRANSFER IN PROGRESS` while cursor, marks, the switch, and COPY stay live; the dock shows `SCANNING`, `VERIFYING`, `DELETING`, and `MOVED` | pending | pending | PENDING |
 | M35 | Remote clipboard | A connected site and two local folders. Passes when: COPY on a file or folder arms the clipboard and the band reads `COPY n`; PASTE in a local folder downloads the set with the folder recursing, and a second paste needs no re-arm; PASTE on the remote pane is dim with `SAME SERVER` and runs nothing; the remote pane hint reads `COPY n - PASTE IN A LOCAL PANE`; a disconnect clears the set and reads `DISCONNECTED - CLIPBOARD CLEARED`; clearing or replacing the set restores DOWNLOAD | pending | pending | PENDING |
-| M36 | Workspace reading face (PGF) | A mixed-case pair (`Readme.md` / `README.md`), a long name, an accented name, a Japanese name and a font-heavy Japanese folder over 300 distinct codepoints, an unsupported codepoint, a long path, a truncated path, a selected row, a name beside a six-character value measured against the 35-character target, one tracked title, and the size column, judged at 1x. Passes when: the case pair reads as two rows; accents draw; Japanese/Chinese/Korean draw or produce one box per refused codepoint, with the box count, the boxed codepoints, and the loaded language/font group recorded; a boxed ordinary kana/kanji codepoint first tries an explicit Japanese/CJK group, and only residual out-of-group boxes are accepted; the unsupported codepoint draws the face mark or one box; the long name and both paths end in `..` before the value column, the FREE readout, and the pane edge; the selected row is legible; the size column aligns; the kept-name count is recorded, and a count below 35 is accepted only when the value column and both paths hold and the reading step is not reduced; the native raster and each role's line box are recorded; no geometry moved | pending | pending | PENDING |
+| M36 | Workspace reading face (PVF, one size) | A mixed-case pair (`Readme.md` / `README.md`), a long name, an accented name, a Japanese name and a font-heavy Japanese folder over 300 distinct codepoints, an unsupported codepoint, a long path, a truncated path, a selected row, a name beside a six-character value measured against the 35-character target, one tracked title, and the size column, judged at 1x. Passes when: every string draws in the PVF face at 18 px and 1.0, with the measured native raster and ascent recorded; the case pair reads as two rows; accents draw; Japanese/Chinese/Korean draw or produce one box per refused codepoint, with the box count, the boxed codepoints, and the loaded language/font group recorded; a boxed ordinary kana/kanji codepoint first tries an explicit Japanese/CJK group, and only residual out-of-group boxes are accepted; the unsupported codepoint draws the face mark or one box; the long name and both paths end in `..` before the value column, the FREE readout, and the pane edge; the selected row is legible; the size column aligns; the kept-name count is recorded, and a count below 35 is accepted only when the value column and both paths hold and the reading step is not reduced; the seven-surface 1x screenshot set is recorded; no geometry moved | pending | pending | PENDING |
 | M37 | Icon rail and storage classes | Every mount the console presents in its class, a folder, the up row, every category including generic and unknown, a `.vftp.old` aside, a marked row, a red risk row, and a selected row, judged at 1x. Passes when: each mark reads as its type; the card, drive, and game-card classes are distinguishable; the square and the diamond sit on the x 31 rail without crowding the name; the debris aside uses the underlying type; the selected row's cutouts read | pending | pending | PENDING |
-| M38 | PGF type on the other surfaces | The sites list host and selected-site card name, the server client path and its ON/PORT/CLIENTS/ACCESS readouts, the actions panel path, target and destination, the dock subject and path, the confirm item names and context, the editor preview host and field values, and the font-failure state. Passes when: each surface uses its D113 role (READING, EMPHASIS, TITLE, LABEL, or SMALL) on its recorded baseline; no screen is half-converted; the wordmark is the only stencil outside the failure state; the failure state shows the notice and refuses every write; the server readouts meet their accepted line boxes | pending | pending | PENDING |
+| M38 | PVF type on the other surfaces | The sites list host and selected-site card name, the server client path and its ON/PORT/CLIENTS/ACCESS readouts, the actions panel path, target and destination, the dock subject and path, the confirm item names and context, the editor preview host and field values, and the font-failure state. Passes when: each surface draws its role at the one PVF 18 px size on its recorded baseline; the server state and ACTIONS count use the inversion band; no screen is half-converted; the wordmark is the only stencil outside the failure state; the failure state shows the notice and refuses every write; the server readouts meet their accepted line boxes; the 1x screenshot set is recorded | pending | pending | PENDING |
 | M33 | Launcher tile and gate thumbnail | The VPK installed, the bubble at 128 px, and the list row at 32 px. Passes when: the tile reads as stacked sheets with the cyan document on top, no red or green appears, the mark stays inside the bubble's corner cut at both sizes, and the gate thumbnail shows the mark, the wordmark, and one line with no data or state | pending | pending | PENDING |
 | M34 | LiveArea page and boot frame | The app's LiveArea page, then a launch. Passes when: the page shows the wordmark, the descriptor, two panes with the cyan cursor row, and `UX0: UR0: UMA0:` above the gate with nothing clipped; the boot frame shows the mark, the wordmark, and the descriptor on the field black, and reports no version or progress | pending | pending | PENDING |
 

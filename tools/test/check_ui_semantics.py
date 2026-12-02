@@ -30,7 +30,7 @@ def main() -> int:
 
     for needle in (
         "22 px baseline",
-        "`y+24.5`",
+        "`y+23`",
         "draw origin 23.0, baseline 36.5",
         "red risk diamond is 8×8 at `x+31`, `y+4`",
         "READING (18 px: names, paths, hosts",
@@ -38,7 +38,7 @@ def main() -> int:
         if needle not in flat:
             fail(f"docs/DESIGN.md no longer says {needle!r}")
 
-    if "EMPHASIS (21 px: server readouts, the selected-site card name" not in flat:
+    if "EMPHASIS (18 px: server readouts, the selected-site card name" not in flat:
         fail("docs/DESIGN.md no longer puts the selected-site name in EMPHASIS")
 
     for needle in (

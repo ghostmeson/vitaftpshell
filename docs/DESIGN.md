@@ -25,44 +25,34 @@ settled value is a design change and needs a numbered decision.
   warnings, waiting local work, and the batch mark; cyan marks the cursor row
   and a running local job; red marks a failure, a refusal, and the high-risk
   diamond (D105).
-- **Type:** D113. The UI uses one system face at six roles: HERO (35 px
-  line box: the server state and ACTIONS count), EMPHASIS (21 px: server
-  readouts, the selected-site card name, the confirm title and warning), TITLE
-  (14 px: panel titles, dock words, the header host, the editor preview host),
-  READING (18 px: names, paths, hosts, and site-list row names), LABEL
-  (10.5 px: labels, values, status lines, dock readouts), and SMALL (10.5 px:
-  the legend and header status). The 5x7 stencil is kept only for the wordmark
-  and the font-failure fallback. PGF has one weight; hierarchy comes from size,
-  tracking (1 px for the screen name, 2 px for panel titles and dock words),
-  and colour. The C2 sizes are the starting sizes; the D95 measurement records
-  each rendered line box, and a class below its line-box target is an accepted
-  shrink. The 18 px reading step is conditional on the measured native raster;
-  the bundled face is the fallback if the raster or the CJK glyph cache fails.
-  The name column targets 35 kept characters beside a six-character value; a
-  measured shortfall is recorded and accepted when the value column and the
-  `..` fit hold, rather than shrinking the reading step (D114).
-  At one size, HERO keeps its emphasis with an inversion band rather than a
-  larger word: the server state and the ACTIONS count draw in an 18 px filled
-  band (green for ON, yellow for STARTING and the count, dim for OFF) with
-  field-coloured text, inside the existing rects. The band is suppressed when
-  the stencil fallback is active.
+- **Type:** D115. The UI uses one system face at one size: the console's PVF
+  face at 18 px, the native raster, drawn at 1.0. The six role names stay
+  semantic; every role draws at 18 px. HERO (18 px: the server state and ACTIONS
+  count) keeps its emphasis with the inversion band; EMPHASIS (18 px: server
+  readouts, the selected-site card name, the confirm title and warning); TITLE
+  (18 px: panel titles, dock words, the header host, the editor preview host);
+  READING (18 px: names, paths, hosts, site-list row names, and transfer
+  subjects); LABEL (18 px: labels, values, status lines, dock readouts); SMALL
+  (18 px: the legend and header status). Hierarchy comes from colour, case,
+  tracking (1 px for the screen name, 2 px for panel titles and dock words), and
+  placement. The 5x7 stencil is kept only for the pixel wordmark and the
+  font-failure fallback; the fallback keeps the old 1.5/2.0/3.0/4.0/5.0 stencil
+  ladder. The PVF load carries a Latin group and a Japanese/CJK group, and a
+  refused codepoint draws one box; M36 records the box count. The name column
+  targets 35 kept characters beside a six-character value; a measured shortfall
+  is recorded and accepted when the value column and the `..` fit hold (D114).
+  The D95 measurement records the native raster and ascent; if the ascent
+  differs from the working value, the leading pass re-runs before the rows are
+  signed off.
   The per-screen lines below that still quote the 1.5/2.0/3.0/5.0 stencil steps
   record the D105 geometry; this role list supersedes the face and size, not
   the rectangles, row pitch, or baselines.
 - **Provenance:** D105 landed the reading face and the icon masks; D113
-  replaced the type system with the role list above, the PGF port, and the
-  pixel wordmark. D114 fixes the CJK and kept-name gates. The D95 measurement
-  of the native raster, the line boxes, CJK coverage, and the kept-name count
-  is PENDING.
-- **Spacing:** `SP_1`–`SP_6` from the COCKPIT theme. A gap off the scale is a
-  bug.
-- **Panel language:** satellite panels get one chamfer; the hero treatment is
-  reserved for the workspace's primary region. Brackets mark the hero only.
-- **Restraint:** no icon that encodes nothing, no second alert colour, no glow
-  except the wordmark, the hazard band, and the active pane, no animation beyond
-  progress, scrolling, and a running-state cue.
-- **Numbers:** a metric or size the platform cannot report renders `--`. A readout
-  is never a guess.
+  replaced the type system with the PGF port; D115 replaces D113's face and
+  six-size ladder with one native PVF size at 18 px and keeps the wordmark,
+  the failure gate, and the preview rule. D114 fixes the CJK and kept-name
+  gates. The D95 measurement of the native raster, the ascent, CJK coverage,
+  and the kept-name count is PENDING.
 
 ## WORKSPACE
 
@@ -100,8 +90,8 @@ Margin 18; pane gutter 12; dock gap 12; legend gap 8. Panes are satellites: a
   allowed. Each volume row carries its storage class icon: a card for `ux0:`
   and `imc0:`, a drive for `ur0:`, `uma0:`, and `app0:`, and a game card for
   `gro0:` and `grw0:` (D105).
-- **Band:** title at `y+8` (px 2, tracked 2); the reading path at `y+24.5`
-  (Spleen 1.5, draw origin 23.0, baseline 36.5); the error line, `FIRST 2000`,
+- **Band:** title at `y+4` (18 px, tracked 2); the reading path at `y+23`
+  (PVF 18, draw origin 23.0, baseline 36.5); the error line, `FIRST 2000`,
   and the mark counts stay stencil at `y+26`; a hairline at `y+43`; rows from
   `y+48`.
 - **Row:** 30 px pitch; ten visible. A 16×16 icon at `x+14`, `y+7` (D105). Name

@@ -27,13 +27,13 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b97.vpk`, 315,439 bytes,
+- **Current product artifact:** `vitaftpshell-v01.00-b104.vpk`, 315,104 bytes,
+  SHA-256 `5c00bab40ddacdeaf1a3b1f8f1a2070b64d8dde7ed56032699dffb14123677cd`.
+- **Previous product artifact:** `vitaftpshell-v01.00-b97.vpk`, 315,439 bytes,
   SHA-256 `e82f50d98a9e6a701c749642a3ad15b5a84d1a424cc2de6fab76ee1c4df4cae1`.
-  The VPK was pruned from `build/` by the b101 specimen build; the source and
-  hash are recorded here.
-- **Current build directory:** `vitaftpshell-v01.00-b101.vpk`, a throwaway
-  three-band face/size specimen (PGF native, PVF 20, PVF 18), not a product
-  build. Its source was reverted; `BUILD_NUMBER` stays 101.
+  The b104 build pruned it from `build/`; the source and hash stay recorded.
+- **Specimen:** the b101 three-band face/size VPK was pruned by the b104
+  product build. Its source was reverted; `BUILD_NUMBER` is 104.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -60,23 +60,23 @@ passes.
   download pass. b77 ran on a PCH-1000 on 2026-11-17 and moves M25, M26, and M27
   to PART; its report does not exercise M24's mount and read-only surface, and
   M27's site-book wrap, dock entry, and clamping remain unobserved. The feature
-  rows M28-M32 (b85), the clipboard row M35, and the PGF rows M36-M38 (b97
+  rows M28-M32 (b85), the clipboard row M35, and the PVF rows M36-M38 (b104
   host) are PENDING. The launcher and LiveArea rows M33-M34 are PENDING; the
   art has not been seen on a console. M5 remains
   PART only for a FileZilla rename/delete and the full three-volume browse;
   M10, M13, M14, M25, M26, and M27 are partly observed; every other row awaits
   the code-freeze pass (D95).
 
-## UI type and assets (b91, host)
+## UI type and assets (b104, host)
 
-The reading face, the icon rail, and the red risk mark landed in units U1
-through U9 of the
-[UI type plan](plans/2026-11-18-0727-feat-ui-type-assets-plan.md). The b97 row
-records the D113 PGF replacement; this section records the b91 reading-face
-pass it superseded. The host suites pass; M36-M38 run in the D95 freeze pass.
+The one-size PVF type pass lands in units U1 through U8 of the
+[PVF type plan](plans/2026-12-02-1442-feat-pvf-one-size-type-plan.md). The b104
+row records the D115 replacement; the b97 PGF and b91 Spleen rows are the
+passes it superseded. The host suites pass; M36-M38 run in the D95 freeze pass.
 
 | Build | Symptom | Cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|
+| b104 | **The UI type read as several fonts at once.** | The six-size PGF ramp resampled one baked bitmap; small text lost anti-aliasing and large text went soft, with cramped spacing. | D115 moves every UI string to the native PVF 18 px raster at 1.0, one size, with a Japanese + Latin, Japanese-only, default load ladder, a measured ascent, the HERO inversion band, and the size and link gates. | 25 host suites, ASan, the 47-state preview, the PVF link gate, the text-size guard, the docs and semantic gates; host run | `HOST b104` |
 | b97 | **The reading face was too small and stepped on the Vita.** | The Spleen 6x12 reading face at 1.5 was a 9 px x-height bitmap at a fractional scale. | D113 moves every UI string to the PGF system face through the role API; the pixel wordmark and the font-failure fallback stay stencil; the app links no Spleen table. The review fixes gate every transfer/settings writer, measure a refused codepoint as its box, refuse four-byte sequences at the port, and draw the editor preview host in TITLE. | `test_gfx`, `test_render_workspace`, `test_render_screens`, `test_uistate`, the link gate, the 47-state preview; host run | `HOST b97` |
 | b91 | **Filenames folded case and dropped marks.** | The 5x7 stencil upper-cases every letter and carries 51 glyphs, so `README.md` and `readme.md` were one row and eighteen marks advanced silently; a CJK name drew nothing. | Rows, paths, and hosts use Spleen 6x12 at 1.5 with a UTF-8 decoder and one tofu box per unsupported codepoint; icons join the row on a shared rail and the risk diamond is red. | `test_gfx`, `test_fileicon`, `test_render_workspace`, `test_render_screens`; host run | `HOST b91` |
 

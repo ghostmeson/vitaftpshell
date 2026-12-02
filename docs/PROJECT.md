@@ -20,8 +20,8 @@ read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, and the PGF UI type pass are
-host-complete, and the earlier review fixes are applied. The console matrix
+read-only state — the remote clipboard, and the one-size PVF type pass
+are host-complete, and the earlier review fixes are applied. The console matrix
 runs once at v1 code freeze (D95), so the project is `building`, not
 `verified`.
 
@@ -85,7 +85,7 @@ rows that prove them on hardware.
 | Phase 3: Protocol engines | Client and server machines against scripted peers — done |
 | Phase 4: Operations and state | Queue, planner, executor, reducer, handoff — done |
 | Phase 5: Screens and composition | Seven surfaces, adapters, runtime, host integration test — done |
-| Phase 6: v1 completion and verification | The code is host-complete: the local workspace, the cross-pane folder transfer, its review remediation, and the PGF type pass. The open work is the 38-row console matrix, which runs once on the code-freeze build (D95); M24's `imc0:` leg cannot be observed on a PCH-1000 |
+| Phase 6: v1 completion and verification | The code is host-complete: the local workspace, the cross-pane folder transfer, its review remediation, and the one-size PVF type pass. The one-size PVF type pass is implemented on the host. The open work is the 38-row console matrix, which runs once on the code-freeze build (D95); M24's `imc0:` leg cannot be observed on a PCH-1000 |
 
 ## Failure policy
 
