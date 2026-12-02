@@ -55,6 +55,9 @@ static void test_text_port(void)
     CHECK(one > 0.0f);
     CHECK(two > one);
 
+    /* Host Spleen stand-in: it has no CJK glyphs, so the port refuses and
+     * the role draws one box per codepoint. The device PVF face draws or
+     * boxes; M36 records the coverage. */
     CHECK(draw_text_codepoint_width(18.0f, 'A') > 0.0f);
     CHECK(draw_text_codepoint_width(18.0f, 0x4E00u) == 0.0f);
     CHECK(draw_text_codepoint_width(18.0f, 0x1D11Eu) == 0.0f);
