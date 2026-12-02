@@ -16,6 +16,7 @@
 #include "core/report.h"
 #include "core/reserve.h"
 #include "core/store.h"
+#include "gfx/draw.h"
 
 #ifndef VFTPSHELL_VERSION
 #define VFTPSHELL_VERSION "dev"
@@ -7137,6 +7138,16 @@ void worker_start(Worker *worker)
         return;
 
     (void)worker->ports.fs->mkdir(worker->ports.fs->ctx, worker->store_dir);
+
+    if (worker->ports.log != NULL && worker->ports.log->append != NULL) {
+        char font_line[128];
+        snprintf(font_line, sizeof(font_line),
+                 "font: ready=%d native=%.1f ascent=%.1f face=%s",
+                 draw_text_ready(), draw_text_native_height(),
+                 draw_text_native_ascent(), draw_text_face_name());
+        (void)worker->ports.log->append(worker->ports.log->ctx, font_line,
+                                        strlen(font_line));
+    }
 
     settings_init(&worker->settings);
     site_book_init(&worker->book);

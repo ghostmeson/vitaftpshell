@@ -1,12 +1,12 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b105.vpk (packaged 2026-12-02)
-**SHA-256:** d16a4a8716207fdf901b001a4087479036e93904dda82addc81fea4b7c6f5c92
-**ELF:** build/vitaftpshell, 618,128 bytes
+**Build:** vitaftpshell-v01.00-b106.vpk (packaged 2026-12-02)
+**SHA-256:** c52abee3397d1856faa80359ec4e74207607f7602d7d59383d161f2affce9b99
+**ELF:** build/vitaftpshell, 618,112 bytes
 **Commit:** `feat/pgf-ui-type` (the PVF type pass)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-02
-**Status:** b105 is the current host-tested artifact; b101 is a throwaway
+**Status:** b106 is the current host-tested artifact; b101 is a throwaway
 face/size specimen the operator looked at on the PCH-1000. b77 remains the
 latest product build observed on hardware (2026-11-17). The operator report
 confirms both local panes' file operations, the ACTIONS menu, the local/remote
@@ -16,13 +16,13 @@ and server. No row is PASS: 31 are PENDING and 7 are PART (`M5`, `M10`, `M13`,
 row M35, the PVF type rows M36-M38, and the art rows M33-M34 are PENDING until
 the v1 code-freeze pass (D95). `imc0:` stays BLOCKED on this console.
 
-## PVF type pass (b105, host)
+## PVF type pass (b106, host)
 
 **Date:** 2026-12-02
 **Result:** the 25 host suites pass; `tools/test/asan.sh` reports clean; the
 47-state preview renders through the Spleen stand-in at 18 px; the link gate
 reports the app has PVF and no PGF or Spleen; the text-size guard passes; the
-docs gate and the semantic pin pass. The VPK is 315,453 bytes. M36 and M38
+docs gate and the semantic pin pass. The VPK is 315,401 bytes. M36 and M38
 remain PENDING: the console pass records the native raster, the ascent, the
 loaded group, the CJK box count, the kept-name count, and the seven-surface
 screenshot set.
@@ -34,7 +34,7 @@ screenshot set.
 **Date:** 2026-12-02
 **Result:** the operator compared three 1:1 bands on the PCH-1000 — PGF at its
 native raster, PVF at 20 px, and PVF at 18 px — and chose the PVF 18 band, with
-the full chrome. The specimen source was reverted; the b105 product build pruned the VPK. This settled the face and size for the requirements plan; it is
+the full chrome. The specimen source was reverted; the b106 product build pruned the VPK. This settled the face and size for the requirements plan; it is
 not a matrix row, and M36/M38 remain PENDING. The screenshot and the font-list
 log were not returned, so the CJK line and the exact native metrics still need
 the console pass.
