@@ -41,6 +41,8 @@ static const char *action_label(UiAction action)
         return "SWITCH TO LOCAL";
     case UI_ACTION_SWITCH_REMOTE:
         return "SWITCH TO REMOTE";
+    case UI_ACTION_PREVIEW:
+        return "PREVIEW";
     default:
         return "";
     }
@@ -79,6 +81,13 @@ static const char *action_desc(const UiState *state, UiAction action,
     case UI_ACTION_SWITCH_LOCAL:
     case UI_ACTION_SWITCH_REMOTE:
         return "THE RIGHT PANE";
+    case UI_ACTION_PREVIEW: {
+        /* R2: the row follows the cursor, so its detail names that row. */
+        const UiRow *row = ui_state_selected_row(state, (UiPane)state->actions.pane);
+        if (row != NULL && row->type != UI_ROW_VOLUME)
+            return row->name;
+        return "PREVIEW THIS FILE";
+    }
     default:
         return "";
     }
@@ -121,6 +130,8 @@ static const char *action_consequence(const UiState *state, UiAction action,
     case UI_ACTION_SWITCH_LOCAL:
     case UI_ACTION_SWITCH_REMOTE:
         return "THE OTHER VIEW KEEPS ITS PLACE.";
+    case UI_ACTION_PREVIEW:
+        return "READS THE FILE WITHOUT CHANGING IT.";
     default:
         return "";
     }
@@ -220,7 +231,19 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
                      : (enabled
                             ? (action == UI_ACTION_DELETE ? C_YELLOW : C_DIM)
                             : C_DIM);
-        font_text_role(TEXT_LABEL, desc, 50.0f, y + 24.0f, desc_color, TEXT_TRACK_NONE);
+        if (action == UI_ACTION_PREVIEW) {
+            /* The detail is the cursor row's name, which the listing does not
+             * bound; fit it to the ledger column like a path. */
+            char fitted_desc[PATH_NAME_MAX + 4];
+            float desc_max = (float)(r->x + r->w) - 50.0f - 14.0f;
+            font_fit_role(TEXT_LABEL, desc, desc_max, fitted_desc,
+                          sizeof(fitted_desc), TEXT_TRACK_NONE);
+            font_text_role(TEXT_LABEL, fitted_desc, 50.0f, y + 24.0f,
+                           desc_color, TEXT_TRACK_NONE);
+        } else {
+            font_text_role(TEXT_LABEL, desc, 50.0f, y + 24.0f, desc_color,
+                           TEXT_TRACK_NONE);
+        }
     }
 
     if (count > fit) {

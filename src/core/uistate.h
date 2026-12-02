@@ -3,6 +3,7 @@
 #ifndef VFTP_CORE_UISTATE_H
 #define VFTP_CORE_UISTATE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "core/input.h"
@@ -331,6 +332,36 @@ typedef enum {
 } UiPreviewState;
 
 /*
+ * The card's drawn payload (KTD2). The renderer only reads it; the worker
+ * fills it from the preview lane and keeps the pointed-to buffers alive for
+ * the frame. For an entry listing, the row names keep the path the archive
+ * stores, so the card can derive the breadcrumb of the folder it lists; an
+ * archive entry's content payload keeps the listing's `entries` attached, so
+ * the breadcrumb and the entry's facts survive while its body draws. The
+ * other payloads carry RGBA pixels, wrapped UTF-8 text, or raw hex bytes; a
+ * body with no pixel size draws as text when its bytes are valid UTF-8 and as
+ * hex otherwise.
+ */
+typedef struct {
+    char name[PATH_NAME_MAX];
+    uint64_t size;
+    int size_known;
+    int is_dir;
+} UiPreviewEntry;
+
+typedef struct {
+    const unsigned char *data; /* RGBA pixels, wrapped text, or raw hex bytes */
+    size_t len;
+    int width;
+    int height;
+    int scrolling;
+    int truncated;
+    const UiPreviewEntry *entries;
+    int entry_count;
+    int entry_total;
+} UiPreviewPayload;
+
+/*
  * KTD1/KTD3: the card is workspace state, not a screen. The subject is
  * captured once when the card binds, so the renderer never re-reads the
  * listing arena; `folder` is the pane folder the bind happened in and decides
@@ -357,6 +388,7 @@ typedef struct {
     int scroll;
     /* 0 means the body fits; the stick is inert then (R7, R22). */
     int scroll_max;
+    UiPreviewPayload payload;
 } UiPreview;
 
 typedef struct {
@@ -520,6 +552,10 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
 
 void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
                        int count, int truncated);
+/* Copy the card's drawn payload. The struct is copied; its pointers stay
+ * caller-owned and must remain valid for the frame that draws them. */
+void ui_state_set_preview_payload(UiState *state,
+                                  const UiPreviewPayload *payload);
 int ui_state_mark_count(const UiState *state, UiPane pane);
 int ui_state_is_marked(const UiState *state, UiPane pane, const char *path);
 /* D106: the armed set lives on the server, so its paste is a download and its

@@ -2864,6 +2864,18 @@ void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
     }
 }
 
+void ui_state_set_preview_payload(UiState *state,
+                                  const UiPreviewPayload *payload)
+{
+    if (state == NULL)
+        return;
+    if (payload == NULL) {
+        memset(&state->preview.payload, 0, sizeof(state->preview.payload));
+        return;
+    }
+    state->preview.payload = *payload;
+}
+
 int ui_state_mark_count(const UiState *state, UiPane pane)
 {
     if (state == NULL || pane >= UI_PANE_COUNT)

@@ -13,6 +13,7 @@
 #include "gfx/theme.h"
 #include "ui/dock.h"
 #include "ui/parts.h"
+#include "ui/preview.h"
 
 #define PANE_Y 76.0f
 #define PANE_TITLE_Y 4.0f
@@ -492,9 +493,15 @@ void workspace_draw(const UiState *state)
     pane_draw(state, UI_PANE_LOCAL, &r[1]);
     pane_draw(state, ui_pane_right_view(state), &r[2]);
 
+    /* KTD1/R3: the card covers the pane region; drawing it before the dock
+     * leaves the transfer lane and the legend visible. */
+    preview_draw(state);
+
     dock_draw(state);
 
-    if (!state->font_ready)
+    if (state->preview.state != UI_PREVIEW_CLOSED)
+        preview_legend_draw(state);
+    else if (!state->font_ready)
         legend_font_failure();
     else if (state->panes[state->active_pane].session_lost)
         legend_reconnect();
