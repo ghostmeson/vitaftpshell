@@ -337,6 +337,9 @@ static void test_download_completes(void)
 
     /* Rows sort BIG.BIN, TEST.BIN; one DOWN reaches TEST.BIN. */
     press(app, INPUT_BIT(INPUT_DOWN));
+    /* K2/K3: Cross is OPEN now; the transfer is the ACTIONS DOWNLOAD row. */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_DOWNLOAD);
     press(app, INPUT_BIT(INPUT_CROSS));
 
     CHECK(wait_dock_done(app));
@@ -431,6 +434,9 @@ static void test_cancel_stalled_transfer(void)
     select_remote(app);
 
     press(app, INPUT_BIT(INPUT_DOWN));
+    /* K2/K3: Cross is OPEN now; the transfer is the ACTIONS DOWNLOAD row. */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_DOWNLOAD);
     press(app, INPUT_BIT(INPUT_CROSS));
 
     int active = 0;

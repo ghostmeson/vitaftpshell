@@ -61,6 +61,19 @@ static UiRow s_remote_unsafe_rows[] = {
     {.name = "UX0:", .type = UI_ROW_DIR, .unsafe = 1},
 };
 
+static UiRow s_unsafe_file_rows[] = {
+    {.name = "..", .type = UI_ROW_UP},
+    {.name = "A/B", .type = UI_ROW_FILE, .size = 1, .size_known = 1,
+     .unsafe = 1},
+    {.name = "NEXT.TXT", .type = UI_ROW_FILE, .size = 2, .size_known = 1},
+};
+
+static UiRow s_package_rows[] = {
+    {.name = "..", .type = UI_ROW_UP},
+    {.name = "GAME.VPK", .type = UI_ROW_FILE, .size = 1000, .size_known = 1},
+    {.name = "GAME.PKG", .type = UI_ROW_FILE, .size = 2000, .size_known = 1},
+};
+
 static UiRow s_many_rows[15];
 static UiRow s_forty_rows[40];
 
@@ -403,27 +416,43 @@ static void test_marks(void)
     CHECK(s_state.panes[UI_PANE_LOCAL].marked_bytes == 10);
     CHECK(s_state.panes[UI_PANE_LOCAL].marked_bytes_known == 1);
 
-    /* A marked set with a folder is a valid transfer: one command per mark,
-     * stamped as one batch so the worker can build one plan (R1, U5). */
+    /* K3: a marked set is sent from the ACTIONS ledger, never by Cross. One
+     * command per mark, stamped as one batch so the worker can build one plan
+     * (R1, U5). */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.screen == UI_SCREEN_ACTIONS);
+    s_state.actions.selected = UI_ACTION_UPLOAD;
+    CHECK(s_state.actions.enabled[UI_ACTION_UPLOAD] == 1);
     send_key(UI_KEY_CROSS);
     CHECK(s_command_count == 2);
-    CHECK(s_commands[0].type == UI_CMD_TRANSFER);
+    CHECK(s_commands[0].type == UI_CMD_RUN_ACTION);
+    CHECK(s_commands[0].action == UI_ACTION_UPLOAD);
     CHECK(strcmp(s_commands[0].path, "ux0:data/folder") == 0);
     CHECK(s_commands[0].source_type == UI_ROW_DIR);
     CHECK(s_commands[0].batch_total == 2 && s_commands[0].batch_last == 0);
     CHECK(s_commands[1].batch_total == 2 && s_commands[1].batch_last == 1);
-    CHECK(strcmp(s_state.status, "FOLDER TRANSFER NOT SUPPORTED") != 0);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
 
-    /* Drop the folder mark and transfer the file alone. */
+    /* Cross is OPEN now: the cursor's file gets a card and no command. */
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(command(UI_CMD_RUN_ACTION) == NULL);
+    CHECK(command(UI_CMD_TRANSFER) == NULL);
+    send_key(UI_KEY_CIRCLE);
+
+    /* Drop the folder mark and upload the file alone. */
     send_key(UI_KEY_UP);
     send_key(UI_KEY_SQUARE);
     CHECK(mark_count(UI_PANE_LOCAL) == 1);
     send_key(UI_KEY_DOWN);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_UPLOAD;
     send_key(UI_KEY_CROSS);
     CHECK(s_command_count == 1);
-    CHECK(s_commands[0].type == UI_CMD_TRANSFER);
+    CHECK(s_commands[0].type == UI_CMD_RUN_ACTION);
+    CHECK(s_commands[0].action == UI_ACTION_UPLOAD);
     CHECK(strcmp(s_commands[0].path, "ux0:data/A.TXT") == 0);
-    CHECK(s_commands[0].value == 1);
+    CHECK(s_commands[0].batch_total == 1);
     CHECK(s_commands[0].total == 10 && s_commands[0].total_known == 1);
     CHECK(strcmp(s_commands[0].path2, "/") == 0);
 
@@ -493,12 +522,25 @@ static void test_open_and_parent(void)
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_CROSS);
-    UiCommand *transfer = command(UI_CMD_TRANSFER);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(strcmp(s_state.preview.name, "A.TXT") == 0);
+    CHECK(strcmp(s_state.preview.path, "ux0:data/A.TXT") == 0);
+    CHECK(command(UI_CMD_TRANSFER) == NULL);
+    CHECK(command(UI_CMD_RUN_ACTION) == NULL);
+    send_key(UI_KEY_CIRCLE);
+
+    /* The ACTIONS UPLOAD row carries the transfer Cross used to start. */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_UPLOAD;
+    send_key(UI_KEY_CROSS);
+    UiCommand *transfer = command(UI_CMD_RUN_ACTION);
     CHECK(transfer != NULL);
-    CHECK(transfer->value == 0);
-    CHECK(transfer->total == 10 && transfer->total_known == 1);
-    CHECK(strcmp(transfer->path, "ux0:data/A.TXT") == 0);
-    CHECK(strcmp(transfer->path2, "/") == 0);
+    if (transfer != NULL) {
+        CHECK(transfer->action == UI_ACTION_UPLOAD);
+        CHECK(transfer->total == 10 && transfer->total_known == 1);
+        CHECK(strcmp(transfer->path, "ux0:data/A.TXT") == 0);
+        CHECK(strcmp(transfer->path2, "/") == 0);
+    }
 
     reset();
     send_key(UI_KEY_CIRCLE);
@@ -528,15 +570,532 @@ static void test_open_and_parent(void)
     send_key(UI_KEY_L1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
     CHECK(command(UI_CMD_TRANSFER) == NULL);
-    CHECK(strcmp(s_state.status, "NOT CONNECTED") == 0);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_DOWNLOAD] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_DOWNLOAD], "NOT CONNECTED") ==
+          0);
+    send_key(UI_KEY_CIRCLE);
 
     reset();
     s_state.panes[UI_PANE_REMOTE].connected = 0;
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
     CHECK(command(UI_CMD_TRANSFER) == NULL);
-    CHECK(strcmp(s_state.status, "NOT CONNECTED") == 0);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_UPLOAD] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_UPLOAD], "NOT CONNECTED") == 0);
+}
+
+/* R1/K2/K3: Cross on a file opens the card and never sends; Cross on a
+ * directory still opens it and leaves no card (AE5). Circle returns input to
+ * the pane without changing its path, cursor, or marks. */
+static void test_preview_open_and_close(void)
+{
+    reset();
+    UiPaneState *pane = &s_state.panes[UI_PANE_LOCAL];
+    pane->selected = 2; /* A.TXT */
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_LOCAL) == 1);
+
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(s_state.preview.pane == UI_PANE_LOCAL);
+    CHECK(strcmp(s_state.preview.name, "A.TXT") == 0);
+    CHECK(strcmp(s_state.preview.path, "ux0:data/A.TXT") == 0);
+    CHECK(strcmp(s_state.preview.folder, "ux0:data") == 0);
+    CHECK(s_state.preview.type == UI_ROW_FILE);
+    CHECK(s_state.preview.size == 10 && s_state.preview.size_known == 1);
+    CHECK(s_command_count == 1);
+    CHECK(s_commands[0].type == UI_CMD_PREVIEW_BEGIN);
+    CHECK(strcmp(s_commands[0].path, "ux0:data/A.TXT") == 0);
+    CHECK(s_state.status[0] == '\0');
+
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(command(UI_CMD_PREVIEW_CANCEL) != NULL);
+    CHECK(strcmp(command(UI_CMD_PREVIEW_CANCEL)->path, "ux0:data/A.TXT") == 0);
+    CHECK(pane->selected == 2);
+    CHECK(strcmp(pane->path, "ux0:data") == 0);
+    CHECK(mark_count(UI_PANE_LOCAL) == 1);
+
+    /* AE5: a directory opens and the card stays closed. */
+    pane->selected = 1;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(command(UI_CMD_OPEN_PATH) != NULL);
+    CHECK(pane->loading == 1);
+}
+
+/* R24/AE7: a package row's Cross is the install refusal, never a read. PREVIEW
+ * is the supported way into its card. */
+/* R14/KTD12: CANCEL is first; PREVIEW releases the fetch and Circle cancels
+ * the pending preview without closing the card. */
+static void test_preview_size_confirm(void)
+{
+    UiStateEvent event;
+
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    send_key(UI_KEY_CROSS);
+
+    memset(s_confirm_items, 0, sizeof(s_confirm_items));
+    s_confirm_items[0].name = "A.TXT";
+    s_confirm_items[0].size = 6u * 1024u * 1024u;
+    s_confirm_items[0].size_known = 1;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_CONFIRM_REQUEST;
+    event.confirm = UI_CONFIRM_PREVIEW_SIZE;
+    event.pane = UI_PANE_LOCAL;
+    event.items = s_confirm_items;
+    event.item_count = 1;
+    send_event(&event);
+
+    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_PREVIEW_SIZE);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_PREVIEW);
+    CHECK(s_state.confirm.choice_focus == 0);
+
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_PREVIEW_FETCH) != NULL);
+    CHECK(command(UI_CMD_PREVIEW_FETCH)->total == 6u * 1024u * 1024u);
+    CHECK(command(UI_CMD_PREVIEW_FETCH)->total_known == 1);
+    CHECK(strcmp(command(UI_CMD_PREVIEW_FETCH)->path, "ux0:data/A.TXT") == 0);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_CONFIRM_REQUEST;
+    event.confirm = UI_CONFIRM_PREVIEW_SIZE;
+    event.pane = UI_PANE_LOCAL;
+    event.items = s_confirm_items;
+    event.item_count = 1;
+    send_event(&event);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(command(UI_CMD_PREVIEW_CANCEL) != NULL);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+}
+
+static void test_preview_package_refusal(void)
+{
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_package_rows, 3, 0);
+    UiPaneState *pane = &s_state.panes[UI_PANE_LOCAL];
+    pane->selected = 1; /* GAME.VPK */
+
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_INSTALL);
+    CHECK(strcmp(s_state.confirm.title,
+                 "INSTALLING APPLICATIONS IS NOT SUPPORTED") == 0);
+    CHECK(strcmp(s_state.confirm.context, "ux0:data/GAME.VPK") == 0);
+    CHECK(s_state.confirm.choice_count == 1);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_CLOSE);
+    CHECK(s_state.confirm.choice_focus == 0);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(s_command_count == 0);
+    CHECK(pane->loading == 0);
+
+    /* CLOSE resolves in the reducer and starts nothing. */
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_NONE);
+    CHECK(s_command_count == 0);
+
+    /* Circle on the refusal also closes it with no command. */
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_command_count == 0);
+
+    /* PREVIEW opens the .vpk card as a listable package (AE8). */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_PREVIEW] == 1);
+    s_state.actions.selected = UI_ACTION_PREVIEW;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.preview.state == UI_PREVIEW_PACKAGE);
+    CHECK(strcmp(s_state.preview.path, "ux0:data/GAME.VPK") == 0);
+    CHECK(command(UI_CMD_RUN_ACTION) == NULL);
+
+    /* Cross on the open package card is still the refusal. */
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_INSTALL);
+    CHECK(s_state.preview.state == UI_PREVIEW_PACKAGE);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.preview.state == UI_PREVIEW_PACKAGE);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+
+    /* A .pkg card states that its contents cannot be listed. */
+    pane->selected = 2; /* GAME.PKG */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PREVIEW;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state == UI_PREVIEW_PACKAGE_UNLISTABLE);
+}
+
+/* R1: an unsafe remote name opens its card because the card builds no local
+ * path; DOWNLOAD and marking keep refusing it. */
+static void test_preview_unsafe_remote(void)
+{
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_unsafe_file_rows, 3, 0);
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 1; /* A/B */
+
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(strcmp(s_state.preview.name, "A/B") == 0);
+    CHECK(strcmp(s_state.preview.path, "/A/B") == 0);
+    CHECK(s_command_count == 0);
+    CHECK(strstr(s_state.status, "UNSAFE NAME") == NULL);
+
+    send_key(UI_KEY_CIRCLE);
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
+    CHECK(strcmp(s_state.status, "UNSAFE NAME") == 0);
+
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_DOWNLOAD] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_DOWNLOAD], "UNSAFE NAME") ==
+          0);
+    CHECK(s_state.actions.enabled[UI_ACTION_PREVIEW] == 1);
+}
+
+/* R5/R6: the card follows the cursor; each move cancels the old binding before
+ * the new one is captured (KTD3, R16). */
+static void test_preview_follow_cursor(void)
+{
+    reset();
+    UiPaneState *pane = &s_state.panes[UI_PANE_LOCAL];
+    pane->selected = 2; /* A.TXT */
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state == UI_PREVIEW_DECODING);
+
+    send_key(UI_KEY_UP);
+    CHECK(pane->selected == 1);
+    CHECK(s_state.preview.state == UI_PREVIEW_FOLDER);
+    CHECK(strcmp(s_state.preview.name, "folder") == 0);
+    CHECK(strcmp(s_state.preview.path, "ux0:data/folder") == 0);
+    CHECK(s_command_count == 2);
+    CHECK(s_commands[0].type == UI_CMD_PREVIEW_CANCEL);
+    CHECK(strcmp(s_commands[0].path, "ux0:data/A.TXT") == 0);
+    CHECK(s_commands[1].type == UI_CMD_PREVIEW_BEGIN);
+    CHECK(strcmp(s_commands[1].path, "ux0:data/folder") == 0);
+
+    send_key(UI_KEY_DOWN);
+    CHECK(pane->selected == 2);
+    CHECK(s_state.preview.state == UI_PREVIEW_DECODING);
+    CHECK(strcmp(s_state.preview.name, "A.TXT") == 0);
+    CHECK(s_command_count == 2);
+    CHECK(s_commands[0].type == UI_CMD_PREVIEW_CANCEL);
+    CHECK(strcmp(s_commands[0].path, "ux0:data/folder") == 0);
+    CHECK(s_commands[1].type == UI_CMD_PREVIEW_BEGIN);
+    CHECK(strcmp(s_commands[1].path, "ux0:data/A.TXT") == 0);
+
+    /* R20: Cross on a folder peek opens the folder and closes the card. */
+    send_key(UI_KEY_UP);
+    CHECK(s_state.preview.state == UI_PREVIEW_FOLDER);
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(command(UI_CMD_OPEN_PATH) != NULL);
+    CHECK(strcmp(command(UI_CMD_OPEN_PATH)->path, "ux0:data/folder") == 0);
+}
+
+/* R10/R21: Circle ascends one archive level and only closes at the archive
+ * root; Cross on an archive listing is the descend-or-render request. */
+static void test_preview_archive_circle(void)
+{
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+
+    s_state.preview.state = UI_PREVIEW_ARCHIVE_SUB;
+    s_state.preview.archive_depth = 1;
+    s_state.preview.entry_count = 5;
+    s_state.preview.entry_selected = 2;
+
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.preview.state == UI_PREVIEW_ARCHIVE_ROOT);
+    CHECK(s_state.preview.archive_depth == 0);
+    CHECK(s_state.preview.entry_selected == 0);
+    CHECK(s_command_count == 1);
+    CHECK(s_commands[0].type == UI_CMD_PREVIEW_BACK);
+
+    /* The archive root closes. */
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(command(UI_CMD_PREVIEW_CANCEL) != NULL);
+
+    /* Cross on the listing asks the owner to descend or render the entry. */
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+    s_state.preview.state = UI_PREVIEW_ARCHIVE_ROOT;
+    s_state.preview.entry_count = 4;
+    s_state.preview.entry_selected = 3;
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_PREVIEW_ENTRY) != NULL);
+    CHECK(command(UI_CMD_PREVIEW_ENTRY)->value == 3);
+    CHECK(s_state.preview.state == UI_PREVIEW_ARCHIVE_ROOT);
+
+    /* An entry body ignores Cross and Circle returns to its listing. */
+    s_state.preview.state = UI_PREVIEW_ARCHIVE_ENTRY;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state == UI_PREVIEW_ARCHIVE_ENTRY);
+    CHECK(s_command_count == 0);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.preview.state == UI_PREVIEW_ARCHIVE_ROOT);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(s_command_count == 0);
+}
+
+/* R4: L/R cancels an in-flight preview, switches slots, and re-attaches the
+ * card to the new view's cursor. */
+static void test_preview_switch_pane(void)
+{
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN */
+    send_key(UI_KEY_CROSS);
+    s_state.preview.state = UI_PREVIEW_FETCHING_TEXT;
+
+    send_key(UI_KEY_L1);
+    CHECK(s_state.active_pane == UI_PANE_REMOTE);
+    CHECK(s_state.preview.state == UI_PREVIEW_DECODING);
+    CHECK(s_state.preview.pane == UI_PANE_REMOTE);
+    CHECK(strcmp(s_state.preview.path, "/B.BIN") == 0);
+    CHECK(s_command_count == 2);
+    CHECK(s_commands[0].type == UI_CMD_PREVIEW_CANCEL);
+    CHECK(strcmp(s_commands[0].path, "ux0:data/A.TXT") == 0);
+    CHECK(s_commands[1].type == UI_CMD_PREVIEW_BEGIN);
+    CHECK(strcmp(s_commands[1].path, "/B.BIN") == 0);
+
+    send_key(UI_KEY_R1);
+    CHECK(s_state.active_pane == UI_PANE_LOCAL);
+    CHECK(s_state.preview.pane == UI_PANE_LOCAL);
+    CHECK(strcmp(s_state.preview.path, "ux0:data/A.TXT") == 0);
+    CHECK(s_command_count == 2);
+    CHECK(s_commands[0].type == UI_CMD_PREVIEW_CANCEL);
+    CHECK(strcmp(s_commands[0].path, "/B.BIN") == 0);
+    CHECK(s_commands[1].type == UI_CMD_PREVIEW_BEGIN);
+    CHECK(strcmp(s_commands[1].path, "ux0:data/A.TXT") == 0);
+}
+
+/* R4: Square keeps marking; the three screen keys close the card first. */
+static void test_preview_square_and_screen_keys(void)
+{
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_LOCAL) == 1);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(s_command_count == 0);
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
+
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(s_state.screen == UI_SCREEN_ACTIONS);
+    CHECK(command(UI_CMD_PREVIEW_CANCEL) != NULL);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    send_key(UI_KEY_START);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(s_state.screen == UI_SCREEN_SERVER);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    send_key(UI_KEY_SELECT);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(s_state.screen == UI_SCREEN_SITES);
+}
+
+/* R7: the stick scrolls the card body and is inert when the body fits; it
+ * never moves the pane selection. */
+static void test_preview_scroll(void)
+{
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+    s_state.preview.scroll = 0;
+    s_state.preview.scroll_max = 10;
+
+    send_stick(2);
+    CHECK(s_state.preview.scroll == 2);
+    send_stick(5);
+    CHECK(s_state.preview.scroll == 7);
+    send_stick(5);
+    CHECK(s_state.preview.scroll == 10);
+    send_stick(-3);
+    CHECK(s_state.preview.scroll == 7);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 2);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(s_command_count == 0);
+
+    s_state.preview.scroll = 0;
+    s_state.preview.scroll_max = 0;
+    send_stick(5);
+    CHECK(s_state.preview.scroll == 0);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 2);
+}
+
+/* R4/R6: Down on the last row takes an active dock; with no lane it wraps and
+ * the card follows the new cursor row. */
+static void test_preview_dock_exit(void)
+{
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+
+    send_key(UI_KEY_DOWN);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 0);
+    CHECK(s_state.preview.state == UI_PREVIEW_UP);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(s_state.dock.focused == 0);
+    CHECK(s_command_count == 2);
+    CHECK(s_commands[0].type == UI_CMD_PREVIEW_CANCEL);
+    CHECK(strcmp(s_commands[0].path, "ux0:data/A.TXT") == 0);
+    CHECK(s_commands[1].type == UI_CMD_PREVIEW_BEGIN);
+
+    /* R20: Cross on the ".." peek goes to the parent and closes. */
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(command(UI_CMD_GO_PARENT) != NULL);
+
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+    s_state.dock.active = 1;
+    send_key(UI_KEY_DOWN);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(s_state.dock.focused == 1);
+    CHECK(s_state.focus == UI_FOCUS_DOCK);
+    CHECK(command(UI_CMD_PREVIEW_CANCEL) != NULL);
+}
+
+/* R23: ALL DRIVES has no preview mode, and a volume row opens instead. */
+static void test_preview_all_drives_exit(void)
+{
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "*");
+    send_event(&event);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(strcmp(s_state.panes[UI_PANE_LOCAL].path, "*") == 0);
+    CHECK(command(UI_CMD_PREVIEW_CANCEL) != NULL);
+
+    reset();
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "*");
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_volume_rows, 2, 0);
+    s_state.panes[UI_PANE_LOCAL].selected = 0;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(command(UI_CMD_OPEN_PATH) != NULL);
+}
+
+/* R19: a lost session closes the card so the pane's reconnect stays
+ * reachable. */
+static void test_preview_session_loss(void)
+{
+    reset();
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SESSION_LOST;
+    event.pane = UI_PANE_REMOTE;
+    snprintf(event.text, sizeof(event.text), "CONTROL LOST");
+    send_event(&event);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(s_state.panes[UI_PANE_REMOTE].session_lost == 1);
+    CHECK(s_command_count == 0);
+
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_RECONNECT) != NULL);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+}
+
+/* R2: PREVIEW follows the cursor row, never the marks, and is disabled on a
+ * directory, "..", the ALL DRIVES root, and a READING pane. */
+static void test_preview_action_availability(void)
+{
+    reset();
+    ui_actions_prepare(&s_state);
+    CHECK(visible_has(UI_ACTION_PREVIEW));
+    CHECK(s_state.actions.enabled[UI_ACTION_PREVIEW] == 0); /* ".." */
+
+    s_state.panes[UI_PANE_LOCAL].selected = 1; /* folder */
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_PREVIEW] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_PREVIEW], "FOLDER") == 0);
+
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_PREVIEW] == 1);
+
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 1;
+    send_key(UI_KEY_SQUARE); /* mark the folder: the cursor stays on A.TXT */
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_PREVIEW] == 1);
+    s_state.actions.selected = UI_ACTION_PREVIEW;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(strcmp(s_state.preview.name, "A.TXT") == 0);
+    CHECK(command(UI_CMD_RUN_ACTION) == NULL);
+
+    reset();
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "*");
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_volume_rows, 2, 0);
+    s_state.panes[UI_PANE_LOCAL].selected = 0;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_PREVIEW] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_PREVIEW], "ROOT") == 0);
+
+    reset();
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2;
+    s_state.panes[UI_PANE_REMOTE].loading = 1;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_PREVIEW] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_PREVIEW], "READING") == 0);
+
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_package_rows, 3, 0);
+    s_state.panes[UI_PANE_LOCAL].selected = 1;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_PREVIEW] == 1);
 }
 
 static void test_sites_editor(void)
@@ -2001,11 +2560,11 @@ static void test_remote_read_only_actions(void)
 
 static void test_action_switch(void)
 {
-    /* The left pane keeps six rows and never offers a switch. */
+    /* The left pane keeps seven rows and never offers a switch. */
     reset();
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 6);
+    CHECK(s_state.actions.visible_count == 7);
     CHECK(!visible_has(UI_ACTION_SWITCH_LOCAL));
     CHECK(!visible_has(UI_ACTION_SWITCH_REMOTE));
 
@@ -2014,9 +2573,9 @@ static void test_action_switch(void)
     send_key(UI_KEY_L1);
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_REMOTE);
-    CHECK(s_state.actions.visible_count == 9);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_DISCONNECT);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
 
     /* The switch is reducer-only: no command, the new view is active, and
@@ -2032,8 +2591,9 @@ static void test_action_switch(void)
     /* The right local view adds SWITCH TO REMOTE last. */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_LOCAL_RIGHT);
-    CHECK(s_state.actions.visible_count == 7);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 8);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_SWITCH_REMOTE);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_REMOTE] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_REMOTE;
     send_key(UI_KEY_CROSS);
@@ -2049,8 +2609,8 @@ static void test_action_switch(void)
     s_state.panes[UI_PANE_REMOTE].connected = 0;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 9);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
 
     /* A lost remote view keeps the prepared switch row reachable. */
@@ -2061,8 +2621,8 @@ static void test_action_switch(void)
     s_state.panes[UI_PANE_REMOTE].session_lost = 1;
     ui_actions_prepare(&s_state);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 9);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     send_key(UI_KEY_CROSS);
@@ -2414,8 +2974,8 @@ static void test_screen_keys_on_lost_view(void)
 
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_REMOTE);
-    CHECK(s_state.actions.visible_count == 9);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     send_key(UI_KEY_CROSS);
@@ -2628,11 +3188,20 @@ static void test_remote_unsafe_and_folder(void)
           0);
     send_key(UI_KEY_CIRCLE);
 
+    /* R1: the card opens for the unsafe name; it builds no local path. The
+     * transfer row keeps refusing it. */
     send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(strcmp(s_state.preview.name, "A/B") == 0);
+    CHECK(command(UI_CMD_RUN_ACTION) == NULL);
     CHECK(s_command_count == 0);
-    CHECK(strstr(s_state.status, "UNSAFE NAME") != NULL);
-    CHECK(strstr(s_state.panes[UI_PANE_REMOTE].error, "UNSAFE NAME") != NULL);
+    CHECK(strstr(s_state.status, "UNSAFE NAME") == NULL);
+    CHECK(s_state.panes[UI_PANE_REMOTE].error[0] == '\0');
     send_key(UI_KEY_UP);
+    CHECK(s_state.preview.state == UI_PREVIEW_UP);
+    send_key(UI_KEY_DOWN);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    send_key(UI_KEY_CIRCLE);
     CHECK(s_state.panes[UI_PANE_REMOTE].error[0] == '\0');
 
     /* A folder is a valid source now: recursion replaces D65's refusal
@@ -2816,7 +3385,8 @@ static void test_right_local_listing_independent(void)
 }
 
 /* A download always targets the left local view; an upload targets the remote
- * view only while the right slot shows it (KTD1, AE10). */
+ * view only while the right slot shows it (KTD1, AE10). Cross no longer sends,
+ * so the two ledger rows carry the target. */
 static void test_transfer_targets(void)
 {
     reset();
@@ -2825,20 +3395,26 @@ static void test_transfer_targets(void)
 
     s_state.active_pane = UI_PANE_REMOTE;
     s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.selected == UI_ACTION_DOWNLOAD);
     send_key(UI_KEY_CROSS);
-    UiCommand *download = command(UI_CMD_TRANSFER);
+    UiCommand *download = command(UI_CMD_RUN_ACTION);
     CHECK(download != NULL);
     if (download != NULL) {
+        CHECK(download->action == UI_ACTION_DOWNLOAD);
         CHECK(download->pane == UI_PANE_REMOTE);
         CHECK(strcmp(download->path2, "ux0:data") == 0);
     }
 
     s_state.active_pane = UI_PANE_LOCAL;
     s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_UPLOAD;
     send_key(UI_KEY_CROSS);
-    UiCommand *upload = command(UI_CMD_TRANSFER);
+    UiCommand *upload = command(UI_CMD_RUN_ACTION);
     CHECK(upload != NULL);
     if (upload != NULL) {
+        CHECK(upload->action == UI_ACTION_UPLOAD);
         CHECK(upload->pane == UI_PANE_LOCAL);
         CHECK(strcmp(upload->path2, "/") == 0);
     }
@@ -2846,10 +3422,13 @@ static void test_transfer_targets(void)
     /* The right local view uploads to the shown remote view. */
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 2; /* C.TXT */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_UPLOAD;
     send_key(UI_KEY_CROSS);
-    upload = command(UI_CMD_TRANSFER);
+    upload = command(UI_CMD_RUN_ACTION);
     CHECK(upload != NULL);
     if (upload != NULL) {
+        CHECK(upload->action == UI_ACTION_UPLOAD);
         CHECK(upload->pane == UI_PANE_LOCAL_RIGHT);
         CHECK(strcmp(upload->path2, "/") == 0);
     }
@@ -2858,9 +3437,15 @@ static void test_transfer_targets(void)
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_UPLOAD] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_UPLOAD], "NO REMOTE VIEW") ==
+          0);
+    s_state.actions.selected = UI_ACTION_UPLOAD;
     send_key(UI_KEY_CROSS);
-    CHECK(command(UI_CMD_TRANSFER) == NULL);
-    CHECK(strcmp(s_state.status, "NO REMOTE VIEW") == 0);
+    CHECK(command(UI_CMD_RUN_ACTION) == NULL);
+    CHECK(strcmp(s_state.status, "ACTION UNAVAILABLE") == 0);
+    send_key(UI_KEY_CIRCLE);
 
     /* ACTIONS names the same target and dims UPLOAD in both-local mode. */
     s_state.right_view = UI_PANE_REMOTE;
@@ -3007,8 +3592,8 @@ static void test_folder_move_prompt_and_dock(void)
     CHECK(s_state.dock.phase == XFER_PHASE_DELETE);
 }
 
-/* KTD6/R10: the remote ledger has nine rows in an explicit order and scrolls
- * one whole row at a time; the left local ledger keeps its six. */
+/* KTD6/R10: the remote ledger has ten rows in an explicit order and scrolls
+ * one whole row at a time; the left local ledger keeps its seven. */
 static void test_remote_ledger_order_and_scroll(void)
 {
     reset();
@@ -3017,16 +3602,17 @@ static void test_remote_ledger_order_and_scroll(void)
     static const UiAction order[] = {
         UI_ACTION_DOWNLOAD,   UI_ACTION_COPY,       UI_ACTION_MOVE,
         UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,     UI_ACTION_DELETE,
-        UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
+        UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT, UI_ACTION_PREVIEW,
+        UI_ACTION_SWITCH_LOCAL,
     };
-    CHECK(s_state.actions.visible_count == 9);
-    for (int i = 0; i < 9; ++i)
+    CHECK(s_state.actions.visible_count == 10);
+    for (int i = 0; i < 10; ++i)
         CHECK(s_state.actions.visible[i] == (int)order[i]);
     CHECK(s_state.actions.first == 0);
 
     for (int i = 0; i < 8; ++i)
         send_key(UI_KEY_DOWN);
-    CHECK(s_state.actions.selected == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.selected == UI_ACTION_PREVIEW);
     CHECK(s_state.actions.first == 2);
 
     send_key(UI_KEY_UP);
@@ -3037,24 +3623,27 @@ static void test_remote_ledger_order_and_scroll(void)
     CHECK(s_state.actions.selected == UI_ACTION_DOWNLOAD);
     CHECK(s_state.actions.first == 0);
 
-    /* The left local ledger is unchanged: six rows, no switch. */
+    /* The left local ledger adds PREVIEW before the hidden switch: seven
+     * rows, no switch. */
     reset();
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 6);
+    CHECK(s_state.actions.visible_count == 7);
     CHECK(s_state.actions.visible[0] == UI_ACTION_COPY);
     CHECK(s_state.actions.visible[1] == UI_ACTION_MOVE);
     CHECK(s_state.actions.visible[2] == UI_ACTION_UPLOAD);
     CHECK(s_state.actions.visible[5] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
     CHECK(!visible_has(UI_ACTION_SWITCH_LOCAL));
     CHECK(s_state.actions.first == 0);
 
-    /* The right local view keeps its seven rows and its switch. */
+    /* The right local view keeps its switch and its PREVIEW row. */
     reset();
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 7);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 8);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_SWITCH_REMOTE);
 }
 
 /* D111: an armed set takes the first four rows on both panes, keeps COPY and
@@ -3072,10 +3661,10 @@ static void test_armed_ledger_orders(void)
     static const UiAction left[] = {
         UI_ACTION_PASTE,  UI_ACTION_COPY, UI_ACTION_MOVE,
         UI_ACTION_CLEAR_CLIPBOARD, UI_ACTION_UPLOAD, UI_ACTION_NEW_FOLDER,
-        UI_ACTION_RENAME, UI_ACTION_DELETE,
+        UI_ACTION_RENAME, UI_ACTION_DELETE, UI_ACTION_PREVIEW,
     };
-    CHECK(s_state.actions.visible_count == 8);
-    for (int i = 0; i < 8; ++i)
+    CHECK(s_state.actions.visible_count == 9);
+    for (int i = 0; i < 9; ++i)
         CHECK(s_state.actions.visible[i] == (int)left[i]);
     CHECK(s_state.actions.selected == UI_ACTION_PASTE);
 
@@ -3088,9 +3677,10 @@ static void test_armed_ledger_orders(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 9);
+    CHECK(s_state.actions.visible_count == 10);
     CHECK(s_state.actions.visible[0] == UI_ACTION_PASTE);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_REMOTE);
 
     reset();
     s_state.clip_mode = UI_CLIP_COPY;
@@ -3104,17 +3694,17 @@ static void test_armed_ledger_orders(void)
         UI_ACTION_PASTE,      UI_ACTION_COPY,     UI_ACTION_MOVE,
         UI_ACTION_CLEAR_CLIPBOARD, UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,
         UI_ACTION_DELETE,     UI_ACTION_REFRESH,  UI_ACTION_DISCONNECT,
-        UI_ACTION_SWITCH_LOCAL,
+        UI_ACTION_PREVIEW,    UI_ACTION_SWITCH_LOCAL,
     };
-    CHECK(s_state.actions.visible_count == 10);
-    for (int i = 0; i < 10; ++i)
+    CHECK(s_state.actions.visible_count == 11);
+    for (int i = 0; i < 11; ++i)
         CHECK(s_state.actions.visible[i] == (int)remote[i]);
     CHECK(!visible_has(UI_ACTION_DOWNLOAD));
 
-    for (int i = 0; i < 9; ++i)
+    for (int i = 0; i < 10; ++i)
         send_key(UI_KEY_DOWN);
     CHECK(s_state.actions.selected == UI_ACTION_SWITCH_LOCAL);
-    CHECK(s_state.actions.first == 3);
+    CHECK(s_state.actions.first == 4);
 }
 
 /* R10/R12: the remote MOVE row is live for a file and a folder, reaches the
@@ -3181,7 +3771,7 @@ static void test_remote_paste_slot(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 11);
     CHECK(s_state.actions.visible[0] == UI_ACTION_PASTE);
     CHECK(!visible_has(UI_ACTION_DOWNLOAD));
     CHECK(s_state.actions.selected == UI_ACTION_PASTE);
@@ -3784,15 +4374,24 @@ static void test_font_failure_gate(void)
     CHECK(send_key(UI_KEY_CROSS) == 0);
     CHECK(strstr(s_state.status, "FONT UNAVAILABLE") != NULL);
 
-    /* Cross on a file is the primary upload/download path. */
+    /* Cross on a file is a read now: the card opens under the fallback. The
+     * ACTIONS write rows still refuse. */
     reset();
     s_state.font_ready = 0;
     s_state.screen = UI_SCREEN_WORKSPACE;
     s_state.focus = UI_FOCUS_LIST;
     s_state.active_pane = UI_PANE_LOCAL;
     s_state.panes[UI_PANE_LOCAL].selected = 2;
-    CHECK(send_key(UI_KEY_CROSS) == 0);
-    CHECK(strstr(s_state.status, "FONT UNAVAILABLE") != NULL);
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    CHECK(s_commands[0].type == UI_CMD_PREVIEW_BEGIN);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(s_state.status[0] == '\0');
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.screen == UI_SCREEN_ACTIONS);
+    CHECK(s_state.actions.enabled[UI_ACTION_PREVIEW] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_UPLOAD] == 0);
+    CHECK(strstr(s_state.actions.reason[UI_ACTION_UPLOAD],
+                 "FONT UNAVAILABLE") != NULL);
 
     /* Deleting a saved site is a settings write. */
     reset();
@@ -3836,6 +4435,19 @@ int main(void)
     test_dock_entry();
     test_marks();
     test_open_and_parent();
+    test_preview_open_and_close();
+    test_preview_size_confirm();
+    test_preview_package_refusal();
+    test_preview_unsafe_remote();
+    test_preview_follow_cursor();
+    test_preview_archive_circle();
+    test_preview_switch_pane();
+    test_preview_square_and_screen_keys();
+    test_preview_scroll();
+    test_preview_dock_exit();
+    test_preview_all_drives_exit();
+    test_preview_session_loss();
+    test_preview_action_availability();
     test_sites_editor();
     test_server_actions();
     test_read_only_actions();

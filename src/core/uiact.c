@@ -16,6 +16,8 @@ const char *ui_action_context(UiAction action)
     case UI_ACTION_UPLOAD:
     case UI_ACTION_DOWNLOAD:
         return "TRANSFER";
+    case UI_ACTION_PREVIEW:
+        return "PREVIEW";
     default:
         return "COPY";
     }
@@ -66,6 +68,16 @@ const char *ui_command_name(UiCommandType type)
         return "cancel_local";
     case UI_CMD_CLEAR_QUEUE:
         return "clear_queue";
+    case UI_CMD_PREVIEW_CANCEL:
+        return "preview_cancel";
+    case UI_CMD_PREVIEW_BEGIN:
+        return "preview_begin";
+    case UI_CMD_PREVIEW_FETCH:
+        return "preview_fetch";
+    case UI_CMD_PREVIEW_BACK:
+        return "preview_back";
+    case UI_CMD_PREVIEW_ENTRY:
+        return "preview_entry";
     case UI_CMD_QUIT:
         return "quit";
     case UI_CMD_NONE:

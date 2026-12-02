@@ -210,12 +210,19 @@ static void options_draw(const UiConfirm *confirm)
             case UI_CHOICE_CANCEL_LOCAL:
                 label = "CANCEL LOCAL";
                 break;
+            case UI_CHOICE_PREVIEW:
+                label = "PREVIEW";
+                break;
+            case UI_CHOICE_CLOSE:
+                label = "CLOSE";
+                break;
             default:
                 break;
             }
             int primary = confirm->choices[i] == UI_CHOICE_OVERWRITE ||
                           confirm->choices[i] == UI_CHOICE_WAIT ||
-                          confirm->choices[i] == UI_CHOICE_KEEP;
+                          confirm->choices[i] == UI_CHOICE_KEEP ||
+                          confirm->choices[i] == UI_CHOICE_PREVIEW;
             ui_slab(xs[i], 366.0f, 170.0f, 40.0f, label, primary,
                     confirm->choice_focus == i);
         }
@@ -270,6 +277,13 @@ static void options_draw(const UiConfirm *confirm)
             label = "MOVE";
             primary = 1;
             break;
+        case UI_CHOICE_PREVIEW:
+            label = "PREVIEW";
+            primary = 1;
+            break;
+        case UI_CHOICE_CLOSE:
+            label = "CLOSE";
+            break;
         default:
             break;
         }
@@ -280,7 +294,9 @@ static void options_draw(const UiConfirm *confirm)
         if (confirm->kind == UI_CONFIRM_DISCARD && i == 0)
             label = "KEEP EDITING";
 
-        ui_slab(xs[i], 366.0f, 200.0f, 40.0f, label, primary,
+        /* R24: the install refusal has one answer, so it sits centered. */
+        float x = confirm->choice_count == 1 ? 380.0f : xs[i];
+        ui_slab(x, 366.0f, 200.0f, 40.0f, label, primary,
                 confirm->choice_focus == i);
     }
 }
@@ -326,6 +342,8 @@ static int context_is_data(UiConfirmKind kind)
     case UI_CONFIRM_DISCARD:
     case UI_CONFIRM_DELETE_SITE:
     case UI_CONFIRM_DUPLICATE:
+    case UI_CONFIRM_PREVIEW_SIZE:
+    case UI_CONFIRM_INSTALL:
         return 1;
     case UI_CONFIRM_NONE:
     case UI_CONFIRM_CONFLICT:

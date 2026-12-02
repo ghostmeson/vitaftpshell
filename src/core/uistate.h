@@ -22,9 +22,10 @@
  */
 
 #define UI_ROWS_VISIBLE 10
-/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest only the
- * remote ledger (nine rows) scrolls; while a set is armed all three do (eight
- * rows on the left local pane, nine on the right local view, ten remote). */
+/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest the right
+ * local view and the remote ledger scroll (eight and ten rows); while a set is
+ * armed all three do (nine rows on the left local pane, ten on the right local
+ * view, eleven remote). */
 #define UI_ACTIONS_VISIBLE 7
 #define UI_SITES_VISIBLE 6
 #define UI_CONFIRM_VIEW 5
@@ -299,6 +300,65 @@ typedef enum {
     UI_FOCUS_CONFIRM
 } UiFocus;
 
+/*
+ * The preview card's closed state table (R21). A card state is one row of
+ * that table and only those rows exist; the reducer routes keys by it and the
+ * renderer draws its body. UI_PREVIEW_CLOSED is the only state with no card.
+ */
+typedef enum {
+    UI_PREVIEW_CLOSED = 0,
+    UI_PREVIEW_DECODING,
+    UI_PREVIEW_READING,
+    UI_PREVIEW_QUEUED,
+    UI_PREVIEW_FETCHING_TEXT,
+    UI_PREVIEW_FETCHING_IMAGE,
+    UI_PREVIEW_TRUNCATED,
+    UI_PREVIEW_IMAGE,
+    UI_PREVIEW_TEXT,
+    UI_PREVIEW_HEX,
+    UI_PREVIEW_EMPTY,
+    UI_PREVIEW_FOLDER,
+    UI_PREVIEW_UP,
+    UI_PREVIEW_EMPTY_FOLDER,
+    UI_PREVIEW_ARCHIVE_SUB,
+    UI_PREVIEW_ARCHIVE_ROOT,
+    UI_PREVIEW_ARCHIVE_ENTRY,
+    UI_PREVIEW_ARCHIVE_EMPTY,
+    UI_PREVIEW_PACKAGE,
+    UI_PREVIEW_PACKAGE_UNLISTABLE,
+    UI_PREVIEW_REFUSED,
+    UI_PREVIEW_FAILURE
+} UiPreviewState;
+
+/*
+ * KTD1/KTD3: the card is workspace state, not a screen. The subject is
+ * captured once when the card binds, so the renderer never re-reads the
+ * listing arena; `folder` is the pane folder the bind happened in and decides
+ * when a path change invalidates the card. The entry cursor and scroll belong
+ * to the card body, never to the pane.
+ */
+typedef struct {
+    UiPreviewState state;
+    UiPane pane;
+    char name[PATH_NAME_MAX];
+    char path[PATH_MAX_LEN];
+    char folder[PATH_MAX_LEN];
+    uint8_t type;
+    /* R1: an unsafe remote name opens its card but never starts a read; the
+     * card states the reason instead. */
+    int unsafe;
+    char reason[128];
+    uint64_t size;
+    int size_known;
+    /* The archive level: 0 is the archive root, >0 a subfolder (R10). */
+    int archive_depth;
+    int entry_count;
+    int entry_selected;
+    int scroll;
+    /* 0 means the body fits; the stick is inert then (R7, R22). */
+    int scroll_max;
+} UiPreview;
+
 typedef struct {
     UiScreen screen;
     UiScreen return_screen;
@@ -324,6 +384,7 @@ typedef struct {
     UiServer server;
     UiActions actions;
     UiTextEntry text;
+    UiPreview preview;
 
     /* One clipboard. The paths are frozen when COPY or MOVE is chosen; the
      * current folder becomes the destination at PASTE. The origin and the

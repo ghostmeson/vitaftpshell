@@ -352,12 +352,12 @@ static void test_actions(void)
     CHECK(trace_text_at("RENAME", 50.0f, 304.0f));
     CHECK(trace_text_at("DELETE", 50.0f, 348.0f));
     CHECK(trace_text_at("REFRESH", 50.0f, 392.0f));
-    /* Nine rows at the unchanged pitch: DISCONNECT and the switch sit below
-     * the panel until the window follows the selection (KTD6). */
+    /* Ten rows at the unchanged pitch: DISCONNECT, PREVIEW, and the switch
+     * sit below the panel until the window follows the selection (KTD6). */
     CHECK(!trace_has_text("DISCONNECT"));
     CHECK(!trace_has_text("SWITCH TO LOCAL"));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 239.56f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 215.6f, C_DIM));
 
     /* R10/R12: the MOVE row targets the left local view and its consequence
      * says the source is deleted only after the copy verifies. */
@@ -369,15 +369,16 @@ static void test_actions(void)
     CHECK(trace_text_at("DELETES THE SOURCE AFTER", 596.0f, 320.0f));
     CHECK(trace_text_at("THE COPY VERIFIES.", 596.0f, 338.0f));
 
-    /* Scrolled two rows, the window starts at MOVE and the switch fits. */
-    s_state.actions.first = 2;
+    /* Scrolled three rows, the window starts at NEW FOLDER and the switch
+     * fits at the bottom. */
+    s_state.actions.first = 3;
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     render();
-    CHECK(!trace_has_text("DOWNLOAD"));
-    CHECK(trace_text_at("MOVE", 50.0f, 128.0f));
+    CHECK(!trace_has_text("MOVE"));
+    CHECK(trace_text_at("NEW FOLDER", 50.0f, 128.0f));
     CHECK(trace_text_at("SWITCH TO LOCAL", 50.0f, 392.0f));
     CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 412.0f));
-    CHECK(trace_has_rect(564.0f, 192.44f, 2.0f, 239.56f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 216.4f, 2.0f, 215.6f, C_DIM));
 
     /* The last row is inside the frame and its target is a pane. */
     CHECK(trace_has_rect(19.0f, 388.0f, 550.0f, 44.0f, C_CYAN));
@@ -399,7 +400,7 @@ static void test_actions(void)
     s_state.clip_count = 2;
     ui_actions_prepare(&s_state);
     render();
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 11);
     CHECK(trace_text_at("PASTE", 50.0f, 128.0f));
     CHECK(trace_text_at("COPY HERE", 50.0f, 148.0f));
     CHECK(!trace_has_text("DOWNLOAD"));
@@ -423,6 +424,11 @@ static void test_actions(void)
     CHECK(trace_text_at_face("COPY", 50.0f, 128.0f, FONT_SYSTEM));
     CHECK(trace_text_at("UPLOAD", 50.0f, 216.0f));
     CHECK(trace_text_at("DELETE", 50.0f, 348.0f));
+    /* Eight rows: the switch is one row below the window; the selection
+     * scrolls it in. */
+    s_state.actions.first = 1;
+    s_state.actions.selected = UI_ACTION_SWITCH_REMOTE;
+    render();
     CHECK(trace_text_at("SWITCH TO REMOTE", 50.0f, 392.0f));
     CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 412.0f));
 
@@ -464,33 +470,33 @@ static void test_actions(void)
     CHECK(trace_text_at("ARMS THE SET. PASTE IN A LOCAL PANE.", 596.0f,
                         320.0f));
 
-    /* D111: the armed left local ledger is eight rows and scrolls for the
-     * first time; the thumb is seven eighths of the track. */
+    /* D111: the armed left local ledger is nine rows and scrolls; the thumb is
+     * seven ninths of the track. */
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.active_pane = UI_PANE_LOCAL;
     arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 8);
+    CHECK(s_state.actions.visible_count == 9);
     render();
     CHECK(trace_text_at("PASTE", 50.0f, 128.0f));
     CHECK(trace_text_at("COPY", 50.0f, 172.0f));
     CHECK(trace_text_at("MOVE", 50.0f, 216.0f));
     CHECK(trace_text_at("CLEAR", 50.0f, 260.0f));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 269.5f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 239.56f, C_DIM));
 
-    /* The armed right local view is nine rows with the switch last. */
+    /* The armed right local view is ten rows with the switch last. */
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 9);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_REMOTE);
     render();
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 239.56f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 215.6f, C_DIM));
 }
 
 static void test_server(void)
@@ -820,6 +826,24 @@ static void test_confirm(void)
     render();
     CHECK(trace_text_at("DELETE SITE", 210.0f, 140.0f));
     CHECK(trace_text_at("THE SITE IS REMOVED FROM THE BOOK.", 210.0f, 196.0f));
+
+    /* R24: a package row's Cross reports the install refusal. The panel names
+     * the file, offers one CLOSE, and states nothing else. */
+    memset(confirm, 0, sizeof(*confirm));
+    confirm->kind = UI_CONFIRM_INSTALL;
+    snprintf(confirm->title, sizeof(confirm->title),
+             "INSTALLING APPLICATIONS IS NOT SUPPORTED");
+    snprintf(confirm->context, sizeof(confirm->context),
+             "ux0:data/GAME.VPK");
+    confirm->choices[0] = UI_CHOICE_CLOSE;
+    confirm->choice_count = 1;
+    confirm->choice_focus = 0;
+    render();
+    CHECK(trace_text_at("INSTALLING APPLICATIONS IS NOT SUPPORTED", 210.0f,
+                        140.0f));
+    CHECK(trace_text_at_face("ux0:data/GAME.VPK", 210.0f, 165.0f,
+                             FONT_SYSTEM));
+    CHECK(trace_has_text("CLOSE"));
 }
 
 static void test_textentry(void)

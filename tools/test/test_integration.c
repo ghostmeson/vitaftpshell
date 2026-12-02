@@ -115,6 +115,17 @@ static void press(App *app, uint32_t button)
     (void)app_tick(app);
 }
 
+/*
+ * K2/K3: Cross is OPEN now. A transfer is the ACTIONS DOWNLOAD row, which acts
+ * on the marked set when one is armed.
+ */
+static void start_download(App *app)
+{
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_DOWNLOAD);
+    press(app, INPUT_BIT(INPUT_CROSS));
+}
+
 static void pump(App *app, FakePeer *peer, int ticks)
 {
     for (int i = 0; i < ticks; ++i) {
@@ -266,7 +277,7 @@ static void test_download_destination_failure(void)
     fake_fs_add_dir("ux0:data/TEST.BIN");
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_SQUARE));
-    press(app, INPUT_BIT(INPUT_CROSS));
+    start_download(app);
 
     for (int i = 0; i < 60; ++i) {
         (void)app_tick(app);
@@ -284,7 +295,7 @@ static void test_download_destination_failure(void)
     /* The lane is idle: the same item succeeds once the folder is gone. */
     FsPort *fs = fake_fs_port();
     CHECK(fs->rmdir(fs->ctx, "ux0:data/TEST.BIN") == FS_OK);
-    press(app, INPUT_BIT(INPUT_CROSS));
+    start_download(app);
     for (int i = 0; i < 120; ++i) {
         (void)app_tick(app);
         fake_peer_serve(peer);
@@ -321,7 +332,7 @@ static void test_two_lanes_progress(void)
     fake_peer_set_hold_data(peer, 1);
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_SQUARE));
-    press(app, INPUT_BIT(INPUT_CROSS));
+    start_download(app);
     for (int i = 0; i < 80; ++i) {
         (void)app_tick(app);
         fake_peer_serve(peer);
@@ -390,7 +401,7 @@ static void test_two_cancel_presses(void)
     fake_peer_set_hold_data(peer, 1);
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_SQUARE));
-    press(app, INPUT_BIT(INPUT_CROSS));
+    start_download(app);
     for (int i = 0; i < 80; ++i) {
         (void)app_tick(app);
         fake_peer_serve(peer);
@@ -433,7 +444,7 @@ static void test_wait_resume_rechecks(void)
     fake_peer_set_hold_data(peer, 1);
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_SQUARE));
-    press(app, INPUT_BIT(INPUT_CROSS));
+    start_download(app);
     for (int i = 0; i < 80; ++i) {
         (void)app_tick(app);
         fake_peer_serve(peer);
@@ -678,7 +689,7 @@ static void test_connect_list_download(void)
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_SQUARE));
     CHECK(ui_state_mark_count(app_state(app), UI_PANE_REMOTE) == 1);
-    press(app, INPUT_BIT(INPUT_CROSS));
+    start_download(app);
 
     for (int i = 0; i < 120; ++i) {
         (void)app_tick(app);
@@ -1273,7 +1284,7 @@ static void test_cancel(void)
 
     /* Select BIG.BIN directly (row 1). */
     press(app, INPUT_BIT(INPUT_DOWN));
-    press(app, INPUT_BIT(INPUT_CROSS));
+    start_download(app);
 
     fake_peer_set_hold_data(peer, 1);
     for (int i = 0; i < 80; ++i) {
@@ -1345,7 +1356,7 @@ static void test_shutdown_cancels(void)
     select_remote(app);
 
     press(app, INPUT_BIT(INPUT_DOWN));
-    press(app, INPUT_BIT(INPUT_CROSS));
+    start_download(app);
     fake_peer_set_hold_data(peer, 1);
     for (int i = 0; i < 80; ++i) {
         (void)app_tick(app);
@@ -1753,9 +1764,11 @@ static void test_remote_unsafe_name(void)
 
     remote->selected = unsafe_index;
     press(app, INPUT_BIT(INPUT_CROSS));
-    CHECK(strstr(app_state(app)->status, "UNSAFE NAME") != NULL);
-    CHECK(strstr(remote->error, "UNSAFE NAME") != NULL);
+    /* R1: the card opens but starts no read; the reason is the card's. */
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_FAILURE);
+    CHECK(strstr(app_state(app)->preview.reason, "UNSAFE NAME") != NULL);
     CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
+    press(app, INPUT_BIT(INPUT_CIRCLE));
 
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DOWNLOAD);
@@ -2508,12 +2521,17 @@ static void test_download_read_only_destination(void)
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_SQUARE));
-    press(app, INPUT_BIT(INPUT_CROSS));
+    /* R12: the ledger dims the download row before an item exists. */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_DOWNLOAD);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_DOWNLOAD] == 0);
+    CHECK(strcmp(app_state(app)->actions.reason[UI_ACTION_DOWNLOAD],
+                 "READ-ONLY MOUNT") == 0);
+    press(app, INPUT_BIT(INPUT_CIRCLE));
     pump(app, peer, 30);
 
     CHECK(app_state(app)->dock.active == 0);
     CHECK(app_state(app)->dock.state == UI_DOCK_IDLE);
-    CHECK(strstr(app_state(app)->status, "READ-ONLY MOUNT") != NULL);
     CHECK(!fake_fs_exists("app0:BIG.BIN"));
     CHECK(!fake_fs_exists("app0:BIG.BIN.vftp.part"));
 
@@ -2534,7 +2552,7 @@ static void test_download_conflict(void)
 
     /* The remote list is BIG.BIN, TEST.BIN; one Down selects TEST.BIN. */
     press(app, INPUT_BIT(INPUT_DOWN));
-    press(app, INPUT_BIT(INPUT_CROSS));
+    start_download(app);
     for (int i = 0; i < 120; ++i) {
         (void)app_tick(app);
         fake_peer_serve(peer);
@@ -2552,7 +2570,7 @@ static void test_download_conflict(void)
     CHECK(content_is("ux0:data/TEST.BIN", "OLD!!"));
 
     /* OVERWRITE runs the RETR and replaces the destination. */
-    press(app, INPUT_BIT(INPUT_CROSS));
+    start_download(app);
     for (int i = 0; i < 120; ++i) {
         (void)app_tick(app);
         fake_peer_serve(peer);
@@ -3796,7 +3814,7 @@ static void test_download_reloads_both_local_views(void)
     /* TEST.BIN lands in ux0:data, the left view's folder. */
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_SQUARE));
-    press(app, INPUT_BIT(INPUT_CROSS));
+    start_download(app);
 
     for (int i = 0; i < 160; ++i) {
         (void)app_tick(app);

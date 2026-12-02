@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "core/fmt.h"
+#include "core/fileicon.h"
 #include "core/listing.h"
 #include "core/path.h"
 
@@ -596,6 +597,24 @@ static void open_confirm(UiState *state, UiConfirmKind kind)
         snprintf(c->warning, sizeof(c->warning),
                  "IF ANY ENTRY IS SKIPPED OR UNVERIFIED, NO SOURCE IS DELETED.");
         break;
+    case UI_CONFIRM_PREVIEW_SIZE:
+        /* R14/KTD12: CANCEL is focused first; Right then Cross chooses the
+         * commit. The caller fills context with the file and its size. */
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_PREVIEW;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "PREVIEW THIS FILE");
+        snprintf(c->warning, sizeof(c->warning),
+                 "LARGE FILES TAKE LONGER TO PREVIEW.");
+        break;
+    case UI_CONFIRM_INSTALL:
+        /* R24: one answer, and nothing is read, copied, installed, or
+         * promoted. The caller fills context with the package path. */
+        c->choices[0] = UI_CHOICE_CLOSE;
+        c->choice_count = 1;
+        snprintf(c->title, sizeof(c->title),
+                 "INSTALLING APPLICATIONS IS NOT SUPPORTED");
+        break;
     case UI_CONFIRM_NONE:
     default:
         break;
@@ -622,18 +641,168 @@ static void close_confirm(UiState *state, int return_to_editor)
         set_focus(state, UI_FOCUS_LIST);
 }
 
+/* The package's last extension decides whether its card can list (R10). */
+static int name_extension_is(const char *name, const char *ext)
+{
+    const char *dot = strrchr(name, '.');
+    return dot != NULL && dot[1] != '\0' && ci_equal(dot + 1, ext);
+}
+
+static UiPreviewState preview_state_for(const UiRow *row)
+{
+    if (row->type == UI_ROW_UP)
+        return UI_PREVIEW_UP;
+    if (row->type == UI_ROW_DIR)
+        return UI_PREVIEW_FOLDER;
+    if (file_icon_for(row->name, (UiRowType)row->type, row->debris) ==
+        FILE_ICON_PACKAGE) {
+        /* R10: a VPK is a ZIP and lists; a PKG cannot be listed. */
+        return name_extension_is(row->name, "pkg")
+                   ? UI_PREVIEW_PACKAGE_UNLISTABLE
+                   : UI_PREVIEW_PACKAGE;
+    }
+    /* U8/U7 replace this with the decoded body; until then the card shows the
+     * decode state with the row's name (R21). */
+    return UI_PREVIEW_DECODING;
+}
+
+static void preview_clear(UiState *state)
+{
+    memset(&state->preview, 0, sizeof(state->preview));
+    state->preview.state = UI_PREVIEW_CLOSED;
+}
+
+static void preview_cancel(UiState *state, UiCommand *out, int max, int *count)
+{
+    UiCommand *c = emit(out, max, count, UI_CMD_PREVIEW_CANCEL);
+    if (c == NULL)
+        return;
+    c->pane = state->preview.pane;
+    fmt_copy(c->path, sizeof(c->path), state->preview.path);
+}
+
+static void preview_close(UiState *state, UiCommand *out, int max, int *count)
+{
+    if (state->preview.state == UI_PREVIEW_CLOSED)
+        return;
+    /* R16: closing the card cancels the preview first. */
+    preview_cancel(state, out, max, count);
+    preview_clear(state);
+}
+
+/* KTD3: the card captures its subject once. A rebind cancels the old preview
+ * before the new facts are copied, so no reader ever pairs one row's name with
+ * another row's content. */
+static void preview_bind(UiState *state, UiPane pane, const UiRow *row,
+                         const char *path, UiCommand *out, int max, int *count)
+{
+    UiPreview *preview = &state->preview;
+    memset(preview, 0, sizeof(*preview));
+    preview->state = preview_state_for(row);
+    preview->pane = pane;
+    fmt_copy(preview->name, sizeof(preview->name), row->name);
+    fmt_copy(preview->path, sizeof(preview->path), path);
+    fmt_copy(preview->folder, sizeof(preview->folder), state->panes[pane].path);
+    preview->type = row->type;
+    preview->unsafe = row->unsafe ? 1 : 0;
+    preview->size = row->size;
+    preview->size_known = row->size_known;
+
+    if (preview->unsafe && row->type == UI_ROW_FILE) {
+        /* R1: the card reads the name and never builds a local path from it.
+         * There is no path to fetch, so the card states the refusal. */
+        preview->state = UI_PREVIEW_FAILURE;
+        snprintf(preview->reason, sizeof(preview->reason), "UNSAFE NAME");
+        return;
+    }
+    if (preview->state == UI_PREVIEW_PACKAGE_UNLISTABLE)
+        return; /* R10: a PKG has no listing to read. */
+
+    /* R6/R13: every bind starts its own read; a rebind cancels the old one
+     * before this command. A folder or `..` lists, a file classifies and
+     * decodes, and a VPK lists its archive. */
+    UiCommand *c = emit(out, max, count, UI_CMD_PREVIEW_BEGIN);
+    if (c != NULL) {
+        c->pane = pane;
+        c->source_type = row->type;
+        c->total = row->size;
+        c->total_known = row->size_known;
+        fmt_copy(c->path, sizeof(c->path), path);
+    }
+}
+
+/* The card never draws over the ALL DRIVES root and a volume row has no card
+ * state (R23). */
+static int preview_bind_cursor(UiState *state, UiPane pane, UiCommand *out,
+                               int max, int *count)
+{
+    if (pane < 0 || pane >= UI_PANE_COUNT)
+        return 0;
+    UiPaneState *pane_state = &state->panes[pane];
+    if (pane_state->loading)
+        return 0;
+    if (ui_pane_is_local(pane) && strcmp(pane_state->path, "*") == 0)
+        return 0;
+    const UiRow *row = selected_row(state, pane);
+    if (row == NULL || row->type == UI_ROW_VOLUME)
+        return 0;
+    char full[PATH_MAX_LEN];
+    if (!join_path(pane, pane_state, row->name, full, sizeof(full)))
+        return 0;
+    preview_bind(state, pane, row, full, out, max, count);
+    return 1;
+}
+
+/* A cursor move and L/R both tear the old binding down first (R16). */
+static void preview_rebind(UiState *state, UiPane pane, UiCommand *out, int max,
+                           int *count)
+{
+    preview_cancel(state, out, max, count);
+    if (!preview_bind_cursor(state, pane, out, max, count))
+        preview_clear(state);
+}
+
+/* R24: Cross on a package is the one install surface. Nothing reads or
+ * copies; the reducer resolves the single CLOSE (KTD12). */
+static void preview_install_refusal(UiState *state, const char *path)
+{
+    open_confirm(state, UI_CONFIRM_INSTALL);
+    fmt_copy(state->confirm.context, sizeof(state->confirm.context), path);
+}
+
+static int preview_row_is_package(const UiRow *row)
+{
+    return row != NULL && row->type == UI_ROW_FILE &&
+           file_icon_for(row->name, (UiRowType)row->type, row->debris) ==
+               FILE_ICON_PACKAGE;
+}
+
+/* KTD3: a reload that keeps the name rebinds; one that loses it closes. */
+static const UiRow *row_by_name(const UiRow *rows, int count, const char *name)
+{
+    if (rows == NULL || name == NULL)
+        return NULL;
+    for (int i = 0; i < count; ++i) {
+        if (strcmp(rows[i].name, name) == 0)
+            return &rows[i];
+    }
+    return NULL;
+}
+
 /* KTD6: the ledger order is explicit, never the enum order. While a set is
- * armed the first four come from ARMED_ORDER (D111). */
+ * armed the first four come from ARMED_ORDER (D111). PREVIEW sits before the
+ * switch row: it is a read, and the switch stays last. */
 static const UiAction LOCAL_ORDER[] = {
     UI_ACTION_COPY,       UI_ACTION_MOVE,        UI_ACTION_UPLOAD,
     UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,      UI_ACTION_DELETE,
-    UI_ACTION_SWITCH_REMOTE,
+    UI_ACTION_PREVIEW,    UI_ACTION_SWITCH_REMOTE,
 };
 
 static const UiAction REMOTE_ORDER[] = {
     UI_ACTION_DOWNLOAD, UI_ACTION_COPY,     UI_ACTION_MOVE,
     UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME, UI_ACTION_DELETE,
-    UI_ACTION_REFRESH,  UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
+    UI_ACTION_REFRESH,  UI_ACTION_DISCONNECT, UI_ACTION_PREVIEW,
+    UI_ACTION_SWITCH_LOCAL,
 };
 
 /* D111: the four rows that lead an armed ledger, in order. One table drives
@@ -693,7 +862,7 @@ static int action_for_pane(UiPane pane, UiAction action, UiClipMode clip)
     return action == UI_ACTION_COPY || action == UI_ACTION_MOVE ||
            action == UI_ACTION_NEW_FOLDER || action == UI_ACTION_RENAME ||
            action == UI_ACTION_DELETE || action == UI_ACTION_REFRESH ||
-           action == UI_ACTION_DISCONNECT;
+           action == UI_ACTION_DISCONNECT || action == UI_ACTION_PREVIEW;
 }
 
 static void append_action(UiActions *actions, UiAction action, UiPane pane,
@@ -875,6 +1044,23 @@ void ui_actions_prepare(UiState *state)
         source_is_dir = 1;
     }
 
+    /*
+     * R2: PREVIEW follows the cursor row, never the marks, and only a file or
+     * a package row has a card. The reason order names the strongest fact:
+     * a running listing, an empty root, the virtual root, then the row type.
+     */
+    if (pane->loading) {
+        disable(actions, UI_ACTION_PREVIEW, "READING");
+    } else if (row == NULL) {
+        disable(actions, UI_ACTION_PREVIEW, "NO SELECTION");
+    } else if (local_pane && strcmp(pane->path, "*") == 0) {
+        disable(actions, UI_ACTION_PREVIEW, "ROOT");
+    } else if (row->type == UI_ROW_UP) {
+        disable(actions, UI_ACTION_PREVIEW, "NO SELECTION");
+    } else if (row->type != UI_ROW_FILE) {
+        disable(actions, UI_ACTION_PREVIEW, "FOLDER");
+    }
+
     if (local_pane) {
         if (!has_selection) {
             disable(actions, UI_ACTION_COPY, "NO SELECTION");
@@ -1038,13 +1224,198 @@ void ui_actions_prepare(UiState *state)
     }
 }
 
+/* KTD1/R4: while the card is open it owns the d-pad, the stick, Cross, and
+ * Circle. It returns 0 only for the keys that must fall through after the card
+ * closes (Triangle, Start, Select) or that keep their workspace meaning
+ * (Square). Every other key is consumed here. */
+static int handle_preview_key(UiState *state, const UiStateEvent *event,
+                              UiCommand *out, int max, int *count)
+{
+    UiPreview *preview = &state->preview;
+    UiPane pane_index = state->active_pane;
+    UiPaneState *pane = &state->panes[pane_index];
+    int local_pane = ui_pane_is_local(pane_index);
+
+    switch (event->key) {
+    case UI_KEY_SQUARE:
+        /* R4: marking still works with the card open. */
+        return 0;
+    case UI_KEY_TRIANGLE:
+    case UI_KEY_START:
+    case UI_KEY_SELECT:
+        /* R4: close first, then the workspace's screen key opens its screen. */
+        preview_close(state, out, max, count);
+        return 0;
+    case UI_KEY_L1:
+    case UI_KEY_R1:
+        /* R4: cancel any fetch, switch slots, and re-attach to the new view's
+         * cursor. The cancel precedes the bind so no old sidecar survives. */
+        preview_cancel(state, out, max, count);
+        state->active_pane = state->active_pane == UI_PANE_LOCAL
+                                 ? state->right_view
+                                 : UI_PANE_LOCAL;
+        set_focus(state, UI_FOCUS_LIST);
+        if (!preview_bind_cursor(state, state->active_pane, out, max, count))
+            preview_clear(state);
+        return 1;
+    case UI_KEY_LEFT:
+    case UI_KEY_RIGHT:
+        /* The d-pad has no horizontal meaning in the card; consume it so it
+         * cannot reach a pane rule. */
+        return 1;
+    case UI_KEY_UP:
+    case UI_KEY_DOWN:
+        /* R6/R21: an archive listing moves its own entry cursor; any other
+         * card moves the pane selection and rebinds (R6). */
+        if (preview->state == UI_PREVIEW_ARCHIVE_ROOT ||
+            preview->state == UI_PREVIEW_ARCHIVE_SUB) {
+            if (preview->entry_count <= 0)
+                return 1;
+            if (event->key == UI_KEY_UP) {
+                if (preview->entry_selected > 0)
+                    preview->entry_selected--;
+            } else if (preview->entry_selected + 1 < preview->entry_count) {
+                preview->entry_selected++;
+            }
+            return 1;
+        }
+        if (event->key == UI_KEY_DOWN && pane->row_count == 0) {
+            /* A listing that emptied under a card still offers the dock, as
+             * the workspace does. */
+            if (dock_focusable(state)) {
+                preview_close(state, out, max, count);
+                set_focus(state, UI_FOCUS_DOCK);
+            }
+            return 1;
+        }
+        if (event->key == UI_KEY_DOWN && pane->row_count > 0 &&
+            pane->selected >= pane->row_count - 1 && dock_focusable(state)) {
+            /* R4: Down on the last row leaves the list for the dock; input
+             * cannot stay on the card and on the dock at once. */
+            preview_close(state, out, max, count);
+            set_focus(state, UI_FOCUS_DOCK);
+            return 1;
+        }
+        {
+            int before = pane->selected;
+            move_selection(pane, event->key == UI_KEY_UP ? -1 : 1, 1);
+            if (pane->selected == before)
+                return 1;
+            preview_rebind(state, pane_index, out, max, count);
+        }
+        return 1;
+    case UI_KEY_CROSS:
+        switch (preview->state) {
+        case UI_PREVIEW_FOLDER:
+        case UI_PREVIEW_EMPTY_FOLDER: {
+            /* R20: Cross opens a folder peek and closes the card. */
+            if (!local_pane && !pane->connected) {
+                set_status(state, "NOT CONNECTED");
+                return 1;
+            }
+            if (!local_pane && pane->loading) {
+                set_status(state, "READING");
+                return 1;
+            }
+            if (!local_pane && folder_job_busy(state)) {
+                set_status(state, "TRANSFER IN PROGRESS");
+                return 1;
+            }
+            char target[PATH_MAX_LEN];
+            fmt_copy(target, sizeof(target), preview->path);
+            preview_cancel(state, out, max, count);
+            preview_clear(state);
+            fmt_copy(pane->pending_path, sizeof(pane->pending_path), target);
+            pane->loading = 1;
+            UiCommand *c = emit(out, max, count, UI_CMD_OPEN_PATH);
+            if (c != NULL) {
+                c->pane = pane_index;
+                fmt_copy(c->path, sizeof(c->path), target);
+            }
+            return 1;
+        }
+        case UI_PREVIEW_UP: {
+            /* R20: Cross on a ".." peek goes to the parent and closes. */
+            preview_cancel(state, out, max, count);
+            preview_clear(state);
+            UiCommand *c = emit(out, max, count, UI_CMD_GO_PARENT);
+            if (c != NULL)
+                c->pane = pane_index;
+            return 1;
+        }
+        case UI_PREVIEW_ARCHIVE_ROOT:
+        case UI_PREVIEW_ARCHIVE_SUB: {
+            /* R10: descend into a folder entry or render a file entry; the
+             * reader owns which of the two the selected entry needs. */
+            if (preview->entry_count <= 0)
+                return 1;
+            UiCommand *c = emit(out, max, count, UI_CMD_PREVIEW_ENTRY);
+            if (c != NULL) {
+                c->pane = pane_index;
+                c->value = preview->entry_selected;
+                fmt_copy(c->path, sizeof(c->path), preview->path);
+            }
+            return 1;
+        }
+        case UI_PREVIEW_ARCHIVE_ENTRY:
+            return 1;
+        case UI_PREVIEW_PACKAGE:
+        case UI_PREVIEW_PACKAGE_UNLISTABLE:
+            preview_install_refusal(state, preview->path);
+            return 1;
+        default:
+            /* No Cross in the other legends (R21). */
+            return 1;
+        }
+    case UI_KEY_CIRCLE:
+        if (preview->state == UI_PREVIEW_ARCHIVE_SUB) {
+            /* R10: ascend one level, never close a live archive. The reader
+             * re-lists the parent; the reducer clears the old rows now. */
+            UiCommand *back = emit(out, max, count, UI_CMD_PREVIEW_BACK);
+            if (back != NULL) {
+                back->pane = pane_index;
+                back->value = preview->archive_depth;
+                fmt_copy(back->path, sizeof(back->path), preview->path);
+            }
+            if (preview->archive_depth > 0)
+                preview->archive_depth--;
+            preview->entry_selected = 0;
+            preview->entry_count = 0;
+            preview->scroll = 0;
+            preview->scroll_max = 0;
+            preview->state = preview->archive_depth > 0
+                                 ? UI_PREVIEW_ARCHIVE_SUB
+                                 : UI_PREVIEW_ARCHIVE_ROOT;
+            return 1;
+        }
+        if (preview->state == UI_PREVIEW_ARCHIVE_ENTRY) {
+            preview->state = preview->archive_depth > 0
+                                 ? UI_PREVIEW_ARCHIVE_SUB
+                                 : UI_PREVIEW_ARCHIVE_ROOT;
+            return 1;
+        }
+        /* R4/R16: Circle cancels an in-flight preview and closes. */
+        preview_close(state, out, max, count);
+        return 1;
+    default:
+        return 1;
+    }
+}
+
 static void handle_workspace_key(UiState *state, const UiStateEvent *event,
                                  UiCommand *out, int max, int *count)
 {
     UiPaneState *pane = &state->panes[state->active_pane];
     int local_pane = ui_pane_is_local(state->active_pane);
-    UiPane remote_view = ui_pane_remote_view();
     UiKey key = event->key;
+
+    /* The card is checked before the slot keys, the session-lost prompt, and
+     * the dock, because it owns those keys while it is open (KTD1, R4). */
+    if (state->preview.state != UI_PREVIEW_CLOSED) {
+        clear_action_error(pane);
+        if (handle_preview_key(state, event, out, max, count))
+            return;
+    }
 
     if (key == UI_KEY_L1 || key == UI_KEY_R1) {
         /* L/R moves between the left slot and whichever view the right slot
@@ -1129,14 +1500,7 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
         if (row == NULL)
             return;
         int is_dir = row->type == UI_ROW_DIR || row->type == UI_ROW_VOLUME;
-        /* The unsafe-name rule protects the local path a transfer builds. It
-         * must not block navigation: the Vita server's own volume roots are
-         * named `UX0:`, `UR0:`, and `UMA0:` (D65). */
-        if (row->unsafe && !is_dir) {
-            set_action_error(state, pane,
-                             "UNSAFE NAME - CANNOT MAKE A LOCAL FILE");
-            return;
-        }
+
         if (row->type == UI_ROW_UP) {
             UiCommand *c = emit(out, max, count, UI_CMD_GO_PARENT);
             if (c != NULL)
@@ -1153,7 +1517,17 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
+        /* R24: a package row is a folder-like exception. Cross reports the
+         * install refusal and never opens the card or starts a read. */
+        if (preview_row_is_package(row)) {
+            preview_install_refusal(state, full);
+            return;
+        }
+
         if (is_dir) {
+            /* The unsafe-name rule protects the local path a transfer builds.
+             * It must not block navigation: the Vita server's own volume roots
+             * are named `UX0:`, `UR0:`, and `UMA0:` (D65). */
             if (!local_pane && !pane->connected) {
                 set_status(state, "NOT CONNECTED");
                 return;
@@ -1178,59 +1552,12 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
-        if (local_pane) {
-            /* A local transfer is an upload. Without the remote view on
-             * screen there is no target to name (AE10). */
-            if (state->right_view != remote_view) {
-                set_status(state, "NO REMOTE VIEW");
-                return;
-            }
-            if (!state->panes[remote_view].connected) {
-                set_status(state, "NOT CONNECTED");
-                return;
-            }
-        } else if (!pane->connected) {
-            set_status(state, "NOT CONNECTED");
-            return;
-        }
-
-        UiPane target_view = local_pane ? remote_view : UI_PANE_LOCAL;
-
-        if (!ui_state_writes_allowed(state)) {
-            set_status(state, "FONT UNAVAILABLE");
-            return;
-        }
-
-        if (pane->mark_count > 0) {
-            state->batch_seq++;
-            for (int i = 0; i < pane->mark_count; ++i) {
-                UiCommand *c = emit(out, max, count, UI_CMD_TRANSFER);
-                if (c == NULL)
-                    break;
-                stamp_batch(state, c, i, pane->mark_count);
-                c->pane = state->active_pane;
-                c->source_type = pane->marks[i].type;
-                c->total = pane->marks[i].size;
-                c->total_known = pane->marks[i].size_known;
-                fmt_copy(c->path, sizeof(c->path), pane->marks[i].path.text);
-                fmt_copy(c->path2, sizeof(c->path2),
-                         state->panes[target_view].path);
-                c->value = pane->mark_count;
-            }
-            return;
-        }
-
-        UiCommand *c = emit(out, max, count, UI_CMD_TRANSFER);
-        if (c != NULL) {
-            c->pane = state->active_pane;
-            c->source_type = row->type;
-            c->total = row->size;
-            c->total_known = row->size_known;
-            fmt_copy(c->path, sizeof(c->path), full);
-            fmt_copy(c->path2, sizeof(c->path2),
-                     state->panes[target_view].path);
-            c->value = 0;
-        }
+        /*
+         * K2/K3: Cross on a file is OPEN. It never sends, and an unsafe remote
+         * name still opens because the card reads the name without building a
+         * local path (R1). The transfer rows live only in ACTIONS.
+         */
+        preview_bind(state, state->active_pane, row, full, out, max, count);
         return;
     }
     case UI_KEY_CIRCLE:
@@ -1777,6 +2104,19 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
+        /* R2: PREVIEW opens the cursor row's card, never a marked set. The
+         * package row is the supported way in because Cross is the install
+         * refusal (R24). */
+        if (action == UI_ACTION_PREVIEW) {
+            leave_screen(state);
+            if (!preview_bind_cursor(state, state->active_pane, out, max,
+                                     count)) {
+                set_status(state, "NO SELECTION");
+                return;
+            }
+            return;
+        }
+
         /* D106/D107: COPY arms from either pane; MOVE arms only from a local
          * pane. Nothing is touched until PASTE, after the user has navigated
          * to the destination folder. The marked set wins; with no marks the
@@ -2206,6 +2546,39 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
     case UI_KEY_CROSS: {
         UiChoice choice = c->choices[c->choice_focus];
         int from_worker = state->confirm_from_worker;
+        /* KTD12: the install refusal is UI-local and emits nothing. The
+         * preview-size answer is UI-local too, but it must release or cancel
+         * the worker's pending preview; KTD7's sequence names PREVIEW_FETCH. */
+        if (c->kind == UI_CONFIRM_INSTALL) {
+            close_confirm(state, 0);
+            return;
+        }
+        if (c->kind == UI_CONFIRM_PREVIEW_SIZE) {
+            if (state->preview.state != UI_PREVIEW_CLOSED) {
+                if (choice == UI_CHOICE_PREVIEW) {
+                    uint64_t size = state->preview.size;
+                    int known = state->preview.size_known;
+                    if (c->items != NULL && c->item_count > 0 &&
+                        c->items[0].size_known) {
+                        size = c->items[0].size;
+                        known = 1;
+                    }
+                    UiCommand *fetch =
+                        emit(out, max, count, UI_CMD_PREVIEW_FETCH);
+                    if (fetch != NULL) {
+                        fetch->pane = state->preview.pane;
+                        fetch->total = size;
+                        fetch->total_known = known;
+                        fmt_copy(fetch->path, sizeof(fetch->path),
+                                 state->preview.path);
+                    }
+                } else {
+                    preview_cancel(state, out, max, count);
+                }
+            }
+            close_confirm(state, 0);
+            return;
+        }
         if (!from_worker && c->kind == UI_CONFIRM_DELETE) {
             int approved = choice == UI_CHOICE_DELETE;
             int approved_value = 0;
@@ -2279,6 +2652,16 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
         return;
     }
     case UI_KEY_CIRCLE: {
+        if (c->kind == UI_CONFIRM_INSTALL) {
+            close_confirm(state, 0);
+            return;
+        }
+        if (c->kind == UI_CONFIRM_PREVIEW_SIZE) {
+            if (state->preview.state != UI_PREVIEW_CLOSED)
+                preview_cancel(state, out, max, count);
+            close_confirm(state, 0);
+            return;
+        }
         if (c->kind == UI_CONFIRM_DELETE && !state->confirm_from_worker) {
             close_confirm(state, 0);
             return;
@@ -2529,6 +2912,20 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
     case UI_EVT_STICK:
         if (event->stick_y == 0)
             break;
+        /* R7: the card's stick scrolls its body and is inert when the body
+         * fits; it never moves the pane selection. */
+        if (state->screen == UI_SCREEN_WORKSPACE &&
+            state->preview.state != UI_PREVIEW_CLOSED) {
+            if (state->preview.scroll_max > 0) {
+                int scroll = state->preview.scroll + event->stick_y;
+                if (scroll < 0)
+                    scroll = 0;
+                if (scroll > state->preview.scroll_max)
+                    scroll = state->preview.scroll_max;
+                state->preview.scroll = scroll;
+            }
+            break;
+        }
         if (state->screen == UI_SCREEN_WORKSPACE &&
             state->focus == UI_FOCUS_LIST) {
             /* The stick moves the cursor like a list control: the step is the
@@ -2549,6 +2946,12 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
                                : (pane->pending_path[0] != '\0'
                                       ? pane->pending_path
                                       : pane->path);
+        /* R23/KTD3: a new folder makes the frozen subject unreachable. The
+         * cancel precedes the clear so the worker stops reading the old row. */
+        if (state->preview.state != UI_PREVIEW_CLOSED &&
+            state->preview.pane == (UiPane)event->pane &&
+            strcmp(state->preview.folder, next) != 0)
+            preview_close(state, out, max, &count);
         if (volume_changed(event->pane, pane->path, next))
             clear_marks(pane);
         int path_changed = strcmp(pane->path, next) != 0;
@@ -2591,9 +2994,28 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     }
     case UI_EVT_SET_ROWS:
-        if (event->pane >= 0 && event->pane < UI_PANE_COUNT)
+        if (event->pane >= 0 && event->pane < UI_PANE_COUNT) {
+            /* KTD3: the card's frozen subject must still exist. A kept name
+             * rebinds silently; a lost one closes as a selection change. */
+            if (state->preview.state != UI_PREVIEW_CLOSED &&
+                state->preview.pane == (UiPane)event->pane) {
+                const UiRow *row =
+                    row_by_name(event->rows, event->row_count,
+                                state->preview.name);
+                if (row == NULL || row->type == UI_ROW_VOLUME) {
+                    preview_close(state, out, max, &count);
+                } else {
+                    uint8_t old_type = state->preview.type;
+                    state->preview.type = row->type;
+                    state->preview.size = row->size;
+                    state->preview.size_known = row->size_known;
+                    if (row->type != old_type)
+                        state->preview.state = preview_state_for(row);
+                }
+            }
             ui_state_set_rows(state, (UiPane)event->pane, event->rows,
                               event->row_count, event->truncated);
+        }
         break;
     case UI_EVT_LISTING_END:
         if (event->pane >= 0 && event->pane < UI_PANE_COUNT) {
@@ -2616,6 +3038,10 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     case UI_EVT_SESSION_LOST: {
         int held_remote_clip = ui_state_clip_is_remote(state);
+        /* R19: a lost session closes the card so the pane's own
+         * X RECONNECT stays reachable. The session is gone, so no cancel is
+         * sent; the worker dropped the transfer with the connection. */
+        preview_clear(state);
         /* Only a connect that started on SITES blames the site card; a session
          * that drops while browsing reports on its pane and dock instead. */
         int from_sites = state->sites.connect_from_sites &&
