@@ -25,21 +25,26 @@ settled value is a design change and needs a numbered decision.
   warnings, waiting local work, and the batch mark; cyan marks the cursor row
   and a running local job; red marks a failure, a refusal, and the high-risk
   diamond (D105).
-- **Type:** two faces with two jobs (D105). The 5×7 stencil carries uppercase
-  labels, titles, values, buttons, and the wordmark; it has no `?` or `!`, so a
-  UI title is a statement (`DELETE 3 ITEMS`, `DISCARD CHANGES`). Spleen 6×12 at
-  `PX_MICRO` 1.5 carries filenames, paths, and hosts: a 12 px cap, a 9 px
-  x-height, a 9 px advance, every ASCII mark, Latin-1 accents, and one 7×10 px
-  hollow tofu box per unsupported codepoint. Names sit at `y+10` on the 22 px
-  baseline; paths at `y+24.5`. The 2.0 and above readouts stay stencil: site
-  names and selected names at 3.0, the ACTIONS target name, the dock's `LOCAL
-  n/m` badge (it repeats the 1.5 subject), the editor preview host, the field
-  values, the addresses, the counts, the explanations, and the clipboard labels.
-  Sizes come from the COCKPIT ladder; do not invent a size between steps.
-  Truncation is `..`.
-- **Provenance:** D105 landed before the code. U3 and U6 replaced the stencil
-  row, the yellow diamond, and the x 19/x 27 badges; the Spleen table and the
-  icon masks followed in the same plan.
+- **Type:** D113. The UI uses one system face at six roles: HERO (35 px
+  line box: the server state and ACTIONS count), EMPHASIS (21 px: server
+  readouts, the selected-site card name, the confirm title and warning), TITLE
+  (14 px: panel titles, dock words, the header host, the editor preview host),
+  READING (18 px: names, paths, hosts, and site-list row names), LABEL
+  (10.5 px: labels, values, status lines, dock readouts), and SMALL (10.5 px:
+  the legend and header status). The 5x7 stencil is kept only for the wordmark
+  and the font-failure fallback. PGF has one weight; hierarchy comes from size,
+  tracking (1 px for the screen name, 2 px for panel titles and dock words),
+  and colour. The C2 sizes are the starting sizes; the D95 measurement records
+  each rendered line box, and a class below its line-box target is an accepted
+  shrink. The 18 px reading step is conditional on the measured native raster;
+  the bundled face is the fallback if the raster or the CJK glyph cache fails.
+  The per-screen lines below that still quote the 1.5/2.0/3.0/5.0 stencil steps
+  record the D105 geometry; this role list supersedes the face and size, not
+  the rectangles, row pitch, or baselines.
+- **Provenance:** D105 landed the reading face and the icon masks; D113
+  replaced the type system with the role list above, the PGF port, and the
+  pixel wordmark. The D95 measurement of the native raster, the line boxes, and
+  CJK coverage is PENDING.
 - **Spacing:** `SP_1`–`SP_6` from the COCKPIT theme. A gap off the scale is a
   bug.
 - **Panel language:** satellite panels get one chamfer; the hero treatment is

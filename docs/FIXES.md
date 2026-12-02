@@ -70,6 +70,7 @@ suites pass; M36-M38 run in the D95 freeze pass.
 
 | Build | Symptom | Cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|
+| b95 | **The reading face was too small and stepped on the Vita.** | The Spleen 6x12 reading face at 1.5 was a 9 px x-height bitmap at a fractional scale. | D113 moves every UI string to the PGF system face through the role API; the pixel wordmark and the font-failure fallback stay stencil; the app links no Spleen table. | `test_gfx`, `test_render_workspace`, `test_render_screens`, `test_uistate`, the link gate, the 47-state preview; host run | `HOST b95` |
 | b91 | **Filenames folded case and dropped marks.** | The 5x7 stencil upper-cases every letter and carries 51 glyphs, so `README.md` and `readme.md` were one row and eighteen marks advanced silently; a CJK name drew nothing. | Rows, paths, and hosts use Spleen 6x12 at 1.5 with a UTF-8 decoder and one tofu box per unsupported codepoint; icons join the row on a shared rail and the risk diamond is red. | `test_gfx`, `test_fileicon`, `test_render_workspace`, `test_render_screens`; host run | `HOST b91` |
 
 ## Cross-pane review fixes (b85, host)

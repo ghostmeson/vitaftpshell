@@ -2502,6 +2502,7 @@ return as additional LiveArea pages if the gate ever gets a second page.
 
 **Date:** 2026-11-18
 **Status:** accepted; implemented on the host; the console rows are PENDING.
+The type system is superseded by D113; the icon and asset decisions remain.
 
 **Context:** The 5x7 stencil was drawn for labels. Used for filenames it folds
 case (`lookup()` upper-cases every letter), so `README.md` and `readme.md` are
@@ -2746,3 +2747,74 @@ announce the new set.
 **Consequences:** Arming is a single press from any pane. A replaced set is
 gone; the user re-arms the old one if they wanted both. No undo exists, and none
 is needed because nothing has been written yet.
+
+## D113. The UI moves to the system PGF face; the pixel wordmark stays
+
+**Date:** 2026-12-02
+**Status:** accepted; implemented on the host (b95). Supersedes D105's type
+system; the icon, asset, and launcher decisions remain. The console rows are
+PENDING.
+
+**Context:** The b91 Spleen 6x12 reading face is too small and visibly stepped on
+the Vita at 1x: its 9 px x-height and 1.5x stems are harder to scan than the
+stencil labels beside it. The host preview hid the cost because it rendered the
+same rectangles at 2x. VitaShell's text is the reference; it draws the console's
+PGF system font, which is anti-aliased, vector, and carries Japanese.
+
+The board also had to decide what the system font cannot do. libvita2d exposes
+one system face and sets no weight, so labels and titles lose the semibold
+hierarchy the host probe showed. PGF also cannot be reproduced by the host
+preview; the preview will use a stand-in, and its type and truncation will be
+approximate while the device measures with PGF itself. The alternatives were a
+bundled two-weight face, which keeps the preview exact but gives up the system
+texture and Japanese coverage, and a bundled Latin face with a PGF fallback,
+which adds a second rasterizer. The user chose the system face.
+
+**Decision:**
+
+1. **Every UI string draws in PGF, except the wordmark and the failure
+   fallback.** Filenames, paths, hosts, labels, titles, values, readouts, the
+   dock, the legend, the editor, the server, actions, confirm, and text entry
+   use the system face. The 5x7 stencil is not used for ordinary UI text.
+2. **The reading step is the C2 scale, inside a complete class map.** 18 px
+   for names, paths, hosts, and transfer subjects; 15 px for titles and dock
+   words; 13 px for labels and values. The 20 px step is rejected because the
+   16 px icon rail and the 30 px row stop balancing. The old ladder's hero
+   (35 px line box), emphasis (21 px), title (14 px), label (10.5 px), and
+   small (10.5 px) classes keep their targets; the measured PGF scale
+   is recorded per class, and any class below its target is an explicit
+   accepted shrink in M36/M38. The old 1.5/2.0/3.0/4.0/5.0 ladder is retired
+   for normal text and retained for the PGF-failure fallback.
+3. **One weight, and no fake bold.** Hierarchy comes from size, uppercase
+   tracking, and color. A second weight would require a bundled face and is
+   deferred.
+4. **The wordmark stays the 5x7 pixel mark.** The launcher and LiveArea art and
+   the `src/gfx/font.c` table they parse do not change.
+5. **Spleen retires from the app; the host preview keeps it.** The 6x12 BDF,
+   its generator, its drift check, its third-party notice, and the
+   `FONT_SPLEEN` device face leave the app. The same table stays host-only as
+   the preview's documented stand-in; `tools/test/check_font_tables.py` keeps
+   the stencil-to-launcher-art guard. The stencil table stays for the wordmark,
+   the art generator, and a PGF load-failure fallback.
+6. **A PGF failure degrades visibly.** If the face cannot load, the app draws
+   the stencil fallback at the old ladder and shows a font-failure notice; it
+   does not crash.
+7. **The host preview uses the host-only Spleen table as its documented
+   stand-in.** Preview type and truncation are approximate; the device's PGF
+   measurement is authoritative. No test may claim a pixel-exact preview for
+   type.
+8. **The system font's native raster and glyph cache are measured, not
+   assumed.** libvita2d rasterizes each glyph once at the native size and
+   samples the atlas with point minification, so the 18 px reading step is
+   conditional on the measured native raster; if the target is below it, the
+   step moves to native or the bundled face returns. The 512x512 atlas has no
+   eviction and skips a codepoint it cannot insert; every character must be
+   drawn or boxed, and a font-heavy Japanese folder is a hardware row. If
+   either gate fails, the bundled face is the documented fallback.
+
+**Consequences:** The build links `ScePgf_stub` and `freetype`; the `vita2d.h`
+weak-import comment is stale for this SDK. `docs/DESIGN.md`'s type section,
+`docs/ARCHITECTURE.md`'s renderer notes, and `docs/THIRD_PARTY.md` change.
+Matrix rows M36 and M38 are redefined for PGF; M37 (the icon rail) stays. The
+project cannot claim `verified` until the D95 pass records the new rows. The
+plan is `docs/plans/2026-12-02-0910-feat-pgf-ui-type-plan.md`.
