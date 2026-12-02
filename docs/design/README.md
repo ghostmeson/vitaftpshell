@@ -109,6 +109,7 @@ invent a second alert colour, a new type size, or a decorative icon.
 | 2026-11-17 | [Local workspace states](2026-11-17-local-workspace-states.html) | Both-local workspace, seven-mount ALL DRIVES, seven-row ACTIONS |
 | 2026-12-01 | [UI type and assets](2026-12-01-ui-type-assets.md) | Before/after, row anatomy, tofu box, and the 19 masks; D105 as built |
 | 2026-12-02 | [PGF type system](2026-12-02-pgf-type.md) | Role scale, per-call track, and the host result; the device measurement is pending; D113 |
+| 2026-12-02 | [PVF type system](2026-12-02-pvf-type.md) | D115: one native 18 px size, the load ladder, and the measurement sheet; results pending |
 
 The HTML sheets draw at 1:1 with the real 5×7 face; open them in a browser. The
 PNGs are the same canvases at 2× for records.

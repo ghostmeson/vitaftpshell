@@ -2859,3 +2859,56 @@ value column or a shrunken reading step. No code changes: the app already draws
 a box for a refused codepoint and fits to the column; the D95 pass records the
 measurements. If the explicit font group or the bundled face becomes necessary,
 that is a new implementation change, not a silent pass.
+
+## D115. The UI type moves to one native PVF size at 18 px
+
+**Date:** 2026-12-02
+**Status:** accepted; supersedes D113's face choice and six-size ladder. D113's
+wordmark, font-failure gate, and preview rule carry forward. D114's CJK and
+kept-name gates carry forward with PVF metrics.
+
+**Context:** b97 put six sizes on one PGF bitmap face. libvita2d rasterizes that
+face once and rescales the atlas, so every size other than 1.0 is a resample;
+the console showed thin, ragged small text and soft, cramped large text. A
+device specimen compared PGF at its native raster, PVF at 20 px, and PVF at
+18 px, all at 1.0. The user chose PVF 18 and the full chrome. The PVF face is
+the Vita's vector OTF UI face; libvita2d sets it to 10.125 pt at 128 dpi, which
+is an 18 px raster, but its `vita2d_pvf_text_height` reports 10.125 at 1.0.
+The 18 px raster must be pinned explicitly, or the renderer scales every glyph
+to 1.78x.
+
+**Decision:**
+
+1. **One size: PVF at 18 px, scale 1.0.** Every UI string uses it. No other
+   face or size reaches the UI text path. The 18 px raster is an explicit
+   constant, not a value derived from the wrapper's reported height.
+2. **The six roles remain semantic, not sized.** Every role resolves to 18 px;
+   hierarchy comes from colour, case, tracking, and placement. The helper
+   `px` ladder is removed; the 5x7 stencil scale stays only for the wordmark
+   and the failure fallback.
+3. **The load ladder is Japanese + Latin, then Latin or default, then
+   stencil.** `vita2d_load_system_pvf` returns NULL if any configured group
+   fails, and the default loader does not request Japanese. A Latin-only
+   success is not a load failure: CJK draws or boxes, and M36 records the
+   count. The loaded group is recorded.
+4. **The HERO roles keep their emphasis without size.** The server `ON`/`OFF`
+   and the ACTIONS count use a filled inversion band inside their settled
+   rects, not a larger word.
+5. **The full chrome stays.** The host identity, three-line dock, and six
+   hints fit at 18 px; only internal leading, keycap size, and legend height
+   move.
+6. **The preview stays a density check.** Spleen remains host-only at 18 px;
+   no test claims device type quality.
+7. **The console gate judges the render, not only coverage.** M36 and M38 add
+   native 1:1, one face and one size, the measured ascent, the loaded group,
+   the CJK box count, the kept-name count, and the seven-surface screenshot
+   set. Coverage alone no longer passes.
+
+**Consequences:** The app links `ScePvf_stub` and no PGF text path; the renderer
+swaps five back-end calls and keeps its per-codepoint probe. The host preview
+implements the PVF entry-point names with the Spleen stand-in. The link gate,
+the semantic pin, DESIGN, ARCHITECTURE, THIRD_PARTY, FIXES, VERIFICATION, and
+the status blocks change with it. The implementation plan is
+`docs/plans/2026-12-02-1442-feat-pvf-one-size-type-plan.md`. M36 and M38 remain
+PENDING until the console pass; the PGF pass in PR #3 is superseded and must not
+merge as the type fix.
