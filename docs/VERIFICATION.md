@@ -2,18 +2,32 @@
 
 **Build:** vitaftpshell-v01.00-b97.vpk (packaged 2026-12-02)
 **SHA-256:** e82f50d98a9e6a701c749642a3ad15b5a84d1a424cc2de6fab76ee1c4df4cae1
-**ELF:** build/vitaftpshell, 617,156 bytes
+**ELF:** the b97 unstripped ELF, 617,156 bytes; `build/vitaftpshell` now holds the b101 specimen ELF
 **Commit:** `feat/pgf-ui-type` (the PGF type pass)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-02
-**Status:** b97 is the current host-tested artifact; b77 is the latest
-hardware-observed build and ran on a PCH-1000 on 2026-11-17. The operator report
-confirms both local panes' file operations, the ACTIONS menu, the local/remote
-switch with its state preserved, the SITES connect return, and the remote client
-and server. No row is PASS: 31 are PENDING and 7 are PART (`M5`, `M10`, `M13`,
-`M14`, `M25`, `M26`, `M27`) in 38 rows. The feature rows M28-M32, the clipboard
-row M35, the type rows M36-M38, and the art rows M33-M34 are PENDING until the
-v1 code-freeze pass (D95). `imc0:` stays BLOCKED on this console.
+**Status:** b97 is the current product artifact; b101 is a throwaway face/size
+specimen the operator looked at on the PCH-1000. b77 remains the latest product
+build observed on hardware (2026-11-17). The operator report confirms both local
+panes' file operations, the ACTIONS menu, the local/remote switch with its state
+preserved, the SITES connect return, and the remote client and server. No row is
+PASS: 31 are PENDING and 7 are PART (`M5`, `M10`, `M13`, `M14`, `M25`, `M26`,
+`M27`) in 38 rows. The feature rows M28-M32, the clipboard row M35, the type rows
+M36-M38, and the art rows M33-M34 are PENDING until the v1 code-freeze pass
+(D95). `imc0:` stays BLOCKED on this console.
+
+## Type specimen (b101, hardware)
+
+**Build:** `vitaftpshell-v01.00-b101.vpk` (319,522 bytes)
+**SHA-256:** 5447b5a6cf58eeb4185d3ae36d4610fddaaeb1e0be30ad59e1b3bfa2ad8882c7
+**Date:** 2026-12-02
+**Result:** the operator compared three 1:1 bands on the PCH-1000 — PGF at its
+native raster, PVF at 20 px, and PVF at 18 px — and chose the PVF 18 band, with
+the full chrome. The specimen source was reverted; the VPK stays until the next
+product build. This settled the face and size for the requirements plan; it is
+not a matrix row, and M36/M38 remain PENDING. The screenshot and the font-list
+log were not returned, so the CJK line and the exact native metrics still need
+the console pass.
 
 This file is the U14 evidence record and the one home for the matrix. A row is
 added or amended when the behavior it proves lands, and it names what the user

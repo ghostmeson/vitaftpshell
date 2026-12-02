@@ -27,8 +27,13 @@ passes.
 
 ## Current state
 
-- **Current artifact:** `vitaftpshell-v01.00-b97.vpk`, 315,439 bytes,
+- **Current product artifact:** `vitaftpshell-v01.00-b97.vpk`, 315,439 bytes,
   SHA-256 `e82f50d98a9e6a701c749642a3ad15b5a84d1a424cc2de6fab76ee1c4df4cae1`.
+  The VPK was pruned from `build/` by the b101 specimen build; the source and
+  hash are recorded here.
+- **Current build directory:** `vitaftpshell-v01.00-b101.vpk`, a throwaway
+  three-band face/size specimen (PGF native, PVF 20, PVF 18), not a product
+  build. Its source was reverted; `BUILD_NUMBER` stays 101.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
