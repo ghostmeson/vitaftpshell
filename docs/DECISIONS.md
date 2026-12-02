@@ -2817,7 +2817,7 @@ weak-import comment is stale for this SDK. `docs/DESIGN.md`'s type section,
 `docs/ARCHITECTURE.md`'s renderer notes, and `docs/THIRD_PARTY.md` change.
 Matrix rows M36 and M38 are redefined for PGF; M37 (the icon rail) stays. The
 project cannot claim `verified` until the D95 pass records the new rows. The
-plan is `docs/plans/2026-12-02-0910-feat-pgf-ui-type-plan.md`.
+plan is `docs/plans/archive/2026-12-02-0910-feat-pgf-ui-type-plan.md`.
 
 ## D114. The PGF coverage gates record boxes and the measured name budget
 

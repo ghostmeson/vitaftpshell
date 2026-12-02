@@ -14,7 +14,7 @@ execution: code
 
 - **Objective:** Every filename, path, host, label, title, and value reads smoothly at 1x on the Vita, at a comfortable size, while the UI keeps the HUD's color, tracking, and pixel wordmark.
 - **Means:** Draw all UI text with the console's PGF system face at the C2 scale through the role API; keep the 5x7 stencil for the header wordmark and a degraded fallback; retire Spleen from the app (KTD1, KTD2, KTD4).
-- **Product authority:** `docs/DESIGN.md` remains the layout authority. This plan supersedes D105's type system only; the icon, asset, and launcher portions of `docs/plans/2026-11-18-0727-feat-ui-type-assets-plan.md` stay in force. The file-preview plan is separate.
+- **Product authority:** `docs/DESIGN.md` remains the layout authority. This plan supersedes D105's type system only; the icon, asset, and launcher portions of `docs/plans/archive/2026-11-18-0727-feat-ui-type-assets-plan.md` stay in force. The file-preview plan is separate.
 - **Open blockers:** The system font's native raster height, the resulting PGF scale factors and cap heights, and the font-heavy CJK coverage are measured on hardware during implementation and confirmed in the D95 pass. If the 18 px reading target is below the native raster, the reading step moves to native or the bundled face returns. The M24 `imc0:` leg is blocked on the PCH-1000 and is not part of this plan.
 - **Execution profile:** `code`.
 - **Stop conditions:** stop if the app would link the Spleen table, if a behavior or geometry change becomes necessary, or if the launcher art or icon masks would change. The font-failure fallback and the bundled-face contingency are the only allowed escapes.
@@ -51,7 +51,7 @@ The cost is scanning speed: the user reads a row twice before acting on it. The 
 This plan covers the type system. The wider UI type and asset work is the current understanding, not a committed roadmap.
 
 - **Type system** - this plan. Supersedes D105's two-face decision and the Spleen reading face.
-- **Icon rail and launcher art** - shares the row and asset geometry; stays with `docs/plans/2026-11-18-0727-feat-ui-type-assets-plan.md`; can proceed independently of the type change.
+- **Icon rail and launcher art** - shares the row and asset geometry; stays with `docs/plans/archive/2026-11-18-0727-feat-ui-type-assets-plan.md`; can proceed independently of the type change.
 - **D95 freeze pass** - depends on this plan for the redefined M36 and M38 rows; the other matrix rows can run independently.
 - **File-preview panel** - independent; its own plan; no shared type work.
 
@@ -145,7 +145,7 @@ This plan covers the type system. The wider UI type and asset work is the curren
 
 ### Sources and Research
 
-- `docs/plans/2026-11-18-0727-feat-ui-type-assets-plan.md` - the current two-face pass, R1-R24 and the 1.5 fallback. Its type portions are superseded; its icons and assets remain.
+- `docs/plans/archive/2026-11-18-0727-feat-ui-type-assets-plan.md` - the current two-face pass, R1-R24 and the 1.5 fallback. Its type portions are superseded; its icons and assets remain.
 - `docs/DECISIONS.md` D105 - the two-face decision; D113 supersedes the type system.
 - `docs/DESIGN.md` Type and WORKSPACE - the type and row geometry this plan holds fixed except for type.
 - `docs/plans/2026-12-02-0049-feat-file-preview-panel-plan.md` - separate scope; not active here.

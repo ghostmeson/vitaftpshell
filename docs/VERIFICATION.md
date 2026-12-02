@@ -98,7 +98,7 @@ pass has not run.
 **Commit:** `9b17ab7` on `feat/remote-clipboard`
 
 **Scope:** the remote clipboard planned in
-`docs/plans/2026-11-18-0745-feat-remote-clipboard-plan.md`. COPY arms the shared
+`docs/plans/archive/2026-11-18-0745-feat-remote-clipboard-plan.md`. COPY arms the shared
 clipboard from the FTP pane with each entry's frozen type and size; PASTE in a
 local view downloads the set; the remote pane refuses with `SAME SERVER`; a
 remote clip dies with its session; a COPY set survives its paste. D106-D112 hold

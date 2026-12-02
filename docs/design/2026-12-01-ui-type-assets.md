@@ -1,7 +1,7 @@
 # UI type and assets - 2026-12-01
 
 The reading face, the icon rail, and the red risk mark, as built
-(D105; [the plan](../plans/2026-11-18-0727-feat-ui-type-assets-plan.md)).
+(D105; [the plan](../plans/archive/2026-11-18-0727-feat-ui-type-assets-plan.md)).
 `docs/DESIGN.md` is the layout authority; this sheet is the evidence
 record for the type and the masks.
 
