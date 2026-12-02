@@ -73,6 +73,16 @@ struct FsPort {
     FsResult (*open)(void *ctx, const char *path, FsOpenMode mode, FsFile **out);
     FsResult (*read)(void *ctx, FsFile *file, void *buf, size_t cap,
                      size_t *got);
+    /*
+     * Read at an absolute `offset`, never at the handle's position (KTD5).
+     * At or past EOF returns FS_END with *got == 0; a failed seek or read
+     * returns FS_IO with *got == 0, never a partial success. An offset the
+     * platform cannot express is FS_INVALID. The platform may move the
+     * handle's own position as a side effect, so a caller must not mix read
+     * and read_at on one handle.
+     */
+    FsResult (*read_at)(void *ctx, FsFile *file, uint64_t offset, void *buf,
+                        size_t cap, size_t *got);
     FsResult (*write)(void *ctx, FsFile *file, const void *buf, size_t len,
                       size_t *written);
     FsResult (*sync)(void *ctx, FsFile *file);

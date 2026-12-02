@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "core/previewfmt.h"
+#include "decode/archive.h"
 #include "decode/decode.h"
 
 static int s_failures;
@@ -349,6 +350,354 @@ static void test_text_empty(void)
     decode_text_free(&text);
 }
 
+/* --- Archive reader ------------------------------------------------------- */
+
+typedef struct {
+    const unsigned char *bytes;
+    size_t len;
+} FixtureSource;
+
+static int fixture_read_at(void *ctx, uint64_t offset, void *buf, size_t cap,
+                           size_t *got)
+{
+    FixtureSource *source = ctx;
+    size_t at;
+    size_t n;
+
+    *got = 0;
+    if (offset >= source->len)
+        return 0;
+
+    at = (size_t)offset;
+    n = source->len - at;
+    if (n > cap)
+        n = cap;
+    memcpy(buf, source->bytes + at, n);
+    *got = n;
+    return 0;
+}
+
+static ArchiveIo fixture_io(FixtureSource *source, const unsigned char *bytes,
+                            size_t len)
+{
+    ArchiveIo io;
+
+    source->bytes = bytes;
+    source->len = len;
+    io.ctx = source;
+    io.read_at = fixture_read_at;
+    io.size = (uint64_t)len;
+    return io;
+}
+
+static void test_archive_zip_listing(void)
+{
+    size_t len = 0;
+    unsigned char *bytes = read_fixture("preview.zip", &len);
+    FixtureSource source;
+    ArchiveIo io;
+    ArchiveReader *reader = NULL;
+    ArchiveEntry rows[8];
+    unsigned char out[64];
+    const char *reason = NULL;
+    size_t got = 99;
+    int count = -1;
+    int total = -1;
+    int too_large = -1;
+
+    if (bytes == NULL)
+        return;
+
+    io = fixture_io(&source, bytes, len);
+    CHECK(archive_open(&io, &reader, &reason) == ARCHIVE_OK);
+    CHECK(reader != NULL);
+    CHECK(reason == NULL);
+
+    /* Flat listing in archive order, with sizes read from the headers. */
+    CHECK(archive_list(reader, rows, 8, &count, &total, &reason) == ARCHIVE_OK);
+    CHECK(count == 4 && total == 4);
+    CHECK(strcmp(rows[0].name, "docs/") == 0);
+    CHECK(rows[0].is_dir == 1);
+    CHECK(rows[0].size_known == 0); /* a folder has no size to show */
+    CHECK(strcmp(rows[1].name, "docs/readme.txt") == 0);
+    CHECK(rows[1].is_dir == 0);
+    CHECK(rows[1].size == 23 && rows[1].size_known == 1);
+    CHECK(strcmp(rows[2].name, "notes.txt") == 0 && rows[2].size == 13);
+    CHECK(strcmp(rows[3].name, "empty.bin") == 0);
+    CHECK(rows[3].size == 0 && rows[3].size_known == 1);
+
+    /* A cap below the entry count fills the first rows and still totals all. */
+    count = -1;
+    total = -1;
+    CHECK(archive_list(reader, rows, 2, &count, &total, &reason) == ARCHIVE_OK);
+    CHECK(count == 2 && total == 4);
+
+    /* A zero cap counts without copying a row. */
+    count = -1;
+    total = -1;
+    CHECK(archive_list(reader, NULL, 0, &count, &total, &reason) == ARCHIVE_OK);
+    CHECK(count == 0 && total == 4);
+
+    /* Reading decompresses only the chosen entry. */
+    memset(out, 0, sizeof(out));
+    CHECK(archive_read_entry(reader, 1, out, sizeof(out), &got, &too_large,
+                             &reason) == ARCHIVE_OK);
+    CHECK(got == 23);
+    CHECK(memcmp(out, "preview archive readme\n", 23) == 0);
+    CHECK(too_large == 0);
+    CHECK(reason == NULL);
+
+    /* A read cap below the declared size refuses before writing. */
+    memset(out, 0xAA, sizeof(out));
+    got = 99;
+    too_large = 0;
+    CHECK(archive_read_entry(reader, 1, out, 8, &got, &too_large, &reason) ==
+          ARCHIVE_TOO_LARGE);
+    CHECK(got == 0 && too_large == 1);
+    CHECK(out[0] == 0xAA && out[7] == 0xAA);
+
+    /* An index past the last entry is a stated failure, not a crash. */
+    got = 99;
+    too_large = 0;
+    CHECK(archive_read_entry(reader, 99, out, sizeof(out), &got, &too_large,
+                             &reason) == ARCHIVE_FAILED);
+    CHECK(got == 0 && too_large == 0);
+
+    archive_close(reader);
+    free(bytes);
+}
+
+static void test_archive_corrupt_entry(void)
+{
+    size_t len = 0;
+    unsigned char *bytes = read_fixture("broken.zip", &len);
+    FixtureSource source;
+    ArchiveIo io;
+    ArchiveReader *reader = NULL;
+    ArchiveEntry rows[4];
+    unsigned char out[64];
+    const char *reason = NULL;
+    size_t got = 99;
+    int count = -1;
+    int total = -1;
+    int too_large = 0;
+
+    if (bytes == NULL)
+        return;
+
+    io = fixture_io(&source, bytes, len);
+    CHECK(archive_open(&io, &reader, &reason) == ARCHIVE_OK);
+
+    /* The central directory is intact, so the listing is complete. */
+    CHECK(archive_list(reader, rows, 4, &count, &total, &reason) == ARCHIVE_OK);
+    CHECK(count == 3 && total == 3);
+    CHECK(strcmp(rows[0].name, "good.txt") == 0 && rows[0].size == 11);
+    CHECK(strcmp(rows[1].name, "broken.txt") == 0 && rows[1].size == 18);
+    CHECK(strcmp(rows[2].name, "later.txt") == 0 && rows[2].size == 13);
+
+    memset(out, 0, sizeof(out));
+    CHECK(archive_read_entry(reader, 0, out, sizeof(out), &got, &too_large,
+                             &reason) == ARCHIVE_OK);
+    CHECK(got == 11 && memcmp(out, "good entry\n", 11) == 0);
+
+    /* The corrupt stream fails alone, with a reason and no partial length. */
+    memset(out, 0xAA, sizeof(out));
+    got = 99;
+    CHECK(archive_read_entry(reader, 1, out, sizeof(out), &got, &too_large,
+                             &reason) == ARCHIVE_FAILED);
+    CHECK(got == 0);
+    CHECK(reason != NULL && strcmp(reason, "ENTRY UNREADABLE") == 0);
+
+    /* A failed entry read does not invalidate the listing or its siblings. */
+    count = -1;
+    total = -1;
+    reason = NULL;
+    CHECK(archive_list(reader, rows, 4, &count, &total, &reason) == ARCHIVE_OK);
+    CHECK(count == 3 && total == 3);
+    memset(out, 0, sizeof(out));
+    CHECK(archive_read_entry(reader, 2, out, sizeof(out), &got, &too_large,
+                             &reason) == ARCHIVE_OK);
+    CHECK(got == 13 && memcmp(out, "still listed\n", 13) == 0);
+
+    archive_close(reader);
+    free(bytes);
+}
+
+static void test_archive_over_cap(void)
+{
+    size_t len = 0;
+    unsigned char *bytes = read_fixture("over-cap.zip", &len);
+    FixtureSource source;
+    ArchiveIo io;
+    ArchiveReader *reader = NULL;
+    ArchiveEntry rows[4];
+    unsigned char out[64];
+    const char *reason = NULL;
+    size_t got = 99;
+    int count = -1;
+    int total = -1;
+    int too_large = 0;
+
+    if (bytes == NULL)
+        return;
+
+    io = fixture_io(&source, bytes, len);
+    CHECK(archive_open(&io, &reader, &reason) == ARCHIVE_OK);
+    CHECK(archive_list(reader, rows, 4, &count, &total, &reason) == ARCHIVE_OK);
+    CHECK(count == 2 && total == 2);
+    CHECK(strcmp(rows[0].name, "over.bin") == 0);
+    CHECK(rows[0].size == (uint64_t)PREVIEW_ENTRY_MAX + 1);
+    CHECK(rows[0].size_known == 1);
+    CHECK(strcmp(rows[1].name, "small.txt") == 0 && rows[1].size == 9);
+
+    /* One byte over the memory cap refuses and writes nothing. */
+    memset(out, 0xAA, sizeof(out));
+    CHECK(archive_read_entry(reader, 0, out, sizeof(out), &got, &too_large,
+                             &reason) == ARCHIVE_TOO_LARGE);
+    CHECK(got == 0 && too_large == 1);
+    CHECK(reason != NULL && strcmp(reason, "ENTRY TOO LARGE") == 0);
+    for (size_t i = 0; i < sizeof(out); ++i)
+        CHECK(out[i] == 0xAA);
+
+    /* The reader is still usable after a refusal. */
+    memset(out, 0, sizeof(out));
+    CHECK(archive_read_entry(reader, 1, out, sizeof(out), &got, &too_large,
+                             &reason) == ARCHIVE_OK);
+    CHECK(got == 9 && memcmp(out, "readable\n", 9) == 0);
+
+    archive_close(reader);
+    free(bytes);
+}
+
+static void test_archive_unsupported(void)
+{
+    static const char *const names[] = {"not-an-archive.bin", "sample.pkg"};
+    FixtureSource source;
+    ArchiveReader *reader = NULL;
+    const char *reason = NULL;
+
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+        size_t len = 0;
+        unsigned char *bytes = read_fixture(names[i], &len);
+        ArchiveIo io;
+
+        if (bytes == NULL)
+            continue;
+
+        io = fixture_io(&source, bytes, len);
+        reader = (ArchiveReader *)(uintptr_t)1; /* requires a cleared out */
+        reason = NULL;
+        CHECK(archive_open(&io, &reader, &reason) == ARCHIVE_UNSUPPORTED);
+        CHECK(reader == NULL);
+        CHECK(reason != NULL && strcmp(reason, "UNSUPPORTED ARCHIVE") == 0);
+        free(bytes);
+    }
+
+    /* A zero-length source is not an archive, and a missing callback is
+     * refused rather than dereferenced. */
+    {
+        FixtureSource empty = {NULL, 0};
+        ArchiveIo zero = {&empty, fixture_read_at, 0};
+        ArchiveIo missing = {&empty, NULL, 32};
+
+        reader = NULL;
+        reason = NULL;
+        CHECK(archive_open(&zero, &reader, &reason) == ARCHIVE_UNSUPPORTED);
+        CHECK(reader == NULL);
+        CHECK(archive_open(&missing, &reader, &reason) == ARCHIVE_UNSUPPORTED);
+        CHECK(reader == NULL);
+    }
+}
+
+static void test_archive_compression_and_formats(void)
+{
+    size_t len = 0;
+    unsigned char *bytes;
+    FixtureSource source;
+    ArchiveIo io;
+    ArchiveReader *reader = NULL;
+    ArchiveEntry rows[6];
+    unsigned char out[64];
+    const char *reason = NULL;
+    size_t got = 99;
+    int count = -1;
+    int total = -1;
+    int too_large = 0;
+
+    /* A valid empty archive lists zero entries, not the unsupported path. */
+    bytes = read_fixture("empty.zip", &len);
+    if (bytes != NULL) {
+        io = fixture_io(&source, bytes, len);
+        CHECK(archive_open(&io, &reader, &reason) == ARCHIVE_OK);
+        CHECK(archive_list(reader, rows, 6, &count, &total, &reason) ==
+              ARCHIVE_OK);
+        CHECK(count == 0 && total == 0);
+        archive_close(reader);
+        free(bytes);
+    }
+
+    /* Method 99 exists in the directory but no reader can inflate it: the
+     * listing survives and only that entry reports unsupported. */
+    bytes = read_fixture("unknown-method.zip", &len);
+    if (bytes != NULL) {
+        io = fixture_io(&source, bytes, len);
+        reader = NULL;
+        CHECK(archive_open(&io, &reader, &reason) == ARCHIVE_OK);
+        CHECK(archive_list(reader, rows, 6, &count, &total, &reason) ==
+              ARCHIVE_OK);
+        CHECK(count == 2 && total == 2);
+        CHECK(strcmp(rows[0].name, "plain.txt") == 0);
+        CHECK(strcmp(rows[1].name, "method99.bin") == 0);
+        got = 99;
+        reason = NULL;
+        CHECK(archive_read_entry(reader, 1, out, sizeof(out), &got, &too_large,
+                                 &reason) == ARCHIVE_UNSUPPORTED);
+        CHECK(got == 0);
+        CHECK(reason != NULL &&
+              strcmp(reason, "UNSUPPORTED COMPRESSION") == 0);
+        memset(out, 0, sizeof(out));
+        CHECK(archive_read_entry(reader, 0, out, sizeof(out), &got, &too_large,
+                                 &reason) == ARCHIVE_OK);
+        CHECK(got == 12 && memcmp(out, "plain entry\n", 12) == 0);
+        archive_close(reader);
+        free(bytes);
+    }
+
+    /* A 7z this libarchive build can read lists and reads like a ZIP. The
+     * VitaSDK build has no LZMA backend, so that row is a console probe. */
+    bytes = read_fixture("sample.7z", &len);
+    if (bytes != NULL) {
+        io = fixture_io(&source, bytes, len);
+        reader = NULL;
+        CHECK(archive_open(&io, &reader, &reason) == ARCHIVE_OK);
+        CHECK(archive_list(reader, rows, 6, &count, &total, &reason) ==
+              ARCHIVE_OK);
+        CHECK(count == 3 && total == 3);
+        CHECK(strcmp(rows[0].name, "readme.txt") == 0 && rows[0].size == 18);
+        CHECK(strcmp(rows[1].name, "folder/inner.txt") == 0 &&
+              rows[1].size == 6);
+        CHECK(strcmp(rows[2].name, "folder/") == 0 && rows[2].is_dir == 1);
+        memset(out, 0, sizeof(out));
+        CHECK(archive_read_entry(reader, 0, out, sizeof(out), &got, &too_large,
+                                 &reason) == ARCHIVE_OK);
+        CHECK(got == 18 && memcmp(out, "seven zip fixture\n", 18) == 0);
+        archive_close(reader);
+        free(bytes);
+    }
+
+    /* A recognized 7z with a damaged header is corrupt, not unsupported. */
+    bytes = read_fixture("malformed.7z", &len);
+    if (bytes != NULL) {
+        io = fixture_io(&source, bytes, len);
+        reader = NULL;
+        reason = NULL;
+        CHECK(archive_open(&io, &reader, &reason) == ARCHIVE_FAILED);
+        CHECK(reader == NULL);
+        CHECK(reason != NULL && strcmp(reason, "ARCHIVE CORRUPT") == 0);
+        free(bytes);
+    }
+}
+
 int main(void)
 {
     test_jpeg_fits();
@@ -365,6 +714,11 @@ int main(void)
     test_text_hard_break();
     test_text_invalid();
     test_text_empty();
+    test_archive_zip_listing();
+    test_archive_corrupt_entry();
+    test_archive_over_cap();
+    test_archive_unsupported();
+    test_archive_compression_and_formats();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_decode: %d failure(s)\n", s_failures);

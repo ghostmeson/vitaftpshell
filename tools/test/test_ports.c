@@ -68,6 +68,74 @@ static void test_fs_listing(void)
     CHECK(space.known == 0);
 }
 
+static void test_fs_read_at(void)
+{
+    static const char body[] = "0123456789";
+    FsPort *fs;
+    FsFile *file = NULL;
+    char buf[16];
+    size_t got;
+
+    fake_fs_reset();
+    fake_fs_add_dir("ux0:");
+    fake_fs_add_dir("ux0:data");
+    fake_fs_seed_file("ux0:data/ten", body, sizeof(body) - 1);
+
+    fs = fake_fs_port();
+    /* Every FsPort initializer must name read_at; a missing one is a null
+     * call at the first preview, not a compile error. */
+    CHECK(fs->read_at != NULL);
+    if (fs->read_at == NULL)
+        return;
+
+    CHECK(fs->open(fs->ctx, "ux0:data/ten", FS_OPEN_READ, &file) == FS_OK);
+
+    /* An offset read returns exactly the bytes at that offset. */
+    memset(buf, 0, sizeof(buf));
+    got = 99;
+    CHECK(fs->read_at(fs->ctx, file, 3, buf, 4, &got) == FS_OK);
+    CHECK(got == 4);
+    CHECK(memcmp(buf, "3456", 4) == 0);
+
+    /* A short read at the tail reports only the bytes that exist. */
+    memset(buf, 0, sizeof(buf));
+    got = 99;
+    CHECK(fs->read_at(fs->ctx, file, 6, buf, 8, &got) == FS_OK);
+    CHECK(got == 4);
+    CHECK(memcmp(buf, "6789", 4) == 0);
+
+    /* Reading at EOF is FS_END, not an error and not a wrapped read. */
+    got = 99;
+    CHECK(fs->read_at(fs->ctx, file, 10, buf, 4, &got) == FS_END);
+    CHECK(got == 0);
+
+    /* Past EOF is the same end. */
+    got = 99;
+    CHECK(fs->read_at(fs->ctx, file, 1000, buf, 4, &got) == FS_END);
+    CHECK(got == 0);
+
+    /* read_at never consumes the handle's own position. */
+    got = 0;
+    CHECK(fs->read(fs->ctx, file, buf, 2, &got) == FS_OK);
+    CHECK(got == 2 && memcmp(buf, "01", 2) == 0);
+    got = 0;
+    CHECK(fs->read_at(fs->ctx, file, 8, buf, 2, &got) == FS_OK);
+    CHECK(got == 2 && memcmp(buf, "89", 2) == 0);
+    got = 0;
+    CHECK(fs->read(fs->ctx, file, buf, 2, &got) == FS_OK);
+    CHECK(got == 2 && memcmp(buf, "23", 2) == 0);
+
+    /* A zero-length request asks for nothing and succeeds inside the file. */
+    got = 99;
+    CHECK(fs->read_at(fs->ctx, file, 0, NULL, 0, &got) == FS_OK);
+    CHECK(got == 0);
+
+    CHECK(fs->read_at(fs->ctx, NULL, 0, buf, 1, &got) == FS_INVALID);
+    CHECK(fs->read_at(fs->ctx, file, 0, NULL, 1, &got) == FS_INVALID);
+
+    fs->close(fs->ctx, file);
+}
+
 static void test_fs_partial_listing(void)
 {
     fake_fs_reset();
@@ -279,6 +347,7 @@ static void test_ime(void)
 int main(void)
 {
     test_fs_listing();
+    test_fs_read_at();
     test_fs_partial_listing();
     test_net_queue_and_wait();
     test_net_lifecycle();

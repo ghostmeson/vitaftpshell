@@ -327,6 +327,41 @@ static FsResult fs_read(void *ctx, FsFile *file, void *buf, size_t cap,
     return FS_OK;
 }
 
+static FsResult fs_read_at(void *ctx, FsFile *file, uint64_t offset, void *buf,
+                           size_t cap, size_t *got)
+{
+    FakeNode *node;
+    size_t at;
+    size_t n;
+    /* read_at shares the read failure slot: both are one read of the source. */
+    FsResult failure = take_failure(FAKE_FS_OP_READ);
+
+    (void)ctx;
+    if (failure != FS_OK)
+        return failure;
+    if (file == NULL || !file->used || got == NULL ||
+        (buf == NULL && cap != 0))
+        return FS_INVALID;
+
+    *got = 0;
+    if (cap == 0)
+        return FS_OK;
+
+    node = &s_nodes[file->node];
+    /* At or past EOF is the end, not a wrapped read; the handle's own offset
+     * stays where it was so a sequential read can continue. */
+    if (offset >= node->size)
+        return FS_END;
+
+    at = (size_t)offset;
+    n = (size_t)(node->size - offset);
+    if (n > cap)
+        n = cap;
+    memcpy(buf, node->content + at, n);
+    *got = n;
+    return FS_OK;
+}
+
 static FsResult fs_write(void *ctx, FsFile *file, const void *buf, size_t len,
                          size_t *written)
 {
@@ -539,6 +574,7 @@ void fake_fs_reset(void)
     s_port.stat = fs_stat;
     s_port.open = fs_open;
     s_port.read = fs_read;
+    s_port.read_at = fs_read_at;
     s_port.write = fs_write;
     s_port.sync = fs_sync;
     s_port.close = fs_close;
