@@ -9,6 +9,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
 
 #include <vita2d.h>
 
@@ -17,7 +18,18 @@
  * See docs/THIRD_PARTY.md.
  */
 
-static vita2d_pgf *s_pgf;
+/*
+ * The PVF raster is 18 px at scale 1.0 even though libvita2d reports its
+ * text height as 10.125: the face is set to 10.125 pt at 128 dpi. [C] The
+ * wrapper does not expose the raster, so the constant is confirmed on the
+ * console; the host stand-in returns 18 and would hide a scaled port.
+ */
+#define PVF_NATIVE_PX 18.0f
+
+/* [C] The face ascent is not exposed by libvita2d; measured on the console. */
+#define PVF_ASCENT_PX 13.5f
+
+static vita2d_pvf *s_pvf;
 static int s_text_ready;
 static int s_text_ready_override = -1;
 
@@ -35,19 +47,40 @@ void draw_shutdown(void)
     vita2d_fini();
 }
 
+static int is_cjk(unsigned int c)
+{
+    return c >= 0x2E80u;
+}
+
 int draw_text_init(void)
 {
-    s_pgf = vita2d_load_default_pgf();
-    s_text_ready = s_pgf != NULL;
+    vita2d_system_pvf_config cfg[2];
+
+    /* Japanese + Latin; a Japanese-only face; then the default face. */
+    memset(cfg, 0, sizeof(cfg));
+    cfg[0].code = SCE_PVF_LANGUAGE_J;
+    cfg[0].in_font_group = is_cjk;
+    cfg[1].code = SCE_PVF_LANGUAGE_LATIN;
+    cfg[1].in_font_group = NULL;
+    s_pvf = vita2d_load_system_pvf(2, cfg);
+    if (s_pvf == NULL) {
+        memset(cfg, 0, sizeof(cfg));
+        cfg[0].code = SCE_PVF_LANGUAGE_J;
+        cfg[0].in_font_group = NULL;
+        s_pvf = vita2d_load_system_pvf(1, cfg);
+    }
+    if (s_pvf == NULL)
+        s_pvf = vita2d_load_default_pvf();
+    s_text_ready = s_pvf != NULL;
     s_text_ready_override = -1;
     return s_text_ready;
 }
 
 void draw_text_shutdown(void)
 {
-    if (s_pgf != NULL)
-        vita2d_free_pgf(s_pgf);
-    s_pgf = NULL;
+    if (s_pvf != NULL)
+        vita2d_free_pvf(s_pvf);
+    s_pvf = NULL;
     s_text_ready = 0;
     s_text_ready_override = -1;
 }
@@ -64,42 +97,36 @@ void draw_text_set_ready_for_test(int ready)
 
 float draw_text_native_height(void)
 {
-    if (s_pgf == NULL)
+    if (s_pvf == NULL)
         return 0.0f;
-    return (float)vita2d_pgf_text_height(s_pgf, 1.0f, "M");
+    return PVF_NATIVE_PX;
 }
 
 float draw_text_native_ascent(void)
 {
-    float h = draw_text_native_height();
-
-    /*
-     * libvita2d does not expose the PGF ascent. The ratio is a [C] adapter
-     * claim measured on the D95 pass; the role layer uses it only to derive a
-     * top-origin baseline. If the measurement disagrees, only this value moves.
-     */
-    return h * 0.75f;
+    if (s_pvf == NULL)
+        return 0.0f;
+    /* [C] Measured on the console; the leading pass uses this value. */
+    return PVF_ASCENT_PX;
 }
 
 static float text_scale(float px)
 {
-    float native = draw_text_native_height();
-
-    if (native <= 0.0f || px <= 0.0f)
+    if (px <= 0.0f)
         return 0.0f;
-    return px / native;
+    return px / PVF_NATIVE_PX;
 }
 
 float draw_text_width(float px, const char *s)
 {
     float scale;
 
-    if (s_pgf == NULL || s == NULL || s[0] == '\0')
+    if (s_pvf == NULL || s == NULL || s[0] == '\0')
         return 0.0f;
     scale = text_scale(px);
     if (scale <= 0.0f)
         return 0.0f;
-    return (float)vita2d_pgf_text_width(s_pgf, scale, s);
+    return (float)vita2d_pvf_text_width(s_pvf, scale, s);
 }
 
 static size_t text_utf8_next(const char *s, uint32_t *cp)
@@ -179,13 +206,13 @@ float draw_text_codepoint_width(float px, uint32_t codepoint)
      * return a wrong advance, so the port refuses it and the role layer
      * draws one tofu box instead.
      */
-    if (s_pgf == NULL || codepoint == 0xFFFFFFFFu || codepoint > 0xFFFFu)
+    if (s_pvf == NULL || codepoint == 0xFFFFFFFFu || codepoint > 0xFFFFu)
         return 0.0f;
     text_utf8_put(buf, codepoint);
     scale = text_scale(px);
     if (scale <= 0.0f)
         return 0.0f;
-    return (float)vita2d_pgf_text_width(s_pgf, scale, buf);
+    return (float)vita2d_pvf_text_width(s_pvf, scale, buf);
 }
 
 void draw_text(float x, float baseline, float px, uint32_t color,
@@ -193,12 +220,12 @@ void draw_text(float x, float baseline, float px, uint32_t color,
 {
     float scale;
 
-    if (s_pgf == NULL || s == NULL || s[0] == '\0' || !draw_text_ready())
+    if (s_pvf == NULL || s == NULL || s[0] == '\0' || !draw_text_ready())
         return;
     scale = text_scale(px);
     if (scale <= 0.0f)
         return;
-    vita2d_pgf_draw_text(s_pgf, (int)x, (int)baseline, color, scale, s);
+    vita2d_pvf_draw_text(s_pvf, (int)x, (int)baseline, color, scale, s);
 }
 
 void draw_text_tracked(float x, float baseline, float px, float track,
@@ -207,7 +234,7 @@ void draw_text_tracked(float x, float baseline, float px, float track,
     float pen = x;
     float scale;
 
-    if (s_pgf == NULL || s == NULL || !draw_text_ready())
+    if (s_pvf == NULL || s == NULL || !draw_text_ready())
         return;
     scale = text_scale(px);
     if (scale <= 0.0f)
@@ -220,9 +247,9 @@ void draw_text_tracked(float x, float baseline, float px, float track,
 
         if (cp != 0xFFFFFFFFu && cp <= 0xFFFFu) {
             text_utf8_put(buf, cp);
-            float advance = (float)vita2d_pgf_text_width(s_pgf, scale, buf);
+            float advance = (float)vita2d_pvf_text_width(s_pvf, scale, buf);
             if (advance > 0.0f)
-                vita2d_pgf_draw_text(s_pgf, (int)pen, (int)baseline, color,
+                vita2d_pvf_draw_text(s_pvf, (int)pen, (int)baseline, color,
                                      scale, buf);
             pen += advance + track;
         }

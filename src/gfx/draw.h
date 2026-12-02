@@ -42,7 +42,7 @@ void draw_tri(float x0, float y0, float x1, float y1, float x2, float y2,
 void draw_set_additive(int on);
 
 /*
- * The system-face text port. The renderer owns the PGF handle so no platform
+ * The system-face text port. The renderer owns the PVF handle so no platform
  * type crosses into the type policy. A draw takes a baseline; the role layer
  * derives it from the face ascent. The host shim implements the same port with
  * the preview stand-in.

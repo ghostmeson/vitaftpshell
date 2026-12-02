@@ -262,13 +262,13 @@ int preview_height(void)
     return s_h;
 }
 
-/* --- PGF stand-in -------------------------------------------------------- */
+/* --- PVF stand-in -------------------------------------------------------- */
 
-struct vita2d_pgf {
+struct vita2d_pvf {
     int unused;
 };
 
-static struct vita2d_pgf s_pgf;
+static struct vita2d_pvf s_pvf;
 
 static size_t text_utf8_next(const char *s, uint32_t *cp)
 {
@@ -308,17 +308,25 @@ static size_t text_utf8_next(const char *s, uint32_t *cp)
     return 1;
 }
 
-vita2d_pgf *vita2d_load_default_pgf(void)
+vita2d_pvf *vita2d_load_system_pvf(int numFonts,
+                                   const vita2d_system_pvf_config *configs)
 {
-    return &s_pgf;
+    (void)numFonts;
+    (void)configs;
+    return &s_pvf;
 }
 
-void vita2d_free_pgf(vita2d_pgf *font)
+vita2d_pvf *vita2d_load_default_pvf(void)
+{
+    return &s_pvf;
+}
+
+void vita2d_free_pvf(vita2d_pvf *font)
 {
     (void)font;
 }
 
-int vita2d_pgf_text_width(vita2d_pgf *font, float scale, const char *text)
+int vita2d_pvf_text_width(vita2d_pvf *font, float scale, const char *text)
 {
     int cells = 0;
 
@@ -335,7 +343,7 @@ int vita2d_pgf_text_width(vita2d_pgf *font, float scale, const char *text)
                  0.5f);
 }
 
-int vita2d_pgf_text_height(vita2d_pgf *font, float scale, const char *text)
+int vita2d_pvf_text_height(vita2d_pvf *font, float scale, const char *text)
 {
     (void)font;
     (void)text;
@@ -344,16 +352,16 @@ int vita2d_pgf_text_height(vita2d_pgf *font, float scale, const char *text)
     return (int)((float)FONT_SPLEEN_ROWS * 1.5f * scale + 0.5f);
 }
 
-void vita2d_pgf_text_dimensions(vita2d_pgf *font, float scale,
+void vita2d_pvf_text_dimensions(vita2d_pvf *font, float scale,
                                 const char *text, int *width, int *height)
 {
     if (width != NULL)
-        *width = vita2d_pgf_text_width(font, scale, text);
+        *width = vita2d_pvf_text_width(font, scale, text);
     if (height != NULL)
-        *height = vita2d_pgf_text_height(font, scale, text);
+        *height = vita2d_pvf_text_height(font, scale, text);
 }
 
-int vita2d_pgf_draw_text(vita2d_pgf *font, int x, int y, unsigned int color,
+int vita2d_pvf_draw_text(vita2d_pvf *font, int x, int y, unsigned int color,
                          float scale, const char *text)
 {
     float s;
