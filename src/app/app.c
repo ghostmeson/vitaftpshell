@@ -629,6 +629,15 @@ int app_start(App *app)
         else
             app->worker_thread = 0;
     }
+    if (app->ports.log != NULL && app->ports.log->append != NULL) {
+        char line[128];
+        snprintf(line, sizeof(line),
+                 "font: ready=%d native=%.1f ascent=%.1f face=%s",
+                 draw_text_ready(), draw_text_native_height(),
+                 draw_text_native_ascent(), draw_text_face_name());
+        (void)app->ports.log->append(app->ports.log->ctx, line,
+                                     strlen(line));
+    }
     return 1;
 }
 

@@ -30,6 +30,7 @@
 #define PVF_ASCENT_PX 13.5f
 
 static vita2d_pvf *s_pvf;
+static const char *s_face_name = "none";
 static int s_text_ready;
 static int s_text_ready_override = -1;
 
@@ -62,15 +63,21 @@ int draw_text_init(void)
     cfg[0].in_font_group = is_cjk;
     cfg[1].code = SCE_PVF_LANGUAGE_LATIN;
     cfg[1].in_font_group = NULL;
+    s_face_name = "japanese+latin";
     s_pvf = vita2d_load_system_pvf(2, cfg);
     if (s_pvf == NULL) {
+        s_face_name = "japanese";
         memset(cfg, 0, sizeof(cfg));
         cfg[0].code = SCE_PVF_LANGUAGE_J;
         cfg[0].in_font_group = NULL;
         s_pvf = vita2d_load_system_pvf(1, cfg);
     }
-    if (s_pvf == NULL)
+    if (s_pvf == NULL) {
+        s_face_name = "default";
         s_pvf = vita2d_load_default_pvf();
+    }
+    if (s_pvf == NULL)
+        s_face_name = "none";
     s_text_ready = s_pvf != NULL;
     s_text_ready_override = -1;
     return s_text_ready;
@@ -81,6 +88,7 @@ void draw_text_shutdown(void)
     if (s_pvf != NULL)
         vita2d_free_pvf(s_pvf);
     s_pvf = NULL;
+    s_face_name = "none";
     s_text_ready = 0;
     s_text_ready_override = -1;
 }
@@ -93,6 +101,11 @@ int draw_text_ready(void)
 void draw_text_set_ready_for_test(int ready)
 {
     s_text_ready_override = ready < 0 ? -1 : (ready ? 1 : 0);
+}
+
+const char *draw_text_face_name(void)
+{
+    return s_face_name;
 }
 
 float draw_text_native_height(void)

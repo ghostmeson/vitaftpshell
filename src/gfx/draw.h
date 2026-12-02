@@ -51,6 +51,7 @@ int draw_text_init(void);
 void draw_text_shutdown(void);
 int draw_text_ready(void);
 void draw_text_set_ready_for_test(int ready);
+const char *draw_text_face_name(void);
 float draw_text_native_height(void);
 float draw_text_native_ascent(void);
 float draw_text_width(float px, const char *s);
