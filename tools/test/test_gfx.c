@@ -57,6 +57,19 @@ static void test_text_port(void)
 
     CHECK(draw_text_codepoint_width(18.0f, 'A') > 0.0f);
     CHECK(draw_text_codepoint_width(18.0f, 0x4E00u) == 0.0f);
+    CHECK(draw_text_codepoint_width(18.0f, 0x1D11Eu) == 0.0f);
+
+    /* A refused codepoint measures as the box the role draw emits. */
+    float box = draw_text_codepoint_width(18.0f, 'M');
+    CHECK(font_width_role(TEXT_READING, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E",
+                          TEXT_TRACK_NONE) == 3.0f * box);
+
+    char cjk[64];
+    font_fit_role(TEXT_READING,
+                  "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E",
+                  40.0f, cjk, sizeof(cjk), TEXT_TRACK_NONE);
+    CHECK(strcmp(cjk + strlen(cjk) - 2, "..") == 0);
+    CHECK(font_width_role(TEXT_READING, cjk, TEXT_TRACK_NONE) <= 40.0f);
 
     draw_text_set_ready_for_test(0);
     CHECK(draw_text_ready() == 0);

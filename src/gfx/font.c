@@ -448,6 +448,21 @@ static void tofu_box_stencil(float x, float y, float px, uint32_t c)
     draw_rects(runs, 4, c);
 }
 
+/*
+ * The advance the role draw uses for one codepoint. A codepoint the face
+ * refuses draws a box and advances by `M`, so measurement and drawing agree.
+ */
+static float system_advance(float px, uint32_t cp)
+{
+    float advance = draw_text_codepoint_width(px, cp);
+
+    if (advance <= 0.0f)
+        advance = draw_text_codepoint_width(px, 'M');
+    if (advance <= 0.0f)
+        advance = px;
+    return advance;
+}
+
 static void role_system_text(TextRole role, const TypeSpec *spec, const char *s,
                              float x, float y, uint32_t c, float track)
 {
@@ -463,16 +478,12 @@ static void role_system_text(TextRole role, const TypeSpec *spec, const char *s,
 
         if (cp == FONT_CP_INVALID) {
             tofu_box_role(pen, y, px, c);
-            advance = draw_text_codepoint_width(px, 'M');
-            if (advance <= 0.0f)
-                advance = px;
+            advance = system_advance(px, 'M');
         } else {
             advance = draw_text_codepoint_width(px, cp);
             if (advance <= 0.0f) {
                 tofu_box_role(pen, y, px, c);
-                advance = draw_text_codepoint_width(px, 'M');
-                if (advance <= 0.0f)
-                    advance = px;
+                advance = system_advance(px, 'M');
             } else {
                 utf8_put(buf, cp);
                 draw_text(pen, baseline, px, c, buf);
@@ -550,9 +561,12 @@ float font_width_role(TextRole role, const char *s, float track)
     if (cells == 0)
         return 0.0f;
     if (draw_text_ready()) {
-        float w = draw_text_width(spec->start_px, s);
-        if (w <= 0.0f)
-            return 0.0f;
+        float w = 0.0f;
+        for (const char *p = s; *p != '\0';) {
+            uint32_t cp;
+            p += utf8_next(p, &cp);
+            w += system_advance(spec->start_px, cp);
+        }
         return w + track * (float)(cells - 1);
     }
     {

@@ -50,6 +50,8 @@ static void setup(void)
                                     s_local_right_marks};
     int caps[UI_PANE_COUNT] = {16, 16, 16};
     ui_state_init(&s_state, marks, caps);
+    (void)draw_text_init();
+    draw_text_set_ready_for_test(1);
     row_init(0, "..", UI_ROW_UP, 0, 0);
     row_init(1, "FILE.BIN", UI_ROW_FILE, 1024, 1);
     row_init(2, "FOLDER", UI_ROW_DIR, 0, 0);
@@ -166,7 +168,7 @@ static void test_sites(void)
     CHECK(trace_text_right("0 SAVED", 928.0f, 87.5f, PX_MICRO, C_DIM));
     CHECK(trace_text_at_face("NO SITES",
                              18.0f + (924.0f - font_width_role(TEXT_TITLE, "NO SITES", TEXT_TRACK_NONE)) * 0.5f,
-                             222.0f, FONT_STENCIL));
+                             222.0f, FONT_SYSTEM));
     CHECK(trace_has_text("TRIANGLE TO ADD A SITE"));
 
     setup();
@@ -226,7 +228,9 @@ static void test_editor(void)
     CHECK(trace_text_at("SITE PREVIEW", 32.0f, 86.0f));
     CHECK(trace_text_at("HOME NAS", 32.0f, 100.0f));
     CHECK(trace_text_at_face("192.168.1.20:2121", 32.0f, 128.0f,
-                             FONT_STENCIL));
+                             FONT_SYSTEM));
+    CHECK(trace_has_text_role_face("192.168.1.20:2121", TEXT_TITLE,
+                                   FONT_SYSTEM));
     CHECK(trace_text_right("SET", 928.0f, 130.0f, PX_LABEL, C_WHITE));
     CHECK(trace_text_at("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 160.0f));
     CHECK(trace_text_right("UNSAVED", 928.0f, 160.0f, PX_MICRO, C_WHITE));
@@ -282,7 +286,7 @@ static void test_actions(void)
     CHECK(trace_text_at("LOCAL ACTIONS", 32.0f, 84.0f));
     CHECK(trace_text_at_face("ux0:data/FILE.BIN", 32.0f, 99.0f, FONT_SYSTEM));
     CHECK(trace_text_right("1 ITEM", 556.0f, 86.0f, PX_MICRO, C_DIM));
-    CHECK(trace_text_at_face("COPY", 50.0f, 130.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("COPY", 50.0f, 130.0f, FONT_SYSTEM));
     CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 147.0f));
     CHECK(trace_text_at("MOVE", 50.0f, 174.0f));
     CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 191.0f));
@@ -412,7 +416,7 @@ static void test_actions(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 552.0f, 360.0f, C_PANEL));
     CHECK(trace_text_at("LOCAL ACTIONS", 32.0f, 84.0f));
     CHECK(trace_text_at("LOCAL", 596.0f, 108.0f));
-    CHECK(trace_text_at_face("COPY", 50.0f, 130.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("COPY", 50.0f, 130.0f, FONT_SYSTEM));
     CHECK(trace_text_at("UPLOAD", 50.0f, 218.0f));
     CHECK(trace_text_at("DELETE", 50.0f, 350.0f));
     CHECK(trace_text_at("SWITCH TO REMOTE", 50.0f, 394.0f));
@@ -522,7 +526,7 @@ static void test_server(void)
                               340.0f + (40.0f - 14.0f) * 0.5f, C_FIELD));
     CHECK(trace_text_at_color("IDLE", 32.0f, 450.0f, C_DIM));
     CHECK(trace_has_text("SERVER OFF"));
-    CHECK(trace_has_text_face("SERVER OFF", FONT_STENCIL));
+    CHECK(trace_has_text_face("SERVER OFF", FONT_SYSTEM));
     CHECK(trace_has_text("PORT 1337"));
     CHECK(trace_has_text("X TO START"));
     CHECK(trace_has_text_color("OFF", C_DIM));
@@ -626,7 +630,7 @@ static void test_confirm(void)
     CHECK(trace_text_at_face("NOTES.TXT", 210.0f, 238.5f, FONT_SYSTEM));
     CHECK(trace_text_right("DIR", 750.0f, 193.5f, PX_MICRO, C_DIM));
     CHECK(trace_text_at("4 ITEMS - 1.5 KB KNOWN", 210.0f, 314.0f));
-    CHECK(trace_has_text_face("4 ITEMS - 1.5 KB KNOWN", FONT_STENCIL));
+    CHECK(trace_has_text_face("4 ITEMS - 1.5 KB KNOWN", FONT_SYSTEM));
     CHECK(trace_text_at_color("THIS CANNOT BE UNDONE.", 210.0f, 336.0f,
                               C_YELLOW));
     CHECK(trace_has_text("CANCEL"));
@@ -718,7 +722,7 @@ static void test_confirm(void)
     confirm->choice_count = 2;
     render();
     CHECK(trace_text_at("MOVE", 210.0f, 140.0f));
-    CHECK(trace_text_at_face("4 ENTRIES", 210.0f, 168.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("4 ENTRIES", 210.0f, 168.0f, FONT_SYSTEM));
     CHECK(trace_text_at_face("SRC", 210.0f, 190.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("OTHER", 210.0f, 214.5, FONT_SYSTEM));
     CHECK(trace_text_right("DIR", 750.0f, 193.5f, PX_MICRO, C_DIM));
@@ -765,7 +769,7 @@ static void test_confirm(void)
     CHECK(trace_text_at("STOP THE SERVER", 210.0f, 140.0f));
     CHECK(trace_has_text("KEEP RUNNING"));
     CHECK(trace_has_text("STOP SERVER"));
-    CHECK(trace_text_at_face("1 CLIENT", 210.0f, 196.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("1 CLIENT", 210.0f, 196.0f, FONT_SYSTEM));
     CHECK(trace_text_at("THE WRITE IS INTERRUPTED.", 210.0f, 220.0f));
 
     /* The app's server-transfer context is a label plus the name: the label
@@ -774,9 +778,9 @@ static void test_confirm(void)
              "DOWNLOAD");
     snprintf(confirm->context, sizeof(confirm->context), "FILE.BIN");
     render();
-    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 168.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 168.0f, FONT_SYSTEM));
     CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));
-    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 196.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 196.0f, FONT_SYSTEM));
     CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));
 
     memset(confirm, 0, sizeof(*confirm));
@@ -816,6 +820,21 @@ static void test_textentry(void)
     CHECK(trace_text_at("CIRCLE TO RETURN", 210.0f, 330.0f));
 }
 
+static void test_font_failure_render(void)
+{
+    setup();
+    s_state.font_ready = 0;
+    draw_text_set_ready_for_test(0);
+    render();
+
+    CHECK(trace_has_text_face("VITAFTPSHELL", FONT_STENCIL));
+    CHECK(trace_has_text_face("WORKSPACE", FONT_STENCIL));
+    CHECK(trace_has_text_face(
+        "FONT FAILURE - NAMES UPPERCASE ONLY; NON-ASCII BOXED", FONT_STENCIL));
+    CHECK(trace_count_face(FONT_SYSTEM) == 0);
+    draw_text_set_ready_for_test(1);
+}
+
 int main(void)
 {
     test_sites();
@@ -825,6 +844,7 @@ int main(void)
     test_server();
     test_confirm();
     test_textentry();
+    test_font_failure_render();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_render_screens: %d failure(s)\n", s_failures);

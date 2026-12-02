@@ -1,12 +1,12 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b95.vpk (packaged 2026-12-02)
-**SHA-256:** 80167f9572e34bf9d0fa10b4b599c92283ecc140970f5a017b59a4c11e9e09da
-**ELF:** build/vitaftpshell, 617,084 bytes
+**Build:** vitaftpshell-v01.00-b97.vpk (packaged 2026-12-02)
+**SHA-256:** e82f50d98a9e6a701c749642a3ad15b5a84d1a424cc2de6fab76ee1c4df4cae1
+**ELF:** build/vitaftpshell, 617,156 bytes
 **Commit:** `feat/pgf-ui-type` (the PGF type pass)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
-**Date:** 2026-12-01
-**Status:** b95 is the current host-tested artifact; b77 is the latest
+**Date:** 2026-12-02
+**Status:** b97 is the current host-tested artifact; b77 is the latest
 hardware-observed build and ran on a PCH-1000 on 2026-11-17. The operator report
 confirms both local panes' file operations, the ACTIONS menu, the local/remote
 switch with its state preserved, the SITES connect return, and the remote client
@@ -22,18 +22,22 @@ its pass condition and the evidence is recorded here; a row that cannot be run
 is BLOCKED, never PASS. The matrix runs once on the v1 code-freeze build
 (D95), and `verified` requires every row PASS.
 
-## PGF UI type pass (b95, host)
+## PGF UI type pass (b97, host)
 
 **Date:** 2026-12-02
-**Build:** `vitaftpshell-v01.00-b95.vpk`, 315,568 bytes, SHA-256
-`80167f9572e34bf9d0fa10b4b599c92283ecc140970f5a017b59a4c11e9e09da`
+**Build:** `vitaftpshell-v01.00-b97.vpk`, 315,439 bytes, SHA-256
+`e82f50d98a9e6a701c749642a3ad15b5a84d1a424cc2de6fab76ee1c4df4cae1`
 
 The app ELF defines `vita2d_load_default_pgf` and `vita2d_pgf_draw_text` and
 does not define `FONT_SPLEEN_GLYPHS` or `font_spleen_lookup`; the host preview
 binary defines the Spleen stand-in. The app links `ScePgf_stub` and `freetype`.
 The role API, the font-failure gate, the 47-state preview, and the docs guard
-pass on the host. The type rows M36/M38 are redefined below and remain PENDING
-until the D95 pass. The measurement sheet is
+pass on the host. The independent review's fixes also pass: both session paths
+keep the readiness flag, every transfer and settings writer is gated, a refused
+codepoint measures as its box, four-byte sequences are refused at the port, and
+the fallback state renders stencil with the failure notice. The type rows
+M36/M38 are redefined below and remain PENDING until the D95 pass. The
+measurement sheet is
 [`design/2026-12-02-pgf-type.md`](design/2026-12-02-pgf-type.md).
 
 ## UI type and assets (b91, host)

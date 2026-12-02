@@ -53,8 +53,6 @@ static __attribute__((unused)) void trace_reset(void)
 {
     s_trace_text_count = 0;
     preview_trace_reset();
-    (void)draw_text_init();
-    draw_text_set_ready_for_test(1);
     font_set_trace(trace_text_hook);
 }
 
@@ -72,12 +70,34 @@ static __attribute__((unused)) int trace_has_text(const char *text)
     return 0;
 }
 
-static __attribute__((unused)) int trace_has_text_role(const char *text,
-                                                       int role)
+static __attribute__((unused)) int trace_has_text_role_face(const char *text,
+                                                            int role,
+                                                            FontFace face)
 {
     for (int i = 0; i < s_trace_text_count; ++i) {
         if (strcmp(s_trace_text[i].text, text) == 0 &&
-            s_trace_text[i].role == role)
+            s_trace_text[i].role == role && s_trace_text[i].face == face)
+            return 1;
+    }
+    return 0;
+}
+
+static __attribute__((unused)) int trace_has_text_role(const char *text,
+                                                       int role)
+{
+    /* Converted screens draw every role on the system face. */
+    return trace_has_text_role_face(text, role, FONT_SYSTEM);
+}
+
+static __attribute__((unused)) int trace_text_at_role_face(const char *text,
+                                                           float x, float y,
+                                                           int role,
+                                                           FontFace face)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            near(s_trace_text[i].x, x) && near(s_trace_text[i].y, y) &&
+            s_trace_text[i].role == role && s_trace_text[i].face == face)
             return 1;
     }
     return 0;
@@ -86,29 +106,41 @@ static __attribute__((unused)) int trace_has_text_role(const char *text,
 static __attribute__((unused)) int trace_text_at_role(const char *text, float x,
                                                       float y, int role)
 {
-    for (int i = 0; i < s_trace_text_count; ++i) {
-        if (strcmp(s_trace_text[i].text, text) == 0 &&
-            near(s_trace_text[i].x, x) && near(s_trace_text[i].y, y) &&
-            s_trace_text[i].role == role)
-            return 1;
-    }
-    return 0;
+    /* Converted screens draw every role on the system face. */
+    return trace_text_at_role_face(text, x, y, role, FONT_SYSTEM);
 }
 
 static __attribute__((unused)) int trace_has_text_face(const char *text,
                                                        FontFace face)
 {
     for (int i = 0; i < s_trace_text_count; ++i) {
-        if (strcmp(s_trace_text[i].text, text) != 0)
-            continue;
-        if (face == FONT_SYSTEM)
-            return s_trace_text[i].face == FONT_SYSTEM;
-        if (face == FONT_STENCIL)
-            return 1;
-        if (s_trace_text[i].face == face)
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            s_trace_text[i].face == face)
             return 1;
     }
     return 0;
+}
+
+static __attribute__((unused)) int trace_count_text_face(const char *text,
+                                                         FontFace face)
+{
+    int count = 0;
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            s_trace_text[i].face == face)
+            count++;
+    }
+    return count;
+}
+
+static __attribute__((unused)) int trace_count_face(FontFace face)
+{
+    int count = 0;
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (s_trace_text[i].face == face)
+            count++;
+    }
+    return count;
 }
 
 static __attribute__((unused)) const TraceText *trace_find_text_prefix(
@@ -208,11 +240,9 @@ static __attribute__((unused)) int trace_text_at_face(const char *text, float x,
 {
     for (int i = 0; i < s_trace_text_count; ++i) {
         if (strcmp(s_trace_text[i].text, text) == 0 &&
-            near(s_trace_text[i].x, x) && near(s_trace_text[i].y, y)) {
-            if (face == FONT_STENCIL)
-                return 1;
-            return s_trace_text[i].face == face;
-        }
+            near(s_trace_text[i].x, x) && near(s_trace_text[i].y, y) &&
+            s_trace_text[i].face == face)
+            return 1;
     }
     return 0;
 }

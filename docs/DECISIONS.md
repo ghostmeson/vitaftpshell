@@ -2751,7 +2751,7 @@ is needed because nothing has been written yet.
 ## D113. The UI moves to the system PGF face; the pixel wordmark stays
 
 **Date:** 2026-12-02
-**Status:** accepted; implemented on the host (b95). Supersedes D105's type
+**Status:** accepted; implemented on the host (b97). Supersedes D105's type
 system; the icon, asset, and launcher decisions remain. The console rows are
 PENDING.
 

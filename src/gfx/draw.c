@@ -173,7 +173,13 @@ float draw_text_codepoint_width(float px, uint32_t codepoint)
     char buf[5];
     float scale;
 
-    if (s_pgf == NULL || codepoint == 0xFFFFFFFFu)
+    /*
+     * libvita2d's UTF-8 decoder handles one to three bytes. Re-encoding a
+     * four-byte codepoint would draw its lead byte as a Latin-1 glyph and
+     * return a wrong advance, so the port refuses it and the role layer
+     * draws one tofu box instead.
+     */
+    if (s_pgf == NULL || codepoint == 0xFFFFFFFFu || codepoint > 0xFFFFu)
         return 0.0f;
     text_utf8_put(buf, codepoint);
     scale = text_scale(px);
@@ -212,7 +218,7 @@ void draw_text_tracked(float x, float baseline, float px, float track,
         char buf[5];
         size_t len = text_utf8_next(p, &cp);
 
-        if (cp != 0xFFFFFFFFu) {
+        if (cp != 0xFFFFFFFFu && cp <= 0xFFFFu) {
             text_utf8_put(buf, cp);
             float advance = (float)vita2d_pgf_text_width(s_pgf, scale, buf);
             if (advance > 0.0f)

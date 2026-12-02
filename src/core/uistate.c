@@ -1196,6 +1196,11 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
 
         UiPane target_view = local_pane ? remote_view : UI_PANE_LOCAL;
 
+        if (!ui_state_writes_allowed(state)) {
+            set_status(state, "FONT UNAVAILABLE");
+            return;
+        }
+
         if (pane->mark_count > 0) {
             state->batch_seq++;
             for (int i = 0; i < pane->mark_count; ++i) {
@@ -1312,7 +1317,6 @@ static void clear_remote_session(UiState *state)
     state->site_name[0] = '\0';
     state->site_host[0] = '\0';
     state->site_port = 21;
-    state->font_ready = 1;
     state->site_known = 0;
     state->sites.connecting = 0;
     state->sites.connect_from_sites = 0;
@@ -1423,6 +1427,10 @@ static void handle_sites_key(UiState *state, const UiStateEvent *event,
         return;
     }
     case UI_KEY_SELECT:
+        if (!ui_state_writes_allowed(state)) {
+            set_status(state, "FONT UNAVAILABLE");
+            return;
+        }
         open_confirm(state, UI_CONFIRM_DELETE_SITE);
         if (state->sites.selected < state->sites.count)
             fmt_copy(state->confirm.context, sizeof(state->confirm.context),
@@ -1607,6 +1615,10 @@ static void handle_server_key(UiState *state, const UiStateEvent *event,
         return;
     case UI_KEY_CROSS:
         if (!state->server.focus_start) {
+            if (!ui_state_writes_allowed(state)) {
+                set_status(state, "FONT UNAVAILABLE");
+                return;
+            }
             /* The port is text, so Cross opens the IME seeded with the live
              * value and the answer comes back as an edit command. Emitting
              * EDIT_PORT with the current value here made the field a no-op. */
@@ -2238,6 +2250,12 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
             close_confirm(state, 0);
             return;
         }
+        if (c->kind == UI_CONFIRM_DELETE_SITE &&
+            choice == UI_CHOICE_DELETE && !ui_state_writes_allowed(state)) {
+            set_status(state, "FONT UNAVAILABLE");
+            close_confirm(state, 0);
+            return;
+        }
         UiCommandType type;
         if (!resolve_confirm_answer(state, c, choice, &type)) {
             close_confirm(state, 0);
@@ -2618,7 +2636,6 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
                 state->site_name[0] = '\0';
                 state->site_host[0] = '\0';
                 state->site_port = 21;
-    state->font_ready = 1;
                 state->site_known = 0;
             }
             fmt_copy(pane->error, sizeof(pane->error), event->text);
@@ -2960,6 +2977,10 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         if (event->ok && state->screen == UI_SCREEN_SERVER &&
             state->text.field == UI_FIELD_PORT) {
             int port = 0;
+            if (!ui_state_writes_allowed(state)) {
+                set_status(state, "FONT UNAVAILABLE");
+                break;
+            }
             if (sscanf(event->text, "%d", &port) == 1) {
                 UiCommand *c = emit(out, max, &count, UI_CMD_EDIT_PORT);
                 if (c != NULL)

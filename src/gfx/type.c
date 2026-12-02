@@ -27,14 +27,14 @@ static const char *const NAMES[TEXT_ROLE_COUNT] = {
 
 const TypeSpec *type_spec(TextRole role)
 {
-    if (role < TEXT_HERO || role >= TEXT_ROLE_COUNT)
+    if (role >= TEXT_ROLE_COUNT)
         return NULL;
     return &SPECS[role];
 }
 
 const char *type_role_name(TextRole role)
 {
-    if (role < TEXT_HERO || role >= TEXT_ROLE_COUNT)
+    if (role >= TEXT_ROLE_COUNT)
         return "none";
     return NAMES[role];
 }

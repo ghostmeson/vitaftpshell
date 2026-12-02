@@ -42,9 +42,9 @@ static void card_draw(const UiState *state, const LayoutRect *r)
         snprintf(host, sizeof(host), "%s:%d", editor->host, editor->port);
     else
         snprintf(host, sizeof(host), "--");
-    font_fit_role(TEXT_READING, host, 540.0f, fitted_host,
+    font_fit_role(TEXT_TITLE, host, 540.0f, fitted_host,
                   sizeof(fitted_host), TEXT_TRACK_NONE);
-    font_text_role(TEXT_READING, fitted_host, 32.0f, 128.0f, C_CYAN,
+    font_text_role(TEXT_TITLE, fitted_host, 32.0f, 128.0f, C_CYAN,
                    TEXT_TRACK_NONE);
 
     font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 100.0f, C_DIM,

@@ -52,6 +52,8 @@ static void setup(void)
                                     s_local_right_marks};
     int caps[UI_PANE_COUNT] = {16, 16, 16};
     ui_state_init(&s_state, marks, caps);
+    (void)draw_text_init();
+    draw_text_set_ready_for_test(1);
 
     row_init(0, "..", UI_ROW_UP, 0, 0, 0);
     row_init(1, "VITAFTPSHELL", UI_ROW_DIR, 0, 0, 0);
@@ -168,7 +170,7 @@ static void test_active_pane(void)
     CHECK(!trace_has_line(18.0f, 76.0f, 18.0f + 456.0f - 14.0f, 76.0f,
                           C_YELLOW));
     CHECK(trace_text_at_color("REMOTE", 500.0f, 84.0f, C_YELLOW));
-    CHECK(trace_text_at_face("REMOTE", 500.0f, 84.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("REMOTE", 500.0f, 84.0f, FONT_SYSTEM));
     CHECK(trace_text_at_color("LOCAL", 32.0f, 84.0f, C_DIM));
 }
 
@@ -216,7 +218,7 @@ static void test_dock_states(void)
     s_state.dock.state = UI_DOCK_IDLE;
     render();
     CHECK(trace_text_at_color("IDLE", 32.0f, 450.0f, C_DIM));
-    CHECK(trace_text_at_face("IDLE", 32.0f, 450.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("IDLE", 32.0f, 450.0f, FONT_SYSTEM));
     CHECK(trace_has_text_role("LOCAL", TEXT_TITLE));
     CHECK(trace_has_text_role("ux0:data", TEXT_READING));
     CHECK(trace_has_text("NO MARKS"));
@@ -235,7 +237,7 @@ static void test_dock_states(void)
     s_state.dock.rate_known = 1;
     render();
     CHECK(trace_text_at_color("DOWNLOAD", 32.0f, 450.0f, C_YELLOW));
-    CHECK(trace_text_at_face("DOWNLOAD", 32.0f, 450.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("DOWNLOAD", 32.0f, 450.0f, FONT_SYSTEM));
     CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));
     CHECK(trace_has_text("FILE.BIN"));
     CHECK(trace_has_text("1 OF 2"));
@@ -318,7 +320,7 @@ static void test_dock_states(void)
     render();
     CHECK(trace_text_at_color("DOWNLOADED", 32.0f, 450.0f, C_GREEN));
     CHECK(trace_has_text("2 ITEMS"));
-    CHECK(trace_has_text_face("2 ITEMS", FONT_STENCIL));
+    CHECK(trace_has_text_face("2 ITEMS", FONT_SYSTEM));
     CHECK(trace_has_text("1.0 KB IN 00:01:04"));
     CHECK(trace_has_text("1.0 KB/S AVG"));
 
@@ -391,7 +393,7 @@ static void test_dock_states(void)
     CHECK(trace_text_at_color("DOWNLOAD", 32.0f, 450.0f, C_YELLOW));
     CHECK(trace_has_text("LOCAL 1/2 LOCAL.BIN"));
     CHECK(trace_has_text_color("LOCAL 1/2 LOCAL.BIN", C_CYAN));
-    CHECK(trace_has_text_face("LOCAL 1/2 LOCAL.BIN", FONT_STENCIL));
+    CHECK(trace_has_text_face("LOCAL 1/2 LOCAL.BIN", FONT_SYSTEM));
 
     /* The local lane alone takes the full dock. */
     s_state.dock.active = 0;
@@ -481,8 +483,11 @@ static void test_dock_states(void)
     if (subject != NULL) {
         CHECK(subject->role == TEXT_READING);
         CHECK(strcmp(subject->text + strlen(subject->text) - 2, "..") == 0);
+        float readout = font_width_role(TEXT_LABEL, "1 OF 2",
+                                        TEXT_TRACK_NONE);
         CHECK(subject->x + font_width_role(TEXT_READING, subject->text,
-                                            TEXT_TRACK_NONE) <= 928.0f);
+                                            TEXT_TRACK_NONE) <=
+              928.0f - readout - 12.0f);
     }
     CHECK(trace_has_text("1 OF 2"));
 
@@ -511,6 +516,8 @@ static void test_header(void)
     CHECK(trace_has_text("SERVER"));
     CHECK(trace_has_text_color("ON", C_GREEN));
     CHECK(trace_has_text("1 CLIENT"));
+    CHECK(trace_count_face(FONT_STENCIL) == 7);
+    CHECK(trace_count_text_face("VITAFTPSHELL", FONT_STENCIL) == 7);
 
     s_state.server.run = UI_SERVER_OFF;
     s_state.server.clients = 0;
@@ -556,7 +563,7 @@ static void test_pane_error(void)
     render();
 
     CHECK(trace_text_at_color("CWD FAILED", 500.0f, 102.0f, C_RED));
-    CHECK(trace_text_at_face("CWD FAILED", 500.0f, 102.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face("CWD FAILED", 500.0f, 102.0f, FONT_SYSTEM));
     CHECK(!trace_text_at("/GNU/", 500.0f, 102.0f));
 }
 
