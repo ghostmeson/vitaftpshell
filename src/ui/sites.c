@@ -22,56 +22,69 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     Rect card = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(card, 1, C_CYAN);
 
-    font_text("SELECTED SITE", 32.0f, 86.0f, PX_MICRO, C_DIM);
+    font_text_role(TEXT_LABEL, "SELECTED SITE", 32.0f, 86.0f, C_DIM,
+                   TEXT_TRACK_NONE);
 
     if (site == NULL) {
-        font_text("NO SITE", 32.0f, 100.0f, PX_VALUE, C_DIM);
+        font_text_role(TEXT_EMPHASIS, "NO SITE", 32.0f, 104.0f, C_DIM,
+                   TEXT_TRACK_NONE);
         return;
     }
 
     char name[128];
-    font_fit(site->name, PX_VALUE, 540.0f, name, sizeof(name));
-    font_text(name, 32.0f, 100.0f, PX_VALUE, C_WHITE);
+    font_fit_role(TEXT_EMPHASIS, site->name, 540.0f, name, sizeof(name),
+                  TEXT_TRACK_NONE);
+    font_text_role(TEXT_EMPHASIS, name, 32.0f, 104.0f, C_WHITE,
+                   TEXT_TRACK_NONE);
 
     char host[192];
     char fitted_host[192];
     snprintf(host, sizeof(host), "%s:%u", site->host,
              (unsigned)site->port);
-    font_fit_face(FONT_SPLEEN, host, PX_MICRO, 540.0f, fitted_host,
-                  sizeof(fitted_host));
-    font_text_face_baseline(FONT_SPLEEN, fitted_host, 32.0f, 138.5f,
-                            PX_MICRO, C_CYAN);
+    font_fit_role(TEXT_READING, host, 540.0f, fitted_host,
+                  sizeof(fitted_host), TEXT_TRACK_NONE);
+    font_text_role_baseline(TEXT_READING, fitted_host, 32.0f, 138.5f,
+                            C_CYAN, TEXT_TRACK_NONE);
 
-    font_text("LOGIN", 600.0f, 100.0f, PX_LABEL, C_DIM);
-    font_text_right(site->anonymous
-                        ? "ANONYMOUS"
-                        : (site->username[0] != '\0' ? site->username : "--"),
-                    928.0f, 100.0f, PX_LABEL, C_WHITE);
+    font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 104.0f, C_DIM,
+                   TEXT_TRACK_NONE);
+    font_text_role_right(TEXT_TITLE,
+                         site->anonymous
+                             ? "ANONYMOUS"
+                             : (site->username[0] != '\0' ? site->username
+                                                           : "--"),
+                         928.0f, 104.0f, C_WHITE, TEXT_TRACK_NONE);
 
-    font_text("PASSWORD", 600.0f, 130.0f, PX_LABEL, C_DIM);
-    font_text_right(site->anonymous
-                        ? "NOT NEEDED"
-                        : (site->password_set ? "STORED" : "NOT SET"),
-                    928.0f, 130.0f, PX_LABEL, C_WHITE);
+    font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, 134.0f, C_DIM,
+                   TEXT_TRACK_NONE);
+    font_text_role_right(TEXT_TITLE,
+                         site->anonymous
+                             ? "NOT NEEDED"
+                             : (site->password_set ? "STORED" : "NOT SET"),
+                         928.0f, 134.0f, C_WHITE, TEXT_TRACK_NONE);
 
     if (sites->connecting) {
-        font_text("CONNECTING...", 32.0f, 160.0f, PX_MICRO, C_CYAN);
+        font_text_role(TEXT_LABEL, "CONNECTING...", 32.0f, 160.0f, C_CYAN,
+                       TEXT_TRACK_NONE);
     } else if (sites->login_failed) {
         char footer[192];
         char fitted_footer[192];
         snprintf(footer, sizeof(footer), "LOGIN FAILED  -  %s",
                  sites->reply[0] != '\0' ? sites->reply : "NO REPLY");
-        font_fit(footer, PX_MICRO, 700.0f, fitted_footer,
-                 sizeof(fitted_footer));
-        font_text(fitted_footer, 32.0f, 160.0f, PX_MICRO, C_RED);
+        font_fit_role(TEXT_LABEL, footer, 700.0f, fitted_footer,
+                  sizeof(fitted_footer), TEXT_TRACK_NONE);
+        font_text_role(TEXT_LABEL, fitted_footer, 32.0f, 160.0f, C_RED,
+                       TEXT_TRACK_NONE);
     } else if (site->anonymous) {
-        font_text("NO PASSWORD STORED", 32.0f, 160.0f, PX_MICRO, C_DIM);
+        font_text_role(TEXT_LABEL, "NO PASSWORD STORED", 32.0f, 160.0f, C_DIM,
+                       TEXT_TRACK_NONE);
     } else {
-        font_text("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 160.0f,
-                  PX_MICRO, C_DIM);
+        font_text_role(TEXT_LABEL, "PASSWORDS ARE STORED UNENCRYPTED", 32.0f,
+                       160.0f, C_DIM, TEXT_TRACK_NONE);
     }
 
-    font_text_right("SQUARE TO EDIT", 928.0f, 160.0f, PX_MICRO, C_DIM);
+    font_text_role_right(TEXT_LABEL, "SQUARE TO EDIT", 928.0f, 160.0f, C_DIM,
+                         TEXT_TRACK_NONE);
 }
 
 static void row_draw(const UiSiteList *sites, const LayoutRect *r, int index,
@@ -85,23 +98,26 @@ static void row_draw(const UiSiteList *sites, const LayoutRect *r, int index,
         ui_row_select((float)r->x + 1.0f, y, (float)r->w - 2.0f, 30.0f);
 
     char name[128];
-    font_fit(site->name, PX_LABEL, 268.0f, name, sizeof(name));
-    font_text(name, (float)r->x + 32.0f, y + 8.0f, PX_LABEL,
-              selected ? C_FIELD : C_WHITE);
+    font_fit_role(TEXT_READING, site->name, 268.0f, name, sizeof(name),
+                  TEXT_TRACK_NONE);
+    font_text_role(TEXT_READING, name, (float)r->x + 32.0f, y + 8.0f,
+                   selected ? C_FIELD : C_WHITE, TEXT_TRACK_NONE);
 
     char host[192];
     char fitted_host[192];
     snprintf(host, sizeof(host), "%s:%u", site->host, (unsigned)site->port);
-    font_fit_face(FONT_SPLEEN, host, PX_MICRO, 520.0f, fitted_host,
-                  sizeof(fitted_host));
-    font_text_face_baseline(FONT_SPLEEN, fitted_host, (float)r->x + 300.0f,
-                            y + 22.0f, PX_MICRO,
-                            selected ? C_FIELD : C_CYAN_DIM);
+    font_fit_role(TEXT_READING, host, 520.0f, fitted_host,
+                  sizeof(fitted_host), TEXT_TRACK_NONE);
+    font_text_role_baseline(TEXT_READING, fitted_host, (float)r->x + 300.0f,
+                            y + 22.0f, selected ? C_FIELD : C_CYAN_DIM,
+                            TEXT_TRACK_NONE);
 
     const char *badge = site->anonymous ? "ANON" : "LOGIN";
-    font_text_right(badge, (float)(r->x + r->w) - 14.0f, y + 11.5f, PX_MICRO,
-                    selected ? C_FIELD
-                             : (site->anonymous ? C_DIM : C_CYAN));
+    font_text_role_right(TEXT_LABEL, badge, (float)(r->x + r->w) - 14.0f,
+                         y + 8.0f,
+                         selected ? C_FIELD
+                                  : (site->anonymous ? C_DIM : C_CYAN),
+                         TEXT_TRACK_NONE);
 }
 
 static void table_draw(const UiState *state, const LayoutRect *r)
@@ -111,14 +127,17 @@ static void table_draw(const UiState *state, const LayoutRect *r)
     Rect table = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(table, 0, C_CYAN);
 
-    font_text_tracked("ALL SITES", 32.0f, 206.0f, PX_LABEL, C_DIM, 2.0f);
+    font_text_role(TEXT_TITLE, "ALL SITES", 32.0f, 206.0f, C_DIM,
+                   TEXT_TRACK_TITLE);
     if (sites->save_unavailable)
-        font_text("SAVE UNAVAILABLE", 178.0f, 206.0f, PX_LABEL, C_RED);
+        font_text_role(TEXT_TITLE, "SAVE UNAVAILABLE", 178.0f, 206.0f, C_RED,
+                   TEXT_TRACK_NONE);
 
     char count[32];
     snprintf(count, sizeof(count), "%d %s", sites->count,
              sites->save_unavailable ? "IN MEMORY" : "SAVED");
-    font_text_right(count, 928.0f, 209.5f, PX_MICRO, C_DIM);
+    font_text_role_right(TEXT_LABEL, count, 928.0f, 206.0f, C_DIM,
+                         TEXT_TRACK_NONE);
 
     ui_hair(32.0f, 241.0f, 896.0f);
 
@@ -153,14 +172,17 @@ static void empty_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {18.0f, 76.0f, 924.0f, 352.0f};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text_tracked("ALL SITES", 32.0f, 84.0f, PX_LABEL, C_DIM, 2.0f);
-    font_text_right(state->sites.save_unavailable ? "0 IN MEMORY" : "0 SAVED",
-                    928.0f, 87.5f, PX_MICRO, C_DIM);
+    font_text_role(TEXT_TITLE, "ALL SITES", 32.0f, 84.0f, C_DIM,
+                   TEXT_TRACK_TITLE);
+    font_text_role_right(TEXT_LABEL,
+                         state->sites.save_unavailable ? "0 IN MEMORY"
+                                                       : "0 SAVED",
+                         928.0f, 84.0f, C_DIM, TEXT_TRACK_NONE);
     ui_hair(32.0f, 119.0f, 896.0f);
 
     float y = 76.0f + (352.0f - 44.0f) * 0.5f - 8.0f;
-    ui_center("NO SITES", 18.0f, 924.0f, y, PX_LABEL, C_DIM);
-    ui_center("TRIANGLE TO ADD A SITE", 18.0f, 924.0f, y + 22.0f, PX_MICRO,
+    ui_center(TEXT_TITLE, "NO SITES", 18.0f, 924.0f, y, C_DIM);
+    ui_center(TEXT_LABEL, "TRIANGLE TO ADD A SITE", 18.0f, 924.0f, y + 22.0f,
               C_DIM);
     (void)r;
 }
@@ -206,14 +228,14 @@ static void legend_draw(void)
     x = ui_keycap("X", "CONNECT", x, 510.0f);
     x = ui_keycap("SQUARE", "EDIT", x, 510.0f);
     x = ui_keycap("TRIANGLE", "NEW", x, 510.0f);
-    font_text("SELECT", x, 512.0f, PX_MICRO, C_DIM);
-    x += font_width("SELECT", PX_MICRO) + 8.0f;
-    font_text("DELETE", x, 512.0f, PX_MICRO, C_DIM);
-    x += font_width("DELETE", PX_MICRO) + 20.0f;
+    font_text_role(TEXT_SMALL, "SELECT", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+    x += font_width_role(TEXT_SMALL, "SELECT", TEXT_TRACK_NONE) + 8.0f;
+    font_text_role(TEXT_SMALL, "DELETE", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+    x += font_width_role(TEXT_SMALL, "DELETE", TEXT_TRACK_NONE) + 20.0f;
     x = ui_keycap("O", "CLOSE", x, 510.0f);
-    font_text("START", x, 512.0f, PX_MICRO, C_DIM);
-    x += font_width("START", PX_MICRO) + 6.0f;
-    font_text("SERVER", x, 512.0f, PX_MICRO, C_DIM);
+    font_text_role(TEXT_SMALL, "START", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+    x += font_width_role(TEXT_SMALL, "START", TEXT_TRACK_NONE) + 6.0f;
+    font_text_role(TEXT_SMALL, "SERVER", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
 }
 
 void sites_draw(const UiState *state)

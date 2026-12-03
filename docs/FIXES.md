@@ -27,8 +27,13 @@ passes.
 
 ## Current state
 
-- **Current artifact:** `vitaftpshell-v01.00-b91.vpk`, 311,020 bytes,
-  SHA-256 `43d50d26594ab25c992e0e41da6628dffe70da49685a6b556abb75322f0e44ce`.
+- **Current product artifact:** `vitaftpshell-v01.00-b106.vpk`, 315,401 bytes,
+  SHA-256 `c52abee3397d1856faa80359ec4e74207607f7602d7d59383d161f2affce9b99`.
+- **Previous product artifact:** `vitaftpshell-v01.00-b97.vpk`, 315,439 bytes,
+  SHA-256 `e82f50d98a9e6a701c749642a3ad15b5a84d1a424cc2de6fab76ee1c4df4cae1`.
+  The b106 build pruned it from `build/`; the source and hash stay recorded.
+- **Specimen:** the b101 three-band face/size VPK was pruned by the b106
+  product build. Its source was reverted; `BUILD_NUMBER` is 106.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -55,29 +60,32 @@ passes.
   download pass. b77 ran on a PCH-1000 on 2026-11-17 and moves M25, M26, and M27
   to PART; its report does not exercise M24's mount and read-only surface, and
   M27's site-book wrap, dock entry, and clamping remain unobserved. The feature
-  rows M28-M32 (b85) are PENDING. The launcher and LiveArea rows M33-M34 are
-  PENDING; the art has not been seen on a console. M5 remains
+  rows M28-M32 (b85), the clipboard row M35, and the PVF rows M36-M38 (b106
+  host) are PENDING. The launcher and LiveArea rows M33-M34 are PENDING; the
+  art has not been seen on a console. M5 remains
   PART only for a FileZilla rename/delete and the full three-volume browse;
   M10, M13, M14, M25, M26, and M27 are partly observed; every other row awaits
   the code-freeze pass (D95).
 
-## UI type and assets (b88, host)
+## UI type and assets (b106, host)
 
-The reading face, the icon rail, and the red risk mark land in units U1 through
-U9 of the
-[UI type plan](plans/2026-11-18-0727-feat-ui-type-assets-plan.md). The host
-suites pass; M36-M38 run in the D95 freeze pass.
+The one-size PVF type pass lands in units U1 through U8 of the
+[PVF type plan](plans/2026-12-02-1442-feat-pvf-one-size-type-plan.md). The b106
+row records the D115 replacement; the b97 PGF and b91 Spleen rows are the
+passes it superseded. The host suites pass; M36-M38 run in the D95 freeze pass.
 
 | Build | Symptom | Cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|
+| b106 | **The UI type read as several fonts at once.** | The six-size PGF ramp resampled one baked bitmap; small text lost anti-aliasing and large text went soft, with cramped spacing. | D115 moves every UI string to the native PVF 18 px raster at 1.0, one size, with a Japanese + Latin, Japanese-only, default load ladder, a measured ascent, the HERO inversion band, and the size and link gates. | 25 host suites, ASan, the 47-state preview, the PVF link gate, the text-size guard, the docs and semantic gates; host run | `HOST b106` |
+| b97 | **The reading face was too small and stepped on the Vita.** | The Spleen 6x12 reading face at 1.5 was a 9 px x-height bitmap at a fractional scale. | D113 moves every UI string to the PGF system face through the role API; the pixel wordmark and the font-failure fallback stay stencil; the app links no Spleen table. The review fixes gate every transfer/settings writer, measure a refused codepoint as its box, refuse four-byte sequences at the port, and draw the editor preview host in TITLE. | `test_gfx`, `test_render_workspace`, `test_render_screens`, `test_uistate`, the link gate, the 47-state preview; host run | `HOST b97` |
 | b91 | **Filenames folded case and dropped marks.** | The 5x7 stencil upper-cases every letter and carries 51 glyphs, so `README.md` and `readme.md` were one row and eighteen marks advanced silently; a CJK name drew nothing. | Rows, paths, and hosts use Spleen 6x12 at 1.5 with a UTF-8 decoder and one tofu box per unsupported codepoint; icons join the row on a shared rail and the risk diamond is red. | `test_gfx`, `test_fileicon`, `test_render_workspace`, `test_render_screens`; host run | `HOST b91` |
 
 ## Cross-pane review fixes (b85, host)
 
 The code review of `feat-cross-pane-transfer` (run 20261117-211726-a03f9813)
 returned 19 primary findings. The correctness, data-safety, and gate fixes
-below are applied in `9236f0e` on `main`; b85 is the current host-tested
-artifact. The new rows M28-M32 stay PENDING and no console row is claimed.
+below are applied in `9236f0e` on `main`; b85 was the host-tested artifact
+for that pass. The new rows M28-M32 stay PENDING and no console row is claimed.
 
 | Build | Symptom | Cause and fix | Evidence | Status |
 |---|---|---|---|---|
@@ -460,7 +468,7 @@ here so they do not live only in a review report.
 | b23 | Correct server IP; FTP works | `PROJECTS.md`, `VERIFICATION.md` b22/b23 |
 | b27 | Local rename/delete; server start; localhost control/login; PASV data refusal | `logs/session-b27.log` |
 | b28 | **Not tested** | PASV fix |
-| b32 | **Not tested** | Remote pane fixes; current artifact |
+| b32 | **Not tested** | Remote pane fixes; the artifact for that run |
 
 ## Decisions from this period
 

@@ -9,6 +9,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <string.h>
 
 #include <vita2d.h>
 
@@ -17,16 +18,256 @@
  * See docs/THIRD_PARTY.md.
  */
 
+/*
+ * The PVF raster is 18 px at scale 1.0 even though libvita2d reports its
+ * text height as 10.125: the face is set to 10.125 pt at 128 dpi. [C] The
+ * wrapper does not expose the raster, so the constant is confirmed on the
+ * console; the host stand-in returns 18 and would hide a scaled port.
+ */
+#define PVF_NATIVE_PX 18.0f
+
+/* [C] The face ascent is not exposed by libvita2d; measured on the console. */
+#define PVF_ASCENT_PX 13.5f
+
+static vita2d_pvf *s_pvf;
+static const char *s_face_name = "none";
+static int s_text_ready;
+static int s_text_ready_override = -1;
+
 int draw_init(void)
 {
     vita2d_init();
     vita2d_set_clear_color(0xFF000000u); /* C_FIELD; theme.h includes us. */
+    (void)draw_text_init();
     return 1;
 }
 
 void draw_shutdown(void)
 {
+    draw_text_shutdown();
     vita2d_fini();
+}
+
+static int is_cjk(unsigned int c)
+{
+    return c >= 0x2E80u;
+}
+
+int draw_text_init(void)
+{
+    vita2d_system_pvf_config cfg[2];
+
+    /* Japanese + Latin; a Japanese-only face; then the default face. */
+    memset(cfg, 0, sizeof(cfg));
+    cfg[0].code = SCE_PVF_LANGUAGE_J;
+    cfg[0].in_font_group = is_cjk;
+    cfg[1].code = SCE_PVF_LANGUAGE_LATIN;
+    cfg[1].in_font_group = NULL;
+    s_face_name = "japanese+latin";
+    s_pvf = vita2d_load_system_pvf(2, cfg);
+    if (s_pvf == NULL) {
+        s_face_name = "japanese";
+        memset(cfg, 0, sizeof(cfg));
+        cfg[0].code = SCE_PVF_LANGUAGE_J;
+        cfg[0].in_font_group = NULL;
+        s_pvf = vita2d_load_system_pvf(1, cfg);
+    }
+    if (s_pvf == NULL) {
+        s_face_name = "default";
+        s_pvf = vita2d_load_default_pvf();
+    }
+    if (s_pvf == NULL)
+        s_face_name = "none";
+    s_text_ready = s_pvf != NULL;
+    s_text_ready_override = -1;
+    return s_text_ready;
+}
+
+void draw_text_shutdown(void)
+{
+    if (s_pvf != NULL)
+        vita2d_free_pvf(s_pvf);
+    s_pvf = NULL;
+    s_face_name = "none";
+    s_text_ready = 0;
+    s_text_ready_override = -1;
+}
+
+int draw_text_ready(void)
+{
+    return s_text_ready_override >= 0 ? s_text_ready_override : s_text_ready;
+}
+
+void draw_text_set_ready_for_test(int ready)
+{
+    s_text_ready_override = ready < 0 ? -1 : (ready ? 1 : 0);
+}
+
+const char *draw_text_face_name(void)
+{
+    return s_face_name;
+}
+
+float draw_text_native_height(void)
+{
+    if (s_pvf == NULL)
+        return 0.0f;
+    return PVF_NATIVE_PX;
+}
+
+float draw_text_native_ascent(void)
+{
+    if (s_pvf == NULL)
+        return 0.0f;
+    /* [C] Measured on the console; the leading pass uses this value. */
+    return PVF_ASCENT_PX;
+}
+
+static float text_scale(float px)
+{
+    if (px <= 0.0f)
+        return 0.0f;
+    return px / PVF_NATIVE_PX;
+}
+
+float draw_text_width(float px, const char *s)
+{
+    float scale;
+
+    if (s_pvf == NULL || s == NULL || s[0] == '\0')
+        return 0.0f;
+    scale = text_scale(px);
+    if (scale <= 0.0f)
+        return 0.0f;
+    return (float)vita2d_pvf_text_width(s_pvf, scale, s);
+}
+
+static size_t text_utf8_next(const char *s, uint32_t *cp)
+{
+    const unsigned char *p = (const unsigned char *)s;
+    unsigned char b0 = p[0];
+
+    if (b0 < 0x80u) {
+        *cp = b0;
+        return 1;
+    }
+    if (b0 >= 0xC2u && b0 <= 0xDFu && (p[1] & 0xC0u) == 0x80u) {
+        *cp = ((uint32_t)(b0 & 0x1Fu) << 6) | (uint32_t)(p[1] & 0x3Fu);
+        return 2;
+    }
+    if (b0 >= 0xE0u && b0 <= 0xEFu && (p[1] & 0xC0u) == 0x80u &&
+        (p[2] & 0xC0u) == 0x80u) {
+        uint32_t v = ((uint32_t)(b0 & 0x0Fu) << 12) |
+                     ((uint32_t)(p[1] & 0x3Fu) << 6) |
+                     (uint32_t)(p[2] & 0x3Fu);
+        if (v >= 0x800u && (v < 0xD800u || v > 0xDFFFu)) {
+            *cp = v;
+            return 3;
+        }
+    }
+    if (b0 >= 0xF0u && b0 <= 0xF4u && (p[1] & 0xC0u) == 0x80u &&
+        (p[2] & 0xC0u) == 0x80u && (p[3] & 0xC0u) == 0x80u) {
+        uint32_t v = ((uint32_t)(b0 & 0x07u) << 18) |
+                     ((uint32_t)(p[1] & 0x3Fu) << 12) |
+                     ((uint32_t)(p[2] & 0x3Fu) << 6) |
+                     (uint32_t)(p[3] & 0x3Fu);
+        if (v >= 0x10000u && v <= 0x10FFFFu) {
+            *cp = v;
+            return 4;
+        }
+    }
+    *cp = 0xFFFFFFFFu;
+    return 1;
+}
+
+static size_t text_utf8_put(char out[5], uint32_t cp)
+{
+    if (cp < 0x80u) {
+        out[0] = (char)cp;
+        out[1] = '\0';
+        return 1;
+    }
+    if (cp < 0x800u) {
+        out[0] = (char)(0xC0u | (cp >> 6));
+        out[1] = (char)(0x80u | (cp & 0x3Fu));
+        out[2] = '\0';
+        return 2;
+    }
+    if (cp < 0x10000u) {
+        out[0] = (char)(0xE0u | (cp >> 12));
+        out[1] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+        out[2] = (char)(0x80u | (cp & 0x3Fu));
+        out[3] = '\0';
+        return 3;
+    }
+    out[0] = (char)(0xF0u | (cp >> 18));
+    out[1] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+    out[2] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+    out[3] = (char)(0x80u | (cp & 0x3Fu));
+    out[4] = '\0';
+    return 4;
+}
+
+float draw_text_codepoint_width(float px, uint32_t codepoint)
+{
+    char buf[5];
+    float scale;
+
+    /*
+     * libvita2d's UTF-8 decoder handles one to three bytes. Re-encoding a
+     * four-byte codepoint would draw its lead byte as a Latin-1 glyph and
+     * return a wrong advance, so the port refuses it and the role layer
+     * draws one tofu box instead.
+     */
+    if (s_pvf == NULL || codepoint == 0xFFFFFFFFu || codepoint > 0xFFFFu)
+        return 0.0f;
+    text_utf8_put(buf, codepoint);
+    scale = text_scale(px);
+    if (scale <= 0.0f)
+        return 0.0f;
+    return (float)vita2d_pvf_text_width(s_pvf, scale, buf);
+}
+
+void draw_text(float x, float baseline, float px, uint32_t color,
+               const char *s)
+{
+    float scale;
+
+    if (s_pvf == NULL || s == NULL || s[0] == '\0' || !draw_text_ready())
+        return;
+    scale = text_scale(px);
+    if (scale <= 0.0f)
+        return;
+    vita2d_pvf_draw_text(s_pvf, (int)x, (int)baseline, color, scale, s);
+}
+
+void draw_text_tracked(float x, float baseline, float px, float track,
+                       uint32_t color, const char *s)
+{
+    float pen = x;
+    float scale;
+
+    if (s_pvf == NULL || s == NULL || !draw_text_ready())
+        return;
+    scale = text_scale(px);
+    if (scale <= 0.0f)
+        return;
+
+    for (const char *p = s; *p != '\0';) {
+        uint32_t cp;
+        char buf[5];
+        size_t len = text_utf8_next(p, &cp);
+
+        if (cp != 0xFFFFFFFFu && cp <= 0xFFFFu) {
+            text_utf8_put(buf, cp);
+            float advance = (float)vita2d_pvf_text_width(s_pvf, scale, buf);
+            if (advance > 0.0f)
+                vita2d_pvf_draw_text(s_pvf, (int)pen, (int)baseline, color,
+                                     scale, buf);
+            pen += advance + track;
+        }
+        p += len;
+    }
 }
 
 void draw_begin_frame(void)

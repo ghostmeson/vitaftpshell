@@ -52,6 +52,8 @@ static void setup(void)
                                     s_local_right_marks};
     int caps[UI_PANE_COUNT] = {16, 16, 16};
     ui_state_init(&s_state, marks, caps);
+    (void)draw_text_init();
+    draw_text_set_ready_for_test(1);
 
     row_init(0, "..", UI_ROW_UP, 0, 0, 0);
     row_init(1, "VITAFTPSHELL", UI_ROW_DIR, 0, 0, 0);
@@ -107,7 +109,7 @@ static void test_ten_rows_and_scroll(void)
 
     /* Ten 30 px rows from y+48; the name's draw origin is y+8.5. */
     CHECK(trace_text_at("F00", 60.0f, 132.5f));
-    CHECK(trace_text_at_face("F00", 60.0f, 132.5f, FONT_SPLEEN));
+    CHECK(trace_text_at_face("F00", 60.0f, 132.5f, FONT_SYSTEM));
     CHECK(trace_text_at("F07", 60.0f, 132.5f + 7.0f * 30.0f));
     CHECK(trace_text_at("F08", 60.0f, 132.5f + 8.0f * 30.0f));
     CHECK(!trace_has_text("F10"));
@@ -143,10 +145,10 @@ static void test_truncation_and_value(void)
     render();
 
     CHECK(trace_has_text_suffix(".."));
-    CHECK(trace_text_at_face("SHORT.BIN", 60.0f, 162.5f, FONT_SPLEEN));
+    CHECK(trace_text_at_face("SHORT.BIN", 60.0f, 162.5f, FONT_SYSTEM));
     CHECK(!trace_has_text("THIS IS A VERY LONG FILE NAME THAT CANNOT FIT IN THE COLUMN"));
-    CHECK(trace_text_right("12.4 MB", 460.0f, 135.5f, PX_MICRO, C_WHITE));
-    CHECK(trace_text_right("--", 460.0f, 165.5f, PX_MICRO, C_DIM));
+    CHECK(trace_text_right("12.4 MB", 460.0f, 132.0f, TEXT_LABEL, C_WHITE));
+    CHECK(trace_text_right("--", 460.0f, 162.0f, TEXT_LABEL, C_DIM));
 }
 
 static void test_active_pane(void)
@@ -158,8 +160,8 @@ static void test_active_pane(void)
                          C_YELLOW));
     CHECK(!trace_has_line(486.0f, 76.0f, 486.0f + 456.0f - 14.0f, 76.0f,
                           C_YELLOW));
-    CHECK(trace_text_at_color("LOCAL", 32.0f, 84.0f, C_YELLOW));
-    CHECK(trace_text_at_color("REMOTE", 500.0f, 84.0f, C_DIM));
+    CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_YELLOW));
+    CHECK(trace_text_at_color("REMOTE", 500.0f, 80.0f, C_DIM));
 
     s_state.active_pane = UI_PANE_REMOTE;
     render();
@@ -167,9 +169,9 @@ static void test_active_pane(void)
                          C_YELLOW));
     CHECK(!trace_has_line(18.0f, 76.0f, 18.0f + 456.0f - 14.0f, 76.0f,
                           C_YELLOW));
-    CHECK(trace_text_at_color("REMOTE", 500.0f, 84.0f, C_YELLOW));
-    CHECK(trace_text_at_face("REMOTE", 500.0f, 84.0f, FONT_STENCIL));
-    CHECK(trace_text_at_color("LOCAL", 32.0f, 84.0f, C_DIM));
+    CHECK(trace_text_at_color("REMOTE", 500.0f, 80.0f, C_YELLOW));
+    CHECK(trace_text_at_face("REMOTE", 500.0f, 80.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_DIM));
 }
 
 static void test_first_2000(void)
@@ -180,8 +182,8 @@ static void test_first_2000(void)
     render();
 
     CHECK(trace_text_at_color("FIRST 2000",
-                              460.0f - font_width("FIRST 2000", PX_MICRO),
-                              87.5f, C_YELLOW));
+                              460.0f - font_width_role(TEXT_LABEL, "FIRST 2000", TEXT_TRACK_NONE),
+                              80.0f, C_YELLOW));
 
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     s_state.panes[UI_PANE_LOCAL].marks = s_local_marks;
@@ -216,9 +218,9 @@ static void test_dock_states(void)
     s_state.dock.state = UI_DOCK_IDLE;
     render();
     CHECK(trace_text_at_color("IDLE", 32.0f, 450.0f, C_DIM));
-    CHECK(trace_text_at_face("IDLE", 32.0f, 450.0f, FONT_STENCIL));
-    CHECK(trace_text_at_face("LOCAL", 100.0f, 450.0f, FONT_STENCIL));
-    CHECK(trace_text_at_face("ux0:data", 168.0f, 450.5f, FONT_SPLEEN));
+    CHECK(trace_text_at_face("IDLE", 32.0f, 450.0f, FONT_SYSTEM));
+    CHECK(trace_has_text_role("LOCAL", TEXT_TITLE));
+    CHECK(trace_has_text_role("ux0:data", TEXT_READING));
     CHECK(trace_has_text("NO MARKS"));
 
     memset(&s_state.dock, 0, sizeof(s_state.dock));
@@ -235,8 +237,8 @@ static void test_dock_states(void)
     s_state.dock.rate_known = 1;
     render();
     CHECK(trace_text_at_color("DOWNLOAD", 32.0f, 450.0f, C_YELLOW));
-    CHECK(trace_text_at_face("DOWNLOAD", 32.0f, 450.0f, FONT_STENCIL));
-    CHECK(trace_text_at_face("FILE.BIN", 156.0f, 450.5f, FONT_SPLEEN));
+    CHECK(trace_text_at_face("DOWNLOAD", 32.0f, 450.0f, FONT_SYSTEM));
+    CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));
     CHECK(trace_has_text("FILE.BIN"));
     CHECK(trace_has_text("1 OF 2"));
     CHECK(trace_has_text("50 B OF 100 B"));
@@ -318,7 +320,7 @@ static void test_dock_states(void)
     render();
     CHECK(trace_text_at_color("DOWNLOADED", 32.0f, 450.0f, C_GREEN));
     CHECK(trace_has_text("2 ITEMS"));
-    CHECK(trace_has_text_face("2 ITEMS", FONT_STENCIL));
+    CHECK(trace_has_text_face("2 ITEMS", FONT_SYSTEM));
     CHECK(trace_has_text("1.0 KB IN 00:01:04"));
     CHECK(trace_has_text("1.0 KB/S AVG"));
 
@@ -354,7 +356,7 @@ static void test_dock_states(void)
     CHECK(trace_text_at_color("FAILED", 32.0f, 450.0f, C_RED));
     CHECK(trace_has_text("DATA CONNECTION TIMED OUT"));
     CHECK(trace_text_at_color("NO PARTIAL KEPT", 928.0f -
-                              font_width("NO PARTIAL KEPT", PX_MICRO),
+                              font_width_role(TEXT_LABEL, "NO PARTIAL KEPT", TEXT_TRACK_NONE),
                               483.0f, C_DIM));
 
     /* A complete download whose final reply never arrived keeps the file, so
@@ -391,7 +393,7 @@ static void test_dock_states(void)
     CHECK(trace_text_at_color("DOWNLOAD", 32.0f, 450.0f, C_YELLOW));
     CHECK(trace_has_text("LOCAL 1/2 LOCAL.BIN"));
     CHECK(trace_has_text_color("LOCAL 1/2 LOCAL.BIN", C_CYAN));
-    CHECK(trace_has_text_face("LOCAL 1/2 LOCAL.BIN", FONT_STENCIL));
+    CHECK(trace_has_text_face("LOCAL 1/2 LOCAL.BIN", FONT_SYSTEM));
 
     /* The local lane alone takes the full dock. */
     s_state.dock.active = 0;
@@ -479,10 +481,13 @@ static void test_dock_states(void)
     const TraceText *subject = trace_find_text_prefix("A VERY LONG");
     CHECK(subject != NULL);
     if (subject != NULL) {
-        CHECK(subject->face == FONT_SPLEEN);
+        CHECK(subject->role == TEXT_READING);
         CHECK(strcmp(subject->text + strlen(subject->text) - 2, "..") == 0);
-        CHECK(subject->x + font_width_face(FONT_SPLEEN, subject->text,
-                                           subject->px) <= 863.5f);
+        float readout = font_width_role(TEXT_LABEL, "1 OF 2",
+                                        TEXT_TRACK_NONE);
+        CHECK(subject->x + font_width_role(TEXT_READING, subject->text,
+                                            TEXT_TRACK_NONE) <=
+              928.0f - readout - 12.0f);
     }
     CHECK(trace_has_text("1 OF 2"));
 
@@ -511,6 +516,8 @@ static void test_header(void)
     CHECK(trace_has_text("SERVER"));
     CHECK(trace_has_text_color("ON", C_GREEN));
     CHECK(trace_has_text("1 CLIENT"));
+    CHECK(trace_count_face(FONT_STENCIL) == 7);
+    CHECK(trace_count_text_face("VITAFTPSHELL", FONT_STENCIL) == 7);
 
     s_state.server.run = UI_SERVER_OFF;
     s_state.server.clients = 0;
@@ -555,9 +562,9 @@ static void test_pane_error(void)
              sizeof(s_state.panes[UI_PANE_REMOTE].error), "CWD FAILED");
     render();
 
-    CHECK(trace_text_at_color("CWD FAILED", 500.0f, 102.0f, C_RED));
-    CHECK(trace_text_at_face("CWD FAILED", 500.0f, 102.0f, FONT_STENCIL));
-    CHECK(!trace_text_at("/GNU/", 500.0f, 102.0f));
+    CHECK(trace_text_at_color("CWD FAILED", 500.0f, 98.5f, C_RED));
+    CHECK(trace_text_at_face("CWD FAILED", 500.0f, 98.5f, FONT_SYSTEM));
+    CHECK(!trace_text_at("/GNU/", 500.0f, 98.5f));
 }
 
 /* A successful rename with a kept aside keeps the green operation word and
@@ -595,10 +602,10 @@ static void test_both_local(void)
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     render();
 
-    CHECK(trace_text_at_color("LOCAL", 32.0f, 84.0f, C_DIM));
-    CHECK(trace_text_at_color("LOCAL", 500.0f, 84.0f, C_YELLOW));
+    CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_DIM));
+    CHECK(trace_text_at_color("LOCAL", 500.0f, 80.0f, C_YELLOW));
     CHECK(!trace_has_text("REMOTE"));
-    CHECK(trace_text_at_face("ur0:data", 500.0f, 99.0f, FONT_SPLEEN));
+    CHECK(trace_text_at_face("ur0:data", 500.0f, 99.0f, FONT_SYSTEM));
     CHECK(trace_has_text("3.1 GB"));
     CHECK(trace_has_line(486.0f, 76.0f, 486.0f + 456.0f - 14.0f, 76.0f,
                          C_YELLOW));
@@ -683,15 +690,20 @@ static void test_reading_face_paths(void)
     const TraceText *p = trace_find_text_prefix("ux0:data/");
     CHECK(p != NULL);
     if (p != NULL) {
-        CHECK(p->face == FONT_SPLEEN);
-        CHECK(near(p->px, PX_MICRO));
+        CHECK(p->role == TEXT_READING);
+        CHECK(near(p->px, 18.0f));
         CHECK(near(p->x, 32.0f) && near(p->y, 99.0f));
         CHECK(strcmp(p->text + strlen(p->text) - 2, "..") == 0);
-        /* 460 - the FREE group - 8 - 32 leaves 316 px. */
-        CHECK(font_width_face(FONT_SPLEEN, p->text, p->px) <= 316.0f);
+        float free_w = font_width_role(TEXT_LABEL, "23.4 GB",
+                                       TEXT_TRACK_NONE);
+        float free_label = font_width_role(TEXT_LABEL, "FREE",
+                                           TEXT_TRACK_NONE);
+        float path_max = 460.0f - free_w - 8.0f - free_label - 8.0f - 32.0f;
+        CHECK(font_width_role(TEXT_READING, p->text, TEXT_TRACK_NONE) <=
+              path_max);
     }
     CHECK(trace_has_text_color("FREE", C_DIM));
-    CHECK(trace_text_right("23.4 GB", 460.0f, 102.0f, PX_MICRO, C_WHITE));
+    CHECK(trace_text_right("23.4 GB", 460.0f, 98.5f, TEXT_LABEL, C_WHITE));
 
     setup();
     UiPaneState *remote = &s_state.panes[UI_PANE_REMOTE];
@@ -704,22 +716,23 @@ static void test_reading_face_paths(void)
     const TraceText *host = trace_find_text_prefix("FTP.SOME");
     CHECK(host != NULL);
     if (host != NULL) {
-        CHECK(host->face == FONT_SPLEEN && host->color == C_DIM);
+        CHECK(host->role == TEXT_READING && host->color == C_DIM);
         CHECK(near(host->x, 500.0f));
         CHECK(strcmp(host->text + strlen(host->text) - 2, "..") == 0);
         /* The right pane's edge is 928; keep 12 cells for the path. */
-        CHECK(host->x + font_width_face(FONT_SPLEEN, host->text, host->px) <=
-              820.0f);
+        CHECK(host->x + font_width_role(TEXT_READING, host->text,
+                                            TEXT_TRACK_NONE) <= 820.0f);
     }
 
     const TraceText *path = trace_find_text_prefix("/A/VERY");
     CHECK(path != NULL);
     if (path != NULL && host != NULL) {
-        CHECK(path->face == FONT_SPLEEN);
+        CHECK(path->role == TEXT_READING);
         CHECK(near(path->x, host->x +
-                    font_width_face(FONT_SPLEEN, host->text, host->px) + 8.0f));
-        CHECK(path->x + font_width_face(FONT_SPLEEN, path->text, path->px) <=
-              928.0f);
+                    font_width_role(TEXT_READING, host->text,
+                                    TEXT_TRACK_NONE) + 8.0f));
+        CHECK(path->x + font_width_role(TEXT_READING, path->text,
+                                            TEXT_TRACK_NONE) <= 928.0f);
         CHECK(strcmp(path->text + strlen(path->text) - 2, "..") == 0);
     }
 }
@@ -734,7 +747,7 @@ static void test_icon_rail(void)
     render();
     CHECK(trace_has_rect(39.0f, 133.0f, 2.0f, 1.0f, C_WHITE));
     CHECK(trace_has_rect(35.0f, 193.0f, 7.0f, 1.0f, C_FIELD));
-    CHECK(trace_text_at_face("A.TXT", 60.0f, 192.5f, FONT_SPLEEN));
+    CHECK(trace_text_at_face("A.TXT", 60.0f, 192.5f, FONT_SYSTEM));
 
     /* A file mark is dim when the selection is elsewhere. */
     s_state.panes[UI_PANE_LOCAL].selected = 1;

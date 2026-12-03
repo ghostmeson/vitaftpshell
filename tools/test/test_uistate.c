@@ -3750,6 +3750,79 @@ static void test_cancel_phase_copy(void)
                  "THE TRANSFERRED FILE IS REMOVED.") == 0);
 }
 
+static void test_font_failure_gate(void)
+{
+    reset();
+    CHECK(ui_state_writes_allowed(&s_state) == 1);
+    s_state.font_ready = 0;
+    CHECK(ui_state_writes_allowed(&s_state) == 0);
+
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_LOCAL;
+    s_state.panes[UI_PANE_LOCAL].selected = 1;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_COPY] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_NEW_FOLDER] == 0);
+    CHECK(s_state.actions.enabled[UI_ACTION_RENAME] == 0);
+    CHECK(s_state.actions.enabled[UI_ACTION_DELETE] == 0);
+
+    reset();
+    s_state.font_ready = 0;
+    s_state.screen = UI_SCREEN_SITE_EDITOR;
+    snprintf(s_state.editor.name, sizeof(s_state.editor.name), "HOME");
+    snprintf(s_state.editor.host, sizeof(s_state.editor.host), "nas.local");
+    s_state.editor.port = 21;
+    s_state.editor.anonymous = 1;
+    CHECK(send_key(UI_KEY_SQUARE) == 0);
+    CHECK(strstr(s_state.editor.error, "FONT UNAVAILABLE") != NULL);
+
+    reset();
+    s_state.font_ready = 0;
+    s_state.screen = UI_SCREEN_SERVER;
+    s_state.server.run = UI_SERVER_OFF;
+    s_state.server.focus_start = 1;
+    CHECK(send_key(UI_KEY_CROSS) == 0);
+    CHECK(strstr(s_state.status, "FONT UNAVAILABLE") != NULL);
+
+    /* Cross on a file is the primary upload/download path. */
+    reset();
+    s_state.font_ready = 0;
+    s_state.screen = UI_SCREEN_WORKSPACE;
+    s_state.focus = UI_FOCUS_LIST;
+    s_state.active_pane = UI_PANE_LOCAL;
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    CHECK(send_key(UI_KEY_CROSS) == 0);
+    CHECK(strstr(s_state.status, "FONT UNAVAILABLE") != NULL);
+
+    /* Deleting a saved site is a settings write. */
+    reset();
+    s_state.font_ready = 0;
+    s_state.screen = UI_SCREEN_SITES;
+    s_state.sites.count = 1;
+    s_state.sites.selected = 0;
+    CHECK(send_key(UI_KEY_SELECT) == 0);
+    CHECK(strstr(s_state.status, "FONT UNAVAILABLE") != NULL);
+
+    /* The server port is text entry into stored settings. */
+    reset();
+    s_state.font_ready = 0;
+    s_state.screen = UI_SCREEN_SERVER;
+    s_state.server.run = UI_SERVER_OFF;
+    s_state.server.focus_start = 0;
+    CHECK(send_key(UI_KEY_CROSS) == 0);
+    CHECK(strstr(s_state.status, "FONT UNAVAILABLE") != NULL);
+    s_state.text.open = 1;
+    s_state.text.field = UI_FIELD_PORT;
+    UiStateEvent port_event;
+    memset(&port_event, 0, sizeof(port_event));
+    port_event.kind = UI_EVT_IME_RESULT;
+    port_event.ok = 1;
+    snprintf(port_event.text, sizeof(port_event.text), "2121");
+    CHECK(send_event(&port_event) == 0);
+    CHECK(strstr(s_state.status, "FONT UNAVAILABLE") != NULL);
+    CHECK(command(UI_CMD_EDIT_PORT) == NULL);
+}
+
 int main(void)
 {
     test_workspace_nav();
@@ -3797,6 +3870,7 @@ int main(void)
     test_remote_copy_states();
     test_folder_job_busy_dims();
     test_cancel_phase_copy();
+    test_font_failure_gate();
     test_two_lane_dock();
     test_waiting_lane_cancel();
     test_paste_guards();

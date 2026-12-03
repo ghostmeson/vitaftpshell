@@ -25,13 +25,16 @@ typedef struct {
     float x, y, px;
     uint32_t color;
     FontFace face;
+    int role;
+    float track;
 } TraceText;
 
 static TraceText s_trace_text[TRACE_TEXT_MAX];
 static int s_trace_text_count;
 
 static __attribute__((unused)) void trace_text_hook(const char *text, float x,
-                            float y, float px, uint32_t color, FontFace face)
+                            float y, float px, uint32_t color, FontFace face,
+                            int role, float track)
 {
     if (s_trace_text_count >= TRACE_TEXT_MAX || text == NULL)
         return;
@@ -42,6 +45,8 @@ static __attribute__((unused)) void trace_text_hook(const char *text, float x,
     t->px = px;
     t->color = color;
     t->face = face;
+    t->role = role;
+    t->track = track;
 }
 
 static __attribute__((unused)) void trace_reset(void)
@@ -65,6 +70,46 @@ static __attribute__((unused)) int trace_has_text(const char *text)
     return 0;
 }
 
+static __attribute__((unused)) int trace_has_text_role_face(const char *text,
+                                                            int role,
+                                                            FontFace face)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            s_trace_text[i].role == role && s_trace_text[i].face == face)
+            return 1;
+    }
+    return 0;
+}
+
+static __attribute__((unused)) int trace_has_text_role(const char *text,
+                                                       int role)
+{
+    /* Converted screens draw every role on the system face. */
+    return trace_has_text_role_face(text, role, FONT_SYSTEM);
+}
+
+static __attribute__((unused)) int trace_text_at_role_face(const char *text,
+                                                           float x, float y,
+                                                           int role,
+                                                           FontFace face)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            near(s_trace_text[i].x, x) && near(s_trace_text[i].y, y) &&
+            s_trace_text[i].role == role && s_trace_text[i].face == face)
+            return 1;
+    }
+    return 0;
+}
+
+static __attribute__((unused)) int trace_text_at_role(const char *text, float x,
+                                                      float y, int role)
+{
+    /* Converted screens draw every role on the system face. */
+    return trace_text_at_role_face(text, x, y, role, FONT_SYSTEM);
+}
+
 static __attribute__((unused)) int trace_has_text_face(const char *text,
                                                        FontFace face)
 {
@@ -74,6 +119,28 @@ static __attribute__((unused)) int trace_has_text_face(const char *text,
             return 1;
     }
     return 0;
+}
+
+static __attribute__((unused)) int trace_count_text_face(const char *text,
+                                                         FontFace face)
+{
+    int count = 0;
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            s_trace_text[i].face == face)
+            count++;
+    }
+    return count;
+}
+
+static __attribute__((unused)) int trace_count_face(FontFace face)
+{
+    int count = 0;
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (s_trace_text[i].face == face)
+            count++;
+    }
+    return count;
 }
 
 static __attribute__((unused)) const TraceText *trace_find_text_prefix(
@@ -146,6 +213,17 @@ static __attribute__((unused)) int trace_text_at(const char *text, float x, floa
     return 0;
 }
 
+static __attribute__((unused)) int trace_text_right_role(TextRole role,
+                                                         const char *text,
+                                                         float x_right,
+                                                         float y,
+                                                         uint32_t color)
+{
+    float expected = x_right - font_width_role(role, text, TEXT_TRACK_NONE);
+    return trace_text_at_role(text, expected, y, (int)role) &&
+           trace_has_text_color(text, color);
+}
+
 static __attribute__((unused)) int trace_text_at_face(const char *text, float x,
                                                       float y, FontFace face)
 {
@@ -183,19 +261,21 @@ static __attribute__((unused)) int trace_text_at_color(const char *text, float x
     return 0;
 }
 
-static __attribute__((unused)) int trace_text_right(const char *text, float x_right, float y,
-                            float px, uint32_t color)
+static __attribute__((unused)) int trace_text_right(const char *text,
+                            float x_right, float y, TextRole role,
+                            uint32_t color)
 {
-    float expected = x_right - font_width(text, px);
+    float expected = x_right - font_width_role(role, text, TEXT_TRACK_NONE);
     return trace_text_at_color(text, expected, y, color);
 }
 
 static __attribute__((unused)) int trace_text_right_face(FontFace face,
-                            const char *text, float x_right, float y, float px,
-                            uint32_t color)
+                            const char *text, float x_right, float y,
+                            TextRole role, uint32_t color)
 {
-    float expected = x_right - font_width_face(face, text, px);
-    return trace_text_at_color_face(text, expected, y, color, face);
+    if (face == FONT_SYSTEM)
+        return trace_text_right_role(role, text, x_right, y, color);
+    return trace_text_at_color_face(text, x_right, y, color, face);
 }
 
 static __attribute__((unused)) int trace_has_rect(float x, float y, float w, float h, uint32_t color)

@@ -1,20 +1,43 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b91.vpk (packaged 2026-12-02)
-**SHA-256:** 43d50d26594ab25c992e0e41da6628dffe70da49685a6b556abb75322f0e44ce
-**ELF:** build/vitaftpshell, 606,028 bytes
-**Commit:** `b403740` on `feat/ui-type-assets` (the UI type and assets pass,
-its simplify fixes, and the code-review fixes)
+**Build:** vitaftpshell-v01.00-b106.vpk (packaged 2026-12-02)
+**SHA-256:** c52abee3397d1856faa80359ec4e74207607f7602d7d59383d161f2affce9b99
+**ELF:** build/vitaftpshell, 618,112 bytes
+**Commit:** `feat/pgf-ui-type` (the PVF type pass)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
-**Date:** 2026-12-01
-**Status:** b91 is the current host-tested artifact; b77 is the latest
-hardware-observed build and ran on a PCH-1000 on 2026-11-17. The operator report
+**Date:** 2026-12-02
+**Status:** b106 is the current host-tested artifact; b101 is a throwaway
+face/size specimen the operator looked at on the PCH-1000. b77 remains the
+latest product build observed on hardware (2026-11-17). The operator report
 confirms both local panes' file operations, the ACTIONS menu, the local/remote
 switch with its state preserved, the SITES connect return, and the remote client
 and server. No row is PASS: 31 are PENDING and 7 are PART (`M5`, `M10`, `M13`,
 `M14`, `M25`, `M26`, `M27`) in 38 rows. The feature rows M28-M32, the clipboard
-row M35, the type rows M36-M38, and the art rows M33-M34 are PENDING until the
-v1 code-freeze pass (D95). `imc0:` stays BLOCKED on this console.
+row M35, the PVF type rows M36-M38, and the art rows M33-M34 are PENDING until
+the v1 code-freeze pass (D95). `imc0:` stays BLOCKED on this console.
+
+## PVF type pass (b106, host)
+
+**Date:** 2026-12-02
+**Result:** the 25 host suites pass; `tools/test/asan.sh` reports clean; the
+47-state preview renders through the Spleen stand-in at 18 px; the link gate
+reports the app has PVF and no PGF or Spleen; the text-size guard passes; the
+docs gate and the semantic pin pass. The VPK is 315,401 bytes. M36 and M38
+remain PENDING: the console pass records the native raster, the ascent, the
+loaded group, the CJK box count, the kept-name count, and the seven-surface
+screenshot set.
+
+## Type specimen (b101, hardware)
+
+**Build:** `vitaftpshell-v01.00-b101.vpk` (319,522 bytes)
+**SHA-256:** 5447b5a6cf58eeb4185d3ae36d4610fddaaeb1e0be30ad59e1b3bfa2ad8882c7
+**Date:** 2026-12-02
+**Result:** the operator compared three 1:1 bands on the PCH-1000 — PGF at its
+native raster, PVF at 20 px, and PVF at 18 px — and chose the PVF 18 band, with
+the full chrome. The specimen source was reverted; the b106 product build pruned the VPK. This settled the face and size for the requirements plan; it is
+not a matrix row, and M36/M38 remain PENDING. The screenshot and the font-list
+log were not returned, so the CJK line and the exact native metrics still need
+the console pass.
 
 This file is the U14 evidence record and the one home for the matrix. A row is
 added or amended when the behavior it proves lands, and it names what the user
@@ -23,7 +46,30 @@ its pass condition and the evidence is recorded here; a row that cannot be run
 is BLOCKED, never PASS. The matrix runs once on the v1 code-freeze build
 (D95), and `verified` requires every row PASS.
 
+## PGF UI type pass (b97, host)
+
+**Date:** 2026-12-02
+**Build:** `vitaftpshell-v01.00-b97.vpk`, 315,439 bytes, SHA-256
+`e82f50d98a9e6a701c749642a3ad15b5a84d1a424cc2de6fab76ee1c4df4cae1`
+
+The app ELF defines `vita2d_load_default_pgf` and `vita2d_pgf_draw_text` and
+does not define `FONT_SPLEEN_GLYPHS` or `font_spleen_lookup`; the host preview
+binary defines the Spleen stand-in. The app links `ScePgf_stub` and `freetype`.
+The role API, the font-failure gate, the 47-state preview, and the docs guard
+pass on the host. The independent review's fixes also pass: both session paths
+keep the readiness flag, every transfer and settings writer is gated, a refused
+codepoint measures as its box, four-byte sequences are refused at the port, and
+the fallback state renders stencil with the failure notice. The type rows
+M36/M38 are redefined below and remain PENDING until the D95 pass. D114 fixes
+the two coverage gates: M36 passes on drawn-or-boxed with a recorded box count,
+and the kept-name count is recorded and may be below 35 when the value column
+and both paths hold. The measurement sheet is
+[`design/2026-12-02-pgf-type.md`](design/2026-12-02-pgf-type.md).
+
 ## UI type and assets (b91, host)
+
+D113 supersedes this pass; b97 is the current host-tested artifact and the PGF
+section above records the replacement.
 
 **Date:** 2026-12-02
 **Build:** `vitaftpshell-v01.00-b91.vpk`, 311,020 bytes, SHA-256
@@ -39,6 +85,11 @@ guard, the semantic row check, the font drift and icon source checks, the art
 guard, and the linked-ELF stack gate. The preview renders the three proof
 states at 1x and 2x. M36-M38 are PENDING; no console row is claimed.
 
+**Console observation (2026-12-02):** the user ran b91 on the PCH-1000 and
+reported the Spleen 1.5 reading face as too small and visibly stepped at 1x.
+This is an observation, not a PASS row; M36-M38 remain PENDING and the D95
+pass has not run.
+
 ## Remote clipboard (b87, host)
 
 **Date:** 2026-12-01
@@ -47,7 +98,7 @@ states at 1x and 2x. M36-M38 are PENDING; no console row is claimed.
 **Commit:** `9b17ab7` on `feat/remote-clipboard`
 
 **Scope:** the remote clipboard planned in
-`docs/plans/2026-11-18-0745-feat-remote-clipboard-plan.md`. COPY arms the shared
+`docs/plans/archive/2026-11-18-0745-feat-remote-clipboard-plan.md`. COPY arms the shared
 clipboard from the FTP pane with each entry's frozen type and size; PASTE in a
 local view downloads the set; the remote pane refuses with `SAME SERVER`; a
 remote clip dies with its session; a COPY set survives its paste. D106-D112 hold
@@ -536,9 +587,9 @@ exists, the project stays `building`.
 | M31 | Read-only remote folder | A server that reports `perm`; a folder that grants no write; a server that reports no `perm`. Passes when: the read-only folder dims UPLOAD, PASTE, MOVE, NEW FOLDER, RENAME, and DELETE with `READ ONLY` while DOWNLOAD, COPY, and REFRESH stay live; the armed PASTE holds DOWNLOAD's row and CLEAR restores it; a 550 fails only its entry; a folder that reports nothing stays enabled; a read-only destination subtree is skipped in the walk and named in the report | pending | pending | PENDING |
 | M32 | Nine-row ledger and folder actions | The remote ACTIONS panel at a connected site; a local folder; a running folder job. Passes when: the remote ledger reads DOWNLOAD, COPY, MOVE, NEW FOLDER, RENAME, DELETE, REFRESH, DISCONNECT, SWITCH and scrolls to the last row in whole rows; a folder DOWNLOAD and UPLOAD are live; COPY reads `TO CLIPBOARD` and stays live in a read-only folder and during a job; MOVE reads `TO LOCAL PANE` and warns about the delete; an armed PASTE takes DOWNLOAD's row, and the armed order is PASTE, COPY, MOVE, CLEAR; during a job a folder open and the write rows dim with `TRANSFER IN PROGRESS` while cursor, marks, the switch, and COPY stay live; the dock shows `SCANNING`, `VERIFYING`, `DELETING`, and `MOVED` | pending | pending | PENDING |
 | M35 | Remote clipboard | A connected site and two local folders. Passes when: COPY on a file or folder arms the clipboard and the band reads `COPY n`; PASTE in a local folder downloads the set with the folder recursing, and a second paste needs no re-arm; PASTE on the remote pane is dim with `SAME SERVER` and runs nothing; the remote pane hint reads `COPY n - PASTE IN A LOCAL PANE`; a disconnect clears the set and reads `DISCONNECTED - CLIPBOARD CLEARED`; clearing or replacing the set restores DOWNLOAD | pending | pending | PENDING |
-| M36 | Workspace reading face | A mixed-case pair (`Readme.md` / `README.md`), a long name, an accented name, a CJK name, an unsupported codepoint, a long path, a truncated path, a selected row, and the size column, judged at 1x. Passes when: the case pair reads as two rows; the accents draw in both cases; the unsupported codepoint is one hollow box, not one cell per byte; the long name and both paths end in `..` before the value column, the FREE readout, and the pane edge; the selected row is legible; the size column still aligns; no geometry moved | pending | pending | PENDING |
+| M36 | Workspace reading face (PVF, one size) | A mixed-case pair (`Readme.md` / `README.md`), a long name, an accented name, a Japanese name and a font-heavy Japanese folder over 300 distinct codepoints, an unsupported codepoint, a long path, a truncated path, a selected row, a name beside a six-character value measured against the 35-character target, one tracked title, and the size column, judged at 1x. Passes when: every string draws in the PVF face at 18 px and 1.0, with the measured native raster and ascent recorded; the case pair reads as two rows; accents draw; Japanese/Chinese/Korean draw or produce one box per refused codepoint, with the box count, the boxed codepoints, and the loaded language/font group recorded; a boxed ordinary kana/kanji codepoint first tries an explicit Japanese/CJK group, and only residual out-of-group boxes are accepted; the unsupported codepoint draws the face mark or one box; the long name and both paths end in `..` before the value column, the FREE readout, and the pane edge; the selected row is legible; the size column aligns; the kept-name count is recorded, and a count below 35 is accepted only when the value column and both paths hold and the reading step is not reduced; the seven-surface 1x screenshot set is recorded; no geometry moved | pending | pending | PENDING |
 | M37 | Icon rail and storage classes | Every mount the console presents in its class, a folder, the up row, every category including generic and unknown, a `.vftp.old` aside, a marked row, a red risk row, and a selected row, judged at 1x. Passes when: each mark reads as its type; the card, drive, and game-card classes are distinguishable; the square and the diamond sit on the x 31 rail without crowding the name; the debris aside uses the underlying type; the selected row's cutouts read | pending | pending | PENDING |
-| M38 | Reading face on the other surfaces | The sites list host, the selected-site card host, the server client path, the actions panel path, the actions target path, the actions destination, the dock subject and path at 1.5, and the confirm item names and context. Passes when: each listed data surface draws in Spleen 1.5 on its recorded baseline; the 3.0 readouts, the editor preview host, the field values, the confirm sizes, and the clipboard labels stay stencil; no screen is half-converted; the dock badge's embedded name stays stencil | pending | pending | PENDING |
+| M38 | PVF type on the other surfaces | The sites list host and selected-site card name, the server client path and its ON/PORT/CLIENTS/ACCESS readouts, the actions panel path, target and destination, the dock subject and path, the confirm item names and context, the editor preview host and field values, and the font-failure state. Passes when: each surface draws its role at the one PVF 18 px size on its recorded baseline; the server state and ACTIONS count use the inversion band; no screen is half-converted; the wordmark is the only stencil outside the failure state; the failure state shows the notice and refuses every write; the server readouts meet their accepted line boxes; the 1x screenshot set is recorded | pending | pending | PENDING |
 | M33 | Launcher tile and gate thumbnail | The VPK installed, the bubble at 128 px, and the list row at 32 px. Passes when: the tile reads as stacked sheets with the cyan document on top, no red or green appears, the mark stays inside the bubble's corner cut at both sizes, and the gate thumbnail shows the mark, the wordmark, and one line with no data or state | pending | pending | PENDING |
 | M34 | LiveArea page and boot frame | The app's LiveArea page, then a launch. Passes when: the page shows the wordmark, the descriptor, two panes with the cyan cursor row, and `UX0: UR0: UMA0:` above the gate with nothing clipped; the boot frame shows the mark, the wordmark, and the descriptor on the field black, and reports no version or progress | pending | pending | PENDING |
 
@@ -598,8 +649,8 @@ exists, the project stays `building`.
   advertised its LAN address in PASV, the client's control peer was
   `127.0.0.1`, and `reply_parse_pasv` refused the different host. b28 ignores
   the PASV host and uses the control peer with the advertised port; it also
-  widens the first-listing/command windows. It is the current build. Launch
-  pending.
+  widens the first-listing/command windows. It was the build under test at that
+  point; launch was pending.
 
 ## Row detail
 

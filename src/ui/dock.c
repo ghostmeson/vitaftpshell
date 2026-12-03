@@ -53,12 +53,13 @@ static void right_parts(const char *a, uint32_t ac, const char *b, uint32_t bc)
 {
     float rx = DOCK_RIGHT;
     if (b != NULL && b[0] != '\0') {
-        float w = font_width(b, PX_MICRO);
-        font_text_right(b, rx, 453.0f, PX_MICRO, bc);
+        float w = font_width_role(TEXT_LABEL, b, TEXT_TRACK_NONE);
+        font_text_role_right(TEXT_LABEL, b, rx, 450.0f, bc,
+                             TEXT_TRACK_NONE);
         rx -= w + DOCK_READOUT_GAP;
     }
     if (a != NULL && a[0] != '\0')
-        font_text_right(a, rx, 453.0f, PX_MICRO, ac);
+        font_text_role_right(TEXT_LABEL, a, rx, 450.0f, ac, TEXT_TRACK_NONE);
 }
 
 static float right_parts_width(const char *a, const char *b)
@@ -66,11 +67,11 @@ static float right_parts_width(const char *a, const char *b)
     float w = 0.0f;
 
     if (b != NULL && b[0] != '\0')
-        w = font_width(b, PX_MICRO);
+        w = font_width_role(TEXT_LABEL, b, TEXT_TRACK_NONE);
     if (a != NULL && a[0] != '\0') {
         if (w > 0.0f)
             w += DOCK_READOUT_GAP;
-        w += font_width(a, PX_MICRO);
+        w += font_width_role(TEXT_LABEL, a, TEXT_TRACK_NONE);
     }
     return w;
 }
@@ -82,12 +83,12 @@ void dock_panel_draw(const DockPanel *p)
 
     dock_frame(p->focused);
 
-    font_text_tracked(p->word != NULL ? p->word : "", DOCK_WORD_X, DOCK_WORD_Y,
-                      PX_LABEL, p->word_color, 2.0f);
+    font_text_role(TEXT_TITLE, p->word != NULL ? p->word : "", DOCK_WORD_X,
+                   DOCK_WORD_Y, p->word_color, TEXT_TRACK_TITLE);
 
-    float word_w = font_width(p->word != NULL ? p->word : "", PX_LABEL);
-    if (p->word != NULL && p->word[0] != '\0')
-        word_w += (float)(strlen(p->word) - 1) * 2.0f; /* tracked 2 */
+    float word_w = font_width_role(TEXT_TITLE,
+                                   p->word != NULL ? p->word : "",
+                                   TEXT_TRACK_TITLE);
     float x = DOCK_WORD_X + word_w + 16.0f;
 
     float limit = DOCK_RIGHT;
@@ -96,17 +97,18 @@ void dock_panel_draw(const DockPanel *p)
         limit -= readouts + DOCK_READOUT_GAP;
 
     if (p->subject != NULL && p->subject[0] != '\0') {
-        FontFace face = p->subject_is_name ? FONT_SPLEEN : FONT_STENCIL;
-        float px = p->subject_is_name ? PX_MICRO : PX_LABEL;
+        TextRole role = p->subject_is_name ? TEXT_READING : TEXT_TITLE;
         char fitted[PATH_NAME_MAX + 4];
         float max = limit - x;
 
         if (max < 0.0f)
             max = 0.0f;
 
-        font_fit_face(face, p->subject, px, max, fitted, sizeof(fitted));
-        font_text_face_baseline(face, fitted, x, DOCK_BASELINE, px, C_WHITE);
-        x += font_width_face(face, fitted, px);
+        font_fit_role(role, p->subject, max, fitted, sizeof(fitted),
+                      TEXT_TRACK_NONE);
+        font_text_role_baseline(role, fitted, x, DOCK_BASELINE, C_WHITE,
+                                TEXT_TRACK_NONE);
+        x += font_width_role(role, fitted, TEXT_TRACK_NONE);
 
         if (p->path != NULL && p->path[0] != '\0') {
             char path[PATH_MAX_LEN + 4];
@@ -116,10 +118,10 @@ void dock_panel_draw(const DockPanel *p)
             if (path_max < 0.0f)
                 path_max = 0.0f;
 
-            font_fit_face(FONT_SPLEEN, p->path, PX_MICRO, path_max, path,
-                          sizeof(path));
-            font_text_face_baseline(FONT_SPLEEN, path, path_x, DOCK_BASELINE,
-                                    PX_MICRO, C_CYAN);
+            font_fit_role(TEXT_READING, p->path, path_max, path,
+                          sizeof(path), TEXT_TRACK_NONE);
+            font_text_role_baseline(TEXT_READING, path, path_x, DOCK_BASELINE,
+                                    C_CYAN, TEXT_TRACK_NONE);
         }
     }
 
@@ -137,22 +139,26 @@ void dock_panel_draw(const DockPanel *p)
     }
 
     if (p->left != NULL && p->left[0] != '\0') {
-        font_text(p->left, DOCK_WORD_X, DOCK_LINE3_Y, PX_MICRO, p->left_color);
+        font_text_role(TEXT_LABEL, p->left, DOCK_WORD_X, DOCK_LINE3_Y,
+                       p->left_color, TEXT_TRACK_NONE);
         if (p->left2 != NULL && p->left2[0] != '\0') {
-            float lx = DOCK_WORD_X + font_width(p->left, PX_MICRO) + 24.0f;
-            font_text(p->left2, lx, DOCK_LINE3_Y, PX_MICRO, C_WHITE);
+            float lx = DOCK_WORD_X +
+                       font_width_role(TEXT_LABEL, p->left, TEXT_TRACK_NONE) +
+                       24.0f;
+            font_text_role(TEXT_LABEL, p->left2, lx, DOCK_LINE3_Y, C_WHITE,
+                           TEXT_TRACK_NONE);
         }
     }
     float right = DOCK_RIGHT;
     if (p->badge != NULL && p->badge[0] != '\0') {
-        float bw = font_width(p->badge, PX_MICRO);
-        font_text_right(p->badge, DOCK_RIGHT, DOCK_LINE3_Y, PX_MICRO,
-                        p->badge_color);
+        float bw = font_width_role(TEXT_LABEL, p->badge, TEXT_TRACK_NONE);
+        font_text_role_right(TEXT_LABEL, p->badge, DOCK_RIGHT, DOCK_LINE3_Y,
+                             p->badge_color, TEXT_TRACK_NONE);
         right -= bw + 16.0f;
     }
     if (p->right_text != NULL && p->right_text[0] != '\0')
-        font_text_right(p->right_text, right, DOCK_LINE3_Y, PX_MICRO,
-                        p->right_text_color);
+        font_text_role_right(TEXT_LABEL, p->right_text, right, DOCK_LINE3_Y,
+                             p->right_text_color, TEXT_TRACK_NONE);
 }
 
 static const char *direction_word(XferDirection direction)
@@ -533,7 +539,8 @@ static void badge_fill(const UiDock *d, char *out, size_t cap)
         return;
     }
     char name[128];
-    font_fit(d->name, PX_MICRO, 160.0f, name, sizeof(name));
+    font_fit_role(TEXT_LABEL, d->name, 160.0f, name, sizeof(name),
+                  TEXT_TRACK_NONE);
     if (d->item_total > 0)
         snprintf(out, cap, "LOCAL %d/%d %s", d->item_index, d->item_total,
                  name);
@@ -604,6 +611,6 @@ void dock_badge_draw(const UiState *state)
 
     static char badge[256];
     badge_fill(d, badge, sizeof(badge));
-    font_text_right(badge, DOCK_RIGHT, DOCK_LINE3_Y, PX_MICRO,
-                    badge_color(d));
+    font_text_role_right(TEXT_LABEL, badge, DOCK_RIGHT, DOCK_LINE3_Y,
+                         badge_color(d), TEXT_TRACK_NONE);
 }

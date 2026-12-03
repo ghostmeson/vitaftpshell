@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "gfx/draw.h"
+#include "gfx/type.h"
 
 /*
  * Small shared drawing pieces. They know positions and colours, never state:
@@ -22,9 +23,9 @@ void ui_panel_frame(Rect r, int hero, uint32_t accent);
 void ui_hair(float x, float y, float w);
 
 /* A 40 px slab button. `primary` is the yellow commit; `focused` adds the
- * 2 px white outline offset 4. */
+ * 2 px white outline offset 4. The label centres on the one 18 px line. */
 void ui_slab(float x, float y, float w, float h, const char *label, int primary,
-             int focused, float px);
+             int focused);
 
 /* A white wash over a panel; alpha is 0..1. */
 void ui_wash(float x, float y, float w, float h, float alpha);
@@ -32,21 +33,21 @@ void ui_wash(float x, float y, float w, float h, float alpha);
 /* The cursor row: a cyan slab with near-black content. */
 void ui_row_select(float x, float y, float w, float h);
 
-/* Centre a string in [x, x + w]. */
-void ui_center(const char *s, float x, float w, float y, float px,
+/* Centre a string in [x, x + w] at the one 18 px line. */
+void ui_center(TextRole role, const char *s, float x, float w, float y,
                uint32_t color);
 
-/* A 14 px keycap and its label. `glyph` is "X", "O", "SQUARE", or "TRIANGLE".
+/* An 18 px keycap and its label. `glyph` is "X", "O", "SQUARE", or "TRIANGLE".
  * Returns the x after the label. */
 float ui_keycap(const char *glyph, const char *label, float x, float y);
 
 /* A right-aligned legend run, returning the x of its left edge. */
-float ui_legend_right(const char *text, float x_right, float y, float px,
+float ui_legend_right(TextRole role, const char *text, float x_right, float y,
                       uint32_t color);
 
 /* Draw wrapped-free micro copy at a fixed stride. */
-void ui_lines(const char *const *lines, int count, float x, float y,
-              float stride, float px, uint32_t color);
+void ui_lines(TextRole role, const char *const *lines, int count, float x,
+              float y, float stride, uint32_t color);
 
 /* The header identity line, shared by every screen. */
 void ui_header_identity(const char *host, int port, const char *state,

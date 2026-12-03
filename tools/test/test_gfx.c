@@ -43,6 +43,61 @@ static void test_font(void)
     CHECK(out[0] == '\0');
 }
 
+static void test_text_port(void)
+{
+    CHECK(draw_text_init() == 1);
+    CHECK(draw_text_ready() == 1);
+    CHECK(draw_text_native_height() == 18.0f);
+    CHECK(draw_text_native_ascent() > 0.0f);
+
+    float one = draw_text_width(18.0f, "M");
+    float two = draw_text_width(36.0f, "M");
+    CHECK(one > 0.0f);
+    CHECK(two > one);
+
+    /* Host Spleen stand-in: it has no CJK glyphs, so the port refuses and
+     * the role draws one box per codepoint. The device PVF face draws or
+     * boxes; M36 records the coverage. */
+    CHECK(draw_text_codepoint_width(18.0f, 'A') > 0.0f);
+    CHECK(draw_text_codepoint_width(18.0f, 0x4E00u) == 0.0f);
+    CHECK(draw_text_codepoint_width(18.0f, 0x1D11Eu) == 0.0f);
+
+    /* A refused codepoint measures as the box the role draw emits. */
+    float box = draw_text_codepoint_width(18.0f, 'M');
+    CHECK(font_width_role(TEXT_READING, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E",
+                          TEXT_TRACK_NONE) == 3.0f * box);
+
+    char cjk[64];
+    font_fit_role(TEXT_READING,
+                  "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E",
+                  40.0f, cjk, sizeof(cjk), TEXT_TRACK_NONE);
+    CHECK(strcmp(cjk + strlen(cjk) - 2, "..") == 0);
+    CHECK(font_width_role(TEXT_READING, cjk, TEXT_TRACK_NONE) <= 40.0f);
+
+    draw_text_set_ready_for_test(0);
+    CHECK(draw_text_ready() == 0);
+    draw_text(0.0f, 18.0f, 18.0f, C_WHITE, "M");
+    draw_text_tracked(0.0f, 18.0f, 18.0f, 2.0f, C_WHITE, "AB");
+    draw_text_set_ready_for_test(-1);
+    CHECK(draw_text_ready() == 1);
+
+    CHECK(type_spec(TEXT_READING) != NULL);
+    CHECK(TEXT_PX == 18.0f);
+    CHECK(type_spec(TEXT_HERO)->fallback_px == 5.0f);
+    CHECK(type_spec(TEXT_READING)->fallback_px == 1.5f);
+    CHECK(type_spec(TEXT_ROLE_COUNT) == NULL);
+
+    float untracked = font_width_role(TEXT_TITLE, "AB", TEXT_TRACK_NONE);
+    float tracked = font_width_role(TEXT_TITLE, "AB", TEXT_TRACK_TITLE);
+    CHECK(tracked > untracked);
+
+    char out[64];
+    font_fit_role(TEXT_READING, "A very long mixed-case name that does not fit",
+                  80.0f, out, sizeof(out), TEXT_TRACK_NONE);
+    CHECK(strlen(out) >= 2);
+    CHECK(strcmp(out + strlen(out) - 2, "..") == 0);
+}
+
 static void test_palette(void)
 {
     CHECK(C_FIELD == 0xFF000000u);
@@ -173,102 +228,9 @@ static int has_rect(float x, float y, float w, float h, uint32_t c)
     return 0;
 }
 
-static void bounds(float *top, float *bottom)
-{
-    *top = 1e9f;
-    *bottom = -1e9f;
-    for (int i = 0; i < preview_trace_count(); ++i) {
-        PreviewTrace t;
-        if (!preview_trace_get(i, &t) || t.kind != PREVIEW_TRACE_RECT)
-            continue;
-        if (t.y < *top)
-            *top = t.y;
-        if (t.y + t.h > *bottom)
-            *bottom = t.y + t.h;
-    }
-}
 
-static void test_font_reading_face(void)
-{
-    CHECK(font_width_face(FONT_SPLEEN, "abc", 1.5f) == 27.0f);
-    CHECK(font_width_face(FONT_SPLEEN, "", 1.5f) == 0.0f);
-    CHECK(font_advance_face(FONT_SPLEEN, 1.5f) == 9.0f);
-    CHECK(font_advance_face(FONT_STENCIL, 2.0f) == 12.0f);
-    CHECK(font_advance_face(FONT_SPLEEN, 0.0f) == 0.0f);
-    CHECK(font_width_face(FONT_SPLEEN,
-                          "a\xC3\xA9\xE2\x82\xAC\xF0\x9D\x84\x9E", 1.5f) ==
-          36.0f);
 
-    float top;
-    float bottom;
 
-    preview_trace_reset();
-    font_text_face(FONT_SPLEEN, "H", 10.0f, 20.0f, 1.5f, C_WHITE);
-    bounds(&top, &bottom);
-    CHECK(nearf(top, 21.5f));    /* one leading row, then the 8-row cap */
-    CHECK(nearf(bottom, 33.5f)); /* 12 px cap at the 1.5 step */
-
-    preview_trace_reset();
-    font_text_face(FONT_SPLEEN, "x", 10.0f, 20.0f, 1.5f, C_WHITE);
-    bounds(&top, &bottom);
-    CHECK(nearf(top, 24.5f));
-    CHECK(nearf(bottom, 33.5f)); /* 9 px x-height */
-}
-
-static void test_font_tofu(void)
-{
-    preview_trace_reset();
-    font_text_face(FONT_SPLEEN, "\xE4\xB8\x80", 10.0f, 20.0f, 1.5f, C_WHITE);
-
-    CHECK(preview_trace_count() == 4);
-    CHECK(has_rect(11.0f, 22.5f, 7.0f, 1.0f, C_WHITE));
-    CHECK(has_rect(11.0f, 31.5f, 7.0f, 1.0f, C_WHITE));
-    CHECK(has_rect(11.0f, 22.5f, 1.0f, 10.0f, C_WHITE));
-    CHECK(has_rect(17.0f, 22.5f, 1.0f, 10.0f, C_WHITE));
-
-    preview_trace_reset();
-    font_text_face(FONT_SPLEEN, "\xFF", 10.0f, 20.0f, 1.5f, C_WHITE);
-    CHECK(preview_trace_count() == 4);
-
-    /* One box per consumed byte: overlong, surrogate, out of range, and
-       truncated sequences. */
-    preview_trace_reset();
-    font_text_face(FONT_SPLEEN, "\xC0\x80", 10.0f, 20.0f, 1.5f, C_WHITE);
-    CHECK(preview_trace_count() == 8);
-
-    preview_trace_reset();
-    font_text_face(FONT_SPLEEN, "\xED\xA0\x80", 10.0f, 20.0f, 1.5f, C_WHITE);
-    CHECK(preview_trace_count() == 12);
-
-    preview_trace_reset();
-    font_text_face(FONT_SPLEEN, "\xF5\x80\x80\x80", 10.0f, 20.0f, 1.5f,
-                   C_WHITE);
-    CHECK(preview_trace_count() == 16);
-
-    preview_trace_reset();
-    font_text_face(FONT_SPLEEN, "\xE6\x97", 10.0f, 20.0f, 1.5f, C_WHITE);
-    CHECK(preview_trace_count() == 8);
-}
-
-static void test_font_fit_face(void)
-{
-    char out[64];
-
-    font_fit_face(FONT_SPLEEN, "ABCDEFGHIJ", 1.5f, 45.0f, out, sizeof(out));
-    CHECK(strcmp(out, "ABC..") == 0);
-    CHECK(font_width_face(FONT_SPLEEN, out, 1.5f) <= 45.0f);
-
-    font_fit_face(FONT_SPLEEN,
-                  "\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9\xC3\xA9", 1.5f, 27.0f,
-                  out, sizeof(out));
-    CHECK(strcmp(out, "\xC3\xA9..") == 0);
-
-    font_fit_face(FONT_SPLEEN, "AB", 1.5f, 10.0f, out, sizeof(out));
-    CHECK(out[0] == '\0');
-
-    font_fit_face(FONT_SPLEEN, "SHORT", 1.5f, 200.0f, out, sizeof(out));
-    CHECK(strcmp(out, "SHORT") == 0);
-}
 
 static void test_font_stencil_ink(void)
 {
@@ -287,17 +249,23 @@ static void test_font_stencil_ink(void)
 
 static FontFace s_last_face;
 static float s_last_y;
+static float s_last_px;
+static int s_last_role;
+static float s_last_track;
 static int s_trace_calls;
 
 static void face_trace_hook(const char *text, float x, float y, float px,
-                            uint32_t color, FontFace face)
+                            uint32_t color, FontFace face, int role,
+                            float track)
 {
     (void)text;
     (void)x;
-    (void)px;
     (void)color;
     s_last_face = face;
     s_last_y = y;
+    s_last_px = px;
+    s_last_role = role;
+    s_last_track = track;
     s_trace_calls++;
 }
 
@@ -310,16 +278,51 @@ static void test_font_trace_face(void)
     CHECK(s_trace_calls == 1);
     CHECK(s_last_face == FONT_STENCIL);
 
-    font_text_face_baseline(FONT_SPLEEN, "A.TXT", 10.0f, 22.0f, 1.5f, C_WHITE);
-    CHECK(s_trace_calls == 2);
-    CHECK(s_last_face == FONT_SPLEEN);
-    CHECK(nearf(s_last_y, 8.5f));
-
     font_text_face_baseline(FONT_STENCIL, "UP", 10.0f, 22.0f, 1.0f, C_WHITE);
     CHECK(s_last_face == FONT_STENCIL);
     CHECK(nearf(s_last_y, 15.0f));
 
+    s_last_role = -99;
+    s_last_track = 0.0f;
+    font_text_role(TEXT_READING, "Readme.md", 0.0f, 8.5f, C_WHITE,
+                   TEXT_TRACK_NONE);
+    CHECK(s_last_face == FONT_SYSTEM);
+    CHECK(s_last_role == TEXT_READING);
+    CHECK(nearf(s_last_px, 18.0f));
+    CHECK(nearf(s_last_y, 8.5f));
+
+    font_text_role(TEXT_TITLE, "LOCAL", 0.0f, 8.0f, C_WHITE,
+                   TEXT_TRACK_TITLE);
+    CHECK(s_last_role == TEXT_TITLE);
+    CHECK(nearf(s_last_track, 2.0f));
+
+    font_stencil_text("VITAFTPSHELL", 0.0f, 0.0f, 4.0f, C_YELLOW);
+    CHECK(s_last_face == FONT_STENCIL);
+    CHECK(s_last_role == -1);
+
+    draw_text_set_ready_for_test(0);
+    font_text_role(TEXT_READING, "Readme.md", 0.0f, 8.5f, C_WHITE,
+                   TEXT_TRACK_NONE);
+    CHECK(s_last_face == FONT_STENCIL);
+    CHECK(s_last_role == TEXT_READING);
+    CHECK(nearf(s_last_px, 1.5f));
+    draw_text_set_ready_for_test(-1);
+
     font_set_trace(NULL);
+}
+
+static void test_font_role_tofu(void)
+{
+    (void)draw_text_init();
+    draw_text_set_ready_for_test(1);
+    preview_trace_reset();
+    font_text_role(TEXT_READING, "\xE4\xB8\x80", 10.0f, 20.0f, C_WHITE,
+                   TEXT_TRACK_NONE);
+    CHECK(preview_trace_count() == 4);
+    CHECK(has_rect(11.0f, 22.5f, 7.0f, 1.0f, C_WHITE));
+    CHECK(has_rect(11.0f, 31.5f, 7.0f, 1.0f, C_WHITE));
+    CHECK(has_rect(11.0f, 22.5f, 1.0f, 10.0f, C_WHITE));
+    CHECK(has_rect(17.0f, 22.5f, 1.0f, 10.0f, C_WHITE));
 }
 
 static void test_file_icons(void)
@@ -396,10 +399,9 @@ int main(void)
 {
     test_font();
     test_font_spleen();
-    test_font_reading_face();
-    test_font_tofu();
-    test_font_fit_face();
+    test_font_role_tofu();
     test_font_stencil_ink();
+    test_text_port();
     test_file_icons();
     test_palette();
     test_layout();

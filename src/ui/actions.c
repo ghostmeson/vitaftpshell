@@ -145,14 +145,10 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text_tracked(local ? "LOCAL ACTIONS" : "REMOTE ACTIONS", 32.0f, 84.0f,
-                      PX_LABEL, C_DIM, 2.0f);
+    font_text_role(TEXT_TITLE, local ? "LOCAL ACTIONS" : "REMOTE ACTIONS", 32.0f, 84.0f, C_DIM, TEXT_TRACK_TITLE);
     char fitted_path[PATH_MAX_LEN + 4];
-    font_fit_face(FONT_SPLEEN, actions->path, PX_MICRO,
-                  (float)(r->x + r->w) - 14.0f - 32.0f, fitted_path,
-                  sizeof(fitted_path));
-    font_text_face_baseline(FONT_SPLEEN, fitted_path, 32.0f, 112.5f,
-                            PX_MICRO, C_CYAN);
+    font_fit_role(TEXT_READING, actions->path, (float)(r->x + r->w) - 14.0f - 32.0f, fitted_path, sizeof(fitted_path), TEXT_TRACK_NONE);
+    font_text_role_baseline(TEXT_READING, fitted_path, 32.0f, 112.5f, C_CYAN, TEXT_TRACK_NONE);
 
     char band[40];
     uint32_t band_color = C_DIM;
@@ -182,7 +178,7 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
     } else {
         snprintf(band, sizeof(band), "1 ITEM");
     }
-    font_text_right(band, 556.0f, 86.0f, PX_MICRO, band_color);
+    font_text_role_right(TEXT_LABEL, band, 556.0f, 84.0f, band_color, TEXT_TRACK_NONE);
 
     ui_hair(32.0f, 119.0f, 512.0f);
 
@@ -214,8 +210,7 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
         if (selected)
             ui_row_select((float)r->x + 1.0f, y, (float)r->w - 2.0f, 44.0f);
 
-        font_text(action_label(action), 50.0f, y + 6.0f, PX_LABEL,
-                  selected ? C_FIELD : (enabled ? C_WHITE : C_DIM));
+        font_text_role(TEXT_TITLE, action_label(action), 50.0f, y + 4.0f, selected ? C_FIELD : (enabled ? C_WHITE : C_DIM), TEXT_TRACK_NONE);
 
         const char *desc =
             enabled ? action_desc(state, action, local)
@@ -225,7 +220,7 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
                      : (enabled
                             ? (action == UI_ACTION_DELETE ? C_YELLOW : C_DIM)
                             : C_DIM);
-        font_text(desc, 50.0f, y + 23.0f, PX_MICRO, desc_color);
+        font_text_role(TEXT_LABEL, desc, 50.0f, y + 24.0f, desc_color, TEXT_TRACK_NONE);
     }
 
     if (count > fit) {
@@ -240,6 +235,19 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
         float x = (float)(r->x + r->w) - 6.0f;
         draw_rect(x, track_y, 2.0f, track_h, C_HAIR);
         draw_rect(x, track_y + pos, 2.0f, thumb, C_DIM);
+    }
+}
+
+static void hero_count(const char *count)
+{
+    if (draw_text_ready()) {
+        float w = font_width_role(TEXT_HERO, count, TEXT_TRACK_NONE);
+        draw_rect(592.0f, 148.0f, w + 8.0f, TEXT_PX, C_YELLOW);
+        font_text_role(TEXT_HERO, count, 596.0f, 148.0f, C_FIELD,
+                       TEXT_TRACK_NONE);
+    } else {
+        font_text_role(TEXT_HERO, count, 596.0f, 148.0f, C_WHITE,
+                       TEXT_TRACK_NONE);
     }
 }
 
@@ -278,15 +286,12 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text("TARGET", 596.0f, 84.0f, PX_MICRO, C_DIM);
-    font_text(switches ? "PANE"
-                       : (ui_pane_is_local(pane) ? "LOCAL" : "REMOTE"),
-              596.0f, 108.0f, PX_LABEL, C_WHITE);
+    font_text_role(TEXT_LABEL, "TARGET", 596.0f, 84.0f, C_DIM, TEXT_TRACK_NONE);
+    font_text_role(TEXT_TITLE, switches ? "PANE"
+                       : (ui_pane_is_local(pane) ? "LOCAL" : "REMOTE"), 596.0f, 108.0f, C_WHITE, TEXT_TRACK_NONE);
     char fitted_dest[PATH_MAX_LEN + 4];
-    font_fit_face(FONT_SPLEEN, switches ? "--" : actions->dest, PX_MICRO,
-                  928.0f - 596.0f, fitted_dest, sizeof(fitted_dest));
-    font_text_face_baseline(FONT_SPLEEN, fitted_dest, 596.0f, 136.5f,
-                            PX_MICRO, C_CYAN);
+    font_fit_role(TEXT_READING, switches ? "--" : actions->dest, 928.0f - 596.0f, fitted_dest, sizeof(fitted_dest), TEXT_TRACK_NONE);
+    font_text_role_baseline(TEXT_READING, fitted_dest, 596.0f, 136.5f, C_CYAN, TEXT_TRACK_NONE);
 
     int protected_root = actions->protected_root;
 
@@ -295,47 +300,46 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     int have_size = target_size(state, actions, &bytes, &known);
 
     if (switches) {
-        font_text("--", 596.0f, 148.0f, PX_VALUE, C_DIM);
-        font_text("PANE", 596.0f, 178.0f, PX_LABEL, C_DIM);
+        font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "PANE", 596.0f, 178.0f, C_DIM, TEXT_TRACK_NONE);
     } else if (selected == UI_ACTION_PASTE && state->clip_mode != UI_CLIP_NONE) {
         char count[32];
         snprintf(count, sizeof(count), "%d", state->clip_count);
-        font_text(count, 596.0f, 148.0f, PX_PRIMARY, C_WHITE);
-        font_text("CLIPBOARD", 596.0f, 169.0f, PX_MICRO, C_DIM);
+        hero_count(count);
+        font_text_role(TEXT_LABEL, "CLIPBOARD", 596.0f, 169.0f, C_DIM, TEXT_TRACK_NONE);
     } else if (selected == UI_ACTION_REFRESH) {
-        font_text("--", 596.0f, 148.0f, PX_VALUE, C_DIM);
-        font_text("FOLDER", 596.0f, 178.0f, PX_LABEL, C_DIM);
+        font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "FOLDER", 596.0f, 178.0f, C_DIM, TEXT_TRACK_NONE);
     } else if (selected == UI_ACTION_DISCONNECT) {
-        font_text("--", 596.0f, 148.0f, PX_VALUE, C_DIM);
-        font_text("SESSION", 596.0f, 178.0f, PX_LABEL, C_DIM);
+        font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "SESSION", 596.0f, 178.0f, C_DIM, TEXT_TRACK_NONE);
     } else if (!actions->has_selection && actions->marked == 0) {
-        font_text("--", 596.0f, 148.0f, PX_VALUE, C_DIM);
-        font_text("NO SELECTION", 596.0f, 178.0f, PX_LABEL, C_DIM);
+        font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "NO SELECTION", 596.0f, 178.0f, C_DIM, TEXT_TRACK_NONE);
     } else if (protected_root) {
-        font_text("--", 596.0f, 148.0f, PX_VALUE, C_DIM);
-        font_text(actions->reason[UI_ACTION_DELETE], 596.0f, 178.0f, PX_LABEL,
-                  C_YELLOW);
+        font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, actions->reason[UI_ACTION_DELETE], 596.0f, 178.0f, C_YELLOW, TEXT_TRACK_NONE);
     } else if (actions->marked > 0) {
         char count[32];
         snprintf(count, sizeof(count), "%d", actions->marked);
-        font_text(count, 596.0f, 148.0f, PX_PRIMARY, C_WHITE);
-        font_text("MARKED", 596.0f, 169.0f, PX_MICRO, C_DIM);
+        hero_count(count);
+        font_text_role(TEXT_LABEL, "MARKED", 596.0f, 169.0f, C_DIM, TEXT_TRACK_NONE);
         char total[32];
         fmt_size(total, sizeof(total), bytes, known);
-        font_text_right(total, 928.0f, 169.0f, PX_MICRO, C_WHITE);
+        font_text_role_right(TEXT_LABEL, total, 928.0f, 169.0f, C_WHITE, TEXT_TRACK_NONE);
     } else {
         const char *name = last_segment(actions->path);
         char fitted[PATH_NAME_MAX + 4];
-        font_fit(name, PX_VALUE, 332.0f, fitted, sizeof(fitted));
-        font_text(fitted, 596.0f, 148.0f, PX_VALUE, C_WHITE);
+        font_fit_role(TEXT_EMPHASIS, name, 332.0f, fitted, sizeof(fitted), TEXT_TRACK_NONE);
+        font_text_role(TEXT_EMPHASIS, fitted, 596.0f, 148.0f, C_WHITE, TEXT_TRACK_NONE);
         char size[32];
         fmt_size(size, sizeof(size), bytes, known && have_size);
-        font_text(size, 596.0f, 178.0f, PX_LABEL, known ? C_WHITE : C_DIM);
+        font_text_role(TEXT_TITLE, size, 596.0f, 178.0f, known ? C_WHITE : C_DIM, TEXT_TRACK_NONE);
     }
 
     ui_hair(596.0f, 210.0f, 332.0f);
 
-    font_text("DESTINATION", 596.0f, 224.0f, PX_MICRO, C_DIM);
+    font_text_role(TEXT_LABEL, "DESTINATION", 596.0f, 224.0f, C_DIM, TEXT_TRACK_NONE);
     int targets_other =
         selected == UI_ACTION_UPLOAD ||
         (!local && (selected == UI_ACTION_DOWNLOAD ||
@@ -346,30 +350,25 @@ static void target_draw(const UiState *state, const LayoutRect *r)
             : (clipboard_row ? "CLIPBOARD"
                              : (targets_other ? actions->other
                                               : actions->dest));
-    float dest_x = 596.0f + font_width("DESTINATION", PX_MICRO) + 8.0f;
+    float dest_x = 596.0f + font_width_role(TEXT_LABEL, "DESTINATION", TEXT_TRACK_NONE) + 8.0f;
     char fitted_destination[PATH_MAX_LEN + 4];
-    font_fit_face(FONT_SPLEEN, destination, PX_MICRO, 928.0f - dest_x,
-                  fitted_destination, sizeof(fitted_destination));
-    font_text_right_face(FONT_SPLEEN, fitted_destination, 928.0f, 221.0f,
-                         PX_MICRO, C_CYAN);
+    font_fit_role(TEXT_READING, destination, 928.0f - dest_x, fitted_destination, sizeof(fitted_destination), TEXT_TRACK_NONE);
+    font_text_role_right(TEXT_READING, fitted_destination, 928.0f, 224.0f, C_CYAN, TEXT_TRACK_NONE);
 
-    font_text(action_label(selected), 596.0f, 300.0f, PX_LABEL, C_WHITE);
+    font_text_role(TEXT_TITLE, action_label(selected), 596.0f, 300.0f, C_WHITE, TEXT_TRACK_NONE);
     char consequence[128];
     if (selected == UI_ACTION_MOVE && !local) {
         /* R10 names this consequence in full; it is wider than the panel's
          * one-line fit, so it wraps as two micro lines. */
-        font_text("DELETES THE SOURCE AFTER", 596.0f, 320.0f, PX_MICRO,
-                  C_DIM);
-        font_text("THE COPY VERIFIES.", 596.0f, 332.0f, PX_MICRO, C_DIM);
+        font_text_role(TEXT_LABEL, "DELETES THE SOURCE AFTER", 596.0f, 320.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_LABEL, "THE COPY VERIFIES.", 596.0f, 338.0f, C_DIM, TEXT_TRACK_NONE);
     } else {
-        font_fit(action_consequence(state, selected, local),
-                 PX_MICRO, 344.0f, consequence, sizeof(consequence));
-        font_text(consequence, 596.0f, 320.0f, PX_MICRO, C_DIM);
+        font_fit_role(TEXT_LABEL, action_consequence(state, selected, local), 344.0f, consequence, sizeof(consequence), TEXT_TRACK_NONE);
+        font_text_role(TEXT_LABEL, consequence, 596.0f, 320.0f, C_DIM, TEXT_TRACK_NONE);
     }
 
     if (actions->marked > 1)
-        font_text("MARKS STAY AFTER THE OPERATION", 596.0f, 400.0f, PX_MICRO,
-                  C_DIM);
+        font_text_role(TEXT_LABEL, "MARKS STAY AFTER THE OPERATION", 596.0f, 400.0f, C_DIM, TEXT_TRACK_NONE);
 }
 
 static void dock_actions(const UiState *state)
@@ -430,9 +429,9 @@ static void legend_draw(void)
     float x = (float)LAYOUT_MARGIN;
     x = ui_keycap("X", "RUN", x, 510.0f);
     x = ui_keycap("O", "CLOSE", x, 510.0f);
-    font_text("UP/DOWN", x, 512.0f, PX_MICRO, C_DIM);
-    x += font_width("UP/DOWN", PX_MICRO) + 6.0f;
-    font_text("ACTION", x, 512.0f, PX_MICRO, C_DIM);
+    font_text_role(TEXT_SMALL, "UP/DOWN", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+    x += font_width_role(TEXT_SMALL, "UP/DOWN", TEXT_TRACK_NONE) + 6.0f;
+    font_text_role(TEXT_SMALL, "ACTION", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
 }
 
 void actions_draw(const UiState *state)

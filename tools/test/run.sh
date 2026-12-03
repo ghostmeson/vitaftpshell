@@ -91,6 +91,8 @@ python3 "$ROOT/tools/test/check_icon_sources.py"
 python3 "$ROOT/tools/check_docs.py" --self-test
 python3 "$ROOT/tools/check_docs.py" --root "$ROOT"
 python3 "$ROOT/tools/test/check_ui_semantics.py"
+python3 "$ROOT/tools/test/check_text_size.py" --self-test
+python3 "$ROOT/tools/test/check_text_size.py"
 
 # --- Host tests -------------------------------------------------------------
 mkdir -p "$OUT"

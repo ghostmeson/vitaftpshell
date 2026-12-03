@@ -32,8 +32,6 @@
 
 
 
-#define READOUT_BUF 24
-
 static void cut_top_right(Rect r, float c)
 {
     draw_tri(r.x + r.w - c, r.y, r.x + r.w, r.y + c, r.x + r.w, r.y, C_FIELD);
@@ -83,41 +81,20 @@ void theme_panel(Rect r, const char *title, uint32_t accent,
         draw_line(r.x, r.y + r.h, r.x, r.y, outline);
     }
 
-    float title_h = LINE_H(PANEL_TITLE_PX);
+    float title_h = TEXT_PX;
     float title_y = (chrome == CHROME_STRIP)
                         ? r.y + (r.h - title_h) * 0.5f
                         : r.y + PANEL_TITLE_Y;
 
     draw_rect(r.x + PANEL_PAD, title_y, TITLE_BAR_W, title_h, accent);
-    font_text_tracked(title, r.x + PANEL_PAD + TITLE_BAR_GAP, title_y,
-                      PANEL_TITLE_PX, accent, PANEL_TITLE_TRACK);
+    font_text_role(TEXT_TITLE, title, r.x + PANEL_PAD + TITLE_BAR_GAP, title_y,
+                   accent, TEXT_TRACK_TITLE);
 
     if (!inline_title)
         draw_rect(r.x + PANEL_PAD, r.y + PANEL_RULE_Y, r.w - 2.0f * PANEL_PAD,
                   1.0f, draw_dim(accent, RULE_DIM));
 }
 
-void theme_readout_px(const char *label, const char *value, int valid, float x,
-                      float y, float w, float label_px, float value_px)
-{
-    font_text(label, x, y + LINE_H(value_px) - LINE_H(label_px), label_px,
-              C_DIM);
-    font_text_right(value, x + w, y, value_px, valid ? C_WHITE : C_DIM);
-}
-
-void theme_readout(const char *label, const char *value, int valid, float x,
-                   float y, float w)
-{
-    theme_readout_px(label, value, valid, x, y, w, PX_LABEL, PX_VALUE);
-}
-
-void theme_readout_int(const char *label, int value, int valid, float x,
-                       float y, float w)
-{
-    char buf[READOUT_BUF];
-    int ok = theme_fmt_int(buf, sizeof(buf), value, valid);
-    theme_readout(label, buf, ok, x, y, w);
-}
 
 void theme_meter(float x, float y, float w, float h, float fill, int valid,
                  uint32_t accent)

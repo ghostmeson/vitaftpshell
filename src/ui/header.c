@@ -12,7 +12,7 @@
 
 #define HEADER_RIGHT 942.0f
 #define HEADER_NAME_Y 42.0f
-#define HEADER_SERVER_Y 45.5f
+#define HEADER_SERVER_Y 42.0f
 
 static uint32_t alpha_color(uint32_t color, float alpha)
 {
@@ -32,16 +32,16 @@ static void wordmark(void)
     const float px = PX_HERO;
 
     draw_set_additive(1);
-    font_text(text, x - 2.0f, y, px, alpha_color(C_YELLOW, 0.10f));
-    font_text(text, x + 2.0f, y, px, alpha_color(C_YELLOW, 0.10f));
-    font_text(text, x, y - 2.0f, px, alpha_color(C_YELLOW, 0.10f));
-    font_text(text, x, y + 2.0f, px, alpha_color(C_YELLOW, 0.10f));
+    font_stencil_text(text, x - 2.0f, y, px, alpha_color(C_YELLOW, 0.10f));
+    font_stencil_text(text, x + 2.0f, y, px, alpha_color(C_YELLOW, 0.10f));
+    font_stencil_text(text, x, y - 2.0f, px, alpha_color(C_YELLOW, 0.10f));
+    font_stencil_text(text, x, y + 2.0f, px, alpha_color(C_YELLOW, 0.10f));
     draw_set_additive(0);
 
     /* Chroma: one offset per side, as in the settled header. */
-    font_text(text, x - 2.0f, y, px, alpha_color(C_YELLOW, 0.45f));
-    font_text(text, x + 2.0f, y, px, alpha_color(C_CYAN, 0.35f));
-    font_text(text, x, y, px, C_YELLOW);
+    font_stencil_text(text, x - 2.0f, y, px, alpha_color(C_YELLOW, 0.45f));
+    font_stencil_text(text, x + 2.0f, y, px, alpha_color(C_CYAN, 0.35f));
+    font_stencil_text(text, x, y, px, C_YELLOW);
 }
 
 static void server_line(const UiState *state)
@@ -59,18 +59,21 @@ static void server_line(const UiState *state)
         else
             snprintf(clients, sizeof(clients), "%d CLIENTS",
                      state->server.clients);
-        float w = font_width(clients, PX_MICRO);
-        font_text(clients, rx - w, HEADER_SERVER_Y, PX_MICRO, C_WHITE);
+        float w = font_width_role(TEXT_SMALL, clients, TEXT_TRACK_NONE);
+        font_text_role(TEXT_SMALL, clients, rx - w, HEADER_SERVER_Y, C_WHITE,
+                       TEXT_TRACK_NONE);
         rx -= w + 12.0f;
     }
 
-    float word_w = font_width(word, PX_MICRO);
+    float word_w = font_width_role(TEXT_SMALL, word, TEXT_TRACK_NONE);
     uint32_t word_color = state->server.run == UI_SERVER_STARTING
                               ? C_YELLOW
                               : (on ? C_GREEN : C_DIM);
-    font_text(word, rx - word_w, HEADER_SERVER_Y, PX_MICRO, word_color);
+    font_text_role(TEXT_SMALL, word, rx - word_w, HEADER_SERVER_Y, word_color,
+                   TEXT_TRACK_NONE);
     float server_right = rx - word_w - 12.0f;
-    font_text_right("SERVER", server_right, HEADER_SERVER_Y, PX_MICRO, C_DIM);
+    font_text_role_right(TEXT_SMALL, "SERVER", server_right, HEADER_SERVER_Y,
+                         C_DIM, TEXT_TRACK_NONE);
 }
 
 void header_draw(const UiState *state)
@@ -79,8 +82,9 @@ void header_draw(const UiState *state)
         return;
 
     wordmark();
-    font_text_tracked(ui_screen_name(state->screen), (float)LAYOUT_MARGIN,
-                      HEADER_NAME_Y, PX_LABEL, C_WHITE, 1.0f);
+    font_text_role(TEXT_TITLE, ui_screen_name(state->screen),
+                   (float)LAYOUT_MARGIN, HEADER_NAME_Y, C_WHITE,
+                   TEXT_TRACK_SCREEN);
 
     int connected = state->panes[ui_pane_remote_view()].connected;
     ui_header_identity(state->site_host, state->site_port, "CONNECTED",

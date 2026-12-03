@@ -41,5 +41,24 @@ void draw_tri(float x0, float y0, float x1, float y1, float x2, float y2,
 
 void draw_set_additive(int on);
 
+/*
+ * The system-face text port. The renderer owns the PVF handle so no platform
+ * type crosses into the type policy. A draw takes a baseline; the role layer
+ * derives it from the face ascent. The host shim implements the same port with
+ * the preview stand-in.
+ */
+int draw_text_init(void);
+void draw_text_shutdown(void);
+int draw_text_ready(void);
+void draw_text_set_ready_for_test(int ready);
+const char *draw_text_face_name(void);
+float draw_text_native_height(void);
+float draw_text_native_ascent(void);
+float draw_text_width(float px, const char *s);
+float draw_text_codepoint_width(float px, uint32_t codepoint);
+void draw_text(float x, float baseline, float px, uint32_t color,
+               const char *s);
+void draw_text_tracked(float x, float baseline, float px, float track,
+                       uint32_t color, const char *s);
 
 #endif

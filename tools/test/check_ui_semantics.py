@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Read the settled row baseline and risk colour out of DESIGN.md.
+"""Read the settled row baseline, risk colour, and D114 gates out of the docs.
 
 `DESIGN.md` is the layout authority. The render suites pin the code side; this
-check fails when the design's two facts drift from the type pass: the 22 px
-name baseline (and the path's 36.5 baseline) and the red 8x8 risk diamond.
+check fails when the design's facts drift from the type pass: the 22 px
+name baseline (and the path's 36.5 baseline), the red 8x8 risk diamond, and
+the name-budget rule. It also pins the D114 CJK and kept-name gates in the
+M36 row of `VERIFICATION.md`.
 
     python3 tools/test/check_ui_semantics.py
 """
@@ -28,16 +30,32 @@ def main() -> int:
 
     for needle in (
         "22 px baseline",
-        "`y+24.5`",
+        "`y+23`",
         "draw origin 23.0, baseline 36.5",
         "red risk diamond is 8×8 at `x+31`, `y+4`",
-        "carries filenames, paths, and hosts",
+        "READING (18 px: names, paths, hosts",
     ):
         if needle not in flat:
             fail(f"docs/DESIGN.md no longer says {needle!r}")
 
-    if "hosts, and site names" in flat:
-        fail("docs/DESIGN.md still puts site names in the reading face")
+    if "EMPHASIS (18 px: server readouts, the selected-site card name" not in flat:
+        fail("docs/DESIGN.md no longer puts the selected-site name in EMPHASIS")
+
+    for needle in (
+        "The name column targets 35 kept characters beside a six-character value",
+        "a measured shortfall is recorded and accepted",
+    ):
+        if needle not in flat:
+            fail(f"docs/DESIGN.md no longer records the D114 name gate: {needle!r}")
+
+    verification = (ROOT / "docs/VERIFICATION.md").read_text(encoding="utf-8")
+    vflat = re.sub(r"\s+", " ", verification)
+    for needle in (
+        "the box count, the boxed codepoints, and the loaded language/font group recorded",
+        "the kept-name count is recorded, and a count below 35 is accepted",
+    ):
+        if needle not in vflat:
+            fail(f"docs/VERIFICATION.md no longer records the D114 gate: {needle!r}")
 
     print("ui semantics: OK")
     return 0

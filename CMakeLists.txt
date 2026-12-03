@@ -54,6 +54,8 @@ file(GLOB VITAFTPSHELL_CORE CONFIGURE_DEPENDS
   src/core/ftp/*.c
 )
 file(GLOB VITAFTPSHELL_GFX CONFIGURE_DEPENDS src/gfx/*.c)
+# D113: the Spleen table is the host preview stand-in, never an app asset.
+list(REMOVE_ITEM VITAFTPSHELL_GFX "${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/font_spleen.c")
 file(GLOB VITAFTPSHELL_UI CONFIGURE_DEPENDS src/ui/*.c)
 file(GLOB VITAFTPSHELL_APP CONFIGURE_DEPENDS src/app/*.c)
 file(GLOB VITAFTPSHELL_PLATFORM CONFIGURE_DEPENDS src/platform/psp2_*.c)
@@ -78,6 +80,7 @@ target_compile_definitions(vitaftpshell PRIVATE
 
 target_link_libraries(vitaftpshell
   vita2d
+  ScePvf_stub
   SceDisplay_stub
   SceGxm_stub
   SceCtrl_stub

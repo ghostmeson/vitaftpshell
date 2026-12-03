@@ -386,6 +386,12 @@ static void workspace_states(void)
     state.panes[UI_PANE_REMOTE].session_lost = 0;
     state.dock.state = UI_DOCK_IDLE;
     save_state("workspace-no-session", &state);
+
+    base(&state);
+    state.font_ready = 0;
+    draw_text_set_ready_for_test(0);
+    save_state("workspace-font-failure", &state);
+    draw_text_set_ready_for_test(1);
 }
 
 /* The reading face's proof: case-preserving names, accents, CJK, a tofu box,
@@ -881,6 +887,7 @@ int main(int argc, char **argv)
         return 1;
     }
     preview_set_scale(scale);
+    (void)draw_text_init();
 
     if (!layout_is_inside())
         return 1;

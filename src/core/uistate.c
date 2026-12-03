@@ -652,6 +652,22 @@ static int action_is_armed(UiAction action)
     return 0;
 }
 
+static int action_is_write(UiAction action)
+{
+    switch (action) {
+    case UI_ACTION_MOVE:
+    case UI_ACTION_PASTE:
+    case UI_ACTION_UPLOAD:
+    case UI_ACTION_DOWNLOAD:
+    case UI_ACTION_NEW_FOLDER:
+    case UI_ACTION_RENAME:
+    case UI_ACTION_DELETE:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static int action_for_pane(UiPane pane, UiAction action, UiClipMode clip)
 {
     /* The switch belongs to the right slot only: the left pane never shows
@@ -1013,6 +1029,13 @@ void ui_actions_prepare(UiState *state)
              * upload queues behind the running job. */
             disable(actions, UI_ACTION_UPLOAD, "TRANSFER IN PROGRESS");
     }
+
+    if (!ui_state_writes_allowed(state)) {
+        for (int a = 0; a < UI_ACTION_COUNT; ++a) {
+            if (action_is_write((UiAction)a))
+                disable(actions, (UiAction)a, "FONT UNAVAILABLE");
+        }
+    }
 }
 
 static void handle_workspace_key(UiState *state, const UiStateEvent *event,
@@ -1172,6 +1195,11 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
         }
 
         UiPane target_view = local_pane ? remote_view : UI_PANE_LOCAL;
+
+        if (!ui_state_writes_allowed(state)) {
+            set_status(state, "FONT UNAVAILABLE");
+            return;
+        }
 
         if (pane->mark_count > 0) {
             state->batch_seq++;
@@ -1399,6 +1427,10 @@ static void handle_sites_key(UiState *state, const UiStateEvent *event,
         return;
     }
     case UI_KEY_SELECT:
+        if (!ui_state_writes_allowed(state)) {
+            set_status(state, "FONT UNAVAILABLE");
+            return;
+        }
         open_confirm(state, UI_CONFIRM_DELETE_SITE);
         if (state->sites.selected < state->sites.count)
             fmt_copy(state->confirm.context, sizeof(state->confirm.context),
@@ -1528,6 +1560,10 @@ static void handle_editor_key(UiState *state, const UiStateEvent *event,
         }
         return;
     case UI_KEY_SQUARE:
+        if (!ui_state_writes_allowed(state)) {
+            snprintf(editor->error, sizeof(editor->error), "FONT UNAVAILABLE");
+            return;
+        }
         if (editor->name[0] == '\0') {
             snprintf(editor->error, sizeof(editor->error), "NAME IS REQUIRED");
             editor->field = UI_FIELD_NAME;
@@ -1579,6 +1615,10 @@ static void handle_server_key(UiState *state, const UiStateEvent *event,
         return;
     case UI_KEY_CROSS:
         if (!state->server.focus_start) {
+            if (!ui_state_writes_allowed(state)) {
+                set_status(state, "FONT UNAVAILABLE");
+                return;
+            }
             /* The port is text, so Cross opens the IME seeded with the live
              * value and the answer comes back as an edit command. Emitting
              * EDIT_PORT with the current value here made the field a no-op. */
@@ -1602,6 +1642,10 @@ static void handle_server_key(UiState *state, const UiStateEvent *event,
             return;
         }
         if (state->server.run == UI_SERVER_OFF) {
+            if (!ui_state_writes_allowed(state)) {
+                set_status(state, "FONT UNAVAILABLE");
+                return;
+            }
             emit(out, max, count, UI_CMD_START_SERVER);
         } else if (state->dock.active &&
                    (state->dock.direction == XFER_DIR_SERVER_UPLOAD ||
@@ -1930,6 +1974,11 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
+        if (action_is_write(action) && !ui_state_writes_allowed(state)) {
+            set_status(state, "FONT UNAVAILABLE");
+            return;
+        }
+
         if (!state->actions.has_selection && action != UI_ACTION_NEW_FOLDER) {
             set_status(state, "NO SELECTION");
             return;
@@ -2201,6 +2250,12 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
             close_confirm(state, 0);
             return;
         }
+        if (c->kind == UI_CONFIRM_DELETE_SITE &&
+            choice == UI_CHOICE_DELETE && !ui_state_writes_allowed(state)) {
+            set_status(state, "FONT UNAVAILABLE");
+            close_confirm(state, 0);
+            return;
+        }
         UiCommandType type;
         if (!resolve_confirm_answer(state, c, choice, &type)) {
             close_confirm(state, 0);
@@ -2328,11 +2383,17 @@ void ui_state_init(UiState *state, UiMark *marks[UI_PANE_COUNT],
     state->server.focus_start = 1;
     state->server.address[0] = '\0';
     state->site_port = 21;
+    state->font_ready = 1;
     state->actions.selected = 0;
     state->actions.visible_count = 0;
     clip_clear(state);
     for (int i = 0; i < UI_ACTION_COUNT; ++i)
         state->actions.enabled[i] = 1;
+}
+
+int ui_state_writes_allowed(const UiState *state)
+{
+    return state != NULL && state->font_ready != 0;
 }
 
 /* A mark in the folder being listed must match a row. Marks in other folders
@@ -2916,6 +2977,10 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         if (event->ok && state->screen == UI_SCREEN_SERVER &&
             state->text.field == UI_FIELD_PORT) {
             int port = 0;
+            if (!ui_state_writes_allowed(state)) {
+                set_status(state, "FONT UNAVAILABLE");
+                break;
+            }
             if (sscanf(event->text, "%d", &port) == 1) {
                 UiCommand *c = emit(out, max, &count, UI_CMD_EDIT_PORT);
                 if (c != NULL)
