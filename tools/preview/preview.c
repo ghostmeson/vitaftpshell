@@ -688,12 +688,6 @@ static void server_states(void)
              "PORT 1337 BUSY - ANOTHER SERVER MAY USE IT");
     save_state("server-bind-failed", &state);
 
-    base(&state);
-    state.screen = UI_SCREEN_SERVER;
-    state.server.run = UI_SERVER_OFF;
-    state.server.port = 1337;
-    state.server.focus_start = 1;
-    state.server.port_focus = 1;
     snprintf(state.server.error, sizeof(state.server.error),
              "port 1337 busy - another server may use it");
     save_state("server-bind-failed-lower", &state);

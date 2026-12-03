@@ -85,7 +85,10 @@ static __attribute__((unused)) int trace_has_text_role_face(const char *text,
 static __attribute__((unused)) FontFace trace_role_face(int role)
 {
     const TypeSpec *spec = type_spec((TextRole)role);
-    return spec != NULL ? spec->face : FONT_SYSTEM;
+    if (spec == NULL)
+        return FONT_SYSTEM;
+    return spec->face == FONT_SYSTEM && draw_text_ready() ? FONT_SYSTEM
+                                                          : FONT_STENCIL;
 }
 
 static __attribute__((unused)) int trace_has_text_role(const char *text,

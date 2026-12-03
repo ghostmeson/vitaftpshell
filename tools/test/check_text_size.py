@@ -28,7 +28,6 @@ from collections import Counter
 from dataclasses import dataclass
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-MANIFEST = ROOT / "tools/test/text_zone_manifest.txt"
 
 RETIRED_TOKENS = ("PX_MICRO", "PX_LABEL", "PX_VALUE", "PX_PRIMARY")
 ROLES = (
@@ -66,6 +65,7 @@ RUNTIME_CALLS = {
     "font_text_runtime_right": (0, 1),
     "font_width_runtime": (0, 1),
     "font_fit_runtime": (0, 1),
+    "font_text_runtime_fit": (0, 1),
 }
 # Calls whose role is owned by the helper. ``ui_keycap`` draws its glyph and
 # label on TEXT_SMALL.
@@ -126,6 +126,19 @@ class Call:
         return "\t".join(
             (self.path, self.kind, self.role, self.expr, str(self.occurrence))
         )
+
+
+def literal_end(text: str, start: int) -> int:
+    quote = text[start]
+    i = start + 1
+    while i < len(text):
+        if text[i] == "\\":
+            i += 2
+            continue
+        if text[i] == quote:
+            return i + 1
+        i += 1
+    return len(text)
 
 
 def mask_comments(text: str) -> str:
@@ -275,9 +288,25 @@ def normalize_expr(expr: str) -> str:
 def calls_in(text: str):
     """Yield (name, args) for every function call in masked source."""
     masked = mask_comments(text)
+    spans = []
+    i = 0
+    while i < len(masked):
+        if masked[i] in "\"'":
+            end = literal_end(masked, i)
+            spans.append((i, end))
+            i = end
+        else:
+            i += 1
     for match in CALL_RE.finditer(masked):
+        if any(start <= match.start() < end for start, end in spans):
+            continue
         open_paren = masked.find("(", match.start())
         close = matching_paren(masked, open_paren)
+        after = close
+        while after < len(masked) and masked[after].isspace():
+            after += 1
+        if after < len(masked) and masked[after] == "{":
+            continue
         inner = masked[open_paren + 1 : close - 1]
         yield match.group(1), split_args(inner)
 
@@ -367,13 +396,8 @@ def check_retired(path: str, text: str) -> list[str]:
     return issues
 
 
-def check_headers(root: pathlib.Path) -> list[str]:
+def check_table(type_h: str, type_c: str) -> list[str]:
     issues = []
-    type_h = (root / "src/gfx/type.h").read_text(errors="replace")
-    type_c = (root / "src/gfx/type.c").read_text(errors="replace")
-    font_h = (root / "src/gfx/font.h").read_text(errors="replace")
-    font_c = (root / "src/gfx/font.c").read_text(errors="replace")
-    theme_h = (root / "src/gfx/theme.h").read_text(errors="replace")
 
     if not re.search(r"#define\s+TEXT_PX\s+18(?:\.0f|f)\b", type_h):
         issues.append("src/gfx/type.h: TEXT_PX is not 18 px")
@@ -393,11 +417,6 @@ def check_headers(root: pathlib.Path) -> list[str]:
         for field in ("FontFace face;", "float px;", "float fallback_px;"):
             if field not in body:
                 issues.append(f"src/gfx/type.h: TypeSpec is missing {field}")
-
-    if re.search(r"typedef\s+enum\s*\{[^}]*FONT_STENCIL", font_h, re.S):
-        issues.append("src/gfx/font.h: FontFace is still declared in font.h")
-    if '#include "gfx/type.h"' not in font_h:
-        issues.append("src/gfx/font.h: does not include gfx/type.h")
 
     table = re.search(
         r"SPECS\s*\[\s*TEXT_ROLE_COUNT\s*\]\s*=\s*\{(.*?)\}\s*;", type_c, re.S
@@ -426,6 +445,23 @@ def check_headers(root: pathlib.Path) -> list[str]:
                     f"src/gfx/type.c: {ROLES[i]} is {face} {px}/{fallback}, "
                     f"expected {want_face} {want_px}/{want_fallback}"
                 )
+    return issues
+
+
+def check_headers(root: pathlib.Path) -> list[str]:
+    issues = []
+    type_h = (root / "src/gfx/type.h").read_text(errors="replace")
+    type_c = (root / "src/gfx/type.c").read_text(errors="replace")
+    font_h = (root / "src/gfx/font.h").read_text(errors="replace")
+    font_c = (root / "src/gfx/font.c").read_text(errors="replace")
+    theme_h = (root / "src/gfx/theme.h").read_text(errors="replace")
+
+    issues.extend(check_table(type_h, type_c))
+
+    if re.search(r"typedef\s+enum\s*\{[^}]*FONT_STENCIL", font_h, re.S):
+        issues.append("src/gfx/font.h: FontFace is still declared in font.h")
+    if '#include "gfx/type.h"' not in font_h:
+        issues.append("src/gfx/font.h: does not include gfx/type.h")
 
     if not re.search(r"#define\s+PX_HERO\s+4(?:\.0f|f)\b", theme_h):
         issues.append("src/gfx/theme.h: PX_HERO is not 4.0")
@@ -447,9 +483,11 @@ def check_headers(root: pathlib.Path) -> list[str]:
 
 def read_manifest(path: pathlib.Path) -> list[Call]:
     calls = []
-    if not path.exists():
+    try:
+        raw_text = path.read_text(errors="replace")
+    except FileNotFoundError:
         return calls
-    for raw in path.read_text(errors="replace").splitlines():
+    for raw in raw_text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -508,6 +546,11 @@ def write_manifest(root: pathlib.Path) -> None:
 
 
 def self_test() -> None:
+    good_h = """
+    #define TEXT_PX 18.0f
+    typedef enum { FONT_STENCIL = 0, FONT_SYSTEM = 1 } FontFace;
+    typedef struct { FontFace face; float px; float fallback_px; } TypeSpec;
+    """
     good_table = """
     static const TypeSpec SPECS[TEXT_ROLE_COUNT] = {
         {FONT_STENCIL, 5.0f, 5.0f},
@@ -518,20 +561,18 @@ def self_test() -> None:
         {FONT_STENCIL, 1.5f, 1.5f}
     };
     """
-    rows = re.findall(
-        r"\{\s*(FONT_[A-Z]+)\s*,\s*([0-9.]+)f\s*,\s*([0-9.]+)f\s*\}",
-        good_table,
-    )
-    if len(rows) != 6 or rows[3] != ("FONT_SYSTEM", "18.0", "1.5"):
-        raise SystemExit("self-test: the good table did not parse")
+    if check_table(good_h, good_table):
+        raise SystemExit("self-test: the good table was refused")
 
-    bad_table = good_table.replace("{FONT_SYSTEM, 18.0f, 1.5f}", "{FONT_SYSTEM, 1.5f, 1.5f}")
-    bad_rows = re.findall(
-        r"\{\s*(FONT_[A-Z]+)\s*,\s*([0-9.]+)f\s*,\s*([0-9.]+)f\s*\}",
-        bad_table,
+    bad_table = good_table.replace(
+        "{FONT_SYSTEM, 18.0f, 1.5f}", "{FONT_SYSTEM, 1.5f, 1.5f}"
     )
-    if bad_rows[3][1] == "18.0":
-        raise SystemExit("self-test: a bad READING row was not detected")
+    if not check_table(good_h, bad_table):
+        raise SystemExit("self-test: a bad READING row was accepted")
+
+    bad_px = good_h.replace("#define TEXT_PX 18.0f", "#define TEXT_PX 17.0f")
+    if not check_table(bad_px, good_table):
+        raise SystemExit("self-test: a bad TEXT_PX was accepted")
 
     calls = collect_calls(
         "src/ui/x.c",
@@ -539,10 +580,15 @@ def self_test() -> None:
     )
     if len(calls) != 1 or calls[0].role != "TEXT_TITLE":
         raise SystemExit("self-test: a role call did not parse")
-    if compare_manifest(calls, []):
-        pass
-    else:
+    if not compare_manifest(calls, []):
         raise SystemExit("self-test: an unclassified call was accepted")
+
+    literal = collect_calls(
+        "src/ui/x.c",
+        'void f(void) { font_text_role(TEXT_TITLE, "A // B  C", 0, 0, C_WHITE, 0); }',
+    )
+    if len(literal) != 1 or literal[0].expr != '"A // B  C"':
+        raise SystemExit("self-test: a literal inside a comment was changed")
 
     wrong = [Call("src/ui/x.c", "role", "TEXT_READING", '"LOCAL"', 1)]
     if not compare_manifest(calls, wrong):

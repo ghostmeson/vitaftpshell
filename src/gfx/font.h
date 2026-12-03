@@ -28,9 +28,9 @@
 #define FONT_MAX_RUNS 24
 
 /*
- * D113: the screen path is the role API below; the stencil API stays for the
- * wordmark and the font-failure fallback. `FONT_SYSTEM` marks a system-face
- * trace; `FONT_STENCIL` marks the wordmark or a fallback run.
+ * The raw draw entry points. UI screens use the role API below; these stay for
+ * the stencil table, the wordmark wrapper, and the failure fallback.
+ * `FONT_SYSTEM` marks a system-face trace; `FONT_STENCIL` marks a stencil run.
  */
 void font_text(const char *s, float x, float y, float px, uint32_t c);
 void font_text_tracked(const char *s, float x, float y, float px, uint32_t c,
@@ -57,10 +57,10 @@ void font_text_face_baseline(FontFace face, const char *s, float x,
 
 
 /*
- * The D113 role API. Every screen string chooses a role, a top origin, and a
- * per-call track. The role draws the system face when it is ready and the
- * stencil fallback at its fallback scale otherwise. The wordmark uses
- * font_stencil_text.
+ * The two-zone role API. Every screen string chooses a role, a top origin, and
+ * a per-call track. A stencil role draws the 5x7 face at its own step; READING
+ * draws the system face at 18 px when it is ready and the stencil fallback at
+ * 1.5 otherwise. The wordmark uses font_wordmark.
  */
 void font_text_role(TextRole role, const char *s, float x, float y,
                     uint32_t c, float track);
@@ -71,6 +71,7 @@ void font_text_role_baseline(TextRole role, const char *s, float x,
 float font_width_role(TextRole role, const char *s, float track);
 float font_advance_role(TextRole role);
 float font_height_role(TextRole role);
+float font_ascent_role(TextRole role);
 void font_fit_role(TextRole role, const char *s, float max_w, char *out,
                    size_t out_n, float track);
 void font_stencil_text(const char *s, float x, float y, float px, uint32_t c);
@@ -95,6 +96,9 @@ void font_text_runtime_right(TextRole role, const char *s, float x_right,
 float font_width_runtime(TextRole role, const char *s, float track);
 void font_fit_runtime(TextRole role, const char *s, float max_w, char *out,
                       size_t out_n, float track);
+void font_text_runtime_fit(TextRole role, const char *s, float max_w,
+                           char *out, size_t out_n, float x, float baseline,
+                           uint32_t c, float track);
 
 /*
  * Host-test trace hook. The render suites assert that a required label was

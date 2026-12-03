@@ -522,6 +522,15 @@ static void test_header(void)
     CHECK(trace_has_text_role("ftp.gnu.org", TEXT_READING));
     CHECK(trace_has_text(":21"));
     CHECK(trace_has_text_role(":21", TEXT_SMALL));
+    {
+        float state_w = font_width_role(TEXT_SMALL, "CONNECTED",
+                                        TEXT_TRACK_NONE);
+        float port_w = font_width_role(TEXT_SMALL, ":21", TEXT_TRACK_NONE);
+        float state_x = 942.0f - state_w;
+        CHECK(trace_text_at("CONNECTED", state_x, 25.5f));
+        CHECK(trace_text_at(":21", state_x - 12.0f - port_w, 25.5f));
+    }
+    CHECK(trace_text_at_face("ftp.gnu.org", 600.0f, 22.0f, FONT_SYSTEM));
     CHECK(trace_has_text("SERVER"));
     CHECK(trace_has_text_role("SERVER", TEXT_SMALL));
     CHECK(trace_has_text_color("ON", C_GREEN));

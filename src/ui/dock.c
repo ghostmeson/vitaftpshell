@@ -23,7 +23,7 @@
 #define DOCK_BAR_W 896.0f
 #define DOCK_BAR_H 4.0f
 #define DOCK_BASELINE 464.0f
-#define DOCK_LINE3_BASELINE (DOCK_LINE3_Y + 10.5f)
+#define DOCK_LINE3_BASELINE (DOCK_LINE3_Y + font_ascent_role(TEXT_LABEL))
 #define DOCK_PATH_GAP 10.0f
 #define DOCK_READOUT_GAP 12.0f
 
@@ -77,34 +77,28 @@ static float right_parts_width(const char *a, const char *b)
     return w;
 }
 
-static float badge_width(const char *prefix, const char *name)
-{
-    float w = 0.0f;
-
-    if (name != NULL && name[0] != '\0')
-        w += font_width_role(TEXT_READING, name, TEXT_TRACK_NONE);
-    if (prefix != NULL && prefix[0] != '\0') {
-        if (w > 0.0f)
-            w += 8.0f;
-        w += font_width_role(TEXT_LABEL, prefix, TEXT_TRACK_NONE);
-    }
-    return w;
-}
-
-static void badge_draw_parts(const char *prefix, const char *name,
-                             uint32_t color)
+static float badge_draw_parts(const char *prefix, const char *name,
+                              uint32_t color)
 {
     float right = DOCK_RIGHT;
+    float width = 0.0f;
 
     if (name != NULL && name[0] != '\0') {
         float name_w = font_width_role(TEXT_READING, name, TEXT_TRACK_NONE);
         font_text_role_baseline(TEXT_READING, name, DOCK_RIGHT - name_w,
                                 DOCK_LINE3_BASELINE, color, TEXT_TRACK_NONE);
         right = DOCK_RIGHT - name_w - 8.0f;
+        width += name_w;
     }
-    if (prefix != NULL && prefix[0] != '\0')
-        font_text_role_right(TEXT_LABEL, prefix, right, DOCK_LINE3_Y, color,
-                             TEXT_TRACK_NONE);
+    if (prefix != NULL && prefix[0] != '\0') {
+        float prefix_w = font_width_role(TEXT_LABEL, prefix, TEXT_TRACK_NONE);
+        if (width > 0.0f)
+            width += 8.0f;
+        font_text_role(TEXT_LABEL, prefix, right - prefix_w, DOCK_LINE3_Y,
+                       color, TEXT_TRACK_NONE);
+        width += prefix_w;
+    }
+    return width;
 }
 
 void dock_panel_draw(const DockPanel *p)
@@ -178,8 +172,7 @@ void dock_panel_draw(const DockPanel *p)
 
     if (p->left != NULL && p->left[0] != '\0') {
         font_text_runtime(TEXT_LABEL, p->left, DOCK_WORD_X,
-                          DOCK_LINE3_Y + font_height_role(TEXT_LABEL),
-                          p->left_color, TEXT_TRACK_NONE);
+                          DOCK_LINE3_BASELINE, p->left_color, TEXT_TRACK_NONE);
         if (p->left2 != NULL && p->left2[0] != '\0') {
             float lx = DOCK_WORD_X +
                        font_width_runtime(TEXT_LABEL, p->left,
@@ -191,8 +184,7 @@ void dock_panel_draw(const DockPanel *p)
     }
     float right = DOCK_RIGHT;
     if (p->badge != NULL && p->badge[0] != '\0') {
-        float bw = badge_width(p->badge, p->badge_name);
-        badge_draw_parts(p->badge, p->badge_name, p->badge_color);
+        float bw = badge_draw_parts(p->badge, p->badge_name, p->badge_color);
         right -= bw + 16.0f;
     }
     if (p->right_text != NULL && p->right_text[0] != '\0')

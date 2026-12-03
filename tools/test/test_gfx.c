@@ -101,6 +101,9 @@ static void test_text_port(void)
 
     CHECK(font_height_role(TEXT_TITLE) == 14.0f);
     CHECK(font_height_role(TEXT_READING) == 18.0f);
+    CHECK(font_ascent_role(TEXT_TITLE) == 14.0f);
+    CHECK(font_ascent_role(TEXT_LABEL) == 10.5f);
+    CHECK(font_ascent_role(TEXT_READING) == draw_text_native_ascent());
     CHECK(font_stencil_supports_exact("NO SUCH FILE") == 1);
     CHECK(font_stencil_supports_exact("no such file") == 0);
     CHECK(font_stencil_supports_exact("\xE6\x97\xA5") == 0);
@@ -397,6 +400,12 @@ static void test_font_trace_face(void)
     CHECK(nearf(s_last_y, 86.5f));
     CHECK(font_width_runtime(TEXT_LABEL, "no such file", TEXT_TRACK_NONE) >
           font_width_runtime(TEXT_LABEL, "NO SUCH FILE", TEXT_TRACK_NONE));
+
+    s_trace_calls = 0;
+    font_text_runtime(TEXT_READING, "readme", 0.0f, 100.0f, C_WHITE,
+                      TEXT_TRACK_NONE);
+    CHECK(s_trace_calls == 1);
+    CHECK(s_last_face == FONT_SYSTEM);
 
     draw_text_set_ready_for_test(0);
     font_text_role(TEXT_READING, "Readme.md", 0.0f, 8.5f, C_WHITE,

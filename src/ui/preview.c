@@ -277,11 +277,12 @@ static void band_draw(const UiState *state, const LayoutRect *r)
 
     char facts[64];
     snprintf(facts, sizeof(facts), "%s  %s", size, type);
-    font_text_role_right(TEXT_LABEL, facts, right,
-                         (float)r->y + CARD_SUBJECT_Y, C_DIM,
-                         TEXT_TRACK_NONE);
-
     float facts_w = font_width_role(TEXT_LABEL, facts, TEXT_TRACK_NONE);
+    float subject_baseline =
+        (float)r->y + CARD_SUBJECT_Y + font_ascent_role(TEXT_READING);
+    font_text_role_baseline(TEXT_LABEL, facts, right - facts_w,
+                            subject_baseline, C_DIM, TEXT_TRACK_NONE);
+
     float name_max = width - facts_w - CARD_VALUE_GAP;
     if (name_max < 24.0f)
         name_max = 24.0f;

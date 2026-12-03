@@ -59,19 +59,7 @@ static void card_draw(const UiState *state, const LayoutRect *r)
 
     font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 104.0f, C_DIM,
                    TEXT_TRACK_NONE);
-    if (editor->anonymous) {
-        font_text_role_right(TEXT_TITLE, "ANONYMOUS", 928.0f, 104.0f, C_WHITE,
-                             TEXT_TRACK_NONE);
-    } else if (editor->username[0] != '\0') {
-        char fitted_user[128];
-        font_fit_role(TEXT_READING, editor->username, 328.0f, fitted_user,
-                      sizeof(fitted_user), TEXT_TRACK_NONE);
-        font_text_role_right(TEXT_READING, fitted_user, 928.0f, 104.0f, C_WHITE,
-                             TEXT_TRACK_NONE);
-    } else {
-        font_text_role_right(TEXT_TITLE, "--", 928.0f, 104.0f, C_WHITE,
-                             TEXT_TRACK_NONE);
-    }
+    ui_login_value(editor->username, editor->anonymous);
 
     font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, 134.0f, C_DIM,
                    TEXT_TRACK_NONE);

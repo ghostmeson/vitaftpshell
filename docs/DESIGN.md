@@ -174,7 +174,7 @@ a set is armed, scrolling in place (R10, KTD6, D111).
 |---|---|---|
 | Wordmark `VITAFTPSHELL` | 18, 8 | stencil 4.0, yellow, COCKPIT halo and chroma |
 | Screen name | 18, 42 | stencil 2.0, tracked 1, white |
-| Site identity | right 942, y 22 | host PVF 18 cyan, `:21` stencil 1.5 `C_CYAN_DIM` |
+| Site identity | right 942, y 22 | host PVF 18 cyan at y 22, `:21` stencil 1.5 `C_CYAN_DIM` at y 25.5 |
 | Connection state | right 942, y 25.5 | stencil 1.5, green `CONNECTED` or dim `NOT CONNECTED` |
 | Server | right 942, y 45.5 | stencil 1.5: `SERVER` dim, `ON` green / `OFF` dim, `n CLIENT(S)` white |
 
@@ -312,8 +312,9 @@ above the panes and below the dock.
 
 - **Band:** the originating pane (`LOCAL`, `REMOTE`, or `LOCAL RIGHT`), the
   folder, `ROW n OF m` with the selected row's name, and the row's size and type
-  (`--` when unknown). Inside an archive the position and count follow the
-  entry cursor and the breadcrumb is the body's first line.
+  (`--` when unknown). The selected name's baseline carries both the name and
+  the facts. Inside an archive the position and count follow the entry cursor
+  and the breadcrumb is the body's first line.
 - **Body:** one of the R21 states: `DECODING`, `READING`, `WAITING FOR NETWORK
   LANE`, a fetching prefix or `FETCHING n OF m`, `TRUNCATED AT 5 MB`, the fitted
   image, wrapped text, hex at 16 bytes per line, `EMPTY FILE`, a folder peek
@@ -377,9 +378,10 @@ five states are in
   unavailable.
 - A hairline at 241; six 30 px rows from 246.
 - Each row: name at `x+32` (PVF 18, white), host:port at `x+300` (PVF 18,
-  `C_CYAN_DIM`), `ANON` (dim) or `LOGIN` (cyan) right-aligned at `x+w-14` in
-  stencil 1.5. The selected row is a cyan slab with near-black name, host, and
-  badge. A scrollbar appears only when the book exceeds six rows.
+  `C_CYAN_DIM`), `ANON` (dim) or `LOGIN` (cyan) right-aligned at `x+w-14` at
+  `y+11.5` in stencil 1.5. The selected row is a cyan slab with near-black
+  name, host, and badge. A scrollbar appears only when the book exceeds six
+  rows.
 - Up and Down wrap the selection at both ends: Down on the last site selects
   the first and resets the six-row window to the top, and Up on the first
   selects the last. The stick moves the selection by its deflection with the
@@ -501,8 +503,9 @@ Direction A: the console layout (D25). The six states are in
 
 - `STATUS` at 32, 84. The big state at 32, 108 (stencil 5.0): `OFF` dim,
   `STARTING` yellow, `ON` green, with no inversion band.
-- Address at 32, 156: `FTP://` stencil 1.5 dim, the IP stencil 3.0 (`C_CYAN`
-  when listening, dim otherwise), `:1337` stencil 1.5 `C_CYAN_DIM`.
+- Address: the IP at 32, 156 in stencil 3.0 (`C_CYAN` when listening, dim
+  otherwise); `FTP://` and `:port` at 166.5 in stencil 1.5, sharing the IP's
+  baseline. `:port` uses `C_CYAN_DIM`.
 - Error line at 32, 190 (runtime text: stencil 1.5 when exact, PVF 18
   otherwise).
 - Readouts at 32, 214 / 244 / 274: PORT, CLIENTS, ACCESS. Labels stencil 2.0
@@ -738,7 +741,7 @@ the duplicate question is the seventh and is described below.
 - The title is stencil 3.0 in yellow; the context is stencil 1.5 for a label
   and PVF 18 for user data, in `C_CYAN_DIM`.
 - The item list is five rows at a 24 px pitch. Item names draw PVF 18; the
-  sizes are right-aligned at 750 in stencil 1.5; an already-here item in a
+  sizes are right-aligned at 750 at `y+3.5` in stencil 1.5; an already-here item in a
   mixed batch reads `STAYS` there instead (R19).
   A 2 px scrollbar sits at 758 when the set overflows. A long set scrolls;
   the count, known size, warning, and options never move.

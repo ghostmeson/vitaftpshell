@@ -7,11 +7,10 @@
 
 /*
  * The two-zone type classes. The fixed chrome is the 5x7 stencil at the
- * pre-D113 ladder; the reading zone is the system PVF face at its native
- * 18 px raster. A role owns its face, its draw size, and its fallback stencil
- * scale. Hierarchy comes from colour, case, tracking, and placement. Track is
- * a per-call value, not a role property: the screen name tracks 1 px, panel
- * titles and dock words track 2 px, and paths and values are untracked.
+ * 5.0/3.0/2.0/1.5/1.5 ladder; the reading zone is the system PVF face at its
+ * native 18 px raster. A role owns its face, draw size, and fallback stencil
+ * scale. Track is a per-call value: the screen name tracks 1 px, panel titles
+ * and dock words track 2 px, and paths and values are untracked.
  */
 
 typedef enum {

@@ -418,10 +418,8 @@ int vita2d_pvf_text_width(vita2d_pvf *font, float scale, const char *text)
     int cells = 0;
 
     /*
-     * U5 confirmation: the stencil is not a shim path. font.c emits the real
-     * 5x7 runs through draw_rect/draw_rects at each role's px, so the 5.0,
-     * 3.0, 2.0, and two 1.5 steps all render exactly. This file stands in only
-     * for the PVF face: Spleen 6x12 at 1.5 (18 px) per 1.0 PVF scale.
+     * The stencil is drawn by font.c through draw_rect; this shim stands in
+     * only for the PVF face: Spleen 6x12 at 1.5 (18 px) per 1.0 PVF scale.
      */
     (void)font;
     if (text == NULL || scale <= 0.0f)

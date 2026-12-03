@@ -7,10 +7,9 @@
 #include <stddef.h>
 
 /*
- * The role table. The five fixed-chrome roles are the 5x7 stencil at the old
- * 5.0/3.0/2.0/1.5/1.5 ladder. READING is the system PVF face at 18 px; its
- * fallback is the stencil at 1.5. The wordmark is the one direct stencil step
- * at 4.0, owned by the wrapper in font.c.
+ * The role table. The five fixed-chrome roles draw the 5x7 stencil; READING
+ * draws PVF at 18 px with a 1.5 stencil fallback. The wordmark's 4.0 step is
+ * owned by font_wordmark.
  */
 static const TypeSpec SPECS[TEXT_ROLE_COUNT] = {
     {FONT_STENCIL, 5.0f, 5.0f},   /* HERO */

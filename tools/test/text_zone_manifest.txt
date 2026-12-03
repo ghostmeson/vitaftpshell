@@ -112,7 +112,6 @@ src/ui/dock.c	role	TEXT_READING	fitted	1
 src/ui/dock.c	role	TEXT_READING	fitted	2
 src/ui/dock.c	role	TEXT_READING	name	1
 src/ui/dock.c	role	TEXT_READING	name	2
-src/ui/dock.c	role	TEXT_READING	name	3
 src/ui/dock.c	role	TEXT_READING	p->path	1
 src/ui/dock.c	role	TEXT_READING	p->subject	1
 src/ui/dock.c	role	TEXT_READING	path	1
@@ -131,9 +130,7 @@ src/ui/editor.c	role	TEXT_LABEL	"SITE PREVIEW"	1
 src/ui/editor.c	role	TEXT_LABEL	editor->dirty ? "UNSAVED" : "NO CHANGES"	1
 src/ui/editor.c	role	TEXT_LABEL	editor->error	1
 src/ui/editor.c	role	TEXT_READING	editor->name	1
-src/ui/editor.c	role	TEXT_READING	editor->username	1
 src/ui/editor.c	role	TEXT_READING	fitted_host	1
-src/ui/editor.c	role	TEXT_READING	fitted_user	1
 src/ui/editor.c	role	TEXT_READING	host	1
 src/ui/editor.c	role	TEXT_READING	name	1
 src/ui/editor.c	role	TEXT_READING	value	1
@@ -144,8 +141,6 @@ src/ui/editor.c	role	TEXT_SMALL	"SAVE"	1
 src/ui/editor.c	role	TEXT_SMALL	"SQUARE"	1
 src/ui/editor.c	role	TEXT_SMALL	"X"	1
 src/ui/editor.c	role	TEXT_TITLE	"--"	1
-src/ui/editor.c	role	TEXT_TITLE	"--"	2
-src/ui/editor.c	role	TEXT_TITLE	"ANONYMOUS"	1
 src/ui/editor.c	role	TEXT_TITLE	"LOGIN"	1
 src/ui/editor.c	role	TEXT_TITLE	"PASSWORD"	1
 src/ui/editor.c	role	TEXT_TITLE	"SITE FIELDS"	1
@@ -167,9 +162,9 @@ src/ui/header.c	wordmark	WORDMARK	text	5
 src/ui/header.c	wordmark	WORDMARK	text	6
 src/ui/header.c	wordmark	WORDMARK	text	7
 src/ui/parts.c	role	TEXT_READING	fitted	1
+src/ui/parts.c	role	TEXT_READING	fitted	2
 src/ui/parts.c	role	TEXT_READING	host	1
-src/ui/parts.c	role	TEXT_SMALL	const char *glyph	1
-src/ui/parts.c	role	TEXT_SMALL	const char *label	1
+src/ui/parts.c	role	TEXT_READING	username	1
 src/ui/parts.c	role	TEXT_SMALL	glyph	1
 src/ui/parts.c	role	TEXT_SMALL	glyph	2
 src/ui/parts.c	role	TEXT_SMALL	label	1
@@ -178,10 +173,8 @@ src/ui/parts.c	role	TEXT_SMALL	label	3
 src/ui/parts.c	role	TEXT_SMALL	label	4
 src/ui/parts.c	role	TEXT_SMALL	port_text	1
 src/ui/parts.c	role	TEXT_SMALL	port_text	2
-src/ui/parts.c	role	TextRole role	const char *const *lines	1
-src/ui/parts.c	role	TextRole role	const char *label	1
-src/ui/parts.c	role	TextRole role	const char *s	1
-src/ui/parts.c	role	TextRole role	const char *text	1
+src/ui/parts.c	role	TEXT_TITLE	"--"	1
+src/ui/parts.c	role	TEXT_TITLE	"ANONYMOUS"	1
 src/ui/parts.c	role	role	label	1
 src/ui/parts.c	role	role	lines[i]	1
 src/ui/parts.c	role	role	s	1
@@ -267,14 +260,12 @@ src/ui/sites.c	role	TEXT_LABEL	count	1
 src/ui/sites.c	role	TEXT_LABEL	state->sites.save_unavailable ? "0 IN MEMORY" : "0 SAVED"	1
 src/ui/sites.c	role	TEXT_READING	fitted_host	1
 src/ui/sites.c	role	TEXT_READING	fitted_host	2
-src/ui/sites.c	role	TEXT_READING	fitted_user	1
 src/ui/sites.c	role	TEXT_READING	host	1
 src/ui/sites.c	role	TEXT_READING	host	2
 src/ui/sites.c	role	TEXT_READING	name	1
 src/ui/sites.c	role	TEXT_READING	name	2
 src/ui/sites.c	role	TEXT_READING	site->name	1
 src/ui/sites.c	role	TEXT_READING	site->name	2
-src/ui/sites.c	role	TEXT_READING	site->username	1
 src/ui/sites.c	role	TEXT_SMALL	"CLOSE"	1
 src/ui/sites.c	role	TEXT_SMALL	"CONNECT"	1
 src/ui/sites.c	role	TEXT_SMALL	"DELETE"	1
@@ -290,16 +281,13 @@ src/ui/sites.c	role	TEXT_SMALL	"START"	1
 src/ui/sites.c	role	TEXT_SMALL	"START"	2
 src/ui/sites.c	role	TEXT_SMALL	"TRIANGLE"	1
 src/ui/sites.c	role	TEXT_SMALL	"X"	1
-src/ui/sites.c	role	TEXT_TITLE	"--"	1
 src/ui/sites.c	role	TEXT_TITLE	"ALL SITES"	1
 src/ui/sites.c	role	TEXT_TITLE	"ALL SITES"	2
-src/ui/sites.c	role	TEXT_TITLE	"ANONYMOUS"	1
 src/ui/sites.c	role	TEXT_TITLE	"LOGIN"	1
 src/ui/sites.c	role	TEXT_TITLE	"NO SITES"	1
 src/ui/sites.c	role	TEXT_TITLE	"PASSWORD"	1
 src/ui/sites.c	role	TEXT_TITLE	"SAVE UNAVAILABLE"	1
 src/ui/sites.c	role	TEXT_TITLE	site->anonymous ? "NOT NEEDED" : (site->password_set ? "STORED" : "NOT SET")	1
-src/ui/sites.c	runtime	TEXT_LABEL	fitted_footer	1
 src/ui/sites.c	runtime	TEXT_LABEL	footer	1
 src/ui/textentry.c	role	TEXT_EMPHASIS	"TEXT ENTRY UNAVAILABLE"	1
 src/ui/textentry.c	role	TEXT_SMALL	"CIRCLE TO RETURN"	1

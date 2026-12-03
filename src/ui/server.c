@@ -50,7 +50,7 @@ static void status_draw(const UiState *state, const LayoutRect *r)
     font_text_role(TEXT_HERO, state_word(server), 32.0f, 108.0f,
                    state_color(server), TEXT_TRACK_NONE);
 
-    font_text_role(TEXT_LABEL, "FTP://", 32.0f, 156.0f, C_DIM,
+    font_text_role(TEXT_LABEL, "FTP://", 32.0f, 166.5f, C_DIM,
                    TEXT_TRACK_NONE);
     float ip_x = 32.0f + font_width_role(TEXT_LABEL, "FTP://",
                                         TEXT_TRACK_NONE) + 8.0f;
@@ -66,12 +66,12 @@ static void status_draw(const UiState *state, const LayoutRect *r)
     font_text_role(TEXT_LABEL, port,
                    ip_x + font_width_role(TEXT_EMPHASIS, address,
                                           TEXT_TRACK_NONE) + 6.0f,
-                   156.0f, server->run == UI_SERVER_ON ? C_CYAN_DIM : C_DIM,
+                   166.5f, server->run == UI_SERVER_ON ? C_CYAN_DIM : C_DIM,
                    TEXT_TRACK_NONE);
 
     if (server->error[0] != '\0')
         font_text_runtime(TEXT_LABEL, server->error, 32.0f,
-                          190.0f + font_height_role(TEXT_LABEL), C_RED,
+                          190.0f + font_ascent_role(TEXT_LABEL), C_RED,
                           TEXT_TRACK_NONE);
 
     if (server->port_focus) {
@@ -135,7 +135,7 @@ static void client_draw(const UiState *state, const LayoutRect *r)
     font_text_runtime(TEXT_TITLE,
                       server->client_addr[0] != '\0' ? server->client_addr
                                                      : "--",
-                      596.0f, 108.0f + font_height_role(TEXT_TITLE), C_WHITE,
+                      596.0f, 108.0f + font_ascent_role(TEXT_TITLE), C_WHITE,
                       TEXT_TRACK_NONE);
 
     const char *op = server->client_op[0] != '\0' ? server->client_op

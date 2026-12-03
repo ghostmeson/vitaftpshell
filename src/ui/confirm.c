@@ -64,7 +64,7 @@ static void items_draw(const UiConfirm *confirm)
         font_fit_role(TEXT_READING, item->name, name_max, names[i], sizeof(names[i]), TEXT_TRACK_NONE);
         font_text_role_baseline(TEXT_READING, names[i], CONFIRM_ITEM_X, y + 14.0f, C_WHITE, TEXT_TRACK_NONE);
 
-        font_text_role_right(TEXT_LABEL, sizes[i], 750.0f, y, color, TEXT_TRACK_NONE);
+        font_text_role_right(TEXT_LABEL, sizes[i], 750.0f, y + 3.5f, color, TEXT_TRACK_NONE);
         shown++;
     }
 

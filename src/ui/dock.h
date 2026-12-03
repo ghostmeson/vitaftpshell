@@ -30,8 +30,7 @@ typedef struct {
     const char *right_text;
     uint32_t right_text_color;
     /* A compact local-lane badge on line three while the network lane is the
-     * full dock (KTD22). The prefix is stencil 1.5; the filename is READING 18
-     * and reserves its width from the right. */
+     * full dock (KTD22). It reserves its width from the right. */
     const char *badge;
     const char *badge_name;
     uint32_t badge_color;

@@ -23,7 +23,7 @@ void ui_panel_frame(Rect r, int hero, uint32_t accent);
 void ui_hair(float x, float y, float w);
 
 /* A 40 px slab button. `primary` is the yellow commit; `focused` adds the
- * 2 px white outline offset 4. The label centres on the role's line. */
+ * 2 px white outline offset 4. */
 void ui_slab(TextRole role, float x, float y, float w, float h,
              const char *label, int primary, int focused);
 
@@ -33,7 +33,7 @@ void ui_wash(float x, float y, float w, float h, float alpha);
 /* The cursor row: a cyan slab with near-black content. */
 void ui_row_select(float x, float y, float w, float h);
 
-/* Centre a string in [x, x + w] at the one 18 px line. */
+/* Centre a string in [x, x + w] on the role's line. */
 void ui_center(TextRole role, const char *s, float x, float w, float y,
                uint32_t color);
 
@@ -52,5 +52,9 @@ void ui_lines(TextRole role, const char *const *lines, int count, float x,
 /* The header identity line, shared by every screen. */
 void ui_header_identity(const char *host, int port, const char *state,
                         int connected);
+
+/* The SITES and SITE EDITOR login value: ANONYMOUS or -- on TITLE, a username
+ * on READING, right-aligned at 928 on the LOGIN row. */
+void ui_login_value(const char *username, int anonymous);
 
 #endif
