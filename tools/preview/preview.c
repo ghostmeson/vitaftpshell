@@ -984,6 +984,12 @@ static void preview_states(void)
     pv_setup(&state, UI_PREVIEW_DECODING, "PHOTO.JPG", UI_ROW_FILE, 4821130, 1);
     save_state("preview-decoding", &state);
 
+    pv_setup(&state, UI_PREVIEW_DECODING,
+             "THIS-NAME-IS-VERY-LONG-AND-WILL-BE-TRUNCATED-BECAUSE-THE-BAND-"
+             "ONLY-HAS-THE-WIDTH-LEFT-BY-THE-FACTS.TXT",
+             UI_ROW_FILE, 4821130, 1);
+    save_state("preview-long-name", &state);
+
     pv_setup(&state, UI_PREVIEW_READING, "INBOX", UI_ROW_DIR, 0, 0);
     save_state("preview-reading", &state);
 
@@ -996,7 +1002,7 @@ static void preview_states(void)
             "THE PREFIX ARRIVES WHILE THE FILE DOWNLOADS.\n"
             "THE STICK SCROLLS ONLY WHEN IT OVERFLOWS.\n"
             "CIRCLE CANCELS THE FETCH AND CLOSES.\n");
-    state.preview.scroll_max = 2;
+    state.preview.scroll_max = 0;
     save_state("preview-fetching-text", &state);
 
     pv_setup(&state, UI_PREVIEW_FETCHING_IMAGE, "PHOTO.JPG", UI_ROW_FILE,
@@ -1012,7 +1018,7 @@ static void preview_states(void)
     pv_setup(&state, UI_PREVIEW_TRUNCATED, "EMACS-29.4.TAR.XZ", UI_ROW_FILE,
              0, 0);
     pv_text(&state, LINES);
-    state.preview.scroll_max = 4;
+    state.preview.scroll_max = 3;
     save_state("preview-truncated", &state);
 
     pv_setup(&state, UI_PREVIEW_IMAGE, "PHOTO.JPG", UI_ROW_FILE, 4821130, 1);
@@ -1043,12 +1049,12 @@ static void preview_states(void)
 
     pv_setup(&state, UI_PREVIEW_TEXT, "README", UI_ROW_FILE, 2458, 1);
     pv_text(&state, LINES);
-    state.preview.scroll_max = 4;
+    state.preview.scroll_max = 3;
     save_state("preview-text", &state);
 
     pv_setup(&state, UI_PREVIEW_HEX, "DATA.BIN", UI_ROW_FILE, 256, 1);
     pv_hex(&state);
-    state.preview.scroll_max = 12;
+    state.preview.scroll_max = 7;
     save_state("preview-hex", &state);
 
     pv_setup(&state, UI_PREVIEW_EMPTY, "EMPTY.TXT", UI_ROW_FILE, 0, 1);

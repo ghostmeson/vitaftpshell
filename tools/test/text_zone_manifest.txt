@@ -210,10 +210,8 @@ src/ui/preview.c	role	TEXT_READING	value	1
 src/ui/preview.c	role	TEXT_READING	value	2
 src/ui/preview.c	role	TEXT_READING	word	1
 src/ui/preview.c	role	TEXT_SMALL	"STICK SCROLL"	1
-src/ui/preview.c	role	TEXT_SMALL	key1	1
-src/ui/preview.c	role	TEXT_SMALL	key2	1
-src/ui/preview.c	role	TEXT_SMALL	label1	1
-src/ui/preview.c	role	TEXT_SMALL	label2	1
+src/ui/preview.c	role	TEXT_SMALL	key	1
+src/ui/preview.c	role	TEXT_SMALL	label	1
 src/ui/preview.c	role	TEXT_TITLE	pane_label(preview->pane)	1
 src/ui/server.c	role	TEXT_EMPHASIS	"READ-WRITE"	1
 src/ui/server.c	role	TEXT_EMPHASIS	address	1

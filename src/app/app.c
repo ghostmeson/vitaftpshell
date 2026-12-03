@@ -19,9 +19,11 @@
  * snapshot; the app keeps the level it last adopted so an archive entry's body
  * can still draw its breadcrumb and cursor after the listing record is gone. */
 #define APP_PREVIEW_ENTRIES WORKER_PREVIEW_ENTRIES
-/* The card body's visible line count, matching the worker's conservative
- * scroll test; the renderer clamps the drawn window to the same body. */
-#define APP_PREVIEW_VISIBLE_LINES 11
+/* The card body's visible line count, matching the shell body (207 px after
+ * the 82 px band): nine lines, eight when the truncated footer takes a row.
+ * The renderer clamps the drawn window to the same body. */
+#define APP_PREVIEW_VISIBLE_LINES 9
+#define APP_PREVIEW_VISIBLE_LINES_FOOTER 8
 
 /*
  * The b20 core shows the worker's default pthread stack at 0x4d2c (19,756
@@ -633,9 +635,9 @@ static void preview_set_scroll_max(App *app, int scrolling, int hex)
         return;
     }
     preview_payload_lines(&preview->payload, hex, &lines);
-    preview->scroll_max =
-        lines > APP_PREVIEW_VISIBLE_LINES ? lines - APP_PREVIEW_VISIBLE_LINES
-                                          : 0;
+    int visible = preview->payload.truncated ? APP_PREVIEW_VISIBLE_LINES_FOOTER
+                                             : APP_PREVIEW_VISIBLE_LINES;
+    preview->scroll_max = lines > visible ? lines - visible : 0;
     if (preview->scroll > preview->scroll_max)
         preview->scroll = preview->scroll_max;
 }

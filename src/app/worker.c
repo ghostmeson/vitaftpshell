@@ -22,6 +22,7 @@
 #include "gfx/draw.h"
 #include "gfx/layout.h"
 #include "gfx/type.h"
+#include "ui/preview.h"
 
 #ifndef VFTPSHELL_VERSION
 #define VFTPSHELL_VERSION "dev"
@@ -268,12 +269,11 @@ typedef enum {
 /* Snapshot buffers published to the lane. The writer may free one only when
  * neither slot references it, so a slow reader never draws freed bytes. */
 #define PREVIEW_SNAPSHOT_MAX 4
-/* A conservative visible-line count for the card body: the stick legend
- * appears only when the body really scrolls (R22). */
-#define PREVIEW_VISIBLE_LINES 11
-/* The card's 14 px body inset, repeated here because the worker wraps text
- * against the same body the renderer draws (LAYOUT_PREVIEW is 924 px). */
-#define PREVIEW_TEXT_INSET_PX 28
+/* Fallbacks only when the settled layout is unavailable; a zero width would
+ * erase the wrapped text. The live values come from layout_card_body. */
+#define PREVIEW_FALLBACK_BODY_W 880
+#define PREVIEW_FALLBACK_CONTENT_H 207
+#define PREVIEW_FALLBACK_VISIBLE_LINES 9
 #define PREVIEW_SWEEP_BATCH 16
 #define PREVIEW_SWEEP_PASSES 4
 
@@ -555,6 +555,10 @@ static void preview_pump(Worker *worker) __attribute__((noinline));
 static void preview_command(Worker *worker, const UiCommand *command);
 static void preview_abort(Worker *worker);
 static int preview_owns_lane(const Worker *worker);
+static int preview_body_rect(LayoutRect *body);
+static size_t preview_body_width(void);
+static void preview_image_bounds(int *width, int *height);
+static int preview_visible_lines(void);
 static int preview_listing_begin(Worker *worker, const FtpClientEvent *event);
 static int preview_listing_row(Worker *worker, const FtpClientEvent *event);
 static int preview_listing_end(Worker *worker, const FtpClientEvent *event);
@@ -6609,14 +6613,14 @@ static int preview_hex_lines(size_t len)
 static void preview_publish_text(Worker *worker, const void *text, size_t len)
 {
     int lines = preview_text_lines(text, len);
-    int scrolling = lines > PREVIEW_VISIBLE_LINES;
+    int scrolling = lines > preview_visible_lines();
     preview_publish(worker, HANDOFF_PREVIEW_TEXT, text, len, 0, 0, scrolling,
                     scrolling, 0);
 }
 
 static void preview_publish_hex(Worker *worker, const void *bytes, size_t len)
 {
-    int scrolling = preview_hex_lines(len) > PREVIEW_VISIBLE_LINES;
+    int scrolling = preview_hex_lines(len) > preview_visible_lines();
     preview_publish(worker, HANDOFF_PREVIEW_HEX, bytes, len, 0, 0, scrolling,
                     scrolling, 0);
 }
@@ -6888,14 +6892,51 @@ static int preview_owns_lane(const Worker *worker)
            preview->stage == PREVIEW_STAGE_PEEK;
 }
 
-static size_t preview_body_width(Worker *worker)
+static int preview_body_rect(LayoutRect *body)
 {
-    (void)worker;
     unsigned count = 0;
     const LayoutRect *regions = layout_regions(LAYOUT_PREVIEW, &count);
+
     if (regions == NULL || count == 0)
-        return 860u;
-    return (size_t)(regions[0].w - PREVIEW_TEXT_INSET_PX);
+        return 0;
+    *body = layout_card_body(regions[0]);
+    return 1;
+}
+
+static size_t preview_body_width(void)
+{
+    LayoutRect body;
+
+    if (!preview_body_rect(&body))
+        return PREVIEW_FALLBACK_BODY_W;
+    return (size_t)body.w;
+}
+
+/* The image fits the band's content area, not the whole card. */
+static void preview_image_bounds(int *width, int *height)
+{
+    LayoutRect body;
+    int content_h;
+
+    if (!preview_body_rect(&body)) {
+        *width = PREVIEW_FALLBACK_BODY_W;
+        *height = PREVIEW_FALLBACK_CONTENT_H;
+        return;
+    }
+    content_h = body.h - (int)PREVIEW_BAND_H;
+    *width = body.w;
+    *height = content_h > 0 ? content_h : 1;
+}
+
+static int preview_visible_lines(void)
+{
+    LayoutRect body;
+    int lines;
+
+    if (!preview_body_rect(&body))
+        return PREVIEW_FALLBACK_VISIBLE_LINES;
+    lines = (int)(((float)body.h - PREVIEW_BAND_H) / PREVIEW_LINE_H);
+    return lines > 0 ? lines : 1;
 }
 
 static int preview_measure(void *ctx, uint32_t codepoint)
@@ -6971,13 +7012,12 @@ static int preview_stat_size(Worker *worker, const char *path,
 static void preview_decode_image(Worker *worker, const unsigned char *bytes,
                                  size_t len)
 {
-    unsigned count = 0;
-    const LayoutRect *regions = layout_regions(LAYOUT_PREVIEW, &count);
-    int max_width = regions != NULL && count > 0 ? regions[0].w : 900;
-    int max_height = regions != NULL && count > 0 ? regions[0].h : 350;
+    int max_width;
+    int max_height;
     DecodeImage image;
     const char *reason = NULL;
 
+    preview_image_bounds(&max_width, &max_height);
     if (decode_image(bytes, len, max_width, max_height, &image, &reason) !=
         DECODE_OK) {
         preview_fail(worker, reason != NULL ? reason : "IMAGE DECODE FAILED",
@@ -7016,7 +7056,7 @@ static void preview_decode_text(Worker *worker, const unsigned char *bytes,
 {
     DecodeText text;
     const char *reason = NULL;
-    int width = (int)preview_body_width(worker);
+    int width = (int)preview_body_width();
 
     memset(&text, 0, sizeof(text));
     DecodeResult result =
@@ -7275,12 +7315,12 @@ static void preview_archive_entry(Worker *worker, int index)
         probe.sector != NULL ? len - PREVIEW_ISO_PROBE_OFFSET : 0;
     PreviewKind kind = preview_classify_bytes(entry->name, &probe);
     if (kind == PREVIEW_KIND_IMAGE) {
-        unsigned count = 0;
-        const LayoutRect *regions = layout_regions(LAYOUT_PREVIEW, &count);
-        int max_width = regions != NULL && count > 0 ? regions[0].w : 900;
-        int max_height = regions != NULL && count > 0 ? regions[0].h : 350;
+        int max_width;
+        int max_height;
         DecodeImage image;
         const char *decode_reason = NULL;
+
+        preview_image_bounds(&max_width, &max_height);
         if (decode_image(bytes, len, max_width, max_height, &image,
                          &decode_reason) == DECODE_OK) {
             preview_publish_pixels(worker, image.rgba, image.width,
@@ -7296,7 +7336,7 @@ static void preview_archive_entry(Worker *worker, int index)
     } else if (kind == PREVIEW_KIND_TEXT) {
         DecodeText text;
         const char *decode_reason = NULL;
-        int width = (int)preview_body_width(worker);
+        int width = (int)preview_body_width();
         size_t text_len = len < PREVIEW_TEXT_MAX ? len : PREVIEW_TEXT_MAX;
         if (decode_text(bytes, text_len, preview_measure, NULL, width, &text,
                         &decode_reason) == DECODE_OK) {
@@ -7937,7 +7977,7 @@ static void preview_client_progress(Worker *worker,
                                            preview->mirror_len);
             preview_publish_status(
                 worker, UI_PREVIEW_FETCHING_TEXT, preview->mirror,
-                preview->mirror_len, 0, 0, lines > PREVIEW_VISIBLE_LINES, 0);
+                preview->mirror_len, 0, 0, lines > preview_visible_lines(), 0);
         } else if (preview->mirror_len >= PREVIEW_PROBE_BYTES) {
             preview->hex_stop = 1;
             preview->stage = PREVIEW_STAGE_CANCEL_WAIT;
@@ -7954,7 +7994,7 @@ static void preview_client_progress(Worker *worker,
         int lines = preview_text_lines(preview->mirror, preview->mirror_len);
         preview_publish_status(worker, UI_PREVIEW_FETCHING_TEXT,
                                preview->mirror, preview->mirror_len, 0, 0,
-                               lines > PREVIEW_VISIBLE_LINES, 0);
+                               lines > preview_visible_lines(), 0);
     } else if (preview->classified &&
                preview->kind == PREVIEW_KIND_IMAGE) {
         preview_publish_status(worker, UI_PREVIEW_FETCHING_IMAGE, NULL, 0, 0,
@@ -7970,7 +8010,7 @@ static void preview_client_progress(Worker *worker,
                 preview_text_lines(preview->mirror, preview->mirror_len);
             preview_publish_status(worker, UI_PREVIEW_TRUNCATED,
                                    preview->mirror, preview->mirror_len, 0, 0,
-                                   lines > PREVIEW_VISIBLE_LINES, 1);
+                                   lines > preview_visible_lines(), 1);
         } else {
             preview_publish_status(worker, UI_PREVIEW_TRUNCATED, NULL, 0, 0,
                                    0, 0, 1);

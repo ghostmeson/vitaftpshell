@@ -379,7 +379,11 @@ keycap and label at the right.
   image, wrapped text, hex at 16 bytes per line, `EMPTY FILE`, a folder peek
   with entries, `EMPTY FOLDER`, an archive listing with the entry slab, an
   archive entry rendering, `EMPTY ARCHIVE - 0 ENTRIES`, `PACKAGE CONTENTS
-  CANNOT BE LISTED`, `NETWORK BUSY`, or the failure reason.
+  CANNOT BE LISTED`, `NETWORK BUSY`, or the failure reason. Content begins at
+  +82 inside the shell body, so the 289 px body leaves 207 px for it: nine
+  22 px text lines, or eight with the truncated footer. The worker wraps text
+  and bounds a decoded image to that 880 × 207 content rect, and the scroll
+  clamp uses the same nine-line window.
 - **Legend:** only the keys that still act. The Circle action for the state
   draws in the title bar (`CLOSE`, `CANCEL`, or `BACK`) and is not repeated in
   the legend. `[X] OPEN` for a folder, a listable package, or a refused peek;

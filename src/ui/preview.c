@@ -11,25 +11,22 @@
 #include "gfx/font.h"
 #include "gfx/layout.h"
 #include "gfx/theme.h"
+#include "ui/card.h"
 #include "ui/parts.h"
 
 /*
- * U7: the card renderer. The rectangle comes from LAYOUT_PREVIEW (KTD14); the
- * insets below are body and line spacing only, following the pane band and
- * the action ledger's anatomy. The card is deliberately not a screen: the
- * workspace draws it between the panes and the dock so R3's dock and legend
- * survive without a compositing rule.
+ * U2: the preview body inside the shared floating shell (R35-R37). The shell
+ * owns the frame, shadow, title bar, hairline, and inset; this file draws the
+ * band and the state body inside the returned rect. The card is deliberately
+ * not a screen: the workspace draws it between the panes and the dock so R3's
+ * dock and legend survive without a compositing rule.
  */
 
-#define CARD_INSET 14.0f
-#define CARD_TITLE_Y 4.0f
-#define CARD_PATH_BASELINE 36.5f
-#define CARD_RULE_Y 43.0f
-#define CARD_SUBJECT_Y 50.0f
-#define CARD_SUBJECT_RULE_Y 74.0f
-#define CARD_BODY_Y 82.0f
-#define CARD_BODY_BOTTOM_INSET 14.0f
-#define CARD_LINE_H 22.0f
+#define CARD_BAND_LABEL_Y 4.0f
+#define CARD_BAND_PATH_BASELINE 36.5f
+#define CARD_BAND_RULE_Y 43.0f
+#define CARD_BAND_SUBJECT_Y 50.0f
+#define CARD_BAND_SUBJECT_RULE_Y 74.0f
 #define CARD_CRUMB_H 26.0f
 #define CARD_VALUE_GAP 12.0f
 
@@ -219,35 +216,35 @@ static void row_position(const UiState *state, int *row, int *total)
     }
 }
 
-static void band_draw(const UiState *state, const LayoutRect *r)
+static void band_draw(const UiState *state, const Rect *b)
 {
     const UiPreview *preview = &state->preview;
     const UiPreviewEntry *entry = cursor_entry(preview);
-    float left = (float)r->x + CARD_INSET;
-    float right = (float)(r->x + r->w) - CARD_INSET;
-    float width = (float)r->w - 2.0f * CARD_INSET;
+    float left = b->x;
+    float right = b->x + b->w;
+    float width = b->w;
     int row = 0;
     int total = 0;
 
     row_position(state, &row, &total);
 
     font_text_role(TEXT_TITLE, pane_label(preview->pane), left,
-                   (float)r->y + CARD_TITLE_Y, C_YELLOW, TEXT_TRACK_TITLE);
+                   b->y + CARD_BAND_LABEL_Y, C_YELLOW, TEXT_TRACK_TITLE);
 
     char position[40];
     snprintf(position, sizeof(position), "ROW %d OF %d", row, total);
     font_text_role_right(TEXT_LABEL, position, right,
-                         (float)r->y + CARD_TITLE_Y, C_DIM,
+                         b->y + CARD_BAND_LABEL_Y, C_DIM,
                          TEXT_TRACK_NONE);
 
     char fitted[PATH_MAX_LEN + 4];
     font_fit_role(TEXT_READING, preview->folder, width, fitted, sizeof(fitted),
                   TEXT_TRACK_NONE);
     font_text_role_baseline(TEXT_READING, fitted, left,
-                            (float)r->y + CARD_PATH_BASELINE, C_CYAN,
+                            b->y + CARD_BAND_PATH_BASELINE, C_CYAN,
                             TEXT_TRACK_NONE);
 
-    ui_hair(left, (float)r->y + CARD_RULE_Y, width);
+    ui_hair(left, b->y + CARD_BAND_RULE_Y, width);
 
     char subject[PATH_NAME_MAX + 4];
     if (entry != NULL)
@@ -279,7 +276,7 @@ static void band_draw(const UiState *state, const LayoutRect *r)
     snprintf(facts, sizeof(facts), "%s  %s", size, type);
     float facts_w = font_width_role(TEXT_LABEL, facts, TEXT_TRACK_NONE);
     float subject_baseline =
-        (float)r->y + CARD_SUBJECT_Y + font_ascent_role(TEXT_READING);
+        b->y + CARD_BAND_SUBJECT_Y + font_ascent_role(TEXT_READING);
     font_text_role_baseline(TEXT_LABEL, facts, right - facts_w,
                             subject_baseline, C_DIM, TEXT_TRACK_NONE);
 
@@ -289,19 +286,21 @@ static void band_draw(const UiState *state, const LayoutRect *r)
     font_fit_role(TEXT_READING, subject, name_max, fitted, sizeof(fitted),
                   TEXT_TRACK_NONE);
     font_text_role(TEXT_READING, fitted, left,
-                   (float)r->y + CARD_SUBJECT_Y, C_WHITE, TEXT_TRACK_NONE);
+                   b->y + CARD_BAND_SUBJECT_Y, C_WHITE, TEXT_TRACK_NONE);
 
-    ui_hair(left, (float)r->y + CARD_SUBJECT_RULE_Y, width);
+    ui_hair(left, b->y + CARD_BAND_SUBJECT_RULE_Y, width);
 }
 
-static Rect body_rect(const LayoutRect *r)
+/* The state's own rows begin below the band, inside the shell body. */
+static Rect content_rect(Rect body)
 {
-    Rect b;
-    b.x = (float)r->x + CARD_INSET;
-    b.y = (float)r->y + CARD_BODY_Y;
-    b.w = (float)r->w - 2.0f * CARD_INSET;
-    b.h = (float)r->h - CARD_BODY_Y - CARD_BODY_BOTTOM_INSET;
-    return b;
+    Rect content = body;
+
+    content.y += PREVIEW_BAND_H;
+    content.h -= PREVIEW_BAND_H;
+    if (content.h < 0.0f)
+        content.h = 0.0f;
+    return content;
 }
 
 static void body_message(const Rect *b, const char *word, uint32_t color,
@@ -366,8 +365,8 @@ static void text_body(const Rect *b, const unsigned char *data, size_t len,
                       int scroll, const char *footer)
 {
     int lines = text_line_count(data, len);
-    float avail = b->h - (footer != NULL ? CARD_LINE_H : 0.0f);
-    int visible = (int)(avail / CARD_LINE_H);
+    float avail = b->h - (footer != NULL ? PREVIEW_LINE_H : 0.0f);
+    int visible = (int)(avail / PREVIEW_LINE_H);
     int drawn = 0;
     int index = 0;
     const unsigned char *p = data;
@@ -387,7 +386,7 @@ static void text_body(const Rect *b, const unsigned char *data, size_t len,
 
         if (index >= start) {
             draw_text_line(p, (size_t)(line_end - p), b->x,
-                           b->y + (float)drawn * CARD_LINE_H, b->w, C_WHITE);
+                           b->y + (float)drawn * PREVIEW_LINE_H, b->w, C_WHITE);
             drawn++;
         }
         index++;
@@ -396,7 +395,7 @@ static void text_body(const Rect *b, const unsigned char *data, size_t len,
 
     if (footer != NULL) {
         ui_center(TEXT_READING, footer, b->x, b->w,
-                  b->y + b->h - CARD_LINE_H, C_YELLOW);
+                  b->y + b->h - PREVIEW_LINE_H, C_YELLOW);
     }
 }
 
@@ -404,8 +403,8 @@ static void hex_body(const Rect *b, const unsigned char *data, size_t len,
                      int scroll, const char *footer)
 {
     int lines = hex_line_count(len);
-    float avail = b->h - (footer != NULL ? CARD_LINE_H : 0.0f);
-    int visible = (int)(avail / CARD_LINE_H);
+    float avail = b->h - (footer != NULL ? PREVIEW_LINE_H : 0.0f);
+    int visible = (int)(avail / PREVIEW_LINE_H);
     int start = scroll < 0 ? 0 : scroll;
 
     if (visible < 1)
@@ -445,13 +444,13 @@ static void hex_body(const Rect *b, const unsigned char *data, size_t len,
             cap -= (size_t)used;
         }
         font_text_role(TEXT_READING, line, b->x,
-                       b->y + (float)row * CARD_LINE_H, C_WHITE,
+                       b->y + (float)row * PREVIEW_LINE_H, C_WHITE,
                        TEXT_TRACK_NONE);
     }
 
     if (footer != NULL) {
         ui_center(TEXT_READING, footer, b->x, b->w,
-                  b->y + b->h - CARD_LINE_H, C_YELLOW);
+                  b->y + b->h - PREVIEW_LINE_H, C_YELLOW);
     }
 }
 
@@ -578,7 +577,7 @@ static void entries_body(const UiState *state, const Rect *b)
         snprintf(value, sizeof(value), "%s  %s", size,
                  entry->is_dir ? "DIR" : "FILE");
 
-        float value_right = b->x + b->w - CARD_INSET;
+        float value_right = b->x + b->w - (float)LAYOUT_ROW_VALUE_INSET;
         float name_x = b->x + (float)LAYOUT_ROW_NAME_X;
         float name_max = value_right -
                          font_width_role(TEXT_READING, value, TEXT_TRACK_NONE) -
@@ -674,7 +673,7 @@ static void card_body(const UiState *state, const Rect *b)
         } else if (payload->width > 0 && payload->height > 0) {
             image_body(b, payload);
             ui_center(TEXT_READING, "TRUNCATED AT 5 MB", b->x, b->w,
-                      b->y + b->h - CARD_LINE_H, C_YELLOW);
+                      b->y + b->h - PREVIEW_LINE_H, C_YELLOW);
         } else {
             body_message(b, "TRUNCATED AT 5 MB", C_YELLOW, NULL);
         }
@@ -739,77 +738,50 @@ static void card_body(const UiState *state, const Rect *b)
     }
 }
 
-static void legend_spec(const UiPreview *preview, const char **key1,
-                        const char **label1, const char **key2,
-                        const char **label2, int *scroll)
+/* R37: the Circle action lives in the title bar, so every card state has
+ * exactly one Circle cue. */
+static const char *circle_label(const UiPreview *preview)
 {
-    *key1 = NULL;
-    *label1 = NULL;
-    *key2 = NULL;
-    *label2 = NULL;
+    switch (preview->state) {
+    case UI_PREVIEW_QUEUED:
+    case UI_PREVIEW_FETCHING_TEXT:
+    case UI_PREVIEW_FETCHING_IMAGE:
+        return "CANCEL";
+    case UI_PREVIEW_ARCHIVE_SUB:
+    case UI_PREVIEW_ARCHIVE_ENTRY:
+        return "BACK";
+    case UI_PREVIEW_CLOSED:
+        return NULL;
+    default:
+        return "CLOSE";
+    }
+}
+
+static void legend_spec(const UiPreview *preview, const char **key,
+                        const char **label, int *scroll)
+{
+    *key = NULL;
+    *label = NULL;
     *scroll = 0;
 
     switch (preview->state) {
-    case UI_PREVIEW_DECODING:
-    case UI_PREVIEW_READING:
-    case UI_PREVIEW_TRUNCATED:
-    case UI_PREVIEW_IMAGE:
-    case UI_PREVIEW_EMPTY:
-    case UI_PREVIEW_ARCHIVE_EMPTY:
-    case UI_PREVIEW_PACKAGE_UNLISTABLE:
-    case UI_PREVIEW_FAILURE:
-        *key1 = "O";
-        *label1 = "CLOSE";
-        break;
-    case UI_PREVIEW_QUEUED:
-        *key1 = "O";
-        *label1 = "CANCEL";
-        break;
-    case UI_PREVIEW_FETCHING_TEXT:
-        *key1 = "O";
-        *label1 = "CANCEL";
-        *scroll = preview->scroll_max > 0;
-        break;
-    case UI_PREVIEW_FETCHING_IMAGE:
-        *key1 = "O";
-        *label1 = "CANCEL";
-        break;
-    case UI_PREVIEW_TEXT:
-    case UI_PREVIEW_HEX:
-        *key1 = "O";
-        *label1 = "CLOSE";
-        *scroll = preview->scroll_max > 0;
-        break;
     case UI_PREVIEW_FOLDER:
     case UI_PREVIEW_EMPTY_FOLDER:
     case UI_PREVIEW_PACKAGE:
     case UI_PREVIEW_REFUSED:
-        *key1 = "X";
-        *label1 = "OPEN";
-        *key2 = "O";
-        *label2 = "CLOSE";
+    case UI_PREVIEW_ARCHIVE_SUB:
+    case UI_PREVIEW_ARCHIVE_ROOT:
+        *key = "X";
+        *label = "OPEN";
         break;
     case UI_PREVIEW_UP:
-        *key1 = "X";
-        *label1 = "UP";
-        *key2 = "O";
-        *label2 = "CLOSE";
+        *key = "X";
+        *label = "UP";
         break;
-    case UI_PREVIEW_ARCHIVE_SUB:
-        *key1 = "X";
-        *label1 = "OPEN";
-        *key2 = "O";
-        *label2 = "BACK";
-        break;
-    case UI_PREVIEW_ARCHIVE_ROOT:
-        *key1 = "X";
-        *label1 = "OPEN";
-        *key2 = "O";
-        *label2 = "CLOSE";
-        break;
-    case UI_PREVIEW_ARCHIVE_ENTRY:
-        *key1 = "O";
-        *label1 = "BACK";
+    case UI_PREVIEW_FETCHING_TEXT:
+    case UI_PREVIEW_TEXT:
+    case UI_PREVIEW_HEX:
+        *scroll = preview->scroll_max > 0;
         break;
     case UI_PREVIEW_CLOSED:
     default:
@@ -819,9 +791,12 @@ static void legend_spec(const UiPreview *preview, const char **key1,
 
 void preview_draw(const UiState *state)
 {
+    const UiPreview *preview;
     unsigned count = 0;
     const LayoutRect *r;
+    Rect safe;
     Rect body;
+    Rect content;
 
     if (!card_visible(state))
         return;
@@ -830,21 +805,24 @@ void preview_draw(const UiState *state)
     if (r == NULL || count < 1)
         return;
 
-    Rect card = {(float)r[0].x, (float)r[0].y, (float)r[0].w,
-                 (float)r[0].h};
-    ui_panel_frame(card, 0, C_CYAN);
-    band_draw(state, &r[0]);
-    body = body_rect(&r[0]);
-    card_body(state, &body);
+    preview = &state->preview;
+    safe.x = (float)r[0].x;
+    safe.y = (float)r[0].y;
+    safe.w = (float)r[0].w;
+    safe.h = (float)r[0].h;
+
+    body = ui_card_draw(safe, "PREVIEW", TEXT_TITLE, "O",
+                        circle_label(preview));
+    band_draw(state, &body);
+    content = content_rect(body);
+    card_body(state, &content);
 }
 
 void preview_legend_draw(const UiState *state)
 {
     const UiPreview *preview;
-    const char *key1;
-    const char *label1;
-    const char *key2;
-    const char *label2;
+    const char *key;
+    const char *label;
     int scroll;
     float x = (float)LAYOUT_MARGIN;
 
@@ -852,12 +830,10 @@ void preview_legend_draw(const UiState *state)
         return;
 
     preview = &state->preview;
-    legend_spec(preview, &key1, &label1, &key2, &label2, &scroll);
+    legend_spec(preview, &key, &label, &scroll);
 
-    if (label1 != NULL)
-        x = ui_keycap(key1, label1, x, (float)LAYOUT_LEGEND_Y);
-    if (label2 != NULL)
-        x = ui_keycap(key2, label2, x, (float)LAYOUT_LEGEND_Y);
+    if (label != NULL)
+        x = ui_keycap(key, label, x, (float)LAYOUT_LEGEND_Y);
     /* R22: the stick appears only when the body actually scrolls. */
     if (scroll)
         font_text_role(TEXT_SMALL, "STICK SCROLL", x,
