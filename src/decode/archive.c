@@ -334,9 +334,11 @@ static int io_close(struct archive *a, void *data)
 }
 
 /* A fresh stream over the same bytes; reset the position so a caller that
- * lists twice (or reads after a failure) always starts at offset zero. */
-static ArchiveResult reader_begin(ArchiveReader *reader, struct archive **out,
-                                  const char **reason)
+ * lists twice (or reads after a failure) always starts at offset zero. `raw`
+ * is the scan-only fallback: it makes a lone gzip/bzip2/zstd stream one entry
+ * (R4), while the card keeps its stricter format list. */
+static ArchiveResult reader_begin(ArchiveReader *reader, int raw,
+                                  struct archive **out, const char **reason)
 {
     struct archive *a;
 
@@ -348,7 +350,8 @@ static ArchiveResult reader_begin(ArchiveReader *reader, struct archive **out,
         return fail(reason, ARCHIVE_FAILED, ARCHIVE_REASON_UNAVAILABLE);
 
     if (archive_read_support_filter_all(a) < ARCHIVE_WARN ||
-        archive_read_support_format_all(a) < ARCHIVE_WARN) {
+        archive_read_support_format_all(a) < ARCHIVE_WARN ||
+        (raw && archive_read_support_format_raw(a) < ARCHIVE_WARN)) {
         archive_read_free(a);
         return fail(reason, ARCHIVE_UNSUPPORTED, ARCHIVE_REASON_UNSUPPORTED);
     }
@@ -422,14 +425,15 @@ static void fill_entry(ArchiveEntry *row, struct archive_entry *entry)
  * tolerates: an empty ZIP ends here with its format recorded, while a damaged
  * header fails with the format already chosen.
  */
-static ArchiveResult reader_check(ArchiveReader *reader, const char **reason)
+static ArchiveResult reader_check(ArchiveReader *reader, int raw,
+                                  const char **reason)
 {
     struct archive *a = NULL;
     struct archive_entry *entry = NULL;
     ArchiveResult result;
     int rc;
 
-    result = reader_begin(reader, &a, reason);
+    result = reader_begin(reader, raw, &a, reason);
     if (result != ARCHIVE_OK) {
         if (reader->cancelled != NULL &&
             reader->cancelled(reader->cancel_ctx))
@@ -472,7 +476,7 @@ ArchiveResult archive_open(const ArchiveIo *io, ArchiveReader **out,
         return fail(reason, ARCHIVE_FAILED, ARCHIVE_REASON_UNAVAILABLE);
     reader->io = *io;
 
-    result = reader_check(reader, reason);
+    result = reader_check(reader, 0, reason);
     if (result != ARCHIVE_OK) {
         free(reader);
         return result;
@@ -502,7 +506,7 @@ ArchiveResult archive_list(ArchiveReader *reader, ArchiveEntry *rows, int cap,
         (rows == NULL && cap > 0))
         return fail(reason, ARCHIVE_FAILED, ARCHIVE_REASON_UNAVAILABLE);
 
-    result = reader_begin(reader, &a, reason);
+    result = reader_begin(reader, 0, &a, reason);
     if (result != ARCHIVE_OK)
         return result;
 
@@ -610,7 +614,7 @@ ArchiveResult archive_read_entry(ArchiveReader *reader, int index,
 
     limit = cap < PREVIEW_ENTRY_MAX ? cap : PREVIEW_ENTRY_MAX;
 
-    result = reader_begin(reader, &a, reason);
+    result = reader_begin(reader, 0, &a, reason);
     if (result != ARCHIVE_OK)
         return result;
 
@@ -862,7 +866,7 @@ static ArchiveResult scan_resync(ArchiveScan *scan, const char **reason)
     }
 
     scan_close_stream(scan);
-    result = reader_begin(&scan->reader, &a, reason);
+    result = reader_begin(&scan->reader, 1, &a, reason);
     if (result != ARCHIVE_OK) {
         scan->finished = 1;
         if (scan->reader.cancelled != NULL &&
@@ -924,7 +928,7 @@ ArchiveResult archive_scan_open(const ArchiveIo *io,
     scan->reader.cancelled = cancelled;
     scan->reader.cancel_ctx = cancel_ctx;
 
-    result = reader_check(&scan->reader, reason);
+    result = reader_check(&scan->reader, 1, reason);
     if (result != ARCHIVE_OK) {
         archive_scan_close(scan);
         return result;
@@ -986,7 +990,7 @@ ArchiveResult archive_scan_next(ArchiveScan *scan, ArchiveStreamEntry *entry,
     }
 
     if (!scan->started) {
-        result = reader_begin(&scan->reader, &scan->a, reason);
+        result = reader_begin(&scan->reader, 1, &scan->a, reason);
         if (result != ARCHIVE_OK) {
             scan->finished = 1;
             if (scan->reader.cancelled != NULL &&

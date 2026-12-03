@@ -1271,6 +1271,72 @@ static void test_archive_scan_formats(void)
     }
 }
 
+static void check_raw_stream(const char *name)
+{
+    size_t len = 0;
+    unsigned char *bytes = NULL;
+    FixtureSource source;
+    ArchiveIo io;
+    ArchiveScan *scan = NULL;
+    ArchiveStreamEntry entry;
+    ArchiveScanTotals totals;
+    unsigned char out[64];
+    size_t got = 0;
+    const char *reason = NULL;
+
+    CHECK(open_scan_fixture(name, &bytes, &len, &source, &io, NULL, NULL,
+                            &scan, &reason) == ARCHIVE_OK);
+    if (scan == NULL) {
+        free(bytes);
+        return;
+    }
+
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+    /* libarchive's raw format names the lone stream "data" and declares no
+     * size; U8's stream branch uses the archive stem, never this name. */
+    CHECK(strcmp(entry.path, "data") == 0);
+    CHECK(entry.path_len == strlen("data"));
+    CHECK(entry.kind == ARCHIVE_STREAM_FILE);
+    CHECK(entry.size_known == 0);
+    CHECK(entry.encrypted == 0);
+    CHECK(scan_read_all(scan, out, sizeof(out), &got, &reason) == ARCHIVE_OK);
+    CHECK(got == 15 && memcmp(out, "stream payload\n", 15) == 0);
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_END);
+    archive_scan_totals(scan, &totals);
+    CHECK(totals.entries == 1);
+    CHECK(totals.declared_size == 0);
+    CHECK(totals.single_root == 0);
+    CHECK(totals.encrypted == 0);
+
+    archive_scan_close(scan);
+    free(bytes);
+}
+
+static void test_archive_scan_raw_stream(void)
+{
+    size_t len = 0;
+    unsigned char *bytes = NULL;
+    FixtureSource source;
+    ArchiveIo io;
+    ArchiveReader *reader = NULL;
+    const char *reason = NULL;
+
+    check_raw_stream("notes.txt.gz");
+    check_raw_stream("notes.txt.bz2");
+
+    /* The card keeps raw off: the same .gz is still the unsupported preview
+     * path, not a one-entry archive. */
+    bytes = read_fixture("notes.txt.gz", &len);
+    if (bytes != NULL) {
+        io = fixture_io(&source, bytes, len);
+        reason = NULL;
+        CHECK(archive_open(&io, &reader, &reason) == ARCHIVE_UNSUPPORTED);
+        CHECK(reader == NULL);
+        CHECK(reason != NULL && strcmp(reason, "UNSUPPORTED ARCHIVE") == 0);
+        free(bytes);
+    }
+}
+
 static void test_archive_scan_cancel(void)
 {
     CancelProbe probe;
@@ -1367,15 +1433,25 @@ static void test_archive_scan_guards(void)
     CHECK(archive_scan_open(NULL, NULL, NULL, NULL, &reason) ==
           ARCHIVE_FAILED);
 
+    /* Raw format is enabled for the scan, so even this byte stream is one
+     * entry. The job's recognition gate, not this layer, keeps a plain file
+     * out; the card's archive_open still refuses it because it keeps raw
+     * off. */
     bytes = read_fixture("not-an-archive.bin", &len);
     if (bytes != NULL) {
         ArchiveIo io = fixture_io(&source, bytes, len);
-        scan = (ArchiveScan *)(uintptr_t)1;
+        scan = NULL;
         reason = NULL;
         CHECK(archive_scan_open(&io, NULL, NULL, &scan, &reason) ==
-              ARCHIVE_UNSUPPORTED);
-        CHECK(scan == NULL);
-        CHECK(reason != NULL && strcmp(reason, "UNSUPPORTED ARCHIVE") == 0);
+              ARCHIVE_OK);
+        if (scan != NULL) {
+            CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+            CHECK(strcmp(entry.path, "data") == 0);
+            CHECK(entry.kind == ARCHIVE_STREAM_FILE);
+            CHECK(entry.size_known == 0);
+            CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_END);
+            archive_scan_close(scan);
+        }
         free(bytes);
     }
 
@@ -2054,6 +2130,7 @@ int main(void)
     test_archive_scan_encrypted_unsupported();
     test_archive_scan_corrupt();
     test_archive_scan_formats();
+    test_archive_scan_raw_stream();
     test_archive_scan_cancel();
     test_archive_scan_guards();
     test_archive_writer_roundtrip();

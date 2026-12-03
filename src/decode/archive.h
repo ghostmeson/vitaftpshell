@@ -135,6 +135,11 @@ void archive_close(ArchiveReader *reader);
  * `*out` is NULL on every failure. `cancelled` may be NULL; when it returns
  * nonzero the read callback stops the stream and the scan reports
  * ARCHIVE_FAILED with the CANCELLED reason (KTD11).
+ *
+ * Raw format is enabled for the scan only, so a lone gzip, bzip2, or zstd
+ * stream is one entry (R4). libarchive names that entry `data` and leaves its
+ * size unknown; the job uses the archive's stem and streams to EOF. The card
+ * reader does not enable raw and keeps its stricter format list.
  */
 ArchiveResult archive_scan_open(const ArchiveIo *io,
                                 int (*cancelled)(void *ctx), void *cancel_ctx,
