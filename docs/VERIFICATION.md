@@ -1,12 +1,12 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b111.vpk (packaged 2026-12-03)
-**SHA-256:** 4c1240c79b74306c70f3129ce67174f1042e9ce7636c07cb5d962521c83ca38e
-**ELF:** build/vitaftpshell, 2,814,156 bytes
-**Commit:** `feat/two-zone-type` (the two-zone type pass, stacked on the preview merge)
+**Build:** vitaftpshell-v01.00-b112.vpk (packaged 2026-12-03)
+**SHA-256:** a6b1c23a7eec949b80150da765a3bde19c89f1371475b7c18d640ad4733e8e6d
+**ELF:** build/vitaftpshell, 2,814,480 bytes
+**Commit:** `8e048dc` on `feat/two-zone-type`
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-03
-**Status:** b111 is the current host-tested artifact; b101 is a throwaway
+**Status:** b112 is the current host-tested artifact; b101 is a throwaway
 face/size specimen the operator looked at on the PCH-1000. b77 remains the
 latest product build observed on hardware (2026-11-17). The operator report
 confirms both local panes' file operations, the ACTIONS menu, the local/remote
@@ -70,12 +70,12 @@ its pass condition and the evidence is recorded here; a row that cannot be run
 is BLOCKED, never PASS. The matrix runs once on the v1 code-freeze build
 (D95), and `verified` requires every row PASS.
 
-## Two-zone UI type (b111, host)
+## Two-zone UI type (b112, host)
 
 **Date:** 2026-12-03
-**Build:** `vitaftpshell-v01.00-b111.vpk`, 1,453,638 bytes, SHA-256
-`4c1240c79b74306c70f3129ce67174f1042e9ce7636c07cb5d962521c83ca38e`
-**Commit:** `65ac688` on `feat/two-zone-type`
+**Build:** `vitaftpshell-v01.00-b112.vpk`, 1,454,509 bytes, SHA-256
+`a6b1c23a7eec949b80150da765a3bde19c89f1371475b7c18d640ad4733e8e6d`
+**Commit:** `8e048dc` on `feat/two-zone-type`
 
 **Scope:** the two-zone type pass in
 [`plans/2026-12-02-2132-feat-two-zone-type-plan.md`](plans/2026-12-02-2132-feat-two-zone-type-plan.md).
@@ -88,7 +88,7 @@ the `src/ui` call path, and the literal manifest. The one-size plan moved to
 
 **Result:** 27 host suites pass, including `test_gfx`, `test_render_screens`,
 and `test_render_workspace`; the text-size guard, the semantic pin, the docs
-gate, the link gate, and `./build.sh` pass, and the build emits the b111 VPK
+gate, the link gate, and `./build.sh` pass, and the build emits the b112 VPK
 with the unstripped ELF kept. The 69-state preview renders the two-zone chrome,
 the card band/body split, the failure state, and the safe and unsafe runtime
 replies. This is host evidence only. M36 and M38 remain PENDING for the D95

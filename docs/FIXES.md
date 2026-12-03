@@ -62,14 +62,14 @@ passes.
   download pass. b77 ran on a PCH-1000 on 2026-11-17 and moves M25, M26, and M27
   to PART; its report does not exercise M24's mount and read-only surface, and
   M27's site-book wrap, dock entry, and clamping remain unobserved. The feature
-  rows M28-M32 (b85), the clipboard row M35, and the type rows M36-M38 (b111
+  rows M28-M32 (b85), the clipboard row M35, and the type rows M36-M38 (b112
   host) are PENDING. The launcher and LiveArea rows M33-M34 are PENDING; the
   art has not been seen on a console. M5 remains
   PART only for a FileZilla rename/delete and the full three-volume browse;
   M10, M13, M14, M25, M26, and M27 are partly observed; every other row awaits
   the code-freeze pass (D95).
 
-## Two-zone UI type (b111, host)
+## Two-zone UI type (b112, host)
 
 The two-zone pass lands in units U1 through U5 of the
 [two-zone type plan](plans/2026-12-02-2132-feat-two-zone-type-plan.md). It
@@ -78,7 +78,7 @@ superseded pass. The host suites pass; M36/M38 run in the D95 freeze pass.
 
 | Build | Symptom | Cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|
-| b111 | **The one-size UI flattened the fixed chrome.** | D115 put every string on PVF 18; the server `ON` no longer dominated its readouts, the dock state word no longer separated from its subject, and the confirm title and item list looked alike. | D121 splits the type by role: the fixed chrome returns to the 5x7 stencil at the 5.0/3.0/2.0/1.5/1.5 ladder with the wordmark at 4.0; the panes, the card body, and user-typed names stay PVF 18; runtime replies fall back per string; the HERO inversion band retires; the role table owns face and size; the literal manifest guard fails closed. | 27 host suites, the 69-state preview, the text-size guard, the semantic pin, the docs gate, the link gate, and the b111 build; host run | `HOST b111` |
+| b112 | **The one-size UI flattened the fixed chrome.** | D115 put every string on PVF 18; the server `ON` no longer dominated its readouts, the dock state word no longer separated from its subject, and the confirm title and item list looked alike. | D121 splits the type by role: the fixed chrome returns to the 5x7 stencil at the 5.0/3.0/2.0/1.5/1.5 ladder with the wordmark at 4.0; the panes, the card body, and user-typed names stay PVF 18; runtime replies fall back per string; the HERO inversion band retires; the role table owns face and size; the literal manifest guard fails closed. | 27 host suites, the 69-state preview, the text-size guard, the semantic pin, the docs gate, the link gate, and the b112 build; host run | `HOST b112` |
 
 ## UI type and assets (b106, host)
 
