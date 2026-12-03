@@ -27,15 +27,16 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b110.vpk`, 1,451,250
+- **Current product artifact:** `vitaftpshell-v01.00-b114.vpk`, 1,611,077
   bytes, SHA-256
-  `a8e194b28038910183d375b66fec6f06b417d151f397fcafdd13c7a85bcd2f6b`.
-- **Previous product artifact:** `vitaftpshell-v01.00-b109.vpk`, 1,450,096
+  `50387111f1703c488ae20bcc1fd1efcd7c09b600cae703628f593d20dee28610`.
+- **Previous product artifact:** `vitaftpshell-v01.00-b112.vpk`, 1,454,509
   bytes, SHA-256
-  `25ec118dd66e81d6980abe81659ca8bb9bfbf596787e8e7dd1dba65ef7ba57fb`.
-  The b110 build pruned it from `build/`; the source and hash stay recorded.
+  `a6b1c23a7eec949b80150da765a3bde19c89f1371475b7c18d640ad4733e8e6d`.
+  The b114 build pruned it from `build/`; the source and hash stay recorded.
+  b113 was an intermediate archive build superseded by b114 and pruned.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
-  product build. Its source was reverted; `BUILD_NUMBER` is 110.
+  product build. Its source was reverted; `BUILD_NUMBER` is 114.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -79,6 +80,22 @@ superseded pass. The host suites pass; M36/M38 run in the D95 freeze pass.
 | Build | Symptom | Cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|
 | b112 | **The one-size UI flattened the fixed chrome.** | D115 put every string on PVF 18; the server `ON` no longer dominated its readouts, the dock state word no longer separated from its subject, and the confirm title and item list looked alike. | D121 splits the type by role: the fixed chrome returns to the 5x7 stencil at the 5.0/3.0/2.0/1.5/1.5 ladder with the wordmark at 4.0; the panes, the card body, and user-typed names stay PVF 18; runtime replies fall back per string; the HERO inversion band retires; the role table owns face and size; the literal manifest guard fails closed and checks the full stencil alphabet. | 27 host suites, ASan, TSan, the 69-state preview, the text-size guard, the semantic pin, the docs gate, the link gate, and the b112 build; the ce-code-review receipt (6 primary findings: 4 applied, 1 rejected, 1 plan-pinned and unapplied); host run | `HOST b112` |
+
+## Archive extraction and ZIP creation (b114, host)
+
+The local archive pass lands in the twelve units of the
+[archive plan](plans/2026-12-03-0915-feat-archive-extract-zip-create-plan.md).
+D122 records the feature; D123 records the AES stop condition. The archive
+console rows M45-M56 are PENDING; the project stays `building`.
+
+| Build | Symptom | Cause | Fix | Evidence | Status |
+|---|---|---|---|---|---|
+| b114 | **The 3.0 confirm warning touched the choice focus outline.** | The shell body put the choices at 360 while the warning kept its 336 row. | Move the 40 px choice row to 366 in the frame's bottom inset; keep CANCEL first and every label unchanged. | `test_render_screens`, the 84-state preview | `HOST b114` |
+| b114 | **A held sidecar could be hidden by the archive target claim.** | `reserve_claim_target` checked only the target, then added both sidecars without a conflict test. | Check the target and both sidecars before adding any claim; release leaves none of a refused claim. | `test_reserve` | `HOST b114` |
+| b114 | **A 10-line preview lost its last line.** | `app.c` still computed `scroll_max` from the old 11-line window after the shell body became nine lines (eight with the footer). | Use nine lines, eight when the truncated footer takes a row, and share the body-derived window. | `test_render_screens`, `test_uistate`, preview | `HOST b114` |
+| b114 | **Single-file gzip/bzip2/zstd extraction was refused.** | `archive_scan_open` never enabled libarchive's raw format. | Enable raw for the scan only; the card stays strict; the stream writes the stem file and no report. | `test_decode`, `test_integration` | `HOST b114` |
+| b114 | **A raw stream was skipped at the wrapper parent, and a plain file looked like a raw entry.** | The write pass required every target's parent under the wrapper; the raw scan accepted any file as one `data` entry. | Skip the parent ensure for a stream; refuse a lone raw `data` entry for a non-archive name (`NOT AN ARCHIVE`), and call a compressed tar fallback `CORRUPT ARCHIVE`. | `test_integration` | `HOST b114` |
+| b114 | **AES password creation and decryption do not work on the console.** | VitaSDK 3.8.9's `archive_cryptor` stubs `pbkdf2_sha1`/`aes_ctr_*`; no mbedcrypto is linked. | D123: `SET PASSWORD` refuses `ENCRYPTION UNAVAILABLE`; the one-field prompt serves ZipCrypto; AES reads fail visibly. The host AES writer/reader tests still pass. | host AES tests; static libarchive disassembly; console rows M46-M47, M49-M50 PENDING | `HOST b114` / console PENDING |
 
 ## UI type and assets (b106, host)
 
@@ -542,7 +559,9 @@ here so they do not live only in a review report.
   rest await the b72 console run.
 - **Remaining `[C]` claims:** `select` over SceNet, IME masked text, the
   128 KiB pthread stack acceptance, `ur0:`/`uma0:` free space (now reported
-  unknown), the per-session data ports (D92), and the reply-line cap.
+  unknown), the per-session data ports (D92), the reply-line cap, the ZipCrypto
+  read path and the AES refusal on the console (D123), and the archive large-job
+  rows (M45-M56).
 
 ## Method for the next session
 

@@ -7167,6 +7167,9 @@ int worker_archive_extract_begin(Worker *worker,
  * (R17, R19).
  */
 #define WORKER_CREATE_SOURCES_MAX UI_CLIP_MAX
+/* A refused-source detail carries the leaf name; cap it so the 160-byte
+ * detail stays one line and the compiler can see the bound. */
+#define CREATE_DETAIL_NAME_MAX 96
 #define WORKER_CREATE_DEPTH 32
 #define WORKER_CREATE_CHUNK_BYTES (8u * 1024u)
 #define WORKER_CREATE_BYTES_PER_STEP (64u * 1024u)
@@ -8209,16 +8212,16 @@ int worker_archive_compress_begin(Worker *worker,
                      found == FS_NOT_FOUND ? "NOT FOUND" : "UNREADABLE");
             create_job_free(worker, job);
             char detail[160];
-            snprintf(detail, sizeof(detail), "%s %s", reason,
-                     last_name(source.text));
+            snprintf(detail, sizeof(detail), "%s %.*s", reason,
+                     CREATE_DETAIL_NAME_MAX, last_name(source.text));
             emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
             return 0;
         }
         if (entry.type != FS_ENTRY_FILE && entry.type != FS_ENTRY_DIR) {
             create_job_free(worker, job);
             char detail[160];
-            snprintf(detail, sizeof(detail), "UNSUPPORTED %s",
-                     last_name(source.text));
+            snprintf(detail, sizeof(detail), "UNSUPPORTED %.*s",
+                     CREATE_DETAIL_NAME_MAX, last_name(source.text));
             emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
             return 0;
         }
@@ -8227,8 +8230,8 @@ int worker_archive_compress_begin(Worker *worker,
         if (path_is_volume_root(source.text)) {
             create_job_free(worker, job);
             char detail[160];
-            snprintf(detail, sizeof(detail), "SAME FOLDER ONLY %s",
-                     last_name(source.text));
+            snprintf(detail, sizeof(detail), "SAME FOLDER ONLY %.*s",
+                     CREATE_DETAIL_NAME_MAX, last_name(source.text));
             emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
             return 0;
         }
@@ -8243,8 +8246,8 @@ int worker_archive_compress_begin(Worker *worker,
         if (!source_in_folder(source.text, folder.text)) {
             create_job_free(worker, job);
             char detail[160];
-            snprintf(detail, sizeof(detail), "SAME FOLDER ONLY %s",
-                     last_name(source.text));
+            snprintf(detail, sizeof(detail), "SAME FOLDER ONLY %.*s",
+                     CREATE_DETAIL_NAME_MAX, last_name(source.text));
             emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
             return 0;
         }

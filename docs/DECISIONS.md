@@ -3176,3 +3176,101 @@ historical. The implementation plan is
 `docs/plans/2026-12-02-2132-feat-two-zone-type-plan.md`. M36 and M38 remain
 PENDING until the D95 console pass; the b106 one-size rows never ran and are not
 type evidence.
+
+## D122. Local archive extraction and ZIP creation share one card and one lane
+
+**Date:** 2026-12-03
+**Status:** accepted; supersedes D15's extraction clause, the v1 plan's
+archive-extraction non-goal, the preview plan's read-only K7 clause, D116 point
+4 (Square marks while the card is open), D117 point 2's extraction-cap scope,
+and D116's card geometry.
+
+**Context:** The preview card made an archive readable but deliberately never
+wrote: a user who pulled a homebrew ZIP from an FTP site still needed a PC to
+unpack it, and a user who wanted to hand files to another machine needed a PC to
+make the ZIP. Encrypted ZIPs listed their names but could not be opened. The
+card also had no title bar and drew as a panel, while the confirm prompts drew
+as a different species.
+
+**Decision:**
+
+1. **One floating shell.** The preview, the password card, and every CONFIRM
+   prompt draw in one raised, shadowed card with a stencil title bar, a
+   hairline, and an inset. PREVIEW and PASSWORD use TITLE 2.0; a confirm title
+   keeps EMPHASIS 3.0. Only the title and body differ; confirm copy and choices
+   do not.
+2. **Local only, one lane.** Whole-archive extraction and ZIP creation run on
+   the local lane, never the network lane and never a remote pane; a card entry
+   extraction closes the card and runs the same local job by flat row index.
+   The lane arbiter owns the busy gate, cancel, tick wait, reload, dock, and
+   metric exclusion; source folders take read-tree claims and the target takes
+   a write claim, so an unrelated path in the same folder stays free.
+3. **Stream, do not table.** The decode layer grows a forward streaming reader
+   and a ZIP writer; the jobs use heap-owned `ArchiveJob`/`CreateJob` state
+   machines, not the fixed `FsOpPlan`. ZIP, TAR and compressed TAR, ISO 9660,
+   and LHA read; ZIP creation is deflated and UTF-8 named. No new library is
+   linked.
+4. **Wrapper and one answer.** Extraction writes under a wrapper named from
+   the archive stem, collapses a single root, merges an existing directory,
+   refuses a file wrapper with `NAME IN USE`, asks one CANCEL/SKIP ALL/OVERWRITE
+   ALL question for replacements, writes each file through a sidecar temp and
+   the aside commit, keeps completed entries on cancel, and writes a bounded
+   `skipped.txt` (1,000 rows plus a tail) without replacing an existing report.
+5. **Creation is all-or-nothing.** The target name is derived without a
+   prompt; a selected source collision uses the copy-name rule; an existing
+   target asks CANCEL/REPLACE/KEEP BOTH; REPLACE swaps only after a successful
+   close; a failure or cancel removes the temp and leaves the old target.
+6. **Recognition widens by name plus signature.** `.jar`, `.cbz`, `.epub`, and
+   `.zipx` join the ZIP family; `.iso` keeps its disc icon and gains the
+   `CD001` sector-16 probe; `.lha` checks its `-lh` signature; `.pkg` stays out.
+7. **The console evidence is honest.** The archive rows are added under D95 but
+   stay PENDING after that pass; the feature is not called `verified` until a
+   later pass the user schedules.
+
+**Consequences:** `src/core/archive_plan.*`, `src/decode/archive_write.*`,
+`src/ui/card.*`, and `src/ui/password.*` join the tree; `XFER_DIR_LOCAL_EXTRACT`
+and `XFER_DIR_LOCAL_COMPRESS` join the local direction range; `reserve.h` gains
+read-tree and target claims; the worker owns one extraction job and one creation
+job; the card, confirm, ACTIONS, dock, and password surfaces change. The
+console matrix gains the card-shell visual row and the archive probes (AES
+read/write refusal, IME mask, 1,000-entry extraction, 200 MB creation, ZIP64,
+case collision, collision prompt, mid-job cancel, ISO and LHA extraction). The
+project stays `building`; `verified` is not claimed.
+
+## D123. AES password creation and AES decryption are unavailable on the current VitaSDK libarchive
+
+**Date:** 2026-12-03
+**Status:** accepted; narrows D122's password surface and supersedes the archive
+plan's R22-R24 creation-card step. D122's extraction, unprotected creation,
+wrapper, and lane rules carry forward.
+
+**Context:** VitaSDK 2026.08 links libarchive 3.8.9. Its `archive_cryptor.c.obj`
+is a stub: `pbkdf2_sha1`, `aes_ctr_init`, and `aes_ctr_update` return -1, and
+`libarchive.pc` does not link mbedcrypto. The host libarchive uses CommonCrypto
+and its AES round-trip tests pass, but the host is not the console. The
+traditional PKWARE (ZipCrypto) decryptor is a separate code path and is
+host-tested; the console read probe is still PENDING. The user chose to apply
+the plan's stop condition rather than rebuild the SDK library in this run.
+
+**Decision:**
+
+1. **No creation password card.** ZIP creation offers NO PASSWORD / SET
+   PASSWORD; SET refuses with `ENCRYPTION UNAVAILABLE`. The two-field creation
+   card is not built. Unprotected creation and all extraction continue.
+2. **The read prompt is ZipCrypto.** The one-field masked prompt serves an
+   encrypted ZIP that this build can decrypt. A password remembered for the
+   session is reused by canonical local path (or site plus remote path for a
+   preview). A wrong password clears it and reopens `WRONG PASSWORD`.
+3. **AES is visibly unavailable.** An AES ZIP that cannot decrypt ends with
+   `ENCRYPTION UNAVAILABLE` or `ENCRYPTED - UNSUPPORTED`; it never loops the
+   prompt. The host AES writer/reader path remains covered for a future SDK
+   rebuild, but no UI path can create AES on the current console.
+4. **No new library in this release.** Rebuilding libarchive with a real
+   cryptor (mbedtls or OpenSSL) is a separate toolchain decision; it must be
+   followed by the AES read and write console probes.
+
+**Consequences:** The one-field read card is the only password UI; U9's SET
+refusal is the creation path; the archive console rows record the AES refusal,
+not a working-AES claim; the README and release notes say the console matrix is
+PENDING. If the SDK is rebuilt with a real cryptor, D123 is superseded and the
+AES probes can promote the rows.

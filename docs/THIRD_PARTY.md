@@ -28,7 +28,7 @@ Homebrew on the host; no codec source is copied into this repository.
 | libpng 1.6.58 | libpng-2.0 | PNG decode, via the simplified API | Linked from VitaSDK (`libpng16.a`); host Homebrew |
 | libjpeg-turbo (TurboJPEG) | IJG and BSD-3-Clause | JPEG decode and the scaled decode | Linked from VitaSDK (`libjpeg.a`, `libturbojpeg.a`); host Homebrew |
 | libwebp | BSD-3-Clause | WebP decode | Linked from VitaSDK (`libwebp.a`); host Homebrew |
-| libarchive 3.x | BSD-2-Clause | ZIP, RAR, 7z, tar, and compressed-tar listing and entry reads | Linked from VitaSDK (`libarchive.a`); host libarchive 3.8.11. The VitaSDK build has no LZMA backend, so an LZMA 7z entry is reported unsupported; the host has LZMA, so the valid-7z test is host-only |
+| libarchive 3.x | BSD-2-Clause | ZIP, RAR, 7z, tar, compressed-tar, ISO 9660, and LHA reads; deflated ZIP writes; ZipCrypto reads | Linked from VitaSDK (`libarchive.a`); host libarchive 3.8.11. The VitaSDK build has no LZMA backend, so an LZMA 7z entry is reported unsupported; the host has LZMA, so the valid-7z test is host-only. The VitaSDK 3.8.9 library also carries a stub AES cryptor (`pbkdf2_sha1`/`aes_ctr_*` return -1), so AES creation and decryption are refused; ZipCrypto's traditional PKWARE path is separate and host-tested (D123) |
 | zlib, bzip2, zstd | zlib, BSD-like, BSD-3-Clause/GPLv2 | The compression backends libpng and libarchive call | Linked by the Vita build (`z`, `bz2`, `zstd`) and present on the host |
 
 The codec headers are included only in `src/decode/` (D117). A library message

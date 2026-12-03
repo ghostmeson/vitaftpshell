@@ -1,0 +1,410 @@
+---
+title: GitHub README and v0.1.0 Release - Plan
+type: docs
+date: 2026-12-03
+deepened: 2026-12-03
+topic: github-readme-release
+artifact_contract: ce-unified-plan/v1
+product_contract_source: ce-brainstorm
+execution: code
+---
+
+# GitHub README and v0.1.0 Release - Plan
+
+## Goal Capsule
+
+- Objective: A visitor to the public repository can tell what VTPS does, see its six major surfaces, and install the current build from the release page without opening another document.
+- Means: rewrite the landing README around current renders, publish v0.1.0 from current main, and let a tag-triggered workflow build and attach the VPK (KTD1, KTD2, KTD6).
+- Product authority: `README.md`, the release page, and the repository description are the surfaces. Application behavior is unchanged; current `main` is the source of truth.
+- Execution profile: `execution: code`; documentation, build script, and GitHub Actions only.
+- Who finishes: the implementer merges the branch to `main`, proves the pipeline with a build-only dispatch, tags `v0.1.0`, verifies the published asset, and records the release evidence.
+- Open blockers: none.
+
+## Product Contract
+
+### Summary
+
+A screenshot-led public README replaces the 534-line technical reference as the landing page. It leads with the six surfaces that define VTPS, then download, controls, install, build, and credits, and links the deep material in `docs/`.
+
+The same job publishes v0.1.0 from current main and adds a tag-triggered workflow that builds the VPK in the VitaSDK 2026.08 image and attaches it to the GitHub release.
+
+### Problem Frame
+
+The repository currently reads as a specification in progress. A visitor meets 534 lines of protocol, safety, and test detail before seeing a single screenshot, and there is no download path at all: no tag, no release, no VPK. The work that makes the app distinct — two live panes, folder moves, the preview card, the server — is present but buried in feature bullets.
+
+That costs the project the first thirty seconds of every visit. Someone who could install the build and report a hardware result leaves instead, and the console verification matrix stays empty for lack of testers.
+
+### Key Decisions
+
+- **Current main is the only source the page and the release describe.** Archive extraction and ZIP creation stay out until that branch merges. Governs R1-R5, R9.
+- **Three major roles carry the page; the preview card belongs to the file explorer.** (session-settled: user-directed — chosen over treating the preview as a standalone major feature: it is part of the file explorer.) Six renders cover the roles, secondary screens stay text-only, and future archive and VPK-install work joins the file-explorer group rather than adding a fourth role. Governs R3, R4.
+- **Screenshots are host renders from the released commit, labelled as renders.** No hardware captures exist, and a design mockup from an older type pass would misrepresent the app. Governs R5.
+- **v0.1.0 is a normal release with an honest verification note.** (session-settled: user-directed — chosen over a pre-release or waiting for the archive merge: current main is installable now and the page should not hide it behind an unreleased branch.) Governs R9.
+- **Releases publish from a tag-triggered workflow.** (session-settled: user-directed — chosen over a local one-command release or a manual upload: future tags should publish without the maintainer's machine.) Governs R10-R13.
+- **Release builds use their own build-number namespace.** A clean checkout makes `build.sh` increment the committed number, so a tagged build would otherwise reuse a local number. Governs R12.
+- **The technical reference moves behind links rather than disappearing.** (session-settled: user-directed — chosen over keeping the full spec on the page: the landing page must be scannable while the evidence stays in `docs/`.) Governs R4, R6.
+
+### Requirements
+
+**Public page**
+
+- R1. The README opens with the VTPS name, VitaFTPShell as the app name, the line “A Vita File Explorer + FTP Client & Server”, and a hero render of the workspace with an active transfer.
+- R2. A Download section points at the latest GitHub release, names the VPK, the PS Vita 3.65 Enso target, and Enable Unsafe Homebrew, and offers a build-from-source fallback when no release is available.
+- R3. The page presents the three major roles — File Explorer, FTP Client, and FTP Server — with six renders: the workspace and transfer dock, the local file explorer with a second local view, the preview card inside the file explorer, the folder-transfer conflict, the remote clipboard, and the server.
+- R4. Saved sites, controls, install, build, an under-the-hood summary, limits, credits, and license stay compact; the anonymous read-write server exposure and the `ur0:tai/boot_config.txt` denial are stated, while the full safety model, architecture, verification, and decisions are linked.
+- R5. Every screenshot is a 1920×1088 render from `tools/preview/run.sh <dir> 2` at the released commit, carries descriptive alt text, and is labelled as a host render whose reading-zone type is a Spleen stand-in rather than the shipped PVF raster.
+- R6. The README keeps the shared status block identical to `AGENTS.md` and `docs/PROJECT.md` after the documentation gate normalizes the board and evidence link targets, and makes no `verified` claim.
+- R7. Every README link and image resolves, and the README passes the documentation gate.
+
+**Repository front page**
+
+- R8. The repository description becomes “A Vita File Explorer + FTP Client & Server”, and the topic set keeps its existing entries while gaining `file-explorer`.
+
+**Release**
+
+- R9. A `v0.1.0` tag and a normal GitHub release exist from current main, with exactly one VPK attached and notes naming the build number, the included feature set, the install requirement, and the pending console verification.
+- R10. A tag-triggered workflow builds in the VitaSDK 2026.08 image, runs the host suites, and attaches the VPK to the release for the pushed tag.
+- R11. The same workflow can run manually without publishing, so the build path is proven before a tag exists.
+- R12. Release builds use a dedicated build-number range that cannot collide with the committed local `BUILD_NUMBER`, and the VPK filename carries that number.
+- R13. A failed build or a missing VPK publishes nothing and leaves any existing release untouched.
+- R14. A release procedure document is added under `docs/`, indexed in `docs/README.md`, and a numbered decision records the CI build-number namespace.
+
+### Key Flows
+
+- F1. Visitor to install
+  - **Trigger:** Someone reaches the repository from a link or search.
+  - **Steps:** Read the pitch, scan the six renders, open Download, pick the VPK from the latest release, install with Unsafe Homebrew enabled.
+  - **Outcome:** The visitor knows what the app does and has the current build without reading a plan.
+  - **Covers:** R1-R5, R9.
+- F2. Maintainer to publish a tag
+  - **Trigger:** A release-worthy commit is on main.
+  - **Steps:** Push a `v*` tag; the workflow builds and tests; the release appears with the VPK attached.
+  - **Outcome:** The tag is the only manual action.
+  - **Covers:** R9, R10, R12, R13.
+- F3. Maintainer to prove the build path
+  - **Trigger:** The workflow is new or the toolchain image changed.
+  - **Steps:** Run the workflow manually on `main`; inspect the built VPK as a run artifact.
+  - **Outcome:** No release is created, and the build path is known before a tag.
+  - **Covers:** R11, R13.
+
+### Acceptance Examples
+
+- AE1. Documentation gate
+  - **Covers R6, R7.**
+  - **Given** the rewritten README,
+  - **When** the documentation gate runs,
+  - **Then** it reports no broken links, no unresolved image, non-empty alt text on every render, and a status block identical to the other two owners after link normalization.
+- AE2. Feature truthfulness
+  - **Covers R3, R5.**
+  - **Given** the screenshot set rendered from the released commit,
+  - **When** the page is reviewed against the tree,
+  - **Then** no image shows archive extraction, ZIP creation, or any other unmerged feature.
+- AE3. Tagged release
+  - **Covers R9, R10, R12.**
+  - **Given** a pushed `v0.1.0` tag and a green build,
+  - **When** the workflow finishes,
+  - **Then** the release exists, is not marked pre-release, and carries exactly one VPK whose build number is outside the local range.
+- AE4. Failed build
+  - **Covers R13.**
+  - **Given** a build or host-suite failure on a tag,
+  - **When** the workflow ends,
+  - **Then** no release is created and no partial asset is published.
+- AE5. Manual run
+  - **Covers R11.**
+  - **Given** a manual workflow run with publication off,
+  - **When** it finishes,
+  - **Then** the VPK is available as a run artifact and no release exists.
+- AE6. Status honesty
+  - **Covers R6, R9.**
+  - **Given** the README and release notes,
+  - **When** their claims are compared with `docs/VERIFICATION.md`,
+  - **Then** neither makes a `verified` claim, and both say the console matrix is pending.
+
+### Scope Boundaries
+
+**Deferred for later**
+
+- Archive extract/create and VPK installation join the File Explorer group after that branch merges; they are sub-features, not a new major role, and they are not named on the v0.1.0 page.
+- Hardware screenshots and updated console claims, after the verification pass.
+- A changelog page beyond the release notes.
+- A repository social-preview image, which needs a manual upload in the GitHub UI.
+
+**Outside this job**
+
+- Any change to application behavior, protocol support, or the seven screens.
+- FTPS, SFTP, HTTP, WebDAV, or SMB.
+- A website, wiki, Discord, donation page, issue templates, or code signing.
+- Paid GitHub features.
+- Rewriting the architecture, design, decisions, or verification documents.
+- Releasing the unmerged archive branch.
+
+<!-- ce-section: work-relationships -->
+
+### How This Work Fits Together
+
+This plan owns the public page, the release pipeline, and the v0.1.0 publication. The file-explorer group is the home for the archive work already in progress, so that branch adds sub-features rather than a fourth major role.
+
+- Archive extract/create and VPK installation — depend on the File Explorer group and can proceed independently of this plan; they are not part of the v0.1.0 page or release.
+- Console verification (D95 pass) — can proceed independently; the release notes stay host-only until it lands.
+- Hardware screenshots — depend on the console pass and replace the host renders later.
+
+### Dependencies / Assumptions
+
+- GitHub Actions and Releases are free for public repositories, and the `gh` CLI is authenticated with `repo` and `workflow` scopes.
+- The `vitasdk/vitasdk:2026.08-20261203` image, pinned by digest, supplies the compiler, `libvita2d`, and the codec libraries the VPK links.
+- The tagged commit is on `main` and already carries the release workflow.
+- The repository has no tags and no releases today.
+- The archive branch stays uncommitted or unmerged for the duration of this job.
+- The documentation gate requires an inventory row for a new plan and an ownership row for a new documentation file.
+
+### Success Criteria
+
+- A cold visitor can answer what the app is, what it looks like, and how to install it without leaving the README.
+- The latest release page carries exactly one VPK, and its notes do not overclaim verification.
+- The manual workflow run is green before v0.1.0 is tagged.
+- `tools/test/run.sh` passes with the rewritten README, the new releasing document, and the new decision.
+- No published surface claims the project is `verified`; the shared status block's honest `not verified` denial stays.
+
+### Sources / Research
+
+- `README.md` — the current landing page and its shared status block.
+- `tools/check_docs.py` and `tools/docsguard/` — link, inventory, ownership, build-token, and status-block rules.
+- `tools/preview/run.sh` — scale-2 renders at 1920×1088 from the real draw layer.
+- `build.sh` — source hash, build-number reuse, and the single-artifact rule.
+- `.github/workflows/ci.yml` — the existing host-suite job and action versions.
+- `docs/THIRD_PARTY.md` — the vendored fonts, icons, graphics, and linked codecs for credits.
+- `docs/VERIFICATION.md` — the console matrix that limits what the release notes may claim.
+- `docs/DESIGN.md` — the settled screen states used by the renders.
+- VitaSDK Docker image documentation — `vitasdk/vitasdk:2026.08-20261203` as the CI toolchain.
+- mGBA and Vita3K READMEs — structural references for a project landing page; no text is reused.
+
+---
+
+## Planning Contract
+
+Product Contract preservation: changed — R2, R3, R4, R5, R6, F3, AE1, AE6: review clarifications add the build-from-source fallback, group the preview card inside the file explorer, keep the required safety statements, add alt text and render provenance, compare the status block after link normalization, and use claim-level verification wording; no scope expansion.
+
+### Key Technical Decisions
+
+- KTD1. **Release publication is one `gh release create` transaction, with a stale-draft preflight and a fail-closed published-release check.** `gh` creates a draft, uploads the asset, and publishes it, and deletes the draft when the upload or publish fails; hand-rolling create-then-upload can leave a public release with no asset. A missing release is created, a stale draft is deleted and recreated, and an existing published release stops the job. Governs R9, R13.
+- KTD2. **The pipeline is three jobs: reusable host tests, container build, host publish.** The `vitasdk/vitasdk:2026.08-20261203` image, pinned by digest, has the Vita toolchain but not the host development headers the suites compile against, so the suites stay on `ubuntu-latest`; the build runs in the SDK container; the publish job runs on the host with `contents: write` only. `ci.yml` and the release workflow call the same reusable test workflow. Governs R10, R11, R13.
+- KTD3. **CI seeds the existing build counter instead of adding an override.** The build job writes `999999 + GITHUB_RUN_NUMBER` into `BUILD_NUMBER`, removes `.source-stamp`, and runs the unchanged `build.sh`, which increments to `1000000 + GITHUB_RUN_NUMBER`; the job reads the number back and asserts the VPK name. A release asset whose `-b<number>` already exists in any release stops publication. A `build.sh` override was rejected as a second number path that bypasses the committed counter; a committed source stamp was rejected because it ships the author's local number and makes two CI runs of one commit indistinguishable; commit count was rejected because it is not monotonic across merges and restarts on a history rewrite. Governs R12.
+- KTD4. **Release notes are generated after the build from a fixed claim ceiling.** They name the tag, the exact asset, the included feature set, the host-suite result, and the Unsafe Homebrew install requirement, state that the console matrix is pending, and never borrow an earlier hardware build, claim `verified`, or imply a hardware test. Governs R9.
+- KTD5. **The README names the VPK pattern, not an exact build filename.** The documentation gate reserves `vitaftpshell-vN.NN` and `bNNN` tokens for `PROJECTS.md`, `docs/VERIFICATION.md`, `docs/FIXES.md`, `docs/DECISIONS.md`, and dated plans; the release page carries the exact asset. Governs R2, R7.
+- KTD6. **Screenshots are main-truth renders stored flat in `docs/design/` with one index row each and descriptive alt text.** The set is `workspace-active` (hero), `workspace-two-lanes`, `workspace-local-local`, `confirm-conflict`, `preview-text`, `actions-remote-armed`, and `server-on-client`; the preview card sits inside the file-explorer group, and no image shows an archive, a package, or the archive branch's floating-card work. Captions name the Spleen reading-zone stand-in. Governs R5.
+- KTD7. **Manual dispatch is build-only by default; publication requires a tag ref and `publish=true`.** The workflow must be on `main` before the dry run; the tag follows the merge. A failed tag run recovers by dispatching on the tag with publication on. Governs R11, R13.
+- KTD8. **Pin the dated image by digest and record its verified contents.** `2026.08` is rebuilt, and a date tag is still a mutable Docker tag; resolve `2026.08-20261203` to its digest, use `vitasdk/vitasdk@sha256:<digest>` in the workflow, and record the digest and package set in the release procedure after the first successful build. The build itself is the gate; a missing tool or library fails before publication. Governs R10.
+
+### High-Level Technical Design
+
+The release path is a single pipeline with three independent gates: the host suite, the VPK build, and the publication state. A failure at any gate leaves no public release.
+
+```mermaid
+flowchart TB
+  A["Tag v0.1.0"] --> H["Host tests on ubuntu-latest"]
+  B["Manual dispatch, publish=false"] --> H
+  H --> C{"Host suites green?"}
+  C -- no --> X["No release"]
+  C -- yes --> D["Build in the pinned vitasdk image"]
+  D --> E{"One VPK and unused build number?"}
+  E -- no --> X
+  E -- yes --> F["Publish job on ubuntu-latest"]
+  F --> G{"Release state for the tag"}
+  G -- missing --> P["gh release create with the VPK"]
+  G -- stale draft --> Q["Delete draft, then create"]
+  G -- published --> X
+  P --> R["Verify exactly one .vpk asset"]
+  Q --> R
+  R --> S["Published release"]
+```
+
+The build job seeds the CI-only counter, runs the existing build script, and asserts that exactly one VPK exists and that its filename carries the number in `BUILD_NUMBER`. The publish job downloads that single artifact and hands it to `gh release create`, which owns the draft-upload-publish transaction.
+
+### Assumptions
+
+- The `vitasdk/vitasdk:2026.08-20261203` image exists, can be resolved to a digest, and carries the full 2026.08 catalogue; the first build is the proof, and a missing package is a blocked run, not a reason to weaken the gate.
+- The `v0.1.0` tag points at the merge commit on `main`, and the workflow file is already on that commit.
+- The `gh` version on `ubuntu-latest` supports `gh release view --json isDraft`, `gh release create --verify-tag` with assets, and `gh release upload`.
+- The docs gate has no growth allowance; every new finding is fixed in the change, never baselined.
+- The archive branch remains unmerged, and its `src/ui/card.c` and modified preview files never enter the render or the diff.
+
+### Risks & Dependencies
+
+- The moving `2026.08` tag can change under a release; pin the dated image by digest and record it.
+- A container job defaults to `sh`; every run step in the build job sets `shell: bash`.
+- `actions/download-artifact` is at major 8, not 7; a copied `@v7` fails at runtime.
+- A recreated workflow restarts `GITHUB_RUN_NUMBER`; the asset-name collision check is the guard.
+- The README cannot carry exact build tokens; the release notes are the only place that names the exact asset.
+- The host preview draws the Spleen stand-in, not the shipped PVF raster; captions say “host render”, never “hardware screenshot”.
+- The release VPK's build number differs from `BUILD_NUMBER`, so `send.sh` refuses it; the procedure copies the asset to `ux0:data` for a hardware session.
+- The tag `v0.1.0` and `VITA_VERSION` `01.00` differ; the notes state the mapping.
+- The `releases/latest` link is dead until the release is published; the Download section carries a build-from-source fallback, and the link is verified after publication.
+- The publish transaction is first exercised on the `v0.1.0` tag; a failed publish is recovered by dispatching on the tag with publication on, not by a rehearsal release.
+
+### System-Wide Impact
+
+- `README.md` is the public entry point, and its status block is one of the three owners shared with `AGENTS.md` and `docs/PROJECT.md`.
+- The reusable host-test workflow becomes the single gate for pull requests and releases; `ci.yml` keeps its triggers and preview artifact.
+- The release workflow adds the first tag-driven write path; `contents: write` stays confined to the publish job.
+- The release workflow seeds `BUILD_NUMBER` in CI only; `build.sh` is unchanged and the committed counter remains the local identity.
+
+### Sequencing
+
+U2 → U3 → U4 → U5 → U6. U4 depends on U3 for the releasing-document link; U5 depends on U4 for the final README and on U3 for the decision; U6 depends on every prior unit.
+
+### Research
+
+- Repo conventions, the docs gate, and the preview state inventory: `/tmp/compound-engineering-501/ce-plan-research/3de5dc6f/repo-research.md` (machine-local, best effort).
+- GitHub release mechanics, image contents, and action versions: `/tmp/compound-engineering-501/ce-plan-research/3de5dc6f/best-practices.md` (machine-local, best effort).
+- Flow and edge-case analysis: `/tmp/compound-engineering-501/ce-plan-research/3de5dc6f/spec-flow.md` (machine-local, best effort).
+- [VitaSDK Docker images](https://github.com/vitasdk/docker) and [Docker Hub tags](https://hub.docker.com/r/vitasdk/vitasdk/tags).
+- [`gh release create`](https://cli.github.com/manual/gh_release_create) and [`gh release upload`](https://cli.github.com/manual/gh_release_upload).
+- [GitHub Actions container jobs](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/run-jobs-in-a-container), [workflow syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax), and [`GITHUB_TOKEN`](https://docs.github.com/en/actions/tutorials/authenticate-with-github_token).
+- [Ubuntu 24.04 runner contents](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md).
+
+---
+
+## Implementation Units
+
+R-IDs cited in this section refer to this plan's Product Contract, not the v1 plan's R1-R74.
+
+### U2. Reusable host tests and tag release workflow
+
+- **Goal:** One host-test gate used by both CI and releases, plus a tag-triggered build that publishes exactly one VPK.
+- **Requirements:** R10, R11, R13.
+- **Flows:** F2, F3.
+- **Acceptance Examples:** AE3, AE4, AE5.
+- **Dependencies:** none.
+- **Files:** `.github/workflows/host-tests.yml`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`.
+- **Approach:**
+  1. Move the existing Install, host suites, sanitizer, preview, TSan, and preview-upload steps into a `workflow_call` workflow on `ubuntu-latest`.
+  2. Reduce `ci.yml` to the push, pull-request, and manual triggers that call it.
+  3. Add `release.yml` with a `workflow_dispatch` `publish` boolean defaulting to false and a `v*` tag trigger. The host-test job calls the reusable workflow. The build job runs in `vitasdk/vitasdk@sha256:<digest>`, the digest of `2026.08-20261203`, with `shell: bash`; it writes `999999 + GITHUB_RUN_NUMBER` into `BUILD_NUMBER`, removes `.source-stamp`, runs the unchanged `./build.sh`, and asserts one VPK whose name carries the resolved `BUILD_NUMBER`. The publish job runs on `ubuntu-latest`, downloads the artifact with `actions/download-artifact@v8`, derives the asset name, writes the notes file, and runs the `gh` release transaction from KTD1.
+  4. Set workflow permissions to `contents: read`; give `contents: write` only to the publish job. Gate publication on `startsWith(github.ref, 'refs/tags/')` and `github.event_name == 'push' || inputs.publish`. Add `concurrency` for the release ref without cancelling an in-flight publish.
+- **Patterns to follow:** the existing `ci.yml` step order, codec apt list, action majors, and SPDX header; the `gh` state machine researched in `/tmp/compound-engineering-501/ce-plan-research/3de5dc6f/best-practices.md`.
+- **Test scenarios:**
+  - A pull request runs `ci.yml` and the reusable host-test workflow, including the preview artifact.
+  - Covers AE5. A manual dispatch on `main` with `publish=false` runs host tests and the build, uploads one VPK artifact, and creates no release.
+  - Covers AE3. A `v0.1.0` tag push runs host tests, builds in the container, and publishes one VPK.
+  - Covers AE4. A failing host suite skips the build and publish jobs.
+  - Covers AE4. A failing build skips the publish job and leaves no release.
+  - A released tag with a stale draft deletes the draft and recreates the release; a published release stops the job.
+  - A VPK whose number already appears in a release asset stops before publication.
+  - `download-artifact@v8` and `shell: bash` are present; the build job writes the seed and the unchanged build script produces the expected `1000000 + run_number` name.
+  - The publish job's notes name the tag, the exact asset, the feature set, the Unsafe Homebrew requirement, and the pending console matrix.
+- **Verification:** The manual run is green on `main` before the tag, and its artifact carries a `1000000 + run_number` build number.
+
+### U3. Release procedure and the new decision
+
+- **Goal:** Record the release policy and the CI build-number namespace where future maintainers will find them.
+- **Requirements:** R14, R12.
+- **Dependencies:** U2.
+- **Files:** `docs/` (new `RELEASING.md`), `docs/DECISIONS.md`, `docs/README.md`, `AGENTS.md`.
+- **Approach:** Write the procedure with the tag naming, the build-only dry run, the tag-then-publish order, the failed-run recovery, the exact-asset verification, the claim ceiling, the tag-to-artifact mapping, the screenshot staleness trigger, the resolved image digest and package set, and the manual copy path for a hardware session. Add the next free numbered decision in the established Date / Status / Context / Decision / Consequences shape, recording the CI seed, the range, the no-write-back rule, and the collision guard. Add the ownership row in `docs/README.md` and extend the open-decisions paragraph in `AGENTS.md` to the new number.
+- **Patterns to follow:** `docs/DECISIONS.md` D112 and D121, the ownership table at `docs/README.md`, and the build/release section of `AGENTS.md`.
+- **Test scenarios:**
+  - `python3 tools/check_docs.py --root .` passes with the new document, the new decision, and the AGENTS range.
+  - A missing ownership row or a citation without the decision fails the gate.
+  - The procedure names the dry run, the tag, the recovery path, the one-VPK check, the image digest, and the no-`verified`-claim ceiling.
+  - The procedure uses the placeholder VPK pattern, not an exact build token.
+- **Verification:** The gate is green and the new document is reachable from `docs/README.md`.
+
+### U4. Main-truth screenshots and README rewrite
+
+- **Goal:** Replace the technical reference with a screenshot-led landing page built from current main.
+- **Requirements:** R1-R7.
+- **Flows:** F1.
+- **Acceptance Examples:** AE1, AE2, AE6.
+- **Dependencies:** U3.
+- **Files:** `README.md`, `docs/design/2026-12-03-readme-*.png`, `docs/design/README.md`.
+- **Approach:**
+  1. Render the seven states at scale 2 from the clean main worktree: `workspace-active`, `workspace-two-lanes`, `workspace-local-local`, `confirm-conflict`, `preview-text`, `actions-remote-armed`, and `server-on-client`.
+  2. Copy them into `docs/design/` with dated `2026-12-03-readme-` names and add one index row each, naming the source commit and “host render”. Give every image descriptive alt text.
+  3. Rewrite the README: VTPS hero and icon, the “A Vita File Explorer + FTP Client & Server” line, Download with the latest-release link and a build-from-source fallback, the File Explorer / FTP Client / FTP Server groups with six renders, saved sites, controls, install from the downloaded VPK, build, under the hood, limits, a compact safety note, credits, license, the unchanged status block, and a one-line invitation for hardware results.
+  4. Keep the anonymous read-write server exposure and the `ur0:tai/boot_config.txt` denial in the safety note, and keep the Unsafe Homebrew requirement.
+  5. Expand the credits with VitaShell as the inspiration, libftpvita, VitaSDK and libvita2d, COCKPIT, Spleen, Heroicons, Bootstrap Icons, the codec libraries, the RFCs, and FileZilla.
+- **Patterns to follow:** the current README's safety, build, and credits facts; the preview state definitions in `tools/preview/preview.c`; the design index format in `docs/design/README.md`.
+- **Test scenarios:**
+  - The seven PNGs are 1920×1088 and the preview run reports its current state count.
+  - The README groups the six renders under File Explorer, FTP Client, and FTP Server, and treats the preview card as part of the file explorer.
+  - Covers AE2. No image shows an archive, a package, or the archive branch's card work.
+  - Covers AE1. The status block is identical after the docs gate's board and evidence link normalization.
+  - Every markdown image and link resolves; every image has non-empty alt text; the README uses `vitaftpshell-v<version>-b<build>.vpk`, not an exact build token.
+  - The install steps start from the downloaded VPK and work from a machine with no checkout; the build-from-source fallback is present.
+  - Saved sites, the anonymous server rule, the boot-config denial, and the Unsafe Homebrew note are present.
+  - No retired phrase returns, and no unqualified “recursive folders” appears.
+  - The credits name VitaShell as the inspiration and every vendored or linked project.
+  - Covers AE6. Neither the README nor the release notes makes a `verified` claim or implies a hardware test.
+  - A note states that the reading-zone type in the renders is the Spleen stand-in, not the shipped PVF raster.
+- **Verification:** `python3 tools/check_docs.py --root .` is green, and a cold read answers what the app is, what it looks like, and how to install it.
+
+### U5. Repository front page, board, and plan index
+
+- **Goal:** Make the public metadata and the project records match the new page and the coming release.
+- **Requirements:** R8, R6, R14.
+- **Flows:** F1.
+- **Acceptance Examples:** AE6.
+- **Dependencies:** U3, U4.
+- **Files:** `PROJECTS.md`, `docs/plans/README.md`, `docs/README.md` (if the releasing row needs a second pass).
+- **Approach:** Set the repository description to the exact line and add the `file-explorer` topic while keeping the existing topics. Update the board row and log to show the README/release job, with the next action pointing at the archive merge and the console pass. Move the plan row off “Awaiting planning”. Keep the status at `building`.
+- **Patterns to follow:** the `PROJECTS.md` board and Log rows, and the plan index status wording.
+- **Test scenarios:**
+  - `gh repo view --json description,repositoryTopics` returns the new description and the retained topics plus `file-explorer`.
+  - `PROJECTS.md` has one board row and one next action; the log row names this job.
+  - `docs/plans/README.md` no longer says “Awaiting planning” for the enriched plan.
+  - Covers AE6. No `verified` claim appears.
+- **Verification:** The repository page and the board agree on the current state and the next action.
+
+### U6. Publish v0.1.0 and record the evidence
+
+- **Goal:** Merge the work, prove the pipeline, publish the first release, and leave the evidence behind.
+- **Requirements:** R9, R10, R11, R12, R13.
+- **Flows:** F2, F3.
+- **Acceptance Examples:** AE3, AE4, AE5, AE6.
+- **Dependencies:** U2-U5.
+- **Files:** `docs/VERIFICATION.md`, `PROJECTS.md`.
+- **Approach:**
+  1. Merge the branch to `main` after the host gate and the docs gate pass.
+  2. Dispatch `release.yml` on `main` with publication off; confirm the VPK artifact and the release-only number.
+  3. Tag the merge commit `v0.1.0` and push the tag; confirm the release is published, is not a draft, and carries exactly one VPK.
+  4. Verify the release notes name the exact asset, the included feature set, the Unsafe Homebrew install requirement, the host-only result, and the pending console matrix.
+  5. Add the release evidence to `docs/VERIFICATION.md` with the tag, the asset, its SHA-256, and the host-only status; update the board and the next action; commit.
+- **Test scenarios:**
+  - Covers AE5. The manual dispatch is green before the tag.
+  - Covers AE3. The tag run publishes a normal release with one `.vpk` asset and notes naming the feature set and the install requirement.
+  - `gh release view v0.1.0 --json isDraft,assets,url` reports a published release, one VPK, and a URL.
+  - The README's `releases/latest` link resolves, and the build-from-source fallback is still present.
+  - Covers AE6. The evidence row names the tag, the asset, the SHA-256, and the pending console matrix.
+  - No duplicate tag or release exists, and no surface claims `verified`.
+- **Verification:** The download path works end to end, and the evidence record matches the published asset.
+
+---
+
+## Verification Contract
+
+| Gate | Command | Applies | Proof |
+|---|---|---|---|
+| Layering, docs, host suites | `./tools/test/run.sh` | U2-U5 | The gate and every suite pass; the docs gate reports no new findings |
+| Sanitizers | `./tools/test/asan.sh` | U2-U5 | Every suite is clean under AddressSanitizer |
+| Thread ordering | `./tools/test/tsan.sh` | U2-U5 | The threaded app is clean under ThreadSanitizer |
+| Preview render | `./tools/preview/run.sh build/preview 2` | U4 | Seven 1920×1088 renders are produced from the release state |
+| Vita build | `./build.sh` with VitaSDK, or the CI build job | U2 | One VPK with the expected build number |
+| Build-only dispatch | `gh workflow run release.yml --ref main -f publish=false` | U2, U6 | Host tests and build are green; one VPK artifact; no release |
+| Tag publication | Push `v0.1.0` | U6 | The workflow publishes one VPK; the notes carry the feature set, install requirement, and claim ceiling |
+| Release verification | `gh release view v0.1.0 --json isDraft,assets,url` | U6 | `isDraft` is false; exactly one `.vpk`; the URL resolves |
+| Repository metadata | `gh repo view --json description,repositoryTopics` | U5 | The description and topics match R8 |
+| Docs gate only | `python3 tools/check_docs.py --root .` | U3-U5 | Links, inventory, ownership, build tokens, status block, and D references pass |
+
+## Definition of Done
+
+- The README is the screenshot-led landing page for current main: VTPS hero, the File Explorer / FTP Client / FTP Server groups with six renders, Download with the latest-release link and the build-from-source fallback, saved sites, controls, install from the downloaded VPK, build, under-the-hood summary, limits, a compact safety note, credits, license, the unchanged status block, and the hardware-results invitation.
+- Seven 1920×1088 main-truth renders are indexed in `docs/design/README.md`, every image has descriptive alt text, and no image shows an unmerged feature.
+- `v0.1.0` is a normal GitHub release from a tag on `main`, with exactly one VPK and honest notes that name the feature set, the Unsafe Homebrew requirement, and the pending console matrix.
+- The build-only dispatch is green before the tag, and the tag run is green.
+- The release workflow seeds the CI-only number, `build.sh` is unchanged, and the new numbered decision records the seed, the range, and the collision guard.
+- The repository description and topic set match R8.
+- `PROJECTS.md`, `docs/VERIFICATION.md`, and `docs/plans/README.md` reflect the job, the release evidence, and the next action.
+- `./tools/test/run.sh`, the sanitizers, the preview render, and the docs gate pass.
+- No application behavior, protocol support, or screen behavior changes; the archive branch's uncommitted files are absent from the diff.
+- No published surface claims the project is `verified`, borrows an earlier hardware result, or implies a hardware test.
+- The final diff contains no dead workflow steps, duplicate gate lists, stale plan status, or abandoned experiment code.

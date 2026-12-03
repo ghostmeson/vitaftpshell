@@ -16,15 +16,17 @@ card to a PC, without making the PC the workspace.
 <!-- status:begin -->
 `building`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
 client, a local file manager over every mounted user volume, and an anonymous
-read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
+read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The eight screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, the two-zone UI type pass (D121), and
-the preview card (D116-D120) are host-complete, and the earlier review fixes
-are applied. The console matrix covers M36-M44 at the one pass that runs at v1
-code freeze (D95); the preview ships after that pass, so the project is
-`building`, not `verified`.
+read-only state — the remote clipboard, the two-zone UI type pass (D121), the
+preview card (D116-D120), and local archive extraction and ZIP creation
+(D122/D123) are host-complete, and the earlier review fixes are applied. The
+console matrix covers M36-M44 at the one pass that runs at v1 code freeze
+(D95); the preview and archive rows stay PENDING and the project is `building`,
+not `verified`. AES password creation and AES decryption are refused on the
+current VitaSDK libarchive; ZipCrypto reading is the password path.
 
 The live state and the single next action are on [the board](../PROJECTS.md); the
 hardware evidence is in [the evidence record](VERIFICATION.md).
@@ -43,7 +45,7 @@ hardware evidence is in [the evidence record](VERIFICATION.md).
 | Capability | In v1 |
 |---|---|
 | FTP client | Saved sites, anonymous and login, passive FTP, browse, download, upload, create, rename, delete; the folder transfer, the verified move, and the origin-tagged clipboard are built on the host — COPY on the server pastes as a download into either local view (R22/R23, R74, D100, D106-D112) |
-| Local manager | Browse every mounted user volume (`ux0:`, `ur0:`, `uma0:`, `imc0:`, `gro0:`, `grw0:`, `app0:`), with `app0:` and `gro0:` read-only and save data excluded; two local panes over one session; multi-select, create, rename, copy, move, delete, local recursive folder operations, free space |
+| Local manager | Browse every mounted user volume (`ux0:`, `ur0:`, `uma0:`, `imc0:`, `gro0:`, `grw0:`, `app0:`), with `app0:` and `gro0:` read-only and save data excluded; two local panes over one session; multi-select, create, rename, copy, move, delete, local recursive folder operations, free space; local archive extraction (ZIP, TAR and compressed TAR, ISO 9660, LHA) and deflated ZIP creation, with a ZipCrypto read prompt and no working AES on the current VitaSDK (D122/D123) |
 | FTP server | Anonymous read-write, mounted `ux0:`/`ur0:`/`uma0:`, OFF at launch, up to four clients with one data transfer at a time, visible ON state |
 | Transfers | One network transfer and one local job may run together, each with its own queued batch, progress, cancel, and overwrite/skip/cancel conflict prompt |
 | Interface | Two live panes, site manager, server panel, actions, confirms, system text entry, inline errors |
@@ -58,7 +60,7 @@ requirements R1-R74.
 - Resume, sync, scheduled transfers, or more than one transfer per lane.
 - A background daemon, kernel plugin, `*KERNEL` entry, or boot-time component.
 - A PC-first desktop workflow or a desktop-client port.
-- VitaShell feature parity: archive extraction, USB mounting, media playback.
+- VitaShell feature parity: USB mounting, media playback.
 - An encrypted credential vault or a master password.
 - Themes, plugins, or alternate HUD layouts.
 

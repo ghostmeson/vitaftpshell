@@ -9,15 +9,17 @@ anything.
 <!-- status:begin -->
 `building`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
 client, a local file manager over every mounted user volume, and an anonymous
-read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
+read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The eight screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, the two-zone UI type pass (D121), and
-the preview card (D116-D120) are host-complete, and the earlier review fixes
-are applied. The console matrix covers M36-M44 at the one pass that runs at v1
-code freeze (D95); the preview ships after that pass, so the project is
-`building`, not `verified`.
+read-only state — the remote clipboard, the two-zone UI type pass (D121), the
+preview card (D116-D120), and local archive extraction and ZIP creation
+(D122/D123) are host-complete, and the earlier review fixes are applied. The
+console matrix covers M36-M44 at the one pass that runs at v1 code freeze
+(D95); the preview and archive rows stay PENDING and the project is `building`,
+not `verified`. AES password creation and AES decryption are refused on the
+current VitaSDK libarchive; ZipCrypto reading is the password path.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
@@ -67,6 +69,13 @@ shape; the transfer dock is where work is visible.
   transfers are the ACTIONS rows, the decode layer, the tagged payload lane,
   `FsPort.read_at`, and the remote spool with the 5 MB gate. It is host-complete;
   M39-M44 are PENDING, and it ships after the v1 freeze pass.
+- Local archive extraction and ZIP creation are v1 (D122): whole-archive and
+  card-entry extraction into a wrapper, one collision answer, a bounded skip
+  report, deflated ZIP creation, and one floating shell for the preview,
+  password, and confirm surfaces. AES password creation and AES decryption are
+  unavailable on the current VitaSDK libarchive (D123); ZipCrypto reads through
+  the one-field prompt, and unprotected creation and extraction continue.
+  M45-M56 are PENDING and the archive ships after the console pass.
 - The clipboard is one origin-tagged set: COPY on either pane arms it, a remote
   set pastes as a download into a local view, the remote pane refuses with
   `SAME SERVER`, a remote clip dies with its session, and the armed order is
@@ -317,7 +326,10 @@ runtime per-string fallback, the band retirement, and the user-typed name
 exception; D115 records the superseded one-size PVF face; D114 keeps its CJK
 box and kept-name gates. D116-D120 record the preview card, the decode layer,
 the payload lane, the random-access port member, and the remote preview lane.
-The PVF and preview console rows remain PENDING.
+D122 records the floating card shell and local archive extraction and ZIP
+creation; D123 records the AES stop condition, the ZipCrypto read prompt, and
+the refused AES creation and decryption. The PVF, preview, and archive console
+rows remain PENDING.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:
@@ -354,14 +366,17 @@ vitaFTPShell/
   src/
     main.c             composition root; constructs adapters, starts the app
     core/              policy: parsers, path, store, log, queue, planner,
-                       executor, input/UI state, handoff, file-icon mapping
+                       executor, archive plan, input/UI state, handoff,
+                       file-icon mapping
     core/ftp/          passive FTP client and server state machines
-    decode/            the codec layer: image/text decode and the archive
-                       reader; the only files that include a codec header
+    decode/            the codec layer: image/text decode, the archive reader,
+                       and the ZIP writer; the only files that include a codec
+                       header
     gfx/               theme, the stencil and Spleen faces, the icon masks,
                        draw primitives; draw.c owns vita2d
-    ui/                the seven screens, dock, legends, shared parts, render
-    app/               app frame loop and the one worker
+    ui/                the eight screens, the floating card, dock, legends,
+                       shared parts, render
+    app/               app frame loop, the one worker, and the heap archive jobs
     platform/          port headers and the six psp2_* adapters
   sce_sys/             launcher icon, LiveArea art, and boot frame (D103, D104)
   tools/
@@ -379,7 +394,7 @@ vitaFTPShell/
     PROJECT.md         scope, non-goals, roadmap, failure policy
     ARCHITECTURE.md    layers, ports, allowed platform files
     DESIGN.md          the settled layout, states, and input
-    DECISIONS.md       numbered decisions, D1-D121
+    DECISIONS.md       numbered decisions, D1-D123
     FIXES.md           chronological fix index with HW/HOST/PENDING status
     VERIFICATION.md    hardware matrix, build evidence, and the test record
     THIRD_PARTY.md     reused code, licenses, protocol references
