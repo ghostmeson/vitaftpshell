@@ -59,6 +59,7 @@ ROLE_CALLS = {
     "ui_center": (0, 1),
     "ui_legend_right": (0, 1),
     "ui_lines": (0, 1),
+    "ui_slab": (0, 5),
 }
 RUNTIME_CALLS = {
     "font_text_runtime": (0, 1),
@@ -67,10 +68,9 @@ RUNTIME_CALLS = {
     "font_fit_runtime": (0, 1),
 }
 # Calls whose role is owned by the helper. ``ui_keycap`` draws its glyph and
-# label on TEXT_SMALL; legacy ``ui_slab`` drew its label on TEXT_TITLE.
+# label on TEXT_SMALL.
 FIXED_CALLS = {
     "ui_keycap": ((0, "TEXT_SMALL"), (1, "TEXT_SMALL")),
-    "ui_slab": ((4, "TEXT_TITLE"),),
 }
 WORDMARK_CALLS = {"font_wordmark"}
 

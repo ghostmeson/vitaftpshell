@@ -82,11 +82,16 @@ static __attribute__((unused)) int trace_has_text_role_face(const char *text,
     return 0;
 }
 
+static __attribute__((unused)) FontFace trace_role_face(int role)
+{
+    const TypeSpec *spec = type_spec((TextRole)role);
+    return spec != NULL ? spec->face : FONT_SYSTEM;
+}
+
 static __attribute__((unused)) int trace_has_text_role(const char *text,
                                                        int role)
 {
-    /* Converted screens draw every role on the system face. */
-    return trace_has_text_role_face(text, role, FONT_SYSTEM);
+    return trace_has_text_role_face(text, role, trace_role_face(role));
 }
 
 static __attribute__((unused)) int trace_text_at_role_face(const char *text,
@@ -106,8 +111,7 @@ static __attribute__((unused)) int trace_text_at_role_face(const char *text,
 static __attribute__((unused)) int trace_text_at_role(const char *text, float x,
                                                       float y, int role)
 {
-    /* Converted screens draw every role on the system face. */
-    return trace_text_at_role_face(text, x, y, role, FONT_SYSTEM);
+    return trace_text_at_role_face(text, x, y, role, trace_role_face(role));
 }
 
 static __attribute__((unused)) int trace_has_text_face(const char *text,

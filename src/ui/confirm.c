@@ -223,7 +223,7 @@ static void options_draw(const UiConfirm *confirm)
                           confirm->choices[i] == UI_CHOICE_WAIT ||
                           confirm->choices[i] == UI_CHOICE_KEEP ||
                           confirm->choices[i] == UI_CHOICE_PREVIEW;
-            ui_slab(xs[i], 366.0f, 170.0f, 40.0f, label, primary,
+            ui_slab(TEXT_LABEL, xs[i], 366.0f, 170.0f, 40.0f, label, primary,
                     confirm->choice_focus == i);
         }
         return;
@@ -296,7 +296,7 @@ static void options_draw(const UiConfirm *confirm)
 
         /* R24: the install refusal has one answer, so it sits centered. */
         float x = confirm->choice_count == 1 ? 380.0f : xs[i];
-        ui_slab(x, 366.0f, 200.0f, 40.0f, label, primary,
+        ui_slab(TEXT_TITLE, x, 366.0f, 200.0f, 40.0f, label, primary,
                 confirm->choice_focus == i);
     }
 }

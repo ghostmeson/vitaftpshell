@@ -218,7 +218,7 @@ static void test_dock_states(void)
     s_state.dock.state = UI_DOCK_IDLE;
     render();
     CHECK(trace_text_at_color("IDLE", 32.0f, 450.0f, C_DIM));
-    CHECK(trace_text_at_face("IDLE", 32.0f, 450.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("IDLE", 32.0f, 450.0f, FONT_STENCIL));
     CHECK(trace_has_text_role("LOCAL", TEXT_TITLE));
     CHECK(trace_has_text_role("ux0:data", TEXT_READING));
     CHECK(trace_has_text("NO MARKS"));
@@ -237,7 +237,7 @@ static void test_dock_states(void)
     s_state.dock.rate_known = 1;
     render();
     CHECK(trace_text_at_color("DOWNLOAD", 32.0f, 450.0f, C_YELLOW));
-    CHECK(trace_text_at_face("DOWNLOAD", 32.0f, 450.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("DOWNLOAD", 32.0f, 450.0f, FONT_STENCIL));
     CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));
     CHECK(trace_has_text("FILE.BIN"));
     CHECK(trace_has_text("1 OF 2"));
@@ -320,7 +320,7 @@ static void test_dock_states(void)
     render();
     CHECK(trace_text_at_color("DOWNLOADED", 32.0f, 450.0f, C_GREEN));
     CHECK(trace_has_text("2 ITEMS"));
-    CHECK(trace_has_text_face("2 ITEMS", FONT_SYSTEM));
+    CHECK(trace_has_text_face("2 ITEMS", FONT_STENCIL));
     CHECK(trace_has_text("1.0 KB IN 00:01:04"));
     CHECK(trace_has_text("1.0 KB/S AVG"));
 
@@ -391,9 +391,12 @@ static void test_dock_states(void)
     s_state.dock_primary = UI_DOCK_LANE_NETWORK;
     render();
     CHECK(trace_text_at_color("DOWNLOAD", 32.0f, 450.0f, C_YELLOW));
-    CHECK(trace_has_text("LOCAL 1/2 LOCAL.BIN"));
-    CHECK(trace_has_text_color("LOCAL 1/2 LOCAL.BIN", C_CYAN));
-    CHECK(trace_has_text_face("LOCAL 1/2 LOCAL.BIN", FONT_SYSTEM));
+    CHECK(trace_has_text("LOCAL 1/2"));
+    CHECK(trace_has_text_color("LOCAL 1/2", C_CYAN));
+    CHECK(trace_has_text_face("LOCAL 1/2", FONT_STENCIL));
+    CHECK(trace_has_text("LOCAL.BIN"));
+    CHECK(trace_has_text_color("LOCAL.BIN", C_CYAN));
+    CHECK(trace_has_text_face("LOCAL.BIN", FONT_SYSTEM));
 
     /* The local lane alone takes the full dock. */
     s_state.dock.active = 0;
@@ -401,7 +404,7 @@ static void test_dock_states(void)
     s_state.dock_primary = UI_DOCK_LANE_LOCAL;
     render();
     CHECK(trace_text_at_color("COPY", 32.0f, 450.0f, C_YELLOW));
-    CHECK(!trace_has_text("LOCAL 1/2 LOCAL.BIN"));
+    CHECK(!trace_has_text("LOCAL 1/2"));
 
     /* Its terminal persists with its own word. */
     s_state.local_dock.active = 0;
@@ -510,13 +513,19 @@ static void test_header(void)
     render();
 
     CHECK(trace_text_at("WORKSPACE", 18.0f, 42.0f));
+    CHECK(trace_has_text_role("WORKSPACE", TEXT_TITLE));
     CHECK(trace_has_text("CONNECTED"));
+    CHECK(trace_has_text_role("CONNECTED", TEXT_SMALL));
     CHECK(trace_has_text("ftp.gnu.org"));
+    CHECK(trace_has_text_role("ftp.gnu.org", TEXT_READING));
     CHECK(trace_has_text(":21"));
+    CHECK(trace_has_text_role(":21", TEXT_SMALL));
     CHECK(trace_has_text("SERVER"));
+    CHECK(trace_has_text_role("SERVER", TEXT_SMALL));
     CHECK(trace_has_text_color("ON", C_GREEN));
+    CHECK(trace_has_text_role("ON", TEXT_SMALL));
     CHECK(trace_has_text("1 CLIENT"));
-    CHECK(trace_count_face(FONT_STENCIL) == 7);
+    CHECK(trace_has_text_role("1 CLIENT", TEXT_SMALL));
     CHECK(trace_count_text_face("VITAFTPSHELL", FONT_STENCIL) == 7);
 
     s_state.server.run = UI_SERVER_OFF;

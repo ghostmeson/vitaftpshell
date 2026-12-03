@@ -32,9 +32,9 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     }
 
     char name[128];
-    font_fit_role(TEXT_EMPHASIS, site->name, 540.0f, name, sizeof(name),
+    font_fit_role(TEXT_READING, site->name, 540.0f, name, sizeof(name),
                   TEXT_TRACK_NONE);
-    font_text_role(TEXT_EMPHASIS, name, 32.0f, 104.0f, C_WHITE,
+    font_text_role(TEXT_READING, name, 32.0f, 104.0f, C_WHITE,
                    TEXT_TRACK_NONE);
 
     char host[192];
@@ -48,12 +48,19 @@ static void card_draw(const UiState *state, const LayoutRect *r)
 
     font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 104.0f, C_DIM,
                    TEXT_TRACK_NONE);
-    font_text_role_right(TEXT_TITLE,
-                         site->anonymous
-                             ? "ANONYMOUS"
-                             : (site->username[0] != '\0' ? site->username
-                                                           : "--"),
-                         928.0f, 104.0f, C_WHITE, TEXT_TRACK_NONE);
+    if (site->anonymous) {
+        font_text_role_right(TEXT_TITLE, "ANONYMOUS", 928.0f, 104.0f, C_WHITE,
+                             TEXT_TRACK_NONE);
+    } else if (site->username[0] != '\0') {
+        char fitted_user[128];
+        font_fit_role(TEXT_READING, site->username, 328.0f, fitted_user,
+                      sizeof(fitted_user), TEXT_TRACK_NONE);
+        font_text_role_right(TEXT_READING, fitted_user, 928.0f, 104.0f, C_WHITE,
+                             TEXT_TRACK_NONE);
+    } else {
+        font_text_role_right(TEXT_TITLE, "--", 928.0f, 104.0f, C_WHITE,
+                             TEXT_TRACK_NONE);
+    }
 
     font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, 134.0f, C_DIM,
                    TEXT_TRACK_NONE);
@@ -71,10 +78,11 @@ static void card_draw(const UiState *state, const LayoutRect *r)
         char fitted_footer[192];
         snprintf(footer, sizeof(footer), "LOGIN FAILED  -  %s",
                  sites->reply[0] != '\0' ? sites->reply : "NO REPLY");
-        font_fit_role(TEXT_LABEL, footer, 700.0f, fitted_footer,
-                  sizeof(fitted_footer), TEXT_TRACK_NONE);
-        font_text_role(TEXT_LABEL, fitted_footer, 32.0f, 160.0f, C_RED,
-                       TEXT_TRACK_NONE);
+        font_fit_runtime(TEXT_LABEL, footer, 700.0f, fitted_footer,
+                         sizeof(fitted_footer), TEXT_TRACK_NONE);
+        font_text_runtime(TEXT_LABEL, fitted_footer, 32.0f,
+                          160.0f + font_height_role(TEXT_LABEL), C_RED,
+                          TEXT_TRACK_NONE);
     } else if (site->anonymous) {
         font_text_role(TEXT_LABEL, "NO PASSWORD STORED", 32.0f, 160.0f, C_DIM,
                        TEXT_TRACK_NONE);
@@ -209,6 +217,7 @@ static void dock_sites(const UiState *state)
         p.word = "READY";
         p.word_color = C_DIM;
         p.subject = site->name;
+        p.subject_is_name = 1;
         snprintf(host, sizeof(host), "%s:%u", site->host,
                  (unsigned)site->port);
         p.path = host;

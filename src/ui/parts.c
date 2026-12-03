@@ -44,8 +44,8 @@ void ui_hair(float x, float y, float w)
     draw_rect(x, y, w, 1.0f, C_HAIR);
 }
 
-void ui_slab(float x, float y, float w, float h, const char *label, int primary,
-             int focused)
+void ui_slab(TextRole role, float x, float y, float w, float h,
+             const char *label, int primary, int focused)
 {
     uint32_t fill = primary ? C_YELLOW : 0xFF1A1514u; /* #14151A in ABGR */
     uint32_t text_color = primary ? C_FIELD : C_WHITE;
@@ -63,8 +63,8 @@ void ui_slab(float x, float y, float w, float h, const char *label, int primary,
     draw_rect(x, y + h - 3.0f, w, 3.0f,
               primary ? THEME_RGBA8(0xC9, 0xBD, 0x08, 0xFF) : C_FIELD);
 
-    ui_center(TEXT_TITLE, label, x, w, y + (h - TEXT_PX) * 0.5f,
-              text_color);
+    ui_center(role, label, x, w,
+              y + (h - font_height_role(role)) * 0.5f, text_color);
 }
 
 void ui_row_select(float x, float y, float w, float h)
@@ -165,9 +165,10 @@ void ui_header_identity(const char *host, int port, const char *state,
     float host_max = port_x - 12.0f - 600.0f;
     char fitted[160];
     if (host_max > 24.0f)
-        font_fit_role(TEXT_TITLE, host, host_max, fitted, sizeof(fitted),
+        font_fit_role(TEXT_READING, host, host_max, fitted, sizeof(fitted),
                       TEXT_TRACK_NONE);
     else
         fitted[0] = '\0';
-    font_text_role(TEXT_TITLE, fitted, 600.0f, 22.0f, C_CYAN, TEXT_TRACK_NONE);
+    font_text_role(TEXT_READING, fitted, 600.0f, 22.0f, C_CYAN,
+                   TEXT_TRACK_NONE);
 }

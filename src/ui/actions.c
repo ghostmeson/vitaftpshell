@@ -236,9 +236,9 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
              * bound; fit it to the ledger column like a path. */
             char fitted_desc[PATH_NAME_MAX + 4];
             float desc_max = (float)(r->x + r->w) - 50.0f - 14.0f;
-            font_fit_role(TEXT_LABEL, desc, desc_max, fitted_desc,
+            font_fit_role(TEXT_READING, desc, desc_max, fitted_desc,
                           sizeof(fitted_desc), TEXT_TRACK_NONE);
-            font_text_role(TEXT_LABEL, fitted_desc, 50.0f, y + 24.0f,
+            font_text_role(TEXT_READING, fitted_desc, 50.0f, y + 24.0f,
                            desc_color, TEXT_TRACK_NONE);
         } else {
             font_text_role(TEXT_LABEL, desc, 50.0f, y + 24.0f, desc_color,
@@ -261,17 +261,15 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
     }
 }
 
-static void hero_count(const char *count)
+static void hero_count(const char *count, const char *label)
 {
-    if (draw_text_ready()) {
-        float w = font_width_role(TEXT_HERO, count, TEXT_TRACK_NONE);
-        draw_rect(592.0f, 148.0f, w + 8.0f, TEXT_PX, C_YELLOW);
-        font_text_role(TEXT_HERO, count, 596.0f, 148.0f, C_FIELD,
+    float w = font_width_role(TEXT_HERO, count, TEXT_TRACK_NONE);
+
+    font_text_role(TEXT_HERO, count, 596.0f, 148.0f, C_WHITE,
+                   TEXT_TRACK_NONE);
+    if (label != NULL && label[0] != '\0')
+        font_text_role(TEXT_LABEL, label, 596.0f + w + 14.0f, 169.0f, C_DIM,
                        TEXT_TRACK_NONE);
-    } else {
-        font_text_role(TEXT_HERO, count, 596.0f, 148.0f, C_WHITE,
-                       TEXT_TRACK_NONE);
-    }
 }
 
 static int target_size(const UiState *state, const UiActions *actions,
@@ -328,8 +326,7 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     } else if (selected == UI_ACTION_PASTE && state->clip_mode != UI_CLIP_NONE) {
         char count[32];
         snprintf(count, sizeof(count), "%d", state->clip_count);
-        hero_count(count);
-        font_text_role(TEXT_LABEL, "CLIPBOARD", 596.0f, 169.0f, C_DIM, TEXT_TRACK_NONE);
+        hero_count(count, "CLIPBOARD");
     } else if (selected == UI_ACTION_REFRESH) {
         font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
         font_text_role(TEXT_TITLE, "FOLDER", 596.0f, 178.0f, C_DIM, TEXT_TRACK_NONE);
@@ -345,16 +342,15 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     } else if (actions->marked > 0) {
         char count[32];
         snprintf(count, sizeof(count), "%d", actions->marked);
-        hero_count(count);
-        font_text_role(TEXT_LABEL, "MARKED", 596.0f, 169.0f, C_DIM, TEXT_TRACK_NONE);
+        hero_count(count, "MARKED");
         char total[32];
         fmt_size(total, sizeof(total), bytes, known);
         font_text_role_right(TEXT_LABEL, total, 928.0f, 169.0f, C_WHITE, TEXT_TRACK_NONE);
     } else {
         const char *name = last_segment(actions->path);
         char fitted[PATH_NAME_MAX + 4];
-        font_fit_role(TEXT_EMPHASIS, name, 332.0f, fitted, sizeof(fitted), TEXT_TRACK_NONE);
-        font_text_role(TEXT_EMPHASIS, fitted, 596.0f, 148.0f, C_WHITE, TEXT_TRACK_NONE);
+        font_fit_role(TEXT_READING, name, 332.0f, fitted, sizeof(fitted), TEXT_TRACK_NONE);
+        font_text_role(TEXT_READING, fitted, 596.0f, 148.0f, C_WHITE, TEXT_TRACK_NONE);
         char size[32];
         fmt_size(size, sizeof(size), bytes, known && have_size);
         font_text_role(TEXT_TITLE, size, 596.0f, 178.0f, known ? C_WHITE : C_DIM, TEXT_TRACK_NONE);

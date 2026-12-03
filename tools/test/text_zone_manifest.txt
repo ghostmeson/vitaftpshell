@@ -6,16 +6,11 @@ src/ui/actions.c	role	TEXT_EMPHASIS	"--"	2
 src/ui/actions.c	role	TEXT_EMPHASIS	"--"	3
 src/ui/actions.c	role	TEXT_EMPHASIS	"--"	4
 src/ui/actions.c	role	TEXT_EMPHASIS	"--"	5
-src/ui/actions.c	role	TEXT_EMPHASIS	fitted	1
-src/ui/actions.c	role	TEXT_EMPHASIS	name	1
 src/ui/actions.c	role	TEXT_HERO	count	1
 src/ui/actions.c	role	TEXT_HERO	count	2
-src/ui/actions.c	role	TEXT_HERO	count	3
-src/ui/actions.c	role	TEXT_LABEL	"CLIPBOARD"	1
 src/ui/actions.c	role	TEXT_LABEL	"DELETES THE SOURCE AFTER"	1
 src/ui/actions.c	role	TEXT_LABEL	"DESTINATION"	1
 src/ui/actions.c	role	TEXT_LABEL	"DESTINATION"	2
-src/ui/actions.c	role	TEXT_LABEL	"MARKED"	1
 src/ui/actions.c	role	TEXT_LABEL	"MARKS STAY AFTER THE OPERATION"	1
 src/ui/actions.c	role	TEXT_LABEL	"TARGET"	1
 src/ui/actions.c	role	TEXT_LABEL	"THE COPY VERIFIES."	1
@@ -23,14 +18,17 @@ src/ui/actions.c	role	TEXT_LABEL	action_consequence(state,selected,local)	1
 src/ui/actions.c	role	TEXT_LABEL	band	1
 src/ui/actions.c	role	TEXT_LABEL	consequence	1
 src/ui/actions.c	role	TEXT_LABEL	desc	1
-src/ui/actions.c	role	TEXT_LABEL	desc	2
-src/ui/actions.c	role	TEXT_LABEL	fitted_desc	1
+src/ui/actions.c	role	TEXT_LABEL	label	1
 src/ui/actions.c	role	TEXT_LABEL	total	1
 src/ui/actions.c	role	TEXT_READING	actions->path	1
+src/ui/actions.c	role	TEXT_READING	desc	1
 src/ui/actions.c	role	TEXT_READING	destination	1
+src/ui/actions.c	role	TEXT_READING	fitted	1
+src/ui/actions.c	role	TEXT_READING	fitted_desc	1
 src/ui/actions.c	role	TEXT_READING	fitted_dest	1
 src/ui/actions.c	role	TEXT_READING	fitted_destination	1
 src/ui/actions.c	role	TEXT_READING	fitted_path	1
+src/ui/actions.c	role	TEXT_READING	name	1
 src/ui/actions.c	role	TEXT_READING	switches ? "--" : actions->dest	1
 src/ui/actions.c	role	TEXT_SMALL	"ACTION"	1
 src/ui/actions.c	role	TEXT_SMALL	"CLOSE"	1
@@ -54,6 +52,7 @@ src/ui/confirm.c	role	TEXT_EMPHASIS	confirm->warning	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context_label	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context_label	2
+src/ui/confirm.c	role	TEXT_LABEL	label	1
 src/ui/confirm.c	role	TEXT_LABEL	line	1
 src/ui/confirm.c	role	TEXT_LABEL	sizes[i]	1
 src/ui/confirm.c	role	TEXT_LABEL	sizes[i]	2
@@ -97,7 +96,6 @@ src/ui/confirm.c	role	TEXT_TITLE	"WAIT RESUMES IT WHEN FREE."	1
 src/ui/confirm.c	role	TEXT_TITLE	confirm->context_label	1
 src/ui/confirm.c	role	TEXT_TITLE	confirm->context_label	2
 src/ui/confirm.c	role	TEXT_TITLE	label	1
-src/ui/confirm.c	role	TEXT_TITLE	label	2
 src/ui/confirm.c	role	TEXT_TITLE	line	1
 src/ui/confirm.c	role	TEXT_TITLE	text	1
 src/ui/dock.c	role	TEXT_LABEL	a	1
@@ -105,24 +103,26 @@ src/ui/dock.c	role	TEXT_LABEL	a	2
 src/ui/dock.c	role	TEXT_LABEL	b	1
 src/ui/dock.c	role	TEXT_LABEL	b	2
 src/ui/dock.c	role	TEXT_LABEL	b	3
-src/ui/dock.c	role	TEXT_LABEL	badge	1
-src/ui/dock.c	role	TEXT_LABEL	d->name	1
-src/ui/dock.c	role	TEXT_LABEL	p->badge	1
-src/ui/dock.c	role	TEXT_LABEL	p->badge	2
-src/ui/dock.c	role	TEXT_LABEL	p->left	1
-src/ui/dock.c	role	TEXT_LABEL	p->left	2
 src/ui/dock.c	role	TEXT_LABEL	p->left2	1
 src/ui/dock.c	role	TEXT_LABEL	p->right_text	1
+src/ui/dock.c	role	TEXT_LABEL	prefix	1
+src/ui/dock.c	role	TEXT_LABEL	prefix	2
+src/ui/dock.c	role	TEXT_READING	d->name	1
+src/ui/dock.c	role	TEXT_READING	fitted	1
+src/ui/dock.c	role	TEXT_READING	fitted	2
+src/ui/dock.c	role	TEXT_READING	name	1
+src/ui/dock.c	role	TEXT_READING	name	2
+src/ui/dock.c	role	TEXT_READING	name	3
 src/ui/dock.c	role	TEXT_READING	p->path	1
+src/ui/dock.c	role	TEXT_READING	p->subject	1
 src/ui/dock.c	role	TEXT_READING	path	1
+src/ui/dock.c	role	TEXT_TITLE	fitted	1
+src/ui/dock.c	role	TEXT_TITLE	fitted	2
+src/ui/dock.c	role	TEXT_TITLE	p->subject	1
 src/ui/dock.c	role	TEXT_TITLE	p->word != NULL ? p->word : ""	1
 src/ui/dock.c	role	TEXT_TITLE	p->word != NULL ? p->word : ""	2
-src/ui/dock.c	role	role	fitted	1
-src/ui/dock.c	role	role	fitted	2
-src/ui/dock.c	role	role	p->subject	1
-src/ui/editor.c	role	TEXT_EMPHASIS	editor->name	1
-src/ui/editor.c	role	TEXT_EMPHASIS	name	1
-src/ui/editor.c	role	TEXT_EMPHASIS	value	1
+src/ui/dock.c	runtime	TEXT_LABEL	p->left	1
+src/ui/dock.c	runtime	TEXT_LABEL	p->left	2
 src/ui/editor.c	role	TEXT_LABEL	"NO PASSWORD STORED"	1
 src/ui/editor.c	role	TEXT_LABEL	"NO PASSWORD STORED"	2
 src/ui/editor.c	role	TEXT_LABEL	"PASSWORDS ARE STORED UNENCRYPTED"	1
@@ -130,20 +130,29 @@ src/ui/editor.c	role	TEXT_LABEL	"PASSWORDS ARE STORED UNENCRYPTED"	2
 src/ui/editor.c	role	TEXT_LABEL	"SITE PREVIEW"	1
 src/ui/editor.c	role	TEXT_LABEL	editor->dirty ? "UNSAVED" : "NO CHANGES"	1
 src/ui/editor.c	role	TEXT_LABEL	editor->error	1
+src/ui/editor.c	role	TEXT_READING	editor->name	1
+src/ui/editor.c	role	TEXT_READING	editor->username	1
+src/ui/editor.c	role	TEXT_READING	fitted_host	1
+src/ui/editor.c	role	TEXT_READING	fitted_user	1
+src/ui/editor.c	role	TEXT_READING	host	1
+src/ui/editor.c	role	TEXT_READING	name	1
+src/ui/editor.c	role	TEXT_READING	value	1
 src/ui/editor.c	role	TEXT_SMALL	"CANCEL"	1
 src/ui/editor.c	role	TEXT_SMALL	"EDIT FIELD"	1
 src/ui/editor.c	role	TEXT_SMALL	"O"	1
 src/ui/editor.c	role	TEXT_SMALL	"SAVE"	1
 src/ui/editor.c	role	TEXT_SMALL	"SQUARE"	1
 src/ui/editor.c	role	TEXT_SMALL	"X"	1
+src/ui/editor.c	role	TEXT_TITLE	"--"	1
+src/ui/editor.c	role	TEXT_TITLE	"--"	2
+src/ui/editor.c	role	TEXT_TITLE	"ANONYMOUS"	1
 src/ui/editor.c	role	TEXT_TITLE	"LOGIN"	1
 src/ui/editor.c	role	TEXT_TITLE	"PASSWORD"	1
 src/ui/editor.c	role	TEXT_TITLE	"SITE FIELDS"	1
-src/ui/editor.c	role	TEXT_TITLE	editor->anonymous ? "ANONYMOUS" : (editor->username[0] != '\0' ? editor->username : "--")	1
 src/ui/editor.c	role	TEXT_TITLE	field_labels[i]	1
-src/ui/editor.c	role	TEXT_TITLE	fitted_host	1
-src/ui/editor.c	role	TEXT_TITLE	host	1
+src/ui/editor.c	role	TEXT_TITLE	name	1
 src/ui/editor.c	role	TEXT_TITLE	password	1
+src/ui/editor.c	role	TEXT_TITLE	value	1
 src/ui/header.c	role	TEXT_SMALL	"SERVER"	1
 src/ui/header.c	role	TEXT_SMALL	clients	1
 src/ui/header.c	role	TEXT_SMALL	clients	2
@@ -157,6 +166,8 @@ src/ui/header.c	wordmark	WORDMARK	text	4
 src/ui/header.c	wordmark	WORDMARK	text	5
 src/ui/header.c	wordmark	WORDMARK	text	6
 src/ui/header.c	wordmark	WORDMARK	text	7
+src/ui/parts.c	role	TEXT_READING	fitted	1
+src/ui/parts.c	role	TEXT_READING	host	1
 src/ui/parts.c	role	TEXT_SMALL	const char *glyph	1
 src/ui/parts.c	role	TEXT_SMALL	const char *label	1
 src/ui/parts.c	role	TEXT_SMALL	glyph	1
@@ -167,13 +178,11 @@ src/ui/parts.c	role	TEXT_SMALL	label	3
 src/ui/parts.c	role	TEXT_SMALL	label	4
 src/ui/parts.c	role	TEXT_SMALL	port_text	1
 src/ui/parts.c	role	TEXT_SMALL	port_text	2
-src/ui/parts.c	role	TEXT_TITLE	const char *label	1
-src/ui/parts.c	role	TEXT_TITLE	fitted	1
-src/ui/parts.c	role	TEXT_TITLE	host	1
-src/ui/parts.c	role	TEXT_TITLE	label	1
 src/ui/parts.c	role	TextRole role	const char *const *lines	1
+src/ui/parts.c	role	TextRole role	const char *label	1
 src/ui/parts.c	role	TextRole role	const char *s	1
 src/ui/parts.c	role	TextRole role	const char *text	1
+src/ui/parts.c	role	role	label	1
 src/ui/parts.c	role	role	lines[i]	1
 src/ui/parts.c	role	role	s	1
 src/ui/parts.c	role	role	s	2
@@ -214,8 +223,6 @@ src/ui/server.c	role	TEXT_EMPHASIS	address	2
 src/ui/server.c	role	TEXT_EMPHASIS	value	1
 src/ui/server.c	role	TEXT_EMPHASIS	value	2
 src/ui/server.c	role	TEXT_HERO	state_word(server)	1
-src/ui/server.c	role	TEXT_HERO	state_word(server)	2
-src/ui/server.c	role	TEXT_HERO	state_word(server)	3
 src/ui/server.c	role	TEXT_LABEL	"CONNECTED"	1
 src/ui/server.c	role	TEXT_LABEL	"FTP://"	1
 src/ui/server.c	role	TEXT_LABEL	"FTP://"	2
@@ -224,9 +231,7 @@ src/ui/server.c	role	TEXT_LABEL	"UP TO 4 CLIENTS"	1
 src/ui/server.c	role	TEXT_LABEL	"UP TO 4 CLIENTS"	2
 src/ui/server.c	role	TEXT_LABEL	bytes	1
 src/ui/server.c	role	TEXT_LABEL	port	1
-src/ui/server.c	role	TEXT_LABEL	server->error	1
 src/ui/server.c	role	TEXT_READING	fitted_path	1
-src/ui/server.c	role	TEXT_READING	server->client_addr[0] != '\0' ? server->client_addr : "--"	1
 src/ui/server.c	role	TEXT_READING	server->client_path	1
 src/ui/server.c	role	TEXT_SMALL	"CANCEL"	1
 src/ui/server.c	role	TEXT_SMALL	"CLOSE"	1
@@ -248,9 +253,9 @@ src/ui/server.c	role	TEXT_TITLE	"STATUS"	1
 src/ui/server.c	role	TEXT_TITLE	op	1
 src/ui/server.c	role	TEXT_TITLE	op	2
 src/ui/server.c	role	TEXT_TITLE	slab_label	1
+src/ui/server.c	runtime	TEXT_LABEL	server->error	1
+src/ui/server.c	runtime	TEXT_TITLE	server->client_addr[0] != '\0' ? server->client_addr : "--"	1
 src/ui/sites.c	role	TEXT_EMPHASIS	"NO SITE"	1
-src/ui/sites.c	role	TEXT_EMPHASIS	name	1
-src/ui/sites.c	role	TEXT_EMPHASIS	site->name	1
 src/ui/sites.c	role	TEXT_LABEL	"CONNECTING..."	1
 src/ui/sites.c	role	TEXT_LABEL	"NO PASSWORD STORED"	1
 src/ui/sites.c	role	TEXT_LABEL	"PASSWORDS ARE STORED UNENCRYPTED"	1
@@ -259,15 +264,17 @@ src/ui/sites.c	role	TEXT_LABEL	"SQUARE TO EDIT"	1
 src/ui/sites.c	role	TEXT_LABEL	"TRIANGLE TO ADD A SITE"	1
 src/ui/sites.c	role	TEXT_LABEL	badge	1
 src/ui/sites.c	role	TEXT_LABEL	count	1
-src/ui/sites.c	role	TEXT_LABEL	fitted_footer	1
-src/ui/sites.c	role	TEXT_LABEL	footer	1
 src/ui/sites.c	role	TEXT_LABEL	state->sites.save_unavailable ? "0 IN MEMORY" : "0 SAVED"	1
 src/ui/sites.c	role	TEXT_READING	fitted_host	1
 src/ui/sites.c	role	TEXT_READING	fitted_host	2
+src/ui/sites.c	role	TEXT_READING	fitted_user	1
 src/ui/sites.c	role	TEXT_READING	host	1
 src/ui/sites.c	role	TEXT_READING	host	2
 src/ui/sites.c	role	TEXT_READING	name	1
+src/ui/sites.c	role	TEXT_READING	name	2
 src/ui/sites.c	role	TEXT_READING	site->name	1
+src/ui/sites.c	role	TEXT_READING	site->name	2
+src/ui/sites.c	role	TEXT_READING	site->username	1
 src/ui/sites.c	role	TEXT_SMALL	"CLOSE"	1
 src/ui/sites.c	role	TEXT_SMALL	"CONNECT"	1
 src/ui/sites.c	role	TEXT_SMALL	"DELETE"	1
@@ -283,17 +290,20 @@ src/ui/sites.c	role	TEXT_SMALL	"START"	1
 src/ui/sites.c	role	TEXT_SMALL	"START"	2
 src/ui/sites.c	role	TEXT_SMALL	"TRIANGLE"	1
 src/ui/sites.c	role	TEXT_SMALL	"X"	1
+src/ui/sites.c	role	TEXT_TITLE	"--"	1
 src/ui/sites.c	role	TEXT_TITLE	"ALL SITES"	1
 src/ui/sites.c	role	TEXT_TITLE	"ALL SITES"	2
+src/ui/sites.c	role	TEXT_TITLE	"ANONYMOUS"	1
 src/ui/sites.c	role	TEXT_TITLE	"LOGIN"	1
 src/ui/sites.c	role	TEXT_TITLE	"NO SITES"	1
 src/ui/sites.c	role	TEXT_TITLE	"PASSWORD"	1
 src/ui/sites.c	role	TEXT_TITLE	"SAVE UNAVAILABLE"	1
-src/ui/sites.c	role	TEXT_TITLE	site->anonymous ? "ANONYMOUS" : (site->username[0] != '\0' ? site->username : "--")	1
 src/ui/sites.c	role	TEXT_TITLE	site->anonymous ? "NOT NEEDED" : (site->password_set ? "STORED" : "NOT SET")	1
-src/ui/textentry.c	role	TEXT_LABEL	"FIELD UNCHANGED"	1
+src/ui/sites.c	runtime	TEXT_LABEL	fitted_footer	1
+src/ui/sites.c	runtime	TEXT_LABEL	footer	1
+src/ui/textentry.c	role	TEXT_EMPHASIS	"TEXT ENTRY UNAVAILABLE"	1
 src/ui/textentry.c	role	TEXT_SMALL	"CIRCLE TO RETURN"	1
-src/ui/textentry.c	role	TEXT_TITLE	"TEXT ENTRY UNAVAILABLE"	1
+src/ui/textentry.c	role	TEXT_TITLE	"FIELD UNCHANGED"	1
 src/ui/workspace.c	role	TEXT_LABEL	"FIRST 2000"	1
 src/ui/workspace.c	role	TEXT_LABEL	"FIRST 2000"	2
 src/ui/workspace.c	role	TEXT_LABEL	"FREE"	1

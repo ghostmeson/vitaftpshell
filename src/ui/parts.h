@@ -23,9 +23,9 @@ void ui_panel_frame(Rect r, int hero, uint32_t accent);
 void ui_hair(float x, float y, float w);
 
 /* A 40 px slab button. `primary` is the yellow commit; `focused` adds the
- * 2 px white outline offset 4. The label centres on the one 18 px line. */
-void ui_slab(float x, float y, float w, float h, const char *label, int primary,
-             int focused);
+ * 2 px white outline offset 4. The label centres on the role's line. */
+void ui_slab(TextRole role, float x, float y, float w, float h,
+             const char *label, int primary, int focused);
 
 /* A white wash over a panel; alpha is 0..1. */
 void ui_wash(float x, float y, float w, float h, float alpha);
