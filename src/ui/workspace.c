@@ -135,7 +135,7 @@ static void band(const UiState *state, UiPane pane, const LayoutRect *r)
         path_color = C_DIM;
 
     const char *title = ui_pane_is_local(pane) ? "LOCAL" : "REMOTE";
-    font_text_role(TEXT_TITLE, title, (float)r->x + PANE_INSET,
+    font_text_role(TEXT_READING, title, (float)r->x + PANE_INSET,
                    (float)r->y + PANE_TITLE_Y, title_color, TEXT_TRACK_TITLE);
 
     float right = (float)(r->x + r->w) - PANE_INSET;
@@ -146,22 +146,22 @@ static void band(const UiState *state, UiPane pane, const LayoutRect *r)
         char count[32];
         fmt_size(size, sizeof(size), p->marked_bytes, p->marked_bytes_known);
         snprintf(count, sizeof(count), "%d MARKED", p->mark_count);
-        font_text_role_right(TEXT_LABEL, size, right, (float)r->y + 4.0f,
+        font_text_role_right(TEXT_READING, size, right, (float)r->y + 4.0f,
                              C_WHITE, TEXT_TRACK_NONE);
-        float size_w = font_width_role(TEXT_LABEL, size, TEXT_TRACK_NONE);
-        font_text_role_right(TEXT_LABEL, count, right - size_w - 12.0f,
+        float size_w = font_width_role(TEXT_READING, size, TEXT_TRACK_NONE);
+        font_text_role_right(TEXT_READING, count, right - size_w - 12.0f,
                              (float)r->y + 4.0f, C_YELLOW, TEXT_TRACK_NONE);
         mark_left = right - size_w - 12.0f -
-                    font_width_role(TEXT_LABEL, count, TEXT_TRACK_NONE);
+                    font_width_role(TEXT_READING, count, TEXT_TRACK_NONE);
     }
 
     if (p->truncated) {
-        float first_w = font_width_role(TEXT_LABEL, "FIRST 2000",
+        float first_w = font_width_role(TEXT_READING, "FIRST 2000",
                                         TEXT_TRACK_NONE);
         float first_x = mark_left - 12.0f - first_w;
         if (p->mark_count == 0)
             first_x = right - first_w;
-        font_text_role(TEXT_LABEL, "FIRST 2000", first_x,
+        font_text_role(TEXT_READING, "FIRST 2000", first_x,
                        (float)r->y + 4.0f, C_YELLOW, TEXT_TRACK_NONE);
     }
 
@@ -171,9 +171,9 @@ static void band(const UiState *state, UiPane pane, const LayoutRect *r)
          * path line instead of the empty-pane state. It stays until the next
          * key or a successful listing. */
         char fitted[128];
-        font_fit_role(TEXT_LABEL, p->error, (float)r->w - 2.0f * PANE_INSET,
+        font_fit_role(TEXT_READING, p->error, (float)r->w - 2.0f * PANE_INSET,
                       fitted, sizeof(fitted), TEXT_TRACK_NONE);
-        font_text_role(TEXT_LABEL, fitted, (float)r->x + PANE_INSET,
+        font_text_role(TEXT_READING, fitted, (float)r->x + PANE_INSET,
                        (float)r->y + PANE_INFO_Y, C_RED,
                        TEXT_TRACK_NONE);
     } else if (ui_pane_is_local(pane)) {
@@ -186,9 +186,9 @@ static void band(const UiState *state, UiPane pane, const LayoutRect *r)
         float free_w = 0.0f;
         if (p->free_known) {
             snprintf(free_text, sizeof(free_text), "%s", p->free_text);
-            free_w = font_width_role(TEXT_LABEL, free_text, TEXT_TRACK_NONE);
+            free_w = font_width_role(TEXT_READING, free_text, TEXT_TRACK_NONE);
             float readout = right - free_w - PANE_READOUT_GAP -
-                            font_width_role(TEXT_LABEL, "FREE",
+                            font_width_role(TEXT_READING, "FREE",
                                             TEXT_TRACK_NONE);
             text_max = readout - PANE_PATH_GAP - text_x;
         }
@@ -198,10 +198,10 @@ static void band(const UiState *state, UiPane pane, const LayoutRect *r)
         band_path(path_text, r, text_x, text_max, path_color);
 
         if (p->free_known) {
-            font_text_role_right(TEXT_LABEL, free_text, right,
+            font_text_role_right(TEXT_READING, free_text, right,
                                  (float)r->y + PANE_INFO_Y, C_WHITE,
                                  TEXT_TRACK_NONE);
-            font_text_role_right(TEXT_LABEL, "FREE",
+            font_text_role_right(TEXT_READING, "FREE",
                                  right - free_w - PANE_READOUT_GAP,
                                  (float)r->y + PANE_INFO_Y, C_DIM,
                                  TEXT_TRACK_NONE);
@@ -313,7 +313,7 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
 
     float name_x = (float)r->x + LAYOUT_ROW_NAME_X;
     float name_max = value_right -
-                     font_width_role(TEXT_LABEL, value, TEXT_TRACK_NONE) -
+                     font_width_role(TEXT_READING, value, TEXT_TRACK_NONE) -
                      12.0f - name_x;
     if (name_max < 24.0f)
         name_max = 24.0f;
@@ -325,7 +325,7 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
         slab ? C_FIELD : (row->type == UI_ROW_UP ? C_DIM : C_WHITE);
     font_text_role_baseline(TEXT_READING, fitted, name_x, row_y + 22.0f,
                             name_color, TEXT_TRACK_NONE);
-    font_text_role_right(TEXT_LABEL, value, value_right, row_y + 8.0f,
+    font_text_role_right(TEXT_READING, value, value_right, row_y + 8.0f,
                          value_color, TEXT_TRACK_NONE);
 }
 
@@ -369,25 +369,25 @@ static void centered_state(const UiState *state, UiPane pane,
     float bottom = (float)(r->y + r->h);
     float y = top + (bottom - top) * 0.5f - 20.0f;
 
-    ui_center(TEXT_TITLE, "SESSION LOST", x, w, y, C_RED);
+    ui_center(TEXT_READING, "SESSION LOST", x, w, y, C_RED);
 
     char fitted[128];
     const char *detail = p->error[0] != '\0'
                              ? p->error
                              : "THE SERVER CLOSED THE CONTROL CHANNEL";
-    font_fit_role(TEXT_LABEL, detail, w - 2.0f * PANE_INSET, fitted,
+    font_fit_role(TEXT_READING, detail, w - 2.0f * PANE_INSET, fitted,
                   sizeof(fitted), TEXT_TRACK_NONE);
-    ui_center(TEXT_LABEL, fitted, x, w, y + 24.0f, C_DIM);
+    ui_center(TEXT_READING, fitted, x, w, y + 24.0f, C_DIM);
 
     const char *keys = "X RECONNECT  O DISMISS";
-    float kw = font_width_role(TEXT_LABEL, keys, TEXT_TRACK_NONE);
+    float kw = font_width_role(TEXT_READING, keys, TEXT_TRACK_NONE);
     float kx = x + (w - kw) * 0.5f;
-    font_text_role(TEXT_LABEL, keys, kx, y + 48.0f, C_DIM,
+    font_text_role(TEXT_READING, keys, kx, y + 48.0f, C_DIM,
                    TEXT_TRACK_NONE);
-    font_text_role(TEXT_LABEL, "X", kx, y + 48.0f, C_WHITE,
+    font_text_role(TEXT_READING, "X", kx, y + 48.0f, C_WHITE,
                    TEXT_TRACK_NONE);
-    font_text_role(TEXT_LABEL, "O",
-                   kx + font_width_role(TEXT_LABEL, "X RECONNECT  ",
+    font_text_role(TEXT_READING, "O",
+                   kx + font_width_role(TEXT_READING, "X RECONNECT  ",
                                         TEXT_TRACK_NONE),
                    y + 48.0f, C_WHITE, TEXT_TRACK_NONE);
 }
@@ -398,12 +398,12 @@ static void not_connected(const UiState *state, const LayoutRect *r)
     float w = (float)r->w;
     float y = (float)r->y + 150.0f;
     if (state->sites.connecting) {
-        ui_center(TEXT_TITLE, "CONNECTING", x, w, y, C_YELLOW);
-        ui_center(TEXT_LABEL, "PLEASE WAIT", x, w, y + 24.0f, C_DIM);
+        ui_center(TEXT_READING, "CONNECTING", x, w, y, C_YELLOW);
+        ui_center(TEXT_READING, "PLEASE WAIT", x, w, y + 24.0f, C_DIM);
         return;
     }
-    ui_center(TEXT_TITLE, "NOT CONNECTED", x, w, y, C_DIM);
-    ui_center(TEXT_LABEL, "TRIANGLE SITES TO CONNECT", x, w, y + 24.0f,
+    ui_center(TEXT_READING, "NOT CONNECTED", x, w, y, C_DIM);
+    ui_center(TEXT_READING, "TRIANGLE SITES TO CONNECT", x, w, y + 24.0f,
               C_DIM);
 }
 
@@ -420,15 +420,15 @@ static void pane_draw(const UiState *state, UiPane pane, const LayoutRect *r)
     } else if (!ui_pane_is_local(pane) && !p->connected) {
         not_connected(state, r);
     } else if (p->loading) {
-        ui_center(TEXT_TITLE, "READING", (float)r->x, (float)r->w,
+        ui_center(TEXT_READING, "READING", (float)r->x, (float)r->w,
                   (float)r->y + 180.0f, C_WHITE);
     } else if (p->empty && p->error[0] != '\0') {
-        ui_center(TEXT_TITLE, "LISTING FAILED", (float)r->x, (float)r->w,
+        ui_center(TEXT_READING, "LISTING FAILED", (float)r->x, (float)r->w,
                   (float)r->y + 170.0f, C_RED);
-        font_text_role(TEXT_LABEL, p->error, (float)r->x + PANE_INSET,
+        font_text_role(TEXT_READING, p->error, (float)r->x + PANE_INSET,
                        (float)r->y + 210.0f, C_DIM, TEXT_TRACK_NONE);
     } else if (p->empty) {
-        ui_center(TEXT_TITLE, "EMPTY FOLDER", (float)r->x, (float)r->w,
+        ui_center(TEXT_READING, "EMPTY FOLDER", (float)r->x, (float)r->w,
                   (float)r->y + 180.0f, C_DIM);
     } else {
         rows_draw(state, pane, r);

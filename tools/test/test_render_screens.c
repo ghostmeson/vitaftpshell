@@ -1084,11 +1084,24 @@ static void test_preview(void)
     render();
     CHECK(trace_has_rect(18.0f, 76.0f, 924.0f, 352.0f, C_PANEL));
     CHECK(trace_count_text_color("LOCAL", C_YELLOW) == 1); /* the band; the covered panes are skipped */
+    CHECK(trace_has_text_role("LOCAL", TEXT_TITLE));
     CHECK(trace_text_right("ROW 2 OF 3", 928.0f, 80.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at_face("ux0:data/PHOTOS", 32.0f, 99.0f, FONT_SYSTEM));
+    CHECK(trace_has_text_role("ux0:data/PHOTOS", TEXT_READING));
     CHECK(trace_text_at("PHOTO.JPG", 32.0f, 126.0f));
+    CHECK(trace_has_text_role("PHOTO.JPG", TEXT_READING));
     CHECK(trace_text_right("4.5 MB  FILE", 928.0f, 126.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_has_text_role("4.5 MB  FILE", TEXT_LABEL));
     CHECK(trace_has_text("DECODING"));
+    CHECK(trace_has_text_role("DECODING", TEXT_READING));
+
+    preview_band(UI_PREVIEW_DECODING,
+                 "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT", UI_ROW_FILE, 1, 1);
+    render();
+    CHECK(trace_has_text_face("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT",
+                              FONT_SYSTEM));
+    CHECK(trace_has_text_face_px("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT",
+                                 FONT_SYSTEM, 18.0f));
     legend_expect("O", "CLOSE", NULL, NULL, 0);
     /* R3: the dock and the legend stay visible under the card. */
     CHECK(trace_has_rect(18.0f, 440.0f, 924.0f, 64.0f, C_PANEL));
@@ -1157,6 +1170,7 @@ static void test_preview(void)
     render();
     CHECK(trace_has_text("FIRST LINE"));
     CHECK(trace_has_text("TRUNCATED AT 5 MB"));
+    CHECK(trace_has_text_role("TRUNCATED AT 5 MB", TEXT_READING));
     legend_expect("O", "CLOSE", NULL, NULL, 0);
 
     /* R8/KTD13: the image body is one texture rectangle fitted inside it. */
@@ -1206,6 +1220,8 @@ static void test_preview(void)
     CHECK(trace_text_at_face("ux0:data/PHOTOS/GAMES", 32.0f, 158.0f,
                              FONT_SYSTEM));
     CHECK(trace_text_at("A.TXT", 74.0f, 192.5f));
+    CHECK(trace_has_text_role("A.TXT", TEXT_READING));
+    CHECK(trace_has_text_role("1.2 KB  FILE", TEXT_READING));
     legend_expect("X", "OPEN", "O", "CLOSE", 0);
 
     preview_band(UI_PREVIEW_UP, "..", UI_ROW_UP, 0, 0);
@@ -1303,6 +1319,9 @@ static void test_font_failure_render(void)
 
     CHECK(trace_has_text_face("VITAFTPSHELL", FONT_STENCIL));
     CHECK(trace_has_text_face("WORKSPACE", FONT_STENCIL));
+    CHECK(trace_has_text_face_px("LOCAL", FONT_STENCIL, 1.5f));
+    CHECK(trace_has_text_face_px("ux0:data", FONT_STENCIL, 1.5f));
+    CHECK(trace_has_text_face_px("FILE.BIN", FONT_STENCIL, 1.5f));
     CHECK(trace_has_text_face(
         "FONT FAILURE - NAMES UPPERCASE ONLY. NON-ASCII BOXED", FONT_STENCIL));
     CHECK(trace_count_face(FONT_SYSTEM) == 0);

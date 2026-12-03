@@ -188,35 +188,35 @@ src/ui/parts.c	role	role	s	1
 src/ui/parts.c	role	role	s	2
 src/ui/parts.c	role	role	text	1
 src/ui/parts.c	role	role	text	2
-src/ui/preview.c	role	TEXT_EMPHASIS	fitted	1
-src/ui/preview.c	role	TEXT_EMPHASIS	subject	1
-src/ui/preview.c	role	TEXT_LABEL	"TRUNCATED AT 5 MB"	1
-src/ui/preview.c	role	TEXT_LABEL	detail	1
 src/ui/preview.c	role	TEXT_LABEL	facts	1
 src/ui/preview.c	role	TEXT_LABEL	facts	2
-src/ui/preview.c	role	TEXT_LABEL	fitted	1
-src/ui/preview.c	role	TEXT_LABEL	footer	1
-src/ui/preview.c	role	TEXT_LABEL	footer	2
 src/ui/preview.c	role	TEXT_LABEL	position	1
-src/ui/preview.c	role	TEXT_LABEL	value	1
-src/ui/preview.c	role	TEXT_LABEL	value	2
+src/ui/preview.c	role	TEXT_READING	"TRUNCATED AT 5 MB"	1
 src/ui/preview.c	role	TEXT_READING	crumb	1
+src/ui/preview.c	role	TEXT_READING	detail	1
 src/ui/preview.c	role	TEXT_READING	fitted	1
 src/ui/preview.c	role	TEXT_READING	fitted	2
 src/ui/preview.c	role	TEXT_READING	fitted	3
 src/ui/preview.c	role	TEXT_READING	fitted	4
+src/ui/preview.c	role	TEXT_READING	fitted	5
+src/ui/preview.c	role	TEXT_READING	fitted	6
+src/ui/preview.c	role	TEXT_READING	fitted	7
+src/ui/preview.c	role	TEXT_READING	footer	1
+src/ui/preview.c	role	TEXT_READING	footer	2
 src/ui/preview.c	role	TEXT_READING	line	1
 src/ui/preview.c	role	TEXT_READING	name	1
 src/ui/preview.c	role	TEXT_READING	preview->folder	1
 src/ui/preview.c	role	TEXT_READING	raw	1
+src/ui/preview.c	role	TEXT_READING	subject	1
+src/ui/preview.c	role	TEXT_READING	value	1
+src/ui/preview.c	role	TEXT_READING	value	2
+src/ui/preview.c	role	TEXT_READING	word	1
 src/ui/preview.c	role	TEXT_SMALL	"STICK SCROLL"	1
 src/ui/preview.c	role	TEXT_SMALL	key1	1
 src/ui/preview.c	role	TEXT_SMALL	key2	1
 src/ui/preview.c	role	TEXT_SMALL	label1	1
 src/ui/preview.c	role	TEXT_SMALL	label2	1
-src/ui/preview.c	role	TEXT_TITLE	fitted	1
 src/ui/preview.c	role	TEXT_TITLE	pane_label(preview->pane)	1
-src/ui/preview.c	role	TEXT_TITLE	word	1
 src/ui/server.c	role	TEXT_EMPHASIS	"READ-WRITE"	1
 src/ui/server.c	role	TEXT_EMPHASIS	address	1
 src/ui/server.c	role	TEXT_EMPHASIS	address	2
@@ -304,37 +304,44 @@ src/ui/sites.c	runtime	TEXT_LABEL	footer	1
 src/ui/textentry.c	role	TEXT_EMPHASIS	"TEXT ENTRY UNAVAILABLE"	1
 src/ui/textentry.c	role	TEXT_SMALL	"CIRCLE TO RETURN"	1
 src/ui/textentry.c	role	TEXT_TITLE	"FIELD UNCHANGED"	1
-src/ui/workspace.c	role	TEXT_LABEL	"FIRST 2000"	1
-src/ui/workspace.c	role	TEXT_LABEL	"FIRST 2000"	2
-src/ui/workspace.c	role	TEXT_LABEL	"FREE"	1
-src/ui/workspace.c	role	TEXT_LABEL	"FREE"	2
-src/ui/workspace.c	role	TEXT_LABEL	"O"	1
-src/ui/workspace.c	role	TEXT_LABEL	"PLEASE WAIT"	1
-src/ui/workspace.c	role	TEXT_LABEL	"TRIANGLE SITES TO CONNECT"	1
-src/ui/workspace.c	role	TEXT_LABEL	"X RECONNECT  "	1
-src/ui/workspace.c	role	TEXT_LABEL	"X"	1
-src/ui/workspace.c	role	TEXT_LABEL	count	1
-src/ui/workspace.c	role	TEXT_LABEL	count	2
-src/ui/workspace.c	role	TEXT_LABEL	detail	1
-src/ui/workspace.c	role	TEXT_LABEL	fitted	1
-src/ui/workspace.c	role	TEXT_LABEL	fitted	2
-src/ui/workspace.c	role	TEXT_LABEL	free_text	1
-src/ui/workspace.c	role	TEXT_LABEL	free_text	2
-src/ui/workspace.c	role	TEXT_LABEL	keys	1
-src/ui/workspace.c	role	TEXT_LABEL	keys	2
-src/ui/workspace.c	role	TEXT_LABEL	p->error	1
-src/ui/workspace.c	role	TEXT_LABEL	p->error	2
-src/ui/workspace.c	role	TEXT_LABEL	size	1
-src/ui/workspace.c	role	TEXT_LABEL	size	2
-src/ui/workspace.c	role	TEXT_LABEL	value	1
-src/ui/workspace.c	role	TEXT_LABEL	value	2
+src/ui/workspace.c	role	TEXT_READING	"CONNECTING"	1
+src/ui/workspace.c	role	TEXT_READING	"EMPTY FOLDER"	1
+src/ui/workspace.c	role	TEXT_READING	"FIRST 2000"	1
+src/ui/workspace.c	role	TEXT_READING	"FIRST 2000"	2
+src/ui/workspace.c	role	TEXT_READING	"FREE"	1
+src/ui/workspace.c	role	TEXT_READING	"FREE"	2
+src/ui/workspace.c	role	TEXT_READING	"LISTING FAILED"	1
+src/ui/workspace.c	role	TEXT_READING	"NOT CONNECTED"	1
+src/ui/workspace.c	role	TEXT_READING	"O"	1
+src/ui/workspace.c	role	TEXT_READING	"PLEASE WAIT"	1
+src/ui/workspace.c	role	TEXT_READING	"READING"	1
+src/ui/workspace.c	role	TEXT_READING	"SESSION LOST"	1
+src/ui/workspace.c	role	TEXT_READING	"TRIANGLE SITES TO CONNECT"	1
+src/ui/workspace.c	role	TEXT_READING	"X RECONNECT  "	1
+src/ui/workspace.c	role	TEXT_READING	"X"	1
+src/ui/workspace.c	role	TEXT_READING	count	1
+src/ui/workspace.c	role	TEXT_READING	count	2
+src/ui/workspace.c	role	TEXT_READING	detail	1
 src/ui/workspace.c	role	TEXT_READING	fitted	1
 src/ui/workspace.c	role	TEXT_READING	fitted	2
+src/ui/workspace.c	role	TEXT_READING	fitted	3
+src/ui/workspace.c	role	TEXT_READING	fitted	4
+src/ui/workspace.c	role	TEXT_READING	free_text	1
+src/ui/workspace.c	role	TEXT_READING	free_text	2
 src/ui/workspace.c	role	TEXT_READING	host	1
 src/ui/workspace.c	role	TEXT_READING	host	2
+src/ui/workspace.c	role	TEXT_READING	keys	1
+src/ui/workspace.c	role	TEXT_READING	keys	2
+src/ui/workspace.c	role	TEXT_READING	p->error	1
+src/ui/workspace.c	role	TEXT_READING	p->error	2
 src/ui/workspace.c	role	TEXT_READING	p->site	1
 src/ui/workspace.c	role	TEXT_READING	row->name	1
+src/ui/workspace.c	role	TEXT_READING	size	1
+src/ui/workspace.c	role	TEXT_READING	size	2
 src/ui/workspace.c	role	TEXT_READING	text	1
+src/ui/workspace.c	role	TEXT_READING	title	1
+src/ui/workspace.c	role	TEXT_READING	value	1
+src/ui/workspace.c	role	TEXT_READING	value	2
 src/ui/workspace.c	role	TEXT_SMALL	"ACTIONS"	1
 src/ui/workspace.c	role	TEXT_SMALL	"DISMISS"	1
 src/ui/workspace.c	role	TEXT_SMALL	"FONT FAILURE - NAMES UPPERCASE ONLY. NON-ASCII BOXED"	1
@@ -370,10 +377,3 @@ src/ui/workspace.c	role	TEXT_SMALL	"UP"	1
 src/ui/workspace.c	role	TEXT_SMALL	"X"	1
 src/ui/workspace.c	role	TEXT_SMALL	"X"	2
 src/ui/workspace.c	role	TEXT_SMALL	both_local ? "OPEN" : "OPEN/SEND"	1
-src/ui/workspace.c	role	TEXT_TITLE	"CONNECTING"	1
-src/ui/workspace.c	role	TEXT_TITLE	"EMPTY FOLDER"	1
-src/ui/workspace.c	role	TEXT_TITLE	"LISTING FAILED"	1
-src/ui/workspace.c	role	TEXT_TITLE	"NOT CONNECTED"	1
-src/ui/workspace.c	role	TEXT_TITLE	"READING"	1
-src/ui/workspace.c	role	TEXT_TITLE	"SESSION LOST"	1
-src/ui/workspace.c	role	TEXT_TITLE	title	1

@@ -125,6 +125,18 @@ static __attribute__((unused)) int trace_has_text_face(const char *text,
     return 0;
 }
 
+static __attribute__((unused)) int trace_has_text_face_px(const char *text,
+                                                          FontFace face,
+                                                          float px)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            s_trace_text[i].face == face && near(s_trace_text[i].px, px))
+            return 1;
+    }
+    return 0;
+}
+
 static __attribute__((unused)) int trace_count_text_face(const char *text,
                                                          FontFace face)
 {

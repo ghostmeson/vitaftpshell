@@ -147,8 +147,8 @@ static void test_truncation_and_value(void)
     CHECK(trace_has_text_suffix(".."));
     CHECK(trace_text_at_face("SHORT.BIN", 60.0f, 162.5f, FONT_SYSTEM));
     CHECK(!trace_has_text("THIS IS A VERY LONG FILE NAME THAT CANNOT FIT IN THE COLUMN"));
-    CHECK(trace_text_right("12.4 MB", 460.0f, 132.0f, TEXT_LABEL, C_WHITE));
-    CHECK(trace_text_right("--", 460.0f, 162.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_right("12.4 MB", 460.0f, 132.0f, TEXT_READING, C_WHITE));
+    CHECK(trace_text_right("--", 460.0f, 162.0f, TEXT_READING, C_DIM));
 }
 
 static void test_active_pane(void)
@@ -162,6 +162,7 @@ static void test_active_pane(void)
                           C_YELLOW));
     CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_YELLOW));
     CHECK(trace_text_at_color("REMOTE", 500.0f, 80.0f, C_DIM));
+    CHECK(trace_has_text_role("LOCAL", TEXT_READING));
 
     s_state.active_pane = UI_PANE_REMOTE;
     render();
@@ -182,7 +183,7 @@ static void test_first_2000(void)
     render();
 
     CHECK(trace_text_at_color("FIRST 2000",
-                              460.0f - font_width_role(TEXT_LABEL, "FIRST 2000", TEXT_TRACK_NONE),
+                              460.0f - font_width_role(TEXT_READING, "FIRST 2000", TEXT_TRACK_NONE),
                               80.0f, C_YELLOW));
 
     s_state.panes[UI_PANE_LOCAL].selected = 2;
@@ -195,6 +196,7 @@ static void test_first_2000(void)
     render();
     CHECK(trace_has_text("1 MARKED"));
     CHECK(trace_has_text_color("FIRST 2000", C_YELLOW));
+    CHECK(trace_has_text_role("FIRST 2000", TEXT_READING));
 }
 
 static void test_risk_mark(void)
@@ -703,16 +705,16 @@ static void test_reading_face_paths(void)
         CHECK(near(p->px, 18.0f));
         CHECK(near(p->x, 32.0f) && near(p->y, 99.0f));
         CHECK(strcmp(p->text + strlen(p->text) - 2, "..") == 0);
-        float free_w = font_width_role(TEXT_LABEL, "23.4 GB",
+        float free_w = font_width_role(TEXT_READING, "23.4 GB",
                                        TEXT_TRACK_NONE);
-        float free_label = font_width_role(TEXT_LABEL, "FREE",
+        float free_label = font_width_role(TEXT_READING, "FREE",
                                            TEXT_TRACK_NONE);
         float path_max = 460.0f - free_w - 8.0f - free_label - 8.0f - 32.0f;
         CHECK(font_width_role(TEXT_READING, p->text, TEXT_TRACK_NONE) <=
               path_max);
     }
     CHECK(trace_has_text_color("FREE", C_DIM));
-    CHECK(trace_text_right("23.4 GB", 460.0f, 98.5f, TEXT_LABEL, C_WHITE));
+    CHECK(trace_text_right("23.4 GB", 460.0f, 98.5f, TEXT_READING, C_WHITE));
 
     setup();
     UiPaneState *remote = &s_state.panes[UI_PANE_REMOTE];
@@ -777,11 +779,25 @@ static void test_icon_rail(void)
     CHECK(trace_has_rect(48.0f, 201.0f, 8.0f, 8.0f, C_FIELD));
 }
 
+static void test_reading_cjk(void)
+{
+    setup();
+    row_init(1, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT", UI_ROW_FILE, 1, 1, 0);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_rows, 3, 0);
+    s_state.panes[UI_PANE_LOCAL].selected = 1;
+    render();
+    CHECK(trace_has_text_face("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT",
+                              FONT_SYSTEM));
+    CHECK(trace_has_text_face_px("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT",
+                                 FONT_SYSTEM, 18.0f));
+}
+
 int main(void)
 {
     test_ten_rows_and_scroll();
     test_truncation_and_value();
     test_reading_face_paths();
+    test_reading_cjk();
     test_icon_rail();
     test_aside_debris_mark();
     test_active_pane();
