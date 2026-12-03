@@ -6,12 +6,18 @@
 #define VFTP_GFX_TYPE_H
 
 /*
- * The D115 type classes. One size serves every role: the system PVF face at
- * its native 18 px raster. A role owns only its fallback stencil scale.
- * Hierarchy comes from colour, case, tracking, and placement. Track is a
- * per-call value, not a role property: the screen name tracks 1 px, panel
+ * The two-zone type classes. The fixed chrome is the 5x7 stencil at the
+ * pre-D113 ladder; the reading zone is the system PVF face at its native
+ * 18 px raster. A role owns its face, its draw size, and its fallback stencil
+ * scale. Hierarchy comes from colour, case, tracking, and placement. Track is
+ * a per-call value, not a role property: the screen name tracks 1 px, panel
  * titles and dock words track 2 px, and paths and values are untracked.
  */
+
+typedef enum {
+    FONT_STENCIL = 0,
+    FONT_SYSTEM = 1
+} FontFace;
 
 typedef enum {
     TEXT_HERO = 0,
@@ -30,6 +36,8 @@ typedef enum {
 #define TEXT_PX 18.0f
 
 typedef struct {
+    FontFace face;
+    float px;
     float fallback_px;
 } TypeSpec;
 

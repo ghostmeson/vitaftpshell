@@ -128,7 +128,7 @@ static void body_draw(const UiConfirm *confirm)
     case UI_CONFIRM_PATH_BUSY:
         font_text_role(TEXT_TITLE, "THE PATH IS HELD BY ANOTHER OPERATION.", CONFIRM_ITEM_X, y, C_WHITE, TEXT_TRACK_NONE);
         font_text_role(TEXT_TITLE, "WAIT RESUMES IT WHEN FREE.", CONFIRM_ITEM_X, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
-        font_text_role(TEXT_TITLE, "SKIP DROPS THIS ITEM; CANCEL ENDS THE SET.", CONFIRM_ITEM_X, y + 48.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "SKIP DROPS THIS ITEM. CANCEL ENDS THE SET.", CONFIRM_ITEM_X, y + 48.0f, C_DIM, TEXT_TRACK_NONE);
         break;
     case UI_CONFIRM_CANCEL_XFER: {
         if (confirm->context[0] != '\0') {

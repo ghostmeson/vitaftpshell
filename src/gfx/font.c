@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "gfx/draw.h"
+#include "gfx/theme.h"
 
 /*
  * Adapted from COCKPIT (MIT). See docs/THIRD_PARTY.md.
@@ -87,16 +88,20 @@ void font_set_trace(FontTraceFn fn)
     s_trace = fn;
 }
 
-static const uint8_t *lookup(char ch)
+static const uint8_t *lookup_exact(char ch)
 {
-    if (ch >= 'a' && ch <= 'z')
-        ch = (char)(ch - 'a' + 'A');
-
     for (size_t i = 0; i < sizeof(GLYPHS) / sizeof(GLYPHS[0]); ++i) {
         if (GLYPHS[i].ch == ch)
             return GLYPHS[i].rows;
     }
     return NULL;
+}
+
+static const uint8_t *lookup(char ch)
+{
+    if (ch >= 'a' && ch <= 'z')
+        ch = (char)(ch - 'a' + 'A');
+    return lookup_exact(ch);
 }
 
 static int emit_glyph(const uint8_t *rows, int row_count, int cols, float x,
@@ -387,15 +392,34 @@ static size_t utf8_put(char out[5], uint32_t cp)
     return 4;
 }
 
+static int role_is_system(const TypeSpec *spec)
+{
+    return spec->face == FONT_SYSTEM && draw_text_ready();
+}
+
+/* The size a role actually draws at: its own stencil size, or the PVF draw
+ * size when the system face is ready, or the stencil fallback when it is not. */
+static float role_draw_px(const TypeSpec *spec)
+{
+    if (role_is_system(spec))
+        return spec->px;
+    return spec->face == FONT_SYSTEM ? spec->fallback_px : spec->px;
+}
+
+static float role_draw_ascent(const TypeSpec *spec)
+{
+    if (role_is_system(spec))
+        return draw_text_native_ascent();
+    return (float)FONT_GLYPH_H * role_draw_px(spec);
+}
+
 static float role_ascent(TextRole role)
 {
     const TypeSpec *spec = type_spec(role);
 
     if (spec == NULL)
         return 0.0f;
-    if (!draw_text_ready())
-        return (float)FONT_GLYPH_H * spec->fallback_px;
-    return draw_text_native_ascent();
+    return role_draw_ascent(spec);
 }
 
 static void tofu_box_role(float x, float y, float px, uint32_t c)
@@ -459,12 +483,12 @@ static float system_advance(float px, uint32_t cp)
     return advance;
 }
 
-static void role_system_text(TextRole role, const char *s, float x, float y,
-                             uint32_t c, float track)
+static void role_system_text(const TypeSpec *spec, const char *s, float x,
+                             float y, uint32_t c, float track)
 {
     float pen = x;
-    float baseline = y + role_ascent(role);
-    float px = TEXT_PX;
+    float baseline = y + role_draw_ascent(spec);
+    float px = spec->px;
 
     for (const char *p = s; *p != '\0';) {
         uint32_t cp;
@@ -490,11 +514,10 @@ static void role_system_text(TextRole role, const char *s, float x, float y,
     }
 }
 
-static void role_stencil_text(const TypeSpec *spec, const char *s, float x,
-                              float y, uint32_t c, float track)
+static void role_stencil_text(const char *s, float x, float y, float px,
+                              uint32_t c, float track)
 {
     float pen = x;
-    float px = spec->fallback_px;
 
     for (const char *p = s; *p != '\0';) {
         uint32_t cp;
@@ -516,17 +539,18 @@ void font_text_role(TextRole role, const char *s, float x, float y,
                     uint32_t c, float track)
 {
     const TypeSpec *spec = type_spec(role);
+    int system;
 
     if (spec == NULL || s == NULL || s[0] == '\0')
         return;
+    system = role_is_system(spec);
     if (s_trace != NULL)
-        s_trace(s, x, y, draw_text_ready() ? TEXT_PX : spec->fallback_px,
-                c, draw_text_ready() ? FONT_SYSTEM : FONT_STENCIL, (int)role,
-                track);
-    if (draw_text_ready())
-        role_system_text(role, s, x, y, c, track);
+        s_trace(s, x, y, role_draw_px(spec), c,
+                system ? FONT_SYSTEM : FONT_STENCIL, (int)role, track);
+    if (system)
+        role_system_text(spec, s, x, y, c, track);
     else
-        role_stencil_text(spec, s, x, y, c, track);
+        role_stencil_text(s, x, y, role_draw_px(spec), c, track);
 }
 
 void font_text_role_right(TextRole role, const char *s, float x_right, float y,
@@ -556,18 +580,18 @@ float font_width_role(TextRole role, const char *s, float track)
     }
     if (cells == 0)
         return 0.0f;
-    if (draw_text_ready()) {
+    if (role_is_system(spec)) {
         float w = 0.0f;
         for (const char *p = s; *p != '\0';) {
             uint32_t cp;
             p += utf8_next(p, &cp);
-            w += system_advance(TEXT_PX, cp);
+            w += system_advance(spec->px, cp);
         }
         return w + track * (float)(cells - 1);
     }
     {
-        float w = (float)cells * (float)FONT_ADVANCE * spec->fallback_px -
-                  spec->fallback_px;
+        float px = role_draw_px(spec);
+        float w = (float)cells * (float)FONT_ADVANCE * px - px;
         return w + track * (float)(cells - 1);
     }
 }
@@ -578,11 +602,22 @@ float font_advance_role(TextRole role)
 
     if (spec == NULL)
         return 0.0f;
-    if (draw_text_ready()) {
-        float w = draw_text_codepoint_width(TEXT_PX, 'M');
-        return w > 0.0f ? w : TEXT_PX;
+    if (role_is_system(spec)) {
+        float w = draw_text_codepoint_width(spec->px, 'M');
+        return w > 0.0f ? w : spec->px;
     }
-    return (float)FONT_ADVANCE * spec->fallback_px;
+    return (float)FONT_ADVANCE * role_draw_px(spec);
+}
+
+float font_height_role(TextRole role)
+{
+    const TypeSpec *spec = type_spec(role);
+
+    if (spec == NULL)
+        return 0.0f;
+    if (role_is_system(spec))
+        return draw_text_native_height();
+    return (float)FONT_GLYPH_H * role_draw_px(spec);
 }
 
 void font_fit_role(TextRole role, const char *s, float max_w, char *out,
@@ -627,6 +662,72 @@ void font_fit_role(TextRole role, const char *s, float max_w, char *out,
     out[used + 2] = '\0';
 }
 
+int font_stencil_supports_exact(const char *s)
+{
+    if (s == NULL)
+        return 1;
+    for (const char *p = s; *p != '\0';) {
+        uint32_t cp;
+        size_t len = utf8_next(p, &cp);
+
+        if (cp == FONT_CP_INVALID || cp >= 0x80u ||
+            lookup_exact((char)cp) == NULL)
+            return 0;
+        p += len;
+    }
+    return 1;
+}
+
+static const TypeSpec *runtime_spec(TextRole role)
+{
+    const TypeSpec *spec = type_spec(role);
+
+    if (spec == NULL || spec->face != FONT_STENCIL)
+        return NULL;
+    return spec;
+}
+
+void font_text_runtime(TextRole role, const char *s, float x, float baseline,
+                       uint32_t c, float track)
+{
+    if (runtime_spec(role) == NULL || s == NULL || s[0] == '\0')
+        return;
+    if (font_stencil_supports_exact(s))
+        font_text_role_baseline(role, s, x, baseline, c, track);
+    else
+        font_text_role_baseline(TEXT_READING, s, x, baseline, c, track);
+}
+
+void font_text_runtime_right(TextRole role, const char *s, float x_right,
+                             float baseline, uint32_t c, float track)
+{
+    font_text_runtime(role, s, x_right - font_width_runtime(role, s, track),
+                      baseline, c, track);
+}
+
+float font_width_runtime(TextRole role, const char *s, float track)
+{
+    if (runtime_spec(role) == NULL)
+        return 0.0f;
+    if (font_stencil_supports_exact(s))
+        return font_width_role(role, s, track);
+    return font_width_role(TEXT_READING, s, track);
+}
+
+void font_fit_runtime(TextRole role, const char *s, float max_w, char *out,
+                      size_t out_n, float track)
+{
+    if (runtime_spec(role) == NULL) {
+        if (out != NULL && out_n > 0)
+            out[0] = '\0';
+        return;
+    }
+    if (font_stencil_supports_exact(s))
+        font_fit_role(role, s, max_w, out, out_n, track);
+    else
+        font_fit_role(TEXT_READING, s, max_w, out, out_n, track);
+}
+
 void font_stencil_text(const char *s, float x, float y, float px, uint32_t c)
 {
     if (s == NULL || px <= 0.0f)
@@ -634,4 +735,9 @@ void font_stencil_text(const char *s, float x, float y, float px, uint32_t c)
     if (s_trace != NULL)
         s_trace(s, x, y, px, c, FONT_STENCIL, -1, 0.0f);
     stencil_run(s, x, y, px, c, 0.0f);
+}
+
+void font_wordmark(const char *s, float x, float y, uint32_t c)
+{
+    font_stencil_text(s, x, y, PX_HERO, c);
 }

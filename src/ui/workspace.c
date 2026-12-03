@@ -458,7 +458,7 @@ static void legend_standard(int both_local)
 static void legend_font_failure(void)
 {
     font_text_role(TEXT_SMALL,
-                   "FONT FAILURE - NAMES UPPERCASE ONLY; NON-ASCII BOXED",
+                   "FONT FAILURE - NAMES UPPERCASE ONLY. NON-ASCII BOXED",
                    (float)LAYOUT_MARGIN, 512.0f, C_RED, TEXT_TRACK_NONE);
 }
 
