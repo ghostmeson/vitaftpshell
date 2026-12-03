@@ -54,6 +54,16 @@ typedef enum {
 #define PANEL_BODY_Y (PANEL_RULE_Y + SP_4)
 #define STRIP_BODY_X 110.0f
 
+/*
+ * The floating card's hard offset shadow (R35). One solid rectangle behind the
+ * frame; the offset is also the radius of the shell's safe area, so neither the
+ * shadow nor the frame can reach the dock or the field edge.
+ */
+#define CARD_SHADOW_DX 6.0f
+#define CARD_SHADOW_DY 6.0f
+#define CARD_SHADOW_COLOR C_FIELD
+#define CARD_SHADOW_ALPHA 0.72f
+
 /* The wordmark's own stencil scale; the role table owns every other size. */
 #define PX_HERO 4.0f
 

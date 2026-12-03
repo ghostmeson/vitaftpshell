@@ -6,7 +6,9 @@ architecture plan is written. The risk mark landed after the close (D31); the
 high-risk confirmation was retired by D87, and the 2000-row cap's `FIRST 2000`
 notice remains. The 2026-11-17 local-workspace amendment adds the seven-mount
 ALL DRIVES, the right pane's local view, and the duplicate confirm (D96-D99).
-The fixed constraints below bind every screen.
+The 2026-12-03 amendment gives the preview, the password card, and every
+CONFIRM prompt one floating card shell (R35-R37). The fixed constraints below
+bind every screen.
 
 ## Visual authority
 
@@ -304,28 +306,85 @@ server line are fixed chrome; the host is a user-typed name on PVF 18.
 - Both local: `[X] OPEN`; the rest of the standard legend is unchanged.
 - Reconnect: `[X] RECONNECT  [O] DISMISS  L/R PANE  START SERVER  SELECT SITES`.
 
+## FLOATING CARD
+
+The preview card, the password card, and every CONFIRM prompt draw in one
+floating shell (R35-R37). The shell draws the offset shadow, the raised frame,
+the 32 px title bar, the hairline, and the inset; it returns the body rect and
+holds no state. The chrome is one system for every surface: a cyan frame and a
+yellow stencil title. Only the title string, its role, the optional right
+keycap, and the body change. The numbered decision is recorded with the archive
+plan's documentation unit.
+
+### Geometry
+
+| Region | x | y | w | h |
+|---|---|---|---|---|
+| Preview safe area | 18 | 76 | 924 | 352 |
+| Preview frame | 26 | 84 | 908 | 336 |
+| Preview title bar | 26 | 84 | 908 | 32 |
+| Preview body | 40 | 117 | 880 | 289 |
+| Preview shadow | 32 | 90 | 908 | 336 |
+| Confirm safe area | 180 | 122 | 600 | 300 |
+| Confirm frame | 188 | 130 | 584 | 284 |
+| Confirm title bar | 188 | 130 | 584 | 32 |
+| Confirm body | 202 | 163 | 556 | 237 |
+| Confirm shadow | 194 | 136 | 584 | 284 |
+
+- **Shadow:** one solid `C_FIELD` rectangle at 72 % alpha, offset 6 px right and
+  6 px down from the frame, drawn behind it. The safe area is the surface rect;
+  the frame floats 8 px inside it, so the shadow ends 2 px inside the safe area
+  and the workspace stays visible around the card.
+- **Frame:** the satellite frame: `C_PANEL` fill, a 14 px top-right chamfer, and
+  a 1 px outline at 45 % of `C_CYAN`. The frame is the safe rect inset 8 px;
+  the title bar fills inside the outline with `C_HAIR` and stops at the
+  chamfer, so the frame cut stays.
+- **Title bar:** 32 px tall. The title draws at frame `x+14` on the frame
+  `y+24` baseline: `PREVIEW` and `PASSWORD` on stencil TITLE 2.0, a confirm on
+  stencil EMPHASIS 3.0, all in `C_YELLOW`. The title keeps at least 96 px and
+  stops 12 px before the right keycap; a wider title ends in `..`. The hairline
+  at frame `y+32` runs from frame `x+14` to frame `x+w-14`.
+- **Right keycap:** an 18 px keycap and its TEXT_SMALL label, right-aligned to
+  frame `x+w-14` and vertically centred at frame `y+7`. Only the preview
+  supplies one: the current Circle action. A label too wide for the bar
+  truncates so the run stays inside the bar; a confirm supplies none.
+- **Inset and body rows:** the frame floats 8 px inside the safe area; the body
+  is inset 14 px from the frame's left, right, and bottom, and its top is frame
+  `y+33`, one pixel below the title hairline. The shell draws no rows: a
+  surface draws its own band or rows inside the returned rect. The preview's
+  subject name and facts stay on PVF 18 per D121; its band keeps the existing
+  4/23/36.5/43/50/63.5/74/82 offsets measured from the body top. A confirm
+  keeps its 24 px item pitch and its context, count, warning, and choice rows
+  inside the body.
+
 ## PREVIEW
 
-The card is workspace state, not a screen (D116). It covers the pane region at
-`{18, 76, 924, 352}`, leaves the dock and control legend visible, and is drawn
-above the panes and below the dock.
+The card is workspace state, not a screen (D116). Its safe area is the pane
+region `{18, 76, 924, 352}`; the frame floats 8 px inside it, so the panes show
+around the card, and the dock and control legend stay visible. It is drawn
+above the panes and below the dock. It draws in the floating shell (see
+FLOATING CARD): the title bar reads `PREVIEW` at the left and the current Circle
+keycap and label at the right.
 
 - **Band:** the originating pane (`LOCAL`, `REMOTE`, or `LOCAL RIGHT`), the
   folder, `ROW n OF m` with the selected row's name, and the row's size and type
   (`--` when unknown). The selected name's baseline carries both the name and
-  the facts. Inside an archive the position and count follow the entry cursor
-  and the breadcrumb is the body's first line.
+  the facts. The band begins one pixel below the title hairline and keeps its
+  current rows measured from the body top: pane label at +4, path draw origin
+  +23 (baseline +36.5), rule at +43, subject draw origin +50 (baseline +63.5),
+  second rule at +74, content at +82. Inside an archive the position and count
+  follow the entry cursor and the breadcrumb is the body's first line.
 - **Body:** one of the R21 states: `DECODING`, `READING`, `WAITING FOR NETWORK
   LANE`, a fetching prefix or `FETCHING n OF m`, `TRUNCATED AT 5 MB`, the fitted
   image, wrapped text, hex at 16 bytes per line, `EMPTY FILE`, a folder peek
   with entries, `EMPTY FOLDER`, an archive listing with the entry slab, an
   archive entry rendering, `EMPTY ARCHIVE - 0 ENTRIES`, `PACKAGE CONTENTS
   CANNOT BE LISTED`, `NETWORK BUSY`, or the failure reason.
-- **Legend:** only the keys that act. `[O] CLOSE`; `[O] CANCEL` for a fetch;
-  `[X] OPEN   [O] CLOSE` for a folder, a listable package, or a refused peek;
-  `[X] UP   [O] CLOSE` for `..`; `[X] OPEN   [O] BACK` inside an archive
-  subfolder; `[O] BACK` on an archive entry. `STICK SCROLL` appears only when
-  the body overflows.
+- **Legend:** only the keys that still act. The Circle action for the state
+  draws in the title bar (`CLOSE`, `CANCEL`, or `BACK`) and is not repeated in
+  the legend. `[X] OPEN` for a folder, a listable package, or a refused peek;
+  `[X] UP` for `..`; `[X] OPEN` inside an archive subfolder. `STICK SCROLL`
+  appears only when the body overflows.
 - **Input:** the d-pad moves the pane selection and rebinds (an archive listing
   moves its entry cursor instead); the stick scrolls; Cross acts only where the
   legend names it; Circle closes or ascends one archive level; L/R cancels a
@@ -721,7 +780,9 @@ the both-local state and the seven-row panel are in
 ## CONFIRM
 
 The one interrupt: the centered 600 × 300 panel (D28). The item list is a fixed
-five-row viewport; a longer set scrolls (D29). The original six states are in
+five-row viewport; a longer set scrolls (D29). It draws in the floating shell
+(see FLOATING CARD) with the confirm's title in the title bar and no right
+keycap. The original six states are in
 [`design/2026-11-08-confirm-a-states.html`](design/2026-11-08-confirm-a-states.html);
 the duplicate question is the seventh and is described below.
 
@@ -729,17 +790,22 @@ the duplicate question is the seventh and is described below.
 
 | Region | x | y | w | h |
 |---|---|---|---|---|
-| Panel | 180 | 122 | 600 | 300 |
-| Title | 210 | 140 | 540 | 21 |
-| Context | 210 | 168 | 540 | 11 |
-| Item list | 210 | 190 | 540 | 120 |
+| Safe area | 180 | 122 | 600 | 300 |
+| Frame | 188 | 130 | 584 | 284 |
+| Title bar | 188 | 130 | 584 | 32 |
+| Body | 202 | 163 | 556 | 237 |
+| Context | 210 | 171 | 540 | 11 |
+| Item list | 210 | 187 | 540 | 120 |
 | Count and warning | 210 | 314 / 336 | 540 | 25 |
-| Options | 260 / 500, or 210 / 395 / 580 | 366 | 200 or 170 | 40 |
+| Options | 260 / 500, or 210 / 395 / 580 | 360 | 200 or 170 | 40 |
 
 ### Panel
 
-- The title is stencil 3.0 in yellow; the context is stencil 1.5 for a label
-  and PVF 18 for user data, in `C_CYAN_DIM`.
+- The title draws in the shell's title bar at 202 on the 154 baseline, stencil
+  3.0 in yellow; the bar carries no right keycap. The hairline at 162 runs from
+  202 to 758. The context keeps its 30 px column inset from the safe area
+  (8 px inside the shell body) at 171: stencil 1.5 for a label and PVF 18 for
+  user data, in `C_CYAN_DIM`.
 - The item list is five rows at a 24 px pitch. Item names draw PVF 18; the
   sizes are right-aligned at 750 at `y+3.5` in stencil 1.5; an already-here item in a
   mixed batch reads `STAYS` there instead (R19).

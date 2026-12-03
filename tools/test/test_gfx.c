@@ -521,6 +521,84 @@ static void test_file_icons(void)
     CHECK(preview_trace_count() == 0);
 }
 
+static void test_card_geometry(void)
+{
+    LayoutRect preview = {18, 76, 924, 352};
+    LayoutRect confirm = {180, 122, 600, 300};
+    LayoutRect surfaces[2] = {preview, confirm};
+    LayoutRect frame;
+    LayoutRect bar;
+    LayoutRect body;
+    LayoutRect shadow;
+
+    for (int i = 0; i < 2; ++i) {
+        LayoutRect safe = surfaces[i];
+
+        frame = layout_card_frame(safe);
+        CHECK(frame.x == safe.x + LAYOUT_CARD_FLOAT);
+        CHECK(frame.y == safe.y + LAYOUT_CARD_FLOAT);
+        CHECK(frame.w == safe.w - 2 * LAYOUT_CARD_FLOAT);
+        CHECK(frame.h == safe.h - 2 * LAYOUT_CARD_FLOAT);
+        CHECK(frame.w > 0 && frame.h > 0);
+        CHECK(frame.x > safe.x && frame.y > safe.y);
+        CHECK(frame.x + frame.w < safe.x + safe.w);
+        CHECK(frame.y + frame.h < safe.y + safe.h);
+
+        bar = layout_card_title_bar(safe);
+        CHECK(bar.x == frame.x && bar.y == frame.y);
+        CHECK(bar.w == frame.w && bar.h == LAYOUT_CARD_TITLE_H);
+        CHECK(LAYOUT_CARD_TITLE_BASELINE > 0);
+        CHECK(LAYOUT_CARD_TITLE_BASELINE < LAYOUT_CARD_TITLE_H);
+        /* The 3.0 confirm title must sit inside the one shared bar. */
+        CHECK(LAYOUT_CARD_TITLE_BASELINE >= (int)(FONT_GLYPH_H * 3.0f));
+
+        body = layout_card_body(safe);
+        CHECK(body.x == frame.x + LAYOUT_CARD_BODY_INSET);
+        CHECK(body.y == frame.y + LAYOUT_CARD_BODY_TOP);
+        CHECK(body.w == frame.w - 2 * LAYOUT_CARD_BODY_INSET);
+        CHECK(body.h ==
+              frame.h - LAYOUT_CARD_BODY_TOP - LAYOUT_CARD_BODY_INSET);
+        CHECK(body.w > 0 && body.h > 0);
+        CHECK(body.x > frame.x && body.y > frame.y);
+        CHECK(body.x + body.w < frame.x + frame.w);
+        CHECK(body.y + body.h < frame.y + frame.h);
+
+        shadow = layout_card_shadow(safe);
+        CHECK(shadow.x == frame.x + (int)CARD_SHADOW_DX);
+        CHECK(shadow.y == frame.y + (int)CARD_SHADOW_DY);
+        CHECK(shadow.w == frame.w && shadow.h == frame.h);
+        /* The shadow is solid and bounded inside the safe area. */
+        CHECK(shadow.x >= safe.x && shadow.y >= safe.y);
+        CHECK(shadow.x + shadow.w <= safe.x + safe.w);
+        CHECK(shadow.y + shadow.h <= safe.y + safe.h);
+    }
+
+    /* Pin the two settled DESIGN rects, not only their relationship. */
+    frame = layout_card_frame(preview);
+    CHECK(frame.x == 26 && frame.y == 84 && frame.w == 908 && frame.h == 336);
+    body = layout_card_body(preview);
+    CHECK(body.x == 40 && body.y == 117 && body.w == 880 && body.h == 289);
+    shadow = layout_card_shadow(preview);
+    CHECK(shadow.x == 32 && shadow.y == 90);
+    CHECK(shadow.x + shadow.w == preview.x + preview.w - 2);
+    CHECK(shadow.y + shadow.h == preview.y + preview.h - 2);
+
+    frame = layout_card_frame(confirm);
+    CHECK(frame.x == 188 && frame.y == 130 && frame.w == 584 && frame.h == 284);
+    body = layout_card_body(confirm);
+    CHECK(body.x == 202 && body.y == 163 && body.w == 556 && body.h == 237);
+    shadow = layout_card_shadow(confirm);
+    CHECK(shadow.x == 194 && shadow.y == 136);
+    CHECK(shadow.x + shadow.w == confirm.x + confirm.w - 2);
+    CHECK(shadow.y + shadow.h == confirm.y + confirm.h - 2);
+
+    CHECK(LAYOUT_CARD_FLOAT > (int)CARD_SHADOW_DX);
+    CHECK(CARD_SHADOW_DX > 0.0f);
+    CHECK(CARD_SHADOW_DY > 0.0f);
+    CHECK(CARD_SHADOW_ALPHA > 0.0f && CARD_SHADOW_ALPHA <= 1.0f);
+    CHECK(CARD_SHADOW_COLOR == C_FIELD);
+}
+
 static void test_theme_draws(void)
 {
     preview_clear();
@@ -545,6 +623,7 @@ int main(void)
     test_file_icons();
     test_palette();
     test_layout();
+    test_card_geometry();
     test_preview_image();
     test_theme_draws();
     test_font_trace_face();

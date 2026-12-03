@@ -8,6 +8,8 @@
 #include "gfx/font.h"
 #include "gfx/theme.h"
 
+#define KEYCAP_TRAILING 18.0f
+
 void ui_panel_frame(Rect r, int hero, uint32_t accent)
 {
     float c = hero ? 28.0f : 14.0f;
@@ -103,21 +105,50 @@ static void keycap_shape(const char *glyph, float x, float y)
                  C_WHITE);
     } else {
         float gw = font_width_role(TEXT_SMALL, glyph, TEXT_TRACK_NONE);
-        font_text_role(TEXT_SMALL, glyph, x + (18.0f - gw) * 0.5f, y + 2.0f,
-                       C_WHITE, TEXT_TRACK_NONE);
+        font_text_role(TEXT_SMALL, glyph, x + (UI_KEYCAP_SIZE - gw) * 0.5f,
+                       y + 2.0f, C_WHITE, TEXT_TRACK_NONE);
     }
 }
 
 float ui_keycap(const char *glyph, const char *label, float x, float y)
 {
-    draw_rect(x, y, 18.0f, 18.0f, C_HAIR);
-    draw_rect(x + 1.0f, y + 1.0f, 16.0f, 16.0f, C_FIELD);
+    draw_rect(x, y, UI_KEYCAP_SIZE, UI_KEYCAP_SIZE, C_HAIR);
+    draw_rect(x + 1.0f, y + 1.0f, UI_KEYCAP_SIZE - 2.0f, UI_KEYCAP_SIZE - 2.0f,
+              C_FIELD);
     keycap_shape(glyph, x, y);
 
-    float label_x = x + 22.0f;
+    float label_x = x + UI_KEYCAP_LABEL_X;
     font_text_role(TEXT_SMALL, label, label_x, y + 2.0f, C_DIM,
                    TEXT_TRACK_NONE);
-    return label_x + font_width_role(TEXT_SMALL, label, TEXT_TRACK_NONE) + 18.0f;
+    return label_x + font_width_role(TEXT_SMALL, label, TEXT_TRACK_NONE) +
+           KEYCAP_TRAILING;
+}
+
+float ui_keycap_right(const char *glyph, const char *label, float x_right,
+                      float y, float min_x)
+{
+    char fitted[64];
+    float label_max;
+    float label_w;
+    float x;
+
+    if (glyph == NULL || glyph[0] == '\0' || label == NULL || label[0] == '\0')
+        return x_right;
+    if (x_right - min_x < UI_KEYCAP_LABEL_X)
+        return x_right;
+
+    label_max = x_right - min_x - UI_KEYCAP_LABEL_X;
+    font_fit_role(TEXT_SMALL, label, label_max, fitted, sizeof(fitted),
+                  TEXT_TRACK_NONE);
+    if (fitted[0] == '\0')
+        return x_right;
+
+    label_w = font_width_role(TEXT_SMALL, fitted, TEXT_TRACK_NONE);
+    x = x_right - UI_KEYCAP_LABEL_X - label_w;
+    if (x < min_x)
+        x = min_x;
+    ui_keycap(glyph, fitted, x, y);
+    return x;
 }
 
 float ui_legend_right(TextRole role, const char *text, float x_right, float y,

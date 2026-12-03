@@ -47,6 +47,8 @@ src/ui/actions.c	role	TEXT_TITLE	actions->reason[UI_ACTION_DELETE]	1
 src/ui/actions.c	role	TEXT_TITLE	local ? "LOCAL ACTIONS" : "REMOTE ACTIONS"	1
 src/ui/actions.c	role	TEXT_TITLE	size	1
 src/ui/actions.c	role	TEXT_TITLE	switches ? "PANE" : (ui_pane_is_local(pane) ? "LOCAL" : "REMOTE")	1
+src/ui/card.c	role	title_role	fitted	1
+src/ui/card.c	role	title_role	title	1
 src/ui/confirm.c	role	TEXT_EMPHASIS	confirm->title	1
 src/ui/confirm.c	role	TEXT_EMPHASIS	confirm->warning	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context	1
@@ -165,12 +167,16 @@ src/ui/parts.c	role	TEXT_READING	fitted	1
 src/ui/parts.c	role	TEXT_READING	fitted	2
 src/ui/parts.c	role	TEXT_READING	host	1
 src/ui/parts.c	role	TEXT_READING	username	1
+src/ui/parts.c	role	TEXT_SMALL	fitted	1
+src/ui/parts.c	role	TEXT_SMALL	fitted	2
 src/ui/parts.c	role	TEXT_SMALL	glyph	1
 src/ui/parts.c	role	TEXT_SMALL	glyph	2
+src/ui/parts.c	role	TEXT_SMALL	glyph	3
 src/ui/parts.c	role	TEXT_SMALL	label	1
 src/ui/parts.c	role	TEXT_SMALL	label	2
 src/ui/parts.c	role	TEXT_SMALL	label	3
 src/ui/parts.c	role	TEXT_SMALL	label	4
+src/ui/parts.c	role	TEXT_SMALL	label	5
 src/ui/parts.c	role	TEXT_SMALL	port_text	1
 src/ui/parts.c	role	TEXT_SMALL	port_text	2
 src/ui/parts.c	role	TEXT_TITLE	"--"	1

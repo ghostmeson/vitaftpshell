@@ -8,6 +8,8 @@
 #include "gfx/layout.h"
 #include "gfx/theme.h"
 #include "render_trace.h"
+#include "ui/card.h"
+#include "ui/parts.h"
 #include "ui/render.h"
 
 static int s_failures;
@@ -901,6 +903,248 @@ static void test_confirm(void)
     CHECK(trace_has_text("CLOSE"));
 }
 
+/* Every traced primitive of a direct shell draw must stay inside the card's
+ * safe area. Lines store their second endpoint in w/h, not a size. */
+static int trace_inside(float x, float y, float w, float h)
+{
+    for (int i = 0; i < preview_trace_count(); ++i) {
+        PreviewTrace t;
+        float x0;
+        float y0;
+        float x1;
+        float y1;
+
+        if (!preview_trace_get(i, &t))
+            continue;
+        x0 = t.x;
+        y0 = t.y;
+        if (t.kind == PREVIEW_TRACE_RECT) {
+            x1 = t.x + t.w;
+            y1 = t.y + t.h;
+        } else {
+            x1 = t.w;
+            y1 = t.h;
+        }
+        if (x0 > x1) {
+            float swap = x0;
+            x0 = x1;
+            x1 = swap;
+        }
+        if (y0 > y1) {
+            float swap = y0;
+            y0 = y1;
+            y1 = swap;
+        }
+        if (x0 < x - 0.51f || y0 < y - 0.51f || x1 > x + w + 0.51f ||
+            y1 > y + h + 0.51f)
+            return 0;
+    }
+    return 1;
+}
+
+static void test_card_shell(void)
+{
+    unsigned n = 0;
+    const LayoutRect *r;
+    LayoutRect frame;
+    LayoutRect layout_body;
+    Rect safe;
+    Rect body;
+    uint32_t shadow_color;
+    uint32_t outline;
+    float title_top;
+    float label_w;
+    float key_x;
+    float title_max;
+    const TraceText *title;
+
+    r = layout_regions(LAYOUT_PREVIEW, &n);
+    CHECK(r != NULL && n == 1);
+    if (r == NULL || n < 1)
+        return;
+
+    safe.x = (float)r[0].x;
+    safe.y = (float)r[0].y;
+    safe.w = (float)r[0].w;
+    safe.h = (float)r[0].h;
+    frame = layout_card_frame(r[0]);
+    shadow_color = (CARD_SHADOW_COLOR & 0x00FFFFFFu) |
+                   ((uint32_t)(CARD_SHADOW_ALPHA * 255.0f + 0.5f) << 24);
+
+    trace_reset();
+    body = ui_card_draw(safe, "PREVIEW", TEXT_TITLE, "O", "CLOSE");
+
+    CHECK(trace_has_rect((float)frame.x + CARD_SHADOW_DX,
+                         (float)frame.y + CARD_SHADOW_DY, (float)frame.w,
+                         (float)frame.h, shadow_color));
+    CHECK(trace_has_rect((float)frame.x, (float)frame.y, (float)frame.w,
+                         (float)frame.h, C_PANEL));
+    outline = draw_dim(C_CYAN, 0.45f);
+    CHECK(trace_has_line((float)frame.x, (float)frame.y,
+                         (float)frame.x + (float)frame.w - 14.0f,
+                         (float)frame.y, outline));
+    CHECK(trace_has_line((float)frame.x + (float)frame.w - 14.0f,
+                         (float)frame.y, (float)frame.x + (float)frame.w,
+                         (float)frame.y + 14.0f, outline));
+    CHECK(trace_has_line((float)frame.x + (float)frame.w,
+                         (float)frame.y + 14.0f,
+                         (float)frame.x + (float)frame.w,
+                         (float)frame.y + (float)frame.h, outline));
+    CHECK(trace_has_line((float)frame.x + (float)frame.w,
+                         (float)frame.y + (float)frame.h, (float)frame.x,
+                         (float)frame.y + (float)frame.h, outline));
+    CHECK(trace_has_line((float)frame.x, (float)frame.y + (float)frame.h,
+                         (float)frame.x, (float)frame.y, outline));
+    CHECK(trace_has_rect((float)frame.x + 1.0f, (float)frame.y + 1.0f,
+                         (float)frame.w - 1.0f - 14.0f, 31.0f, C_HAIR));
+    CHECK(trace_has_rect((float)frame.x + (float)LAYOUT_CARD_BODY_INSET,
+                         (float)frame.y + (float)LAYOUT_CARD_TITLE_H,
+                         (float)frame.w -
+                             2.0f * (float)LAYOUT_CARD_BODY_INSET,
+                         1.0f, C_HAIR));
+
+    title_top = (float)frame.y + (float)LAYOUT_CARD_TITLE_BASELINE -
+                font_ascent_role(TEXT_TITLE);
+    CHECK(trace_text_at_role("PREVIEW",
+                             (float)frame.x + (float)LAYOUT_CARD_BODY_INSET,
+                             title_top, TEXT_TITLE));
+    CHECK(trace_text_at_color("PREVIEW",
+                              (float)frame.x + (float)LAYOUT_CARD_BODY_INSET,
+                              title_top, C_YELLOW));
+    CHECK(trace_has_text_face_px("PREVIEW", FONT_STENCIL, 2.0f));
+
+    label_w = font_width_role(TEXT_SMALL, "CLOSE", TEXT_TRACK_NONE);
+    key_x = (float)frame.x + (float)frame.w -
+            (float)LAYOUT_CARD_BODY_INSET - UI_KEYCAP_LABEL_X - label_w;
+    CHECK(trace_has_rect(key_x,
+                         (float)frame.y + (float)LAYOUT_CARD_KEYCAP_Y,
+                         UI_KEYCAP_SIZE, UI_KEYCAP_SIZE, C_HAIR));
+    CHECK(trace_has_rect(key_x + 1.0f,
+                         (float)frame.y + (float)LAYOUT_CARD_KEYCAP_Y + 1.0f,
+                         UI_KEYCAP_SIZE - 2.0f, UI_KEYCAP_SIZE - 2.0f,
+                         C_FIELD));
+    CHECK(trace_text_at_color("CLOSE", key_x + UI_KEYCAP_LABEL_X,
+                              (float)frame.y +
+                                  (float)LAYOUT_CARD_KEYCAP_Y + 2.0f,
+                              C_DIM));
+    CHECK(trace_has_text_role("CLOSE", TEXT_SMALL));
+    CHECK(trace_has_text_role("O", TEXT_SMALL));
+    CHECK(key_x >= (float)frame.x + (float)LAYOUT_CARD_BODY_INSET);
+    CHECK(key_x + UI_KEYCAP_LABEL_X + label_w <=
+          (float)frame.x + (float)frame.w -
+              (float)LAYOUT_CARD_BODY_INSET + 0.51f);
+
+    layout_body = layout_card_body(r[0]);
+    CHECK(body.x == (float)layout_body.x);
+    CHECK(body.y == (float)layout_body.y);
+    CHECK(body.w == (float)layout_body.w);
+    CHECK(body.h == (float)layout_body.h);
+    CHECK(trace_inside(safe.x, safe.y, safe.w, safe.h));
+
+    /* A title that cannot fit truncates before the keycap and never crosses
+     * the frame. */
+    trace_reset();
+    ui_card_draw(safe,
+                 "A VERY LONG PREVIEW TITLE THAT CANNOT FIT BESIDE THE CLOSE "
+                 "KEYCAP",
+                 TEXT_TITLE, "O", "CLOSE");
+    title = trace_find_text_prefix("A VERY LONG PREVIEW");
+    CHECK(title != NULL);
+    if (title != NULL) {
+        CHECK(strlen(title->text) >= 2);
+        CHECK(strcmp(title->text + strlen(title->text) - 2, "..") == 0);
+        CHECK(near(title->x,
+                   (float)frame.x + (float)LAYOUT_CARD_BODY_INSET));
+        title_max = key_x - (float)LAYOUT_CARD_TITLE_GAP -
+                    ((float)frame.x + (float)LAYOUT_CARD_BODY_INSET);
+        CHECK(font_width_role(TEXT_TITLE, title->text, TEXT_TRACK_TITLE) <=
+              title_max + 0.51f);
+    }
+    CHECK(trace_inside(safe.x, safe.y, safe.w, safe.h));
+
+    /* A keycap label that cannot fit truncates at the title bar's right edge. */
+    trace_reset();
+    ui_card_draw(safe, "PREVIEW", TEXT_TITLE, "O",
+                 "A VERY LONG KEYCAP LABEL THAT CANNOT FIT IN THE TITLE BAR "
+                 "AND MUST BE TRUNCATED BEFORE THE FRAME EDGE");
+    title = trace_find_text_prefix("A VERY LONG KEYCAP LABEL");
+    CHECK(title != NULL);
+    if (title != NULL) {
+        CHECK(strcmp(title->text + strlen(title->text) - 2, "..") == 0);
+        CHECK(title->x + font_width_role(TEXT_SMALL, title->text,
+                                         TEXT_TRACK_NONE) <=
+              (float)frame.x + (float)frame.w -
+                  (float)LAYOUT_CARD_BODY_INSET + 0.51f);
+    }
+
+    /* The confirm rect draws the same shell at EMPHASIS 3.0 with no keycap. */
+    r = layout_regions(LAYOUT_CONFIRM, &n);
+    CHECK(r != NULL && n == 1);
+    if (r == NULL || n < 1)
+        return;
+
+    safe.x = (float)r[0].x;
+    safe.y = (float)r[0].y;
+    safe.w = (float)r[0].w;
+    safe.h = (float)r[0].h;
+    frame = layout_card_frame(r[0]);
+
+    trace_reset();
+    body = ui_card_draw(safe, "DELETE 3 ITEMS", TEXT_EMPHASIS, NULL, NULL);
+
+    CHECK(trace_has_rect((float)frame.x + CARD_SHADOW_DX,
+                         (float)frame.y + CARD_SHADOW_DY, (float)frame.w,
+                         (float)frame.h, shadow_color));
+    CHECK(trace_has_rect((float)frame.x, (float)frame.y, (float)frame.w,
+                         (float)frame.h, C_PANEL));
+    outline = draw_dim(C_CYAN, 0.45f);
+    CHECK(trace_has_line((float)frame.x, (float)frame.y,
+                         (float)frame.x + (float)frame.w - 14.0f,
+                         (float)frame.y, outline));
+    CHECK(trace_has_line((float)frame.x + (float)frame.w - 14.0f,
+                         (float)frame.y, (float)frame.x + (float)frame.w,
+                         (float)frame.y + 14.0f, outline));
+    CHECK(trace_has_line((float)frame.x + (float)frame.w,
+                         (float)frame.y + 14.0f,
+                         (float)frame.x + (float)frame.w,
+                         (float)frame.y + (float)frame.h, outline));
+    CHECK(trace_has_line((float)frame.x + (float)frame.w,
+                         (float)frame.y + (float)frame.h, (float)frame.x,
+                         (float)frame.y + (float)frame.h, outline));
+    CHECK(trace_has_line((float)frame.x, (float)frame.y + (float)frame.h,
+                         (float)frame.x, (float)frame.y, outline));
+    CHECK(trace_has_rect((float)frame.x + 1.0f, (float)frame.y + 1.0f,
+                         (float)frame.w - 1.0f - 14.0f, 31.0f, C_HAIR));
+    title_top = (float)frame.y + (float)LAYOUT_CARD_TITLE_BASELINE -
+                font_ascent_role(TEXT_EMPHASIS);
+    CHECK(trace_text_at_role("DELETE 3 ITEMS",
+                             (float)frame.x + (float)LAYOUT_CARD_BODY_INSET,
+                             title_top, TEXT_EMPHASIS));
+    CHECK(trace_text_at_color("DELETE 3 ITEMS",
+                              (float)frame.x +
+                                  (float)LAYOUT_CARD_BODY_INSET,
+                              title_top, C_YELLOW));
+    CHECK(trace_has_text_face_px("DELETE 3 ITEMS", FONT_STENCIL, 3.0f));
+    CHECK(!trace_has_text("CLOSE"));
+    layout_body = layout_card_body(r[0]);
+    CHECK(body.x == (float)layout_body.x);
+    CHECK(body.y == (float)layout_body.y);
+    CHECK(body.w == (float)layout_body.w);
+    CHECK(body.h == (float)layout_body.h);
+    CHECK(trace_inside(safe.x, safe.y, safe.w, safe.h));
+
+    /* The password title shares the preview's TITLE 2.0 step. */
+    trace_reset();
+    ui_card_draw(safe, "PASSWORD", TEXT_TITLE, NULL, NULL);
+    CHECK(trace_has_text_face_px("PASSWORD", FONT_STENCIL, 2.0f));
+    CHECK(trace_text_at_color(
+        "PASSWORD", (float)frame.x + (float)LAYOUT_CARD_BODY_INSET,
+        (float)frame.y + (float)LAYOUT_CARD_TITLE_BASELINE -
+            font_ascent_role(TEXT_TITLE),
+        C_YELLOW));
+    CHECK(!trace_has_text("CLOSE"));
+}
+
 static void test_textentry(void)
 {
     setup();
@@ -1364,6 +1608,7 @@ int main(void)
     test_actions();
     test_server();
     test_confirm();
+    test_card_shell();
     test_textentry();
     test_preview();
     test_font_failure_render();

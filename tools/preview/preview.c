@@ -10,6 +10,7 @@
 #include "gfx/draw.h"
 #include "gfx/layout.h"
 #include "gfx/theme.h"
+#include "ui/card.h"
 #include "ui/render.h"
 #include "vita2d.h"
 
@@ -137,12 +138,10 @@ static int layout_is_inside(void)
 
 static const char *s_out_dir;
 
-static void save_state(const char *name, const UiState *state)
+static void save_frame(const char *name)
 {
     char path[1024];
-    preview_clear();
-    preview_trace_reset();
-    ui_render(state);
+
     if (preview_draw_calls() == 0) {
         fprintf(stderr, "preview: %s drew nothing\n", name);
         return;
@@ -154,6 +153,14 @@ static void save_state(const char *name, const UiState *state)
     }
     s_files++;
     printf("preview: %s (%d draw calls)\n", path, preview_draw_calls());
+}
+
+static void save_state(const char *name, const UiState *state)
+{
+    preview_clear();
+    preview_trace_reset();
+    ui_render(state);
+    save_frame(name);
 }
 
 static UiRow s_rows[16];
@@ -1122,6 +1129,46 @@ static void preview_states(void)
     save_state("preview-failure", &state);
 }
 
+/* The shared shell at both settled rects. A flat stand-in field is painted
+ * first so the offset shadow is visible; these are component proofs, not
+ * product screens. */
+static void card_shell_states(void)
+{
+    unsigned n = 0;
+    const LayoutRect *r;
+    Rect card;
+
+    preview_clear();
+    preview_trace_reset();
+    draw_rect(0, 0, (float)LAYOUT_SCREEN_W, (float)LAYOUT_SCREEN_H, C_HAIR);
+    draw_rect(18, 76, 456, 352, C_PANEL);
+    draw_rect(486, 76, 456, 352, C_PANEL);
+    r = layout_regions(LAYOUT_PREVIEW, &n);
+    if (r != NULL && n > 0) {
+        card.x = (float)r[0].x;
+        card.y = (float)r[0].y;
+        card.w = (float)r[0].w;
+        card.h = (float)r[0].h;
+        (void)ui_card_draw(card, "PREVIEW", TEXT_TITLE, "O", "CLOSE");
+    }
+    save_frame("card-shell-preview");
+
+    preview_clear();
+    preview_trace_reset();
+    draw_rect(0, 0, (float)LAYOUT_SCREEN_W, (float)LAYOUT_SCREEN_H, C_HAIR);
+    draw_rect(18, 76, 456, 352, C_PANEL);
+    draw_rect(486, 76, 456, 352, C_PANEL);
+    r = layout_regions(LAYOUT_CONFIRM, &n);
+    if (r != NULL && n > 0) {
+        card.x = (float)r[0].x;
+        card.y = (float)r[0].y;
+        card.w = (float)r[0].w;
+        card.h = (float)r[0].h;
+        (void)ui_card_draw(card, "DELETE 3 ITEMS", TEXT_EMPHASIS, NULL, NULL);
+    }
+    save_frame("card-shell-confirm");
+}
+
 int main(int argc, char **argv)
 {
     s_out_dir = argc > 1 ? argv[1] : "build/preview";
@@ -1147,6 +1194,7 @@ int main(int argc, char **argv)
     confirm_states();
     textentry_state();
     preview_states();
+    card_shell_states();
 
     if (s_files == 0) {
         fprintf(stderr, "preview: no states rendered\n");
