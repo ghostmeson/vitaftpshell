@@ -7,6 +7,7 @@
 
 #include "core/previewfmt.h"
 #include "decode/archive.h"
+#include "decode/archive_write.h"
 #include "decode/decode.h"
 
 static int s_failures;
@@ -1393,6 +1394,637 @@ static void test_archive_scan_guards(void)
     archive_scan_close(NULL);
 }
 
+/* --- Archive writer ------------------------------------------------------ */
+
+typedef struct {
+    unsigned char *bytes;
+    size_t len;
+    size_t cap;
+    int fail_after; /* fail when this many sink writes have succeeded */
+    int writes;
+    int fail_close;
+    int close_calls;
+} MemorySink;
+
+static void memory_sink_init(MemorySink *sink)
+{
+    memset(sink, 0, sizeof(*sink));
+    sink->fail_after = -1;
+}
+
+static void memory_sink_free(MemorySink *sink)
+{
+    free(sink->bytes);
+    memset(sink, 0, sizeof(*sink));
+}
+
+static int memory_sink_write(void *ctx, const void *data, size_t len)
+{
+    MemorySink *sink = ctx;
+    unsigned char *grown;
+    size_t cap;
+
+    if (sink->fail_after >= 0 && sink->writes >= sink->fail_after)
+        return -1;
+    if (sink->len + len > sink->cap) {
+        cap = sink->cap != 0 ? sink->cap : 4096;
+        while (cap < sink->len + len) {
+            if (cap > SIZE_MAX / 2) {
+                cap = sink->len + len;
+                break;
+            }
+            cap *= 2;
+        }
+        grown = realloc(sink->bytes, cap);
+        if (grown == NULL)
+            return -1;
+        sink->bytes = grown;
+        sink->cap = cap;
+    }
+    memcpy(sink->bytes + sink->len, data, len);
+    sink->len += len;
+    sink->writes++;
+    return 0;
+}
+
+static int memory_sink_close(void *ctx)
+{
+    MemorySink *sink = ctx;
+
+    sink->close_calls++;
+    return sink->fail_close ? -1 : 0;
+}
+
+static ArchiveSink memory_port(MemorySink *sink)
+{
+    ArchiveSink port;
+
+    port.ctx = sink;
+    port.write = memory_sink_write;
+    port.close = memory_sink_close;
+    return port;
+}
+
+static ArchiveResult open_memory_scan(MemorySink *sink, FixtureSource *source,
+                                      ArchiveIo *io, ArchiveScan **scan,
+                                      const char **reason)
+{
+    *scan = NULL;
+    *io = fixture_io(source, sink->bytes, sink->len);
+    return archive_scan_open(io, NULL, NULL, scan, reason);
+}
+
+static ArchiveWriteResult write_memory_file(ArchiveWriter *writer,
+                                            const char *path, const void *data,
+                                            size_t len, int size_known,
+                                            const char **reason)
+{
+    ArchiveWriteResult result;
+
+    result = archive_writer_entry_begin(writer, path, 0, len, size_known,
+                                        reason);
+    if (result != ARCHIVE_WRITE_OK)
+        return result;
+    if (len != 0) {
+        result = archive_writer_data(writer, data, len, reason);
+        if (result != ARCHIVE_WRITE_OK)
+            return result;
+    }
+    return archive_writer_entry_end(writer, reason);
+}
+
+static unsigned zip_le16(const unsigned char *bytes, size_t len, size_t at)
+{
+    if (bytes == NULL || at + 2 > len)
+        return 0;
+    return (unsigned)bytes[at] | ((unsigned)bytes[at + 1] << 8);
+}
+
+/* Walk the first local header's extra fields for one id. This reads the ZIP
+ * bytes directly: the point is to prove what the writer emitted, not to trust
+ * a reader's interpretation of it. */
+static int zip_local_extra_has(const unsigned char *bytes, size_t len,
+                               unsigned id)
+{
+    size_t at;
+    size_t end;
+
+    if (bytes == NULL || len < 30 ||
+        memcmp(bytes, "PK\x03\x04", 4) != 0)
+        return 0;
+    at = 30 + zip_le16(bytes, len, 26);
+    end = at + zip_le16(bytes, len, 28);
+    if (end > len)
+        return 0;
+    while (at + 4 <= end) {
+        unsigned field = zip_le16(bytes, len, at);
+        unsigned size = zip_le16(bytes, len, at + 2);
+
+        if (field == id)
+            return 1;
+        at += 4 + size;
+    }
+    return 0;
+}
+
+static void test_archive_writer_roundtrip(void)
+{
+    static const char readme[] = "archive readme\n";
+    static const char notes[] = "archive note\n";
+    MemorySink sink;
+    ArchiveSink port;
+    ArchiveWriter *writer = NULL;
+    FixtureSource source;
+    ArchiveIo io;
+    ArchiveScan *scan = NULL;
+    ArchiveStreamEntry entry;
+    ArchiveScanTotals totals;
+    ArchiveReader *reader = NULL;
+    ArchiveEntry rows[4];
+    unsigned char out[64];
+    size_t got = 0;
+    int count = 0;
+    int total = 0;
+    const char *reason = NULL;
+
+    memory_sink_init(&sink);
+    port = memory_port(&sink);
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    CHECK(writer != NULL && reason == NULL);
+    if (writer == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+
+    CHECK(archive_writer_entry_begin(writer, "docs", 1, 0, 0, &reason) ==
+          ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_entry_end(writer, &reason) == ARCHIVE_WRITE_OK);
+    CHECK(write_memory_file(writer, "docs/readme.txt", readme,
+                            sizeof(readme) - 1, 1, &reason) ==
+          ARCHIVE_WRITE_OK);
+    CHECK(write_memory_file(writer, "notes.txt", notes, sizeof(notes) - 1, 1,
+                            &reason) == ARCHIVE_WRITE_OK);
+    CHECK(write_memory_file(writer, "empty.bin", NULL, 0, 1, &reason) ==
+          ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_close(writer, &reason) == ARCHIVE_WRITE_OK);
+    CHECK(reason == NULL);
+    CHECK(sink.close_calls == 1);
+
+    CHECK(open_memory_scan(&sink, &source, &io, &scan, &reason) == ARCHIVE_OK);
+    if (scan == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+    CHECK(strcmp(entry.path, "docs/") == 0);
+    CHECK(entry.kind == ARCHIVE_STREAM_DIR && entry.size_known == 0);
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+    CHECK(strcmp(entry.path, "docs/readme.txt") == 0);
+    CHECK(entry.kind == ARCHIVE_STREAM_FILE &&
+          entry.size == sizeof(readme) - 1 && entry.size_known == 1);
+    CHECK(scan_read_all(scan, out, sizeof(out), &got, &reason) == ARCHIVE_OK);
+    CHECK(got == sizeof(readme) - 1 && memcmp(out, readme, got) == 0);
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+    CHECK(strcmp(entry.path, "notes.txt") == 0 &&
+          entry.size == sizeof(notes) - 1);
+    CHECK(scan_read_all(scan, out, sizeof(out), &got, &reason) == ARCHIVE_OK);
+    CHECK(got == sizeof(notes) - 1 && memcmp(out, notes, got) == 0);
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+    CHECK(strcmp(entry.path, "empty.bin") == 0);
+    CHECK(entry.kind == ARCHIVE_STREAM_FILE && entry.size == 0 &&
+          entry.size_known == 1);
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_END);
+    archive_scan_totals(scan, &totals);
+    CHECK(totals.entries == 4);
+    CHECK(totals.declared_size == (sizeof(readme) - 1) + (sizeof(notes) - 1));
+    CHECK(totals.single_root == 0);
+    CHECK(totals.encrypted == 0);
+
+    archive_scan_close(scan);
+
+    /* The same bytes must list through the card's random-access reader, not
+     * only through the job scan. */
+    io = fixture_io(&source, sink.bytes, sink.len);
+    CHECK(archive_open(&io, &reader, &reason) == ARCHIVE_OK);
+    if (reader != NULL) {
+        CHECK(archive_list(reader, rows, 4, &count, &total, &reason) ==
+              ARCHIVE_OK);
+        CHECK(count == 4 && total == 4);
+        CHECK(strcmp(rows[0].name, "docs/") == 0 && rows[0].is_dir == 1);
+        CHECK(strcmp(rows[1].name, "docs/readme.txt") == 0);
+        CHECK(strcmp(rows[2].name, "notes.txt") == 0);
+        CHECK(strcmp(rows[3].name, "empty.bin") == 0 && rows[3].size == 0 &&
+              rows[3].size_known == 1);
+        archive_close(reader);
+    }
+
+    memory_sink_free(&sink);
+}
+
+static void test_archive_writer_aes(void)
+{
+    static const char secret[] = "aes secret payload\n";
+    MemorySink sink;
+    ArchiveSink port;
+    ArchiveWriter *writer = NULL;
+    FixtureSource source;
+    ArchiveIo io;
+    ArchiveScan *scan = NULL;
+    ArchiveStreamEntry entry;
+    unsigned char out[64];
+    size_t got = 0;
+    const char *reason = NULL;
+
+    memory_sink_init(&sink);
+    port = memory_port(&sink);
+    CHECK(archive_writer_open(&port, "vitaftpshell", strlen("vitaftpshell"),
+                              &writer, &reason) == ARCHIVE_WRITE_OK);
+    if (writer == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+    CHECK(write_memory_file(writer, "secret.txt", secret, sizeof(secret) - 1,
+                            1, &reason) == ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_close(writer, &reason) == ARCHIVE_WRITE_OK);
+    CHECK(sink.close_calls == 1);
+
+    /* WinZip AES: method 99 and the 0x9901 extra field, never ZipCrypto. */
+    CHECK(zip_le16(sink.bytes, sink.len, 8) == 99);
+    CHECK(zip_local_extra_has(sink.bytes, sink.len, 0x9901) == 1);
+
+    CHECK(open_memory_scan(&sink, &source, &io, &scan, &reason) == ARCHIVE_OK);
+    if (scan == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+    CHECK(strcmp(entry.path, "secret.txt") == 0 && entry.encrypted == 1);
+    CHECK(archive_scan_read(scan, out, sizeof(out), &got, &reason) ==
+          ARCHIVE_PASSWORD_REQUIRED);
+    CHECK(got == 0 && reason != NULL &&
+          strcmp(reason, "PASSWORD REQUIRED") == 0);
+
+    CHECK(archive_scan_set_passphrase(scan, "vitaftpshell", &reason) ==
+          ARCHIVE_OK);
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+    CHECK(scan_read_all(scan, out, sizeof(out), &got, &reason) == ARCHIVE_OK);
+    CHECK(got == sizeof(secret) - 1 && memcmp(out, secret, got) == 0);
+
+    CHECK(archive_scan_set_passphrase(scan, "wrong", &reason) == ARCHIVE_OK);
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+    CHECK(archive_scan_read(scan, out, sizeof(out), &got, &reason) ==
+          ARCHIVE_PASSWORD_WRONG);
+    CHECK(got == 0 && reason != NULL && strcmp(reason, "WRONG PASSWORD") == 0);
+
+    archive_scan_close(scan);
+    memory_sink_free(&sink);
+}
+
+static void test_archive_writer_no_password(void)
+{
+    static const char payload[] = "plain payload\n";
+    MemorySink sink;
+    ArchiveSink port;
+    ArchiveWriter *writer = NULL;
+    FixtureSource source;
+    ArchiveIo io;
+    ArchiveScan *scan = NULL;
+    ArchiveStreamEntry entry;
+    unsigned char out[64];
+    size_t got = 0;
+    const char *reason = NULL;
+
+    memory_sink_init(&sink);
+    port = memory_port(&sink);
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    if (writer == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+    CHECK(write_memory_file(writer, "plain.txt", payload, sizeof(payload) - 1,
+                            1, &reason) == ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_close(writer, &reason) == ARCHIVE_WRITE_OK);
+
+    /* There is no hook into the library's setter, so the output is the proof:
+     * a deflated entry with no AES field that opens without a passphrase. */
+    CHECK(zip_le16(sink.bytes, sink.len, 8) == 8);
+    CHECK(zip_local_extra_has(sink.bytes, sink.len, 0x9901) == 0);
+
+    CHECK(open_memory_scan(&sink, &source, &io, &scan, &reason) == ARCHIVE_OK);
+    if (scan == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+    CHECK(strcmp(entry.path, "plain.txt") == 0 && entry.encrypted == 0);
+    CHECK(scan_read_all(scan, out, sizeof(out), &got, &reason) == ARCHIVE_OK);
+    CHECK(got == sizeof(payload) - 1 && memcmp(out, payload, got) == 0);
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_END);
+
+    archive_scan_close(scan);
+    memory_sink_free(&sink);
+}
+
+static void test_archive_writer_sizes(void)
+{
+    static const char small[] = "known size\n";
+    static const char unknown[] = "unknown size payload\n";
+    MemorySink sink;
+    ArchiveSink port;
+    ArchiveWriter *writer = NULL;
+    FixtureSource source;
+    ArchiveIo io;
+    ArchiveScan *scan = NULL;
+    ArchiveStreamEntry entry;
+    unsigned char out[64];
+    size_t got = 0;
+    const char *reason = NULL;
+
+    /* A small known size stays in the classic 32-bit fields. */
+    memory_sink_init(&sink);
+    port = memory_port(&sink);
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    if (writer == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+    CHECK(write_memory_file(writer, "small.txt", small, sizeof(small) - 1, 1,
+                            &reason) == ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_close(writer, &reason) == ARCHIVE_WRITE_OK);
+    CHECK(zip_le16(sink.bytes, sink.len, 4) < 45);
+    CHECK(zip_local_extra_has(sink.bytes, sink.len, 0x0001) == 0);
+    memory_sink_free(&sink);
+
+    /* An unknown size still round-trips; the central directory supplies it. */
+    memory_sink_init(&sink);
+    port = memory_port(&sink);
+    writer = NULL;
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    if (writer == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+    CHECK(write_memory_file(writer, "unknown.txt", unknown,
+                            sizeof(unknown) - 1, 0, &reason) ==
+          ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_close(writer, &reason) == ARCHIVE_WRITE_OK);
+    CHECK(open_memory_scan(&sink, &source, &io, &scan, &reason) == ARCHIVE_OK);
+    if (scan != NULL) {
+        CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+        CHECK(strcmp(entry.path, "unknown.txt") == 0);
+        CHECK(entry.size == sizeof(unknown) - 1 && entry.size_known == 1);
+        CHECK(scan_read_all(scan, out, sizeof(out), &got, &reason) ==
+              ARCHIVE_OK);
+        CHECK(got == sizeof(unknown) - 1 &&
+              memcmp(out, unknown, got) == 0);
+        CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_END);
+        archive_scan_close(scan);
+    }
+    memory_sink_free(&sink);
+
+    /* A declared size over 4 GiB makes the local header a Zip64 one without
+     * writing 4 GiB of bytes; the short entry is then refused. */
+    memory_sink_init(&sink);
+    port = memory_port(&sink);
+    writer = NULL;
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    if (writer == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+    CHECK(archive_writer_entry_begin(writer, "huge.bin", 0,
+                                     (uint64_t)0x100000000ULL, 1, &reason) ==
+          ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_entry_end(writer, &reason) == ARCHIVE_WRITE_SIZE);
+    archive_writer_abort(writer);
+    CHECK(sink.close_calls == 1);
+    /* The abort still flushes the buffered local header to the sink. */
+    CHECK(zip_le16(sink.bytes, sink.len, 4) == 45);
+    CHECK(zip_local_extra_has(sink.bytes, sink.len, 0x0001) == 1);
+    memory_sink_free(&sink);
+
+    /* A file that shrinks or grows past its declaration is refused before the
+     * library can pad or truncate it silently. */
+    memory_sink_init(&sink);
+    port = memory_port(&sink);
+    writer = NULL;
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    if (writer == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+    CHECK(archive_writer_entry_begin(writer, "short.txt", 0, 5, 1, &reason) ==
+          ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_data(writer, "abc", 3, &reason) == ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_entry_end(writer, &reason) == ARCHIVE_WRITE_SIZE);
+    CHECK(reason != NULL && strcmp(reason, "SIZE CHANGED") == 0);
+    archive_writer_abort(writer);
+    memory_sink_free(&sink);
+
+    memory_sink_init(&sink);
+    port = memory_port(&sink);
+    writer = NULL;
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    if (writer == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+    CHECK(archive_writer_entry_begin(writer, "long.txt", 0, 5, 1, &reason) ==
+          ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_data(writer, "abcdef", 6, &reason) ==
+          ARCHIVE_WRITE_SIZE);
+    archive_writer_abort(writer);
+    memory_sink_free(&sink);
+}
+
+static void test_archive_writer_utf8(void)
+{
+    static const char folder[] = "caf\xc3\xa9";
+    static const char name[] = "caf\xc3\xa9/\xe6\x97\xa5.txt";
+    static const char body[] = "utf8 body\n";
+    MemorySink sink;
+    ArchiveSink port;
+    ArchiveWriter *writer = NULL;
+    FixtureSource source;
+    ArchiveIo io;
+    ArchiveScan *scan = NULL;
+    ArchiveStreamEntry entry;
+    unsigned char out[64];
+    size_t got = 0;
+    const char *reason = NULL;
+
+    memory_sink_init(&sink);
+    port = memory_port(&sink);
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    if (writer == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+    CHECK(archive_writer_entry_begin(writer, folder, 1, 0, 0, &reason) ==
+          ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_entry_end(writer, &reason) == ARCHIVE_WRITE_OK);
+    CHECK(write_memory_file(writer, name, body, sizeof(body) - 1, 1, &reason) ==
+          ARCHIVE_WRITE_OK);
+    CHECK(archive_writer_close(writer, &reason) == ARCHIVE_WRITE_OK);
+
+    CHECK(open_memory_scan(&sink, &source, &io, &scan, &reason) == ARCHIVE_OK);
+    if (scan == NULL) {
+        memory_sink_free(&sink);
+        return;
+    }
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+    CHECK(strcmp(entry.path, "caf\xc3\xa9/") == 0 &&
+          entry.kind == ARCHIVE_STREAM_DIR);
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_OK);
+    CHECK(strcmp(entry.path, name) == 0);
+    CHECK(entry.kind == ARCHIVE_STREAM_FILE &&
+          entry.size == sizeof(body) - 1);
+    CHECK(scan_read_all(scan, out, sizeof(out), &got, &reason) == ARCHIVE_OK);
+    CHECK(got == sizeof(body) - 1 && memcmp(out, body, got) == 0);
+    CHECK(archive_scan_next(scan, &entry, &reason) == ARCHIVE_END);
+    archive_scan_close(scan);
+    memory_sink_free(&sink);
+}
+
+static void test_archive_writer_failures(void)
+{
+    static unsigned char big[262144];
+    unsigned state = 0x12345678u;
+    size_t i;
+    MemorySink sink;
+    ArchiveSink port;
+    ArchiveWriter *writer = NULL;
+    const char *reason = NULL;
+
+    /* Deflate compresses zeros into one buffer, so make the payload
+     * incompressible enough to leave the library during the data call. */
+    for (i = 0; i < sizeof(big); ++i) {
+        state = state * 1664525u + 1013904223u;
+        big[i] = (unsigned char)(state >> 24);
+    }
+
+    /* The sink fails while close flushes a small buffered archive. */
+    memory_sink_init(&sink);
+    sink.fail_after = 0;
+    port = memory_port(&sink);
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    if (writer != NULL) {
+        CHECK(write_memory_file(writer, "small.txt", "data\n", 5, 1,
+                                &reason) == ARCHIVE_WRITE_OK);
+        CHECK(archive_writer_close(writer, &reason) == ARCHIVE_WRITE_SINK);
+        CHECK(reason != NULL && strcmp(reason, "WRITE FAILED") == 0);
+        CHECK(sink.close_calls == 1);
+    }
+    memory_sink_free(&sink);
+
+    /* A large chunk reaches the sink during the data call. */
+    memory_sink_init(&sink);
+    sink.fail_after = 0;
+    port = memory_port(&sink);
+    writer = NULL;
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    if (writer != NULL) {
+        CHECK(archive_writer_entry_begin(writer, "big.bin", 0, sizeof(big), 1,
+                                         &reason) == ARCHIVE_WRITE_OK);
+        CHECK(archive_writer_data(writer, big, sizeof(big), &reason) ==
+              ARCHIVE_WRITE_SINK);
+        CHECK(reason != NULL && strcmp(reason, "WRITE FAILED") == 0);
+        archive_writer_abort(writer);
+        CHECK(sink.close_calls == 1);
+    }
+    memory_sink_free(&sink);
+
+    /* A failing sink close invalidates the output. */
+    memory_sink_init(&sink);
+    sink.fail_close = 1;
+    port = memory_port(&sink);
+    writer = NULL;
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    if (writer != NULL) {
+        CHECK(write_memory_file(writer, "close.txt", "data\n", 5, 1,
+                                &reason) == ARCHIVE_WRITE_OK);
+        CHECK(archive_writer_close(writer, &reason) == ARCHIVE_WRITE_CLOSE);
+        CHECK(reason != NULL && strcmp(reason, "CLOSE FAILED") == 0);
+        CHECK(sink.close_calls == 1);
+    }
+    memory_sink_free(&sink);
+}
+
+static void test_archive_writer_guards(void)
+{
+    MemorySink sink;
+    ArchiveSink port;
+    ArchiveSink missing = {NULL, NULL, NULL};
+    ArchiveWriter *writer = (ArchiveWriter *)(uintptr_t)1;
+    const char *reason = NULL;
+
+    CHECK(archive_writer_open(NULL, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_INVALID);
+    CHECK(writer == NULL);
+    writer = (ArchiveWriter *)(uintptr_t)1;
+    CHECK(archive_writer_open(&missing, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_INVALID);
+    CHECK(writer == NULL);
+    CHECK(archive_writer_open(&missing, NULL, 0, NULL, &reason) ==
+          ARCHIVE_WRITE_INVALID);
+    CHECK(archive_writer_open(NULL, "x", 1, NULL, &reason) ==
+          ARCHIVE_WRITE_INVALID);
+
+    memory_sink_init(&sink);
+    port = memory_port(&sink);
+    writer = (ArchiveWriter *)(uintptr_t)1;
+    CHECK(archive_writer_open(&port, "a\0b", 3, &writer, &reason) ==
+          ARCHIVE_WRITE_INVALID);
+    CHECK(writer == NULL);
+    /* A valid sink is owned even by a refused open, so the temp cannot leak. */
+    CHECK(sink.close_calls == 1);
+
+    memory_sink_free(&sink);
+    memory_sink_init(&sink);
+    port = memory_port(&sink);
+    writer = NULL;
+    CHECK(archive_writer_open(&port, NULL, 0, &writer, &reason) ==
+          ARCHIVE_WRITE_OK);
+    if (writer != NULL) {
+        CHECK(archive_writer_data(writer, "x", 1, &reason) ==
+              ARCHIVE_WRITE_INVALID);
+        CHECK(archive_writer_entry_end(writer, &reason) ==
+              ARCHIVE_WRITE_INVALID);
+        CHECK(archive_writer_entry_begin(writer, "", 0, 0, 0, &reason) ==
+              ARCHIVE_WRITE_INVALID);
+        CHECK(archive_writer_entry_begin(writer, "file/", 0, 0, 0, &reason) ==
+              ARCHIVE_WRITE_INVALID);
+        CHECK(archive_writer_entry_begin(writer, "dir", 1, 0, 0, &reason) ==
+              ARCHIVE_WRITE_OK);
+        CHECK(archive_writer_data(writer, "x", 1, &reason) ==
+              ARCHIVE_WRITE_INVALID);
+        CHECK(archive_writer_entry_begin(writer, "two", 0, 0, 0, &reason) ==
+              ARCHIVE_WRITE_INVALID);
+        /* Closing with an entry still open is misuse; it frees the writer. */
+        CHECK(archive_writer_close(writer, &reason) == ARCHIVE_WRITE_INVALID);
+        CHECK(sink.close_calls == 1);
+    }
+    memory_sink_free(&sink);
+
+    CHECK(archive_writer_data(NULL, "x", 1, &reason) == ARCHIVE_WRITE_INVALID);
+    CHECK(archive_writer_entry_end(NULL, &reason) == ARCHIVE_WRITE_INVALID);
+    CHECK(archive_writer_close(NULL, &reason) == ARCHIVE_WRITE_INVALID);
+    archive_writer_abort(NULL);
+}
+
 int main(void)
 {
     test_jpeg_fits();
@@ -1424,6 +2056,13 @@ int main(void)
     test_archive_scan_formats();
     test_archive_scan_cancel();
     test_archive_scan_guards();
+    test_archive_writer_roundtrip();
+    test_archive_writer_aes();
+    test_archive_writer_no_password();
+    test_archive_writer_sizes();
+    test_archive_writer_utf8();
+    test_archive_writer_failures();
+    test_archive_writer_guards();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_decode: %d failure(s)\n", s_failures);
