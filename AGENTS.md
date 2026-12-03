@@ -13,11 +13,11 @@ read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, the one-size PVF type pass, and the
-preview card (D116-D120) are host-complete, and the earlier review fixes are
-applied. The console matrix covers M36-M44 at the one pass that runs at v1 code
-freeze (D95); the preview ships after that pass, so the project is `building`,
-not `verified`.
+read-only state — the remote clipboard, the two-zone UI type pass (D121), and
+the preview card (D116-D120) are host-complete, and the earlier review fixes
+are applied. The console matrix covers M36-M44 at the one pass that runs at v1
+code freeze (D95); the preview ships after that pass, so the project is
+`building`, not `verified`.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
@@ -79,9 +79,12 @@ shape; the transfer dock is where work is visible.
 - No background daemon, taiHEN system plugin, kernel plugin, or boot component.
 - No PC-first UI and no VitaShell feature-parity race.
 - The visual layout is settled in `docs/DESIGN.md`. Do not invent pane geometry,
-  dock height, or screen composition in code. The UI type is D115's one-size PVF role
-  set; the 5x7 wordmark and the font-failure fallback are the only stencil
-  uses. D114 fixes the CJK box and kept-name measurement gates.
+  dock height, or screen composition in code. The UI type is D121's two-zone
+  split: the fixed chrome draws the 5x7 stencil at the 1.5/2.0/3.0/5.0 ladder
+  (the wordmark at 4.0), and the panes, the card body, and user-typed names draw
+  PVF 18; runtime replies fall back per string. The 5x7 wordmark and the
+  font-failure fallback are the other stencil uses. D114 fixes the CJK box and
+  kept-name measurement gates.
 - GPLv3. Keep the license and the third-party notices intact.
 - One `UNSAFE` eboot. The server and the local panes need the mounted volumes,
   and the safe authid refuses them (D32).
@@ -309,10 +312,12 @@ free-space preflight. D103 and D104 record the launcher mark and the LiveArea
 composition with its boot frame. D105 records the reading face and the icon
 set. D106-D112 record the remote clipboard: the origin-tagged set, COPY versus
 MOVE, the download paste, the Copy/Move lifecycle, the session-owned clip, the
-armed order, and the silent replace. D115 records the one-size PVF face; D114
-records its CJK box and kept-name gates. D116-D120 record the preview card, the
-decode layer, the payload lane, the random-access port member, and the remote
-preview lane. The PVF and preview console rows remain PENDING.
+armed order, and the silent replace. D121 records the two-zone split, the
+runtime per-string fallback, the band retirement, and the user-typed name
+exception; D115 records the superseded one-size PVF face; D114 keeps its CJK
+box and kept-name gates. D116-D120 record the preview card, the decode layer,
+the payload lane, the random-access port member, and the remote preview lane.
+The PVF and preview console rows remain PENDING.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:

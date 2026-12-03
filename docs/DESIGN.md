@@ -25,34 +25,46 @@ settled value is a design change and needs a numbered decision.
   warnings, waiting local work, and the batch mark; cyan marks the cursor row
   and a running local job; red marks a failure, a refusal, and the high-risk
   diamond (D105).
-- **Type:** D115. The UI uses one system face at one size: the console's PVF
-  face at 18 px, the native raster, drawn at 1.0. The six role names stay
-  semantic; every role draws at 18 px. HERO (18 px: the server state and ACTIONS
-  count) keeps its emphasis with the inversion band; EMPHASIS (18 px: server
-  readouts, the selected-site card name, the confirm title and warning); TITLE
-  (18 px: panel titles, dock words, the header host, the editor preview host);
-  READING (18 px: names, paths, hosts, site-list row names, and transfer
-  subjects); LABEL (18 px: labels, values, status lines, dock readouts); SMALL
-  (18 px: the legend and header status). Hierarchy comes from colour, case,
-  tracking (1 px for the screen name, 2 px for panel titles and dock words), and
-  placement. The 5x7 stencil is kept only for the pixel wordmark and the
-  font-failure fallback; the fallback keeps the old 1.5/2.0/3.0/4.0/5.0 stencil
-  ladder. The PVF load carries a Latin group and a Japanese/CJK group, and a
-  refused codepoint draws one box; M36 records the box count. The name column
-  targets 35 kept characters beside a six-character value; a measured shortfall
-  is recorded and accepted when the value column and the `..` fit hold (D114).
-  The D95 measurement records the native raster and ascent; if the ascent
-  differs from the working value, the leading pass re-runs before the rows are
-  signed off.
-  The per-screen lines below that still quote the 1.5/2.0/3.0/5.0 stencil steps
-  record the D105 geometry; this role list supersedes the face and size, not
-  the rectangles, row pitch, or baselines.
+- **Type:** D121. The UI has two zones. The fixed chrome draws the 5x7 stencil
+  at the pre-D113 ladder: HERO (5.0 px: the server state and ACTIONS count),
+  EMPHASIS (3.0 px: server readouts, the confirm title and warning), TITLE
+  (2.0 px: panel titles, dock words, the header screen name, and the card
+  band's labels), LABEL (1.5 px: labels, values, status lines, and dock
+  readouts), and SMALL (1.5 px: the legend and header status). The wordmark
+  draws the stencil at 4.0 with its halo and chroma. The reading zone draws the
+  console's PVF face at 18 px, the native raster, at 1.0: READING (18 px:
+  names, paths, hosts, the two workspace panes, the preview card's body, and
+  user-typed names). Hierarchy inside a zone comes from colour, case, tracking
+  (1 px for the screen name, 2 px for panel titles and dock words), and
+  placement; no fixed-copy size sits between the five steps.
+  User-typed names stay on PVF 18: CONFIRM item names and user-typed context,
+  SITES selected-site and row names, hosts, the LOGIN username, the SITE EDITOR
+  name, host, and USERNAME value, the SERVER client path, the ACTIONS path,
+  destination, target name, and the PREVIEW row's filename description, the
+  dock filename subject and path, the preview card's selected-row name and
+  folder line, and the header site host. The local dock badge draws `LOCAL n/m`
+  on the stencil at 1.5 and its filename on PVF 18 as a second right-aligned
+  run. Runtime server replies, the SERVER error line, the SITES footer, the dock
+  line-three message, and the SERVER client address draw the stencil at their
+  recorded step when every codepoint has an exact 5x7 glyph, and PVF 18 at the
+  same baseline otherwise. The pane band's error line stays PVF.
+  The 5x7 stencil is the fixed chrome face and the failure fallback. The PVF
+  load carries a Latin group and a Japanese/CJK group, and a refused codepoint
+  draws one box; M36 records the box count. The name column targets 35 kept
+  characters beside a six-character value; a measured shortfall is recorded and
+  accepted when the value column and the `..` fit hold (D114). The D95
+  measurement records the native raster and ascent; if the ascent differs from
+  the working value, the leading pass re-runs before the rows are signed off.
+  The per-screen lines below record the two-zone steps; they are the ladder
+  reference, not a D105-only map.
 - **Provenance:** D105 landed the reading face and the icon masks; D113
-  replaced the type system with the PGF port; D115 replaces D113's face and
-  six-size ladder with one native PVF size at 18 px and keeps the wordmark,
-  the failure gate, and the preview rule. D114 fixes the CJK and kept-name
-  gates. The D95 measurement of the native raster, the ascent, CJK coverage,
-  and the kept-name count is PENDING.
+  replaced the type system with the PGF port; D115 replaced D113's face and
+  six-size ladder with one native PVF size at 18 px; D121 supersedes D115's
+  one-size rule and D113's ladder retirement with the two-zone split, the
+  user-typed name exception, the runtime per-string fallback, and the band
+  retirement. D113's wordmark, failure gate, and preview rule and D114's CJK
+  and kept-name gates carry forward. The D95 measurement of the native raster,
+  the ascent, CJK coverage, and the kept-name count is PENDING.
 
 ## WORKSPACE
 
@@ -90,13 +102,12 @@ Margin 18; pane gutter 12; dock gap 12; legend gap 8. Panes are satellites: a
   allowed. Each volume row carries its storage class icon: a card for `ux0:`
   and `imc0:`, a drive for `ur0:`, `uma0:`, and `app0:`, and a game card for
   `gro0:` and `grw0:` (D105).
-- **Band:** title at `y+4` (18 px, tracked 2); the reading path at `y+23`
+- **Band:** title at `y+4` (PVF 18, tracked 2); the reading path at `y+23`
   (PVF 18, draw origin 23.0, baseline 36.5); the error line, `FIRST 2000`,
-  and the mark counts stay stencil at `y+26`; a hairline at `y+43`; rows from
-  `y+48`.
+  and the mark counts are PVF 18; a hairline at `y+43`; rows from `y+48`.
 - **Row:** 30 px pitch; ten visible. A 16×16 icon at `x+14`, `y+7` (D105). Name
-  at `x+42` in Spleen 1.5, top `y+10` on the 22 px baseline. Type, size, or the
-  read-only value right-aligned at `x+w-14` (px 1.5): `DIR`, `UP`, `ASIDE`,
+  at `x+42` in PVF 18, top `y+10` on the 22 px baseline. Type, size, or the
+  read-only value right-aligned at `x+w-14` (PVF 18): `DIR`, `UP`, `ASIDE`,
   `DRIVE RO`, a size, or `--`. A kept `.vftp.old` copy draws `ASIDE` in yellow
   instead of a size, so the debris is reachable and never mistaken for the
   user's file (D81). The batch square is 6×6 at `x+31`, `y+18`; the red risk
@@ -161,20 +172,24 @@ a set is armed, scrolling in place (R10, KTD6, D111).
 
 | Item | Position | Type |
 |---|---|---|
-| Wordmark `VITAFTPSHELL` | 18, 8 | px 4, yellow, COCKPIT halo and chroma |
-| Screen name | 18, 42 | px 2, tracked 1, white |
-| Site identity | right 942, y 22 | host px 2 cyan, `:21` micro `C_CYAN_DIM` |
-| Connection state | right 942, y 25.5 | micro, green `CONNECTED` or dim `NOT CONNECTED` |
-| Server | right 942, y 45.5 | micro: `SERVER` dim, `ON` green / `OFF` dim, `n CLIENT(S)` white |
+| Wordmark `VITAFTPSHELL` | 18, 8 | stencil 4.0, yellow, COCKPIT halo and chroma |
+| Screen name | 18, 42 | stencil 2.0, tracked 1, white |
+| Site identity | right 942, y 22 | host PVF 18 cyan, `:21` stencil 1.5 `C_CYAN_DIM` |
+| Connection state | right 942, y 25.5 | stencil 1.5, green `CONNECTED` or dim `NOT CONNECTED` |
+| Server | right 942, y 45.5 | stencil 1.5: `SERVER` dim, `ON` green / `OFF` dim, `n CLIENT(S)` white |
 
 The wordmark is the only loud element; the halo and chroma are the only glow
-allowed outside the hazard band.
+allowed outside the hazard band. The screen name, port, connection state, and
+server line are fixed chrome; the host is a user-typed name on PVF 18.
 
 ### Transfer dock
 
-- **Geometry:** 64 px strip. State word at 32, 450 (px 2, tracked 2); subject at
-  +16 (px 2); path micro cyan; right readouts right-aligned at 928 (micro); a
-  4 px bar at y 473 spanning 32..928; line three at 483 (micro).
+- **Geometry:** 64 px strip. State word at 32, 450 (stencil 2.0, tracked 2);
+  subject at +16 (stencil 2.0 for a word or count, PVF 18 for a filename);
+  path PVF 18 cyan; right readouts right-aligned at 928 (stencil 1.5); a 4 px
+  bar at y 473 spanning 32..928; line three at 483 (runtime text: stencil 1.5
+  when exact, PVF 18 otherwise). The local badge splits `LOCAL n/m` (stencil
+  1.5) from its filename (PVF 18) on line three.
 - **Idle:** `IDLE` dim; the active pane and path; the mark count and total on the
   right; the action hint (`△ ACTIONS TO TRANSFER`) on line three.
 - **Active:** `DOWNLOAD` or `UPLOAD` yellow; filename; `n OF m`; a yellow
@@ -248,19 +263,19 @@ allowed outside the hazard band.
 ### Pane states
 
 - **Connecting:** the remote pane shows `CONNECTING` in yellow and `PLEASE
-  WAIT` in micro while the worker resolves and connects. The SITES card says
+  WAIT` in PVF 18 while the worker resolves and connects. The SITES card says
   `CONNECTING...` in cyan. A success replaces it with the remote listing; a
   failure shows the existing not-connected/login-failed state.
-- **Reading:** `READING` white px 2, centred in the list area. The band keeps the
-  path being read. A command that fails before a listing begins (busy client,
-  refused CWD, not connected) clears `READING` and returns the pane to the
-  previous folder with the reason in the status/dock.
-- **Empty:** `EMPTY FOLDER` dim px 2, centred.
-- **Session lost:** `SESSION LOST` yellow px 2; the mapped reason in micro dim;
-  `X RECONNECT  O DISMISS` in micro with the keys white and the words dim. The
-  block is centred; the band keeps the last path dim, the site identity clears,
-  the remote view's marks clear, the header reads `NOT CONNECTED`, and the dock
-  keeps the failed transfer.
+- **Reading:** `READING` white PVF 18, centred in the list area. The band keeps
+  the path being read. A command that fails before a listing begins (busy
+  client, refused CWD, not connected) clears `READING` and returns the pane to
+  the previous folder with the reason in the status/dock.
+- **Empty:** `EMPTY FOLDER` dim PVF 18, centred.
+- **Session lost:** `SESSION LOST` yellow PVF 18; the mapped reason in PVF 18
+  dim; `X RECONNECT  O DISMISS` in PVF 18 with the keys white and the words
+  dim. The block is centred; the band keeps the last path dim, the site
+  identity clears, the remote view's marks clear, the header reads `NOT
+  CONNECTED`, and the dock keeps the failed transfer.
 - **Data-channel failure with a healthy control channel:** the rows stay; the
   dock shows FAILED and says the item is retried by running it again; the
   session stays connected.
@@ -343,25 +358,28 @@ five states are in
 ### Card
 
 - 28 px hero chamfer, brackets on the two square corners.
-- `SELECTED SITE` at 32, 86 (micro, dim); the site name at 32, 100 (px 3); the
-  host:port at 32, 128 (micro, cyan).
-- `LOGIN` label at 600, 100; the value right-aligned at 928. `PASSWORD` at 600,
-  130; the value right-aligned at 928. Values are px 2 and white.
+- `SELECTED SITE` at 32, 86 (stencil 1.5, dim); the site name at 32, 100
+  (PVF 18); the host:port at 32, 128 (PVF 18, cyan).
+- `LOGIN` label at 600, 100; the username right-aligned at 928 in PVF 18, or
+  `ANONYMOUS`/`--` in stencil 2.0. `PASSWORD` at 600, 130; its fixed value is
+  right-aligned at 928 in stencil 2.0 and white.
 - Footer at 160: a login site says `PASSWORDS ARE STORED UNENCRYPTED`; an
   anonymous site says `NO PASSWORD STORED`; a failed login says
-  `LOGIN FAILED  -  <reply>` in red. `SQUARE TO EDIT` is right-aligned on the
-  same line.
+  `LOGIN FAILED  -  <reply>` in red. The fixed copy is stencil 1.5; the reply
+  is runtime text (stencil when exact, PVF 18 otherwise). `SQUARE TO EDIT` is
+  right-aligned in stencil 1.5 on the same line.
 - The card is a preview; editing happens on SITE EDITOR.
 
 ### Table
 
-- `ALL SITES` at 32, 206 (px 2, tracked 2); the count right-aligned at 928
-  (micro, dim): `n SAVED`, or `n IN MEMORY` when saving is unavailable.
+- `ALL SITES` at 32, 206 (stencil 2.0, tracked 2); the count right-aligned at
+  928 (stencil 1.5, dim): `n SAVED`, or `n IN MEMORY` when saving is
+  unavailable.
 - A hairline at 241; six 30 px rows from 246.
-- Each row: name at `x+32` (px 2, white), host:port at `x+300` (micro,
-  `C_CYAN_DIM`), `ANON` (dim) or `LOGIN` (cyan) right-aligned at `x+w-14`. The
-  selected row is a cyan slab with near-black name, host, and badge. A
-  scrollbar appears only when the book exceeds six rows.
+- Each row: name at `x+32` (PVF 18, white), host:port at `x+300` (PVF 18,
+  `C_CYAN_DIM`), `ANON` (dim) or `LOGIN` (cyan) right-aligned at `x+w-14` in
+  stencil 1.5. The selected row is a cyan slab with near-black name, host, and
+  badge. A scrollbar appears only when the book exceeds six rows.
 - Up and Down wrap the selection at both ends: Down on the last site selects
   the first and resets the six-row window to the top, and Up on the first
   selects the last. The stick moves the selection by its deflection with the
@@ -386,9 +404,10 @@ five states are in
 
 ### Dock and legend
 
-- Dock: `READY` dim; the selected site (px 2); its host:port (micro, cyan);
-  `LOGIN` or `ANON` on the right; `X TO CONNECT` on line three. The empty state
-  uses `IDLE`, `NO SITES`, and `TRIANGLE TO ADD A SITE`.
+- Dock: `READY` dim stencil 2.0; the selected site name in PVF 18; its
+  host:port in PVF 18 cyan; `LOGIN` or `ANON` on the right in stencil 1.5;
+  `X TO CONNECT` on line three as runtime text. The empty state uses `IDLE`,
+  `NO SITES`, and `TRIANGLE TO ADD A SITE`.
 - Legend: `[X] CONNECT  [□] EDIT  [△] NEW  SELECT DELETE  [O] CLOSE
   START SERVER`.
 - Deletion is confirmed on CONFIRM; SITES stays behind it.
@@ -412,18 +431,22 @@ four states are in
 ### Card
 
 - The SITES card, titled `SITE PREVIEW`.
-- The name at 32, 100 (px 3); the host:port at 32, 128 (micro, cyan); `LOGIN`
-  and `PASSWORD` at 600, 100 and 600, 130, values right-aligned at 928.
-- Footer at 160: the password note, or the validation error. The right side
-  says `UNSAVED` (white) or `NO CHANGES` (dim).
+- The name at 32, 100 (PVF 18); the host:port at 32, 128 (PVF 18, cyan).
+  `LOGIN` and `PASSWORD` at 600, 100 and 600, 130, in stencil 2.0; the
+  username is PVF 18, the fixed `ANONYMOUS`/`NOT NEEDED`/`SET`/`STORED` values
+  are stencil 2.0, all right-aligned at 928.
+- Footer at 160: the password note or validation error in stencil 1.5. The
+  right side says `UNSAVED` (white) or `NO CHANGES` (dim) in stencil 1.5.
 - A new login site shows `PASSWORD  SET`; a saved one shows `STORED`.
 
 ### Fields
 
 - `SITE FIELDS` at 32, 206; a hairline at 241; six 30 px rows from 246:
   NAME, HOST, PORT, ANONYMOUS, USERNAME, PASSWORD.
-- Label at 50 (px 2); value right-aligned at 928 (px 2). The focused row has a
-  2 px white bar at 26, a 6 % wash, and a white label.
+- Label at 50 (stencil 2.0); value right-aligned at 928. NAME, HOST, and
+  USERNAME values draw PVF 18; PORT, ANONYMOUS, and the password dots draw
+  stencil 2.0. The focused row has a 2 px white bar at 26, a 6 % wash, and a
+  white label.
 - Values: white normally; `--` dim for an empty field; `NOT USED` dim when
   anonymous disables the credential rows; `ON` green and `OFF` dim on the
   anonymous row; an error turns the field label and value yellow.
@@ -446,8 +469,9 @@ four states are in
 
 ### Dock and legend
 
-- Dock: `EDITING` in yellow; the site name, or `NEW SITE`; line three says
-  `SQUARE TO SAVE  -  CIRCLE TO CANCEL`, or `CIRCLE TO CLOSE` when clean.
+- Dock: `EDITING` in yellow stencil 2.0; the site name in PVF 18, or `NEW SITE`
+  in stencil 2.0; line three says `SQUARE TO SAVE  -  CIRCLE TO CANCEL`, or
+  `CIRCLE TO CLOSE` when clean.
 - Legend: `[X] EDIT FIELD  [□] SAVE  [O] CANCEL`.
 - Triangle and Start are not offered while editing, so an unsaved edit cannot be
   lost by opening another screen.
@@ -475,14 +499,15 @@ Direction A: the console layout (D25). The six states are in
 
 ### Status
 
-- `STATUS` at 32, 84. The big state at 32, 108 (px 5): `OFF` dim, `STARTING`
-  yellow, `ON` green.
-- Address at 32, 156: `FTP://` micro dim, the IP px 3 (`C_CYAN` when listening,
-  dim otherwise), `:1337` micro `C_CYAN_DIM`.
-- Error line at 32, 190 (micro, yellow).
-- Readouts at 32, 214 / 244 / 274: PORT, CLIENTS, ACCESS. Labels px 2 dim;
-  values px 3 white, right-aligned at 538. The PORT row takes a 2 px white bar
-  and a 4 % wash when focused.
+- `STATUS` at 32, 84. The big state at 32, 108 (stencil 5.0): `OFF` dim,
+  `STARTING` yellow, `ON` green, with no inversion band.
+- Address at 32, 156: `FTP://` stencil 1.5 dim, the IP stencil 3.0 (`C_CYAN`
+  when listening, dim otherwise), `:1337` stencil 1.5 `C_CYAN_DIM`.
+- Error line at 32, 190 (runtime text: stencil 1.5 when exact, PVF 18
+  otherwise).
+- Readouts at 32, 214 / 244 / 274: PORT, CLIENTS, ACCESS. Labels stencil 2.0
+  dim; values stencil 3.0 white, right-aligned at 538. The PORT row takes a
+  2 px white bar and a 4 % wash when focused.
 - The slab is 32, 340, 488 × 40: `START SERVER` yellow when OFF; `STOP SERVER`
   and `CANCEL` dark. A 2 px white outline offset 4 marks focus.
 
@@ -490,9 +515,10 @@ Direction A: the console layout (D25). The six states are in
 
 A 582, 76, 360 × 352 panel. `CLIENT` at 596, 84; `CONNECTED` green at the
 right when a client is on. With no client, `NO CLIENT` at 108 and
-`UP TO 4 CLIENTS` at 130. With a client: the IP at 108, the operation at 130 and
-its path at 133.5, the bytes or `NO TRANSFER` at 150, and `UP TO 4 CLIENTS` at
-170.
+`UP TO 4 CLIENTS` at 130. With a client: the IP at 108 (runtime text: stencil
+2.0 when exact, PVF 18 otherwise), the operation at 130 in stencil 2.0 and
+its path at 133.5 in PVF 18, the bytes or `NO TRANSFER` at 150 in stencil 1.5,
+and `UP TO 4 CLIENTS` at 170 in stencil 1.5.
 
 ### Dock and legend
 
@@ -551,10 +577,10 @@ the both-local state and the seven-row panel are in
 
 ### Action panel
 
-- `LOCAL ACTIONS` or `REMOTE ACTIONS` at 32, 84 (px 2, tracked 2); the path at
-  32, 102 (micro, cyan); the band state right-aligned at 556: `n ITEM(S)`,
-  `n MARKED`, `COPY n`, `MOVE n`, `NO SELECTION`, `VOLUME ROOT`, or
-  `PROTECTED PATH`.
+- `LOCAL ACTIONS` or `REMOTE ACTIONS` at 32, 84 (stencil 2.0, tracked 2); the
+  path at 32, 102 (PVF 18, cyan); the band state right-aligned at 556: `n
+  ITEM(S)`, `n MARKED`, `COPY n`, `MOVE n`, `NO SELECTION`, `VOLUME ROOT`, or
+  `PROTECTED PATH`, in stencil 1.5.
 - A hairline at 119; rows from 124 at 44 px. Seven whole rows fit inside the
   panel. At rest the local ledgers show seven rows (eight in the right local
   view, whose switch is last) and the remote ledger ten. While a set is armed
@@ -564,7 +590,8 @@ the both-local state and the seven-row panel are in
   local view and the remote one do. The window starts at the top and follows
   the selection, and a 2 px scroll indicator at the panel's right edge appears
   when the set overflows. The 44 px pitch never changes.
-- Each row: label at 50 (px 2), description at 50 (micro, `y+23`). Disabled rows
+- Each row: label at 50 (stencil 2.0), description at 50 (stencil 1.5,
+  `y+23`). Disabled rows
   are dim and carry the reason (`NO SELECTION`, `PROTECTED PATH`, `VOLUME ROOT`,
   `READ ONLY`, `READ-ONLY MOUNT`, `SAME SERVER`, `TRANSFER IN PROGRESS`).
   A destructive row’s description is yellow (`CANNOT BE UNDONE`). The selected
@@ -578,13 +605,15 @@ the both-local state and the seven-row panel are in
 
 ### Target panel
 
-- `TARGET` at 596, 84; the pane at 596, 108 (the switch shows `PANE`); the path
-  at 596, 126 (the switch shows `--`).
-- Multi: the count at 596, 148 (px 5), `MARKED` and the total at 169. Single: the
-  name at 596, 148 (px 3) and the size at 178 (px 2). Protected: the root at 148
-  (px 3) and `VOLUME ROOT` at 178 (px 2, yellow). No selection: `--` at 148 and
-  `NO SELECTION` at 178 (px 2, dim). PASTE: the clipboard count at 148 (px 5)
-  and `CLIPBOARD` at 169 (micro).
+- `TARGET` at 596, 84; the pane at 596, 108 in stencil 2.0 (the switch shows
+  `PANE`); the path at 596, 126 in PVF 18 (the switch shows `--`).
+- Multi: the count at 596, 148 in stencil 5.0 with no inversion band; `MARKED`
+  sits beside the count at `596 + count width + 14`, 169, in stencil 1.5, and
+  the total is right-aligned at 169. Single: the name at 596, 148 in PVF 18 and
+  the size at 178 in stencil 2.0. Protected: the root at 148 in PVF 18 and
+  `VOLUME ROOT` at 178 (stencil 2.0, yellow). No selection: `--` at 148 and
+  `NO SELECTION` at 178 (stencil 2.0, dim). PASTE: the clipboard count at 148
+  in stencil 5.0 with `CLIPBOARD` beside it in stencil 1.5.
 - A hairline at 210; `DESTINATION` at 224 with the value right-aligned at 928.
   COPY on either pane, and a local MOVE, show `CLIPBOARD`; PASTE shows the
   current folder, whatever the origin; the other actions show the current
@@ -592,9 +621,9 @@ the both-local state and the seven-row panel are in
   view's path, like DOWNLOAD. REFRESH shows `--` at 148 and `FOLDER`
   at 178; DISCONNECT shows `--` at 148 and `SESSION` at 178; the switch shows
   `--` at 148 and `PANE` at 178, with `--` as the destination.
-- The selected action at 300 and its consequence at 320 (micro); the remote
-  MOVE consequence wraps to a second micro line at 332 because it is named in
-  full by R10. The note sits at 400 (micro).
+- The selected action at 300 in stencil 2.0 and its consequence at 320 in
+  stencil 1.5; the remote MOVE consequence wraps to a second 1.5 line at 332
+  because it is named in full by R10. The note sits at 400 in stencil 1.5.
 - The target is the single source of truth for where an action goes.
 
 ### States
@@ -706,14 +735,18 @@ the duplicate question is the seventh and is described below.
 
 ### Panel
 
-- The title is px 3 in yellow; the context is micro in `C_CYAN_DIM`.
-- The item list is five rows at a 24 px pitch. The sizes are right-aligned at
-  750; an already-here item in a mixed batch reads `STAYS` there instead (R19).
+- The title is stencil 3.0 in yellow; the context is stencil 1.5 for a label
+  and PVF 18 for user data, in `C_CYAN_DIM`.
+- The item list is five rows at a 24 px pitch. Item names draw PVF 18; the
+  sizes are right-aligned at 750 in stencil 1.5; an already-here item in a
+  mixed batch reads `STAYS` there instead (R19).
   A 2 px scrollbar sits at 758 when the set overflows. A long set scrolls;
   the count, known size, warning, and options never move.
-- The total is micro dim (`12 ITEMS - 3.7 KB KNOWN`); the warning is px 2 yellow.
-- The options: two 200 px slabs at 260 and 500, or three 170 px slabs at 210,
-  395, and 580. Three options use the micro label to keep padding.
+- The total is stencil 1.5 dim (`12 ITEMS - 3.7 KB KNOWN`); the warning is
+  stencil 2.0 yellow.
+- The options: two 200 px slabs at 260 and 500 with a stencil 2.0 label, or
+  three 170 px slabs at 210, 395, and 580 with a stencil 1.5 label to keep
+  padding.
 - The safe option is dark and focused first; the destructive or committing
   option is the yellow slab. The focus outline is 2 px white, offset 4.
 
@@ -792,8 +825,8 @@ allowed (D24).
 - **Cancelled:** the field keeps its previous value and the caller returns with
   the same focus.
 - **Unavailable:** the open fails; the card footer says
-  `TEXT ENTRY UNAVAILABLE` with `FIELD UNCHANGED`; the previous value is kept;
-  Circle backs out.
+  `TEXT ENTRY UNAVAILABLE` in stencil 3.0 with `FIELD UNCHANGED` in stencil
+  2.0; the previous value is kept; Circle backs out on the stencil 1.5 hint.
 
 ## Screen inventory
 

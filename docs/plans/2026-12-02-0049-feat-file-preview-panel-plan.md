@@ -93,7 +93,7 @@ This plan covers the preview card. The wider request split into four areas, and 
 **Rendering**
 
 - R8. JPEG, PNG, BMP, and WebP render fitted inside the card body with EXIF rotation applied and a decode-time downscale to card size; there is no zoom or pan.
-- R9. A file whose bytes decode as UTF-8 renders as wrapped text in the reading face the type system currently ships (D115), and Markdown is shown as raw text; a file whose bytes do not decode falls to R12's hex view.
+- R9. A file whose bytes decode as UTF-8 renders as wrapped text in the reading face the type system currently ships (D121's READING zone at PVF 18), and Markdown is shown as raw text; a file whose bytes do not decode falls to R12's hex view.
 - R10. An archive lists its entries with name, type, and size; folder rows descend, Circle ascends, and a breadcrumb names the current path inside the archive; nesting stops at one archive. A VPK is a ZIP and lists the same way; a PKG is not a ZIP, so its card states that its contents cannot be listed. The card never installs, extracts, or promotes either.
 - R11. A file inside an archive previews by decompressing that entry into a bounded memory buffer; an entry above the cap reports as too large rather than spooling.
 - R12. Any file without a renderer shows its name, size, and type with the first 4096 bytes as hex and ASCII; for a remote file the stream stops once those bytes have arrived.
@@ -343,7 +343,7 @@ sequenceDiagram
 - Reading a committed spool is safe because the worker owns the file and no other handle holds it.
 - `ftp_client_size` stays available as a sequential preflight, as the upload path already uses it.
 - A PKG is the Vita package container with an encrypted item table, so no library in this toolchain lists one.
-- The PVF one-size type pass (D115) has landed; the card draws through the face API and carries no typeface name of its own.
+- The two-zone type pass (D121) has landed; the card body draws through READING and carries no typeface name of its own.
 
 ## Implementation Units
 

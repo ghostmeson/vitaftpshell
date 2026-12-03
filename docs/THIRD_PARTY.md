@@ -39,13 +39,14 @@ reason and the worker records one cause and one stage.
 
 | Project | License | Use | Status |
 |---|---|---|---|
-| [Spleen](https://github.com/fcambus/spleen) 6x12 2.3.0 — Copyright (c) 2018-2026, Frederic Cambus | BSD-2-Clause | The former reading face: `tools/font/spleen-6x12.bdf` generates `src/gfx/font_spleen.c` and `src/gfx/font_spleen.h` | Vendored, with the notice in [`LICENSES/SPLEEN-BSD-2.txt`](../LICENSES/SPLEEN-BSD-2.txt). D113 retired this face from the app; D115 keeps it host-only as the preview stand-in |
+| [Spleen](https://github.com/fcambus/spleen) 6x12 2.3.0 — Copyright (c) 2018-2026, Frederic Cambus | BSD-2-Clause | The former reading face: `tools/font/spleen-6x12.bdf` generates `src/gfx/font_spleen.c` and `src/gfx/font_spleen.h` | Vendored, with the notice in [`LICENSES/SPLEEN-BSD-2.txt`](../LICENSES/SPLEEN-BSD-2.txt). D113 retired this face from the app; D121 keeps it host-only as the preview stand-in for PVF |
 
 The BDF is the source. `tools/font/import_spleen.py` regenerates the C table,
 and the host gate fails when the two drift apart. The 5x7 display face stays
-this project's own; D115 keeps it for the wordmark and the PVF-failure
-fallback. The Spleen table stays host-only for the preview and is not linked
-into the app. The PVF system face adds no third-party font asset to the VPK.
+this project's own; D121 keeps it for the fixed chrome, the wordmark, and the
+PVF-failure fallback. The Spleen table stays host-only for the preview and is
+not linked into the app. The PVF system face adds no third-party font asset to
+the VPK.
 
 ## Icons
 
