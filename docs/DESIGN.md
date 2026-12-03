@@ -797,7 +797,7 @@ the duplicate question is the seventh and is described below.
 | Context | 210 | 171 | 540 | 11 |
 | Item list | 210 | 187 | 540 | 120 |
 | Count and warning | 210 | 314 / 336 | 540 | 25 |
-| Options | 260 / 500, or 210 / 395 / 580 | 360 | 200 or 170 | 40 |
+| Options | 260 / 500, or 210 / 395 / 580 | 366 | 200 or 170 | 40 |
 
 ### Panel
 
@@ -806,16 +806,18 @@ the duplicate question is the seventh and is described below.
   202 to 758. The context keeps its 30 px column inset from the safe area
   (8 px inside the shell body) at 171: stencil 1.5 for a label and PVF 18 for
   user data, in `C_CYAN_DIM`.
-- The item list is five rows at a 24 px pitch. Item names draw PVF 18; the
-  sizes are right-aligned at 750 at `y+3.5` in stencil 1.5; an already-here item in a
-  mixed batch reads `STAYS` there instead (R19).
-  A 2 px scrollbar sits at 758 when the set overflows. A long set scrolls;
-  the count, known size, warning, and options never move.
+- The item list is five rows at a 24 px pitch, the first row at 187. Item
+  names draw PVF 18; the sizes are right-aligned at 750 at `y+3.5` in stencil
+  1.5; an already-here item in a mixed batch reads `STAYS` there instead
+  (R19). A 2 px scrollbar sits at 758 when the set overflows. A long set
+  scrolls; the count, known size, warning, and options never move. A prompt
+  with no list draws its body copy from 196 in the same 24 px rows.
 - The total is stencil 1.5 dim (`12 ITEMS - 3.7 KB KNOWN`); the warning is
-  stencil 2.0 yellow.
+  stencil 3.0 yellow.
 - The options: two 200 px slabs at 260 and 500 with a stencil 2.0 label, or
   three 170 px slabs at 210, 395, and 580 with a stencil 1.5 label to keep
-  padding.
+  padding. The 40 px row sits at 366 in the frame's bottom inset, so the 3.0
+  warning above it clears the choice focus outline.
 - The safe option is dark and focused first; the destructive or committing
   option is the yellow slab. The focus outline is 2 px white, offset 4.
 

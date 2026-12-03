@@ -49,7 +49,6 @@ src/ui/actions.c	role	TEXT_TITLE	size	1
 src/ui/actions.c	role	TEXT_TITLE	switches ? "PANE" : (ui_pane_is_local(pane) ? "LOCAL" : "REMOTE")	1
 src/ui/card.c	role	title_role	fitted	1
 src/ui/card.c	role	title_role	title	1
-src/ui/confirm.c	role	TEXT_EMPHASIS	confirm->title	1
 src/ui/confirm.c	role	TEXT_EMPHASIS	confirm->warning	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context_label	1

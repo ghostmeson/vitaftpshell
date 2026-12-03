@@ -668,17 +668,159 @@ static void test_server(void)
     CHECK(trace_text_at("--", 32.0f + font_width_role(TEXT_LABEL, "FTP://", TEXT_TRACK_NONE) + 8.0f, 156.0f));
 }
 
+static uint32_t confirm_shadow_color(void)
+{
+    return (CARD_SHADOW_COLOR & 0x00FFFFFFu) |
+           ((uint32_t)(CARD_SHADOW_ALPHA * 255.0f + 0.5f) << 24);
+}
+
+/* The chrome every confirm draws: the offset shadow, the raised frame, the
+ * title-bar fill, the hairline, and no right keycap. The title itself is
+ * checked separately because the install refusal's title truncates. */
+static void check_confirm_shell_chrome(void)
+{
+    int keycap_runs = 0;
+    int keycap_frames = 0;
+
+    CHECK(trace_has_rect(194.0f, 136.0f, 584.0f, 284.0f,
+                         confirm_shadow_color()));
+    CHECK(trace_has_rect(188.0f, 130.0f, 584.0f, 284.0f, C_PANEL));
+    CHECK(trace_has_rect(189.0f, 131.0f, 569.0f, 31.0f, C_HAIR));
+    CHECK(trace_has_rect(202.0f, 162.0f, 556.0f, 1.0f, C_HAIR));
+
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (s_trace_text[i].role != (int)TEXT_SMALL)
+            continue;
+        if (s_trace_text[i].y >= 130.0f - 0.51f &&
+            s_trace_text[i].y < 162.0f - 0.51f)
+            keycap_runs++;
+    }
+    CHECK(keycap_runs == 0);
+
+    for (int i = 0; i < preview_trace_count(); ++i) {
+        PreviewTrace t;
+
+        if (!preview_trace_get(i, &t))
+            continue;
+        if (t.kind == PREVIEW_TRACE_RECT && near(t.y, 137.0f) &&
+            near(t.w, UI_KEYCAP_SIZE) && near(t.h, UI_KEYCAP_SIZE) &&
+            t.color == C_HAIR)
+            keycap_frames++;
+    }
+    CHECK(keycap_frames == 0);
+}
+
+/* A short title draws whole in the shell's title bar at frame x+14 on the
+ * 154 baseline, at the confirm's EMPHASIS 3.0 step. */
+static void check_confirm_shell(const char *title)
+{
+    float title_y = 154.0f - font_ascent_role(TEXT_EMPHASIS);
+
+    check_confirm_shell_chrome();
+    CHECK(trace_text_at_role(title, 202.0f, title_y, TEXT_EMPHASIS));
+    CHECK(trace_text_at_color(title, 202.0f, title_y, C_YELLOW));
+    CHECK(trace_has_text_face_px(title, FONT_STENCIL, 3.0f));
+}
+
+/* User data keeps PVF 18 on the context baseline; a label keeps stencil 1.5
+ * on the context row. Both start 8 px inside the shell body. */
+static void check_confirm_context_data(const char *text)
+{
+    float top = 185.0f - font_ascent_role(TEXT_READING);
+
+    CHECK(trace_text_at_face(text, 210.0f, top, FONT_SYSTEM));
+    CHECK(trace_has_text_role(text, TEXT_READING));
+}
+
+static void check_confirm_context_label(const char *text)
+{
+    CHECK(trace_text_at_face(text, 210.0f, 171.0f, FONT_STENCIL));
+    CHECK(trace_has_text_role(text, TEXT_LABEL));
+}
+
+/* The choice labels are the only text in the option band; the legend's
+ * CANCEL sits at 510 and must not answer for the slab. */
+static float choice_label_x(const char *text)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) != 0)
+            continue;
+        if (s_trace_text[i].y >= 366.0f - 0.51f &&
+            s_trace_text[i].y <= 406.0f + 0.51f)
+            return s_trace_text[i].x;
+    }
+    return -1.0f;
+}
+
+static void check_two_choices(const char *left, const char *right,
+                              int right_primary)
+{
+    float lx = choice_label_x(left);
+    float rx = choice_label_x(right);
+
+    CHECK(lx >= 260.0f - 0.51f && lx < 460.0f);
+    CHECK(rx >= 500.0f - 0.51f && rx < 700.0f);
+    CHECK(lx < rx);
+    CHECK(trace_has_text_role(left, TEXT_TITLE));
+    CHECK(trace_has_text_role(right, TEXT_TITLE));
+    CHECK(trace_has_rect(260.0f, 366.0f, 200.0f, 40.0f, 0xFF1A1514u));
+    CHECK(trace_has_rect(500.0f, 366.0f, 200.0f, 40.0f,
+                         right_primary ? C_YELLOW : 0xFF1A1514u));
+    CHECK(trace_has_line(256.0f, 362.0f, 464.0f, 362.0f, C_WHITE));
+}
+
+static void check_three_choices(const char *first, const char *second,
+                                const char *third, uint32_t first_fill,
+                                uint32_t second_fill, uint32_t third_fill)
+{
+    float ax = choice_label_x(first);
+    float bx = choice_label_x(second);
+    float cx = choice_label_x(third);
+
+    CHECK(ax >= 210.0f - 0.51f && ax < 380.0f);
+    CHECK(bx >= 395.0f - 0.51f && bx < 565.0f);
+    CHECK(cx >= 580.0f - 0.51f && cx < 750.0f);
+    CHECK(ax < bx && bx < cx);
+    CHECK(trace_has_rect(210.0f, 366.0f, 170.0f, 40.0f, first_fill));
+    CHECK(trace_has_rect(395.0f, 366.0f, 170.0f, 40.0f, second_fill));
+    CHECK(trace_has_rect(580.0f, 366.0f, 170.0f, 40.0f, third_fill));
+    CHECK(trace_has_line(206.0f, 362.0f, 384.0f, 362.0f, C_WHITE));
+    CHECK(trace_has_text_role(first, TEXT_LABEL));
+    CHECK(trace_has_text_role(second, TEXT_LABEL));
+    CHECK(trace_has_text_role(third, TEXT_LABEL));
+}
+
+static void check_single_close(void)
+{
+    float x = choice_label_x("CLOSE");
+
+    CHECK(x >= 380.0f - 0.51f && x < 580.0f);
+    CHECK(trace_has_rect(380.0f, 366.0f, 200.0f, 40.0f, 0xFF1A1514u));
+    CHECK(trace_has_line(376.0f, 362.0f, 584.0f, 362.0f, C_WHITE));
+}
+
+static void confirm_reset(UiConfirmKind kind, const char *title,
+                          const char *context, const char *warning)
+{
+    UiConfirm *confirm = &s_state.confirm;
+
+    memset(confirm, 0, sizeof(*confirm));
+    confirm->kind = kind;
+    snprintf(confirm->title, sizeof(confirm->title), "%s", title);
+    snprintf(confirm->context, sizeof(confirm->context), "%s", context);
+    snprintf(confirm->warning, sizeof(confirm->warning), "%s", warning);
+}
+
 static void test_confirm(void)
 {
     setup();
+    memset(s_items, 0, sizeof(s_items));
     s_state.screen = UI_SCREEN_CONFIRM;
     UiConfirm *confirm = &s_state.confirm;
-    memset(confirm, 0, sizeof(*confirm));
-    confirm->kind = UI_CONFIRM_DELETE;
-    snprintf(confirm->title, sizeof(confirm->title), "DELETE 3 ITEMS");
-    snprintf(confirm->context, sizeof(confirm->context), "UX0:/DATA/");
-    snprintf(confirm->warning, sizeof(confirm->warning),
-             "THIS CANNOT BE UNDONE.");
+
+    /* Delete: the item rows, count, warning, and the two choice slabs. */
+    confirm_reset(UI_CONFIRM_DELETE, "DELETE 3 ITEMS", "UX0:/DATA/",
+                  "THIS CANNOT BE UNDONE.");
     confirm->items = s_items;
     confirm->item_count = 4;
     s_items[0].name = "SCREENSHOTS/";
@@ -698,29 +840,34 @@ static void test_confirm(void)
     confirm->choice_focus = 0;
     render();
 
-    CHECK(trace_has_rect(180.0f, 122.0f, 600.0f, 300.0f, C_PANEL));
-    CHECK(trace_text_at("DELETE 3 ITEMS", 210.0f, 140.0f));
-    CHECK(trace_text_at_face("UX0:/DATA/", 210.0f, 165.0f, FONT_SYSTEM));
-    CHECK(trace_text_at_face("SCREENSHOTS/", 210.0f, 190.5f, FONT_SYSTEM));
-    CHECK(trace_text_at_face("CONFIG.TXT", 210.0f, 214.5f, FONT_SYSTEM));
-    CHECK(trace_text_at_face("NOTES.TXT", 210.0f, 238.5f, FONT_SYSTEM));
-    CHECK(trace_text_right("DIR", 750.0f, 193.5f, TEXT_LABEL, C_DIM));
+    check_confirm_shell("DELETE 3 ITEMS");
+    check_confirm_context_data("UX0:/DATA/");
+    CHECK(trace_text_at_face("SCREENSHOTS/", 210.0f, 187.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("CONFIG.TXT", 210.0f, 211.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("NOTES.TXT", 210.0f, 235.5f, FONT_SYSTEM));
+    CHECK(trace_text_right("DIR", 750.0f, 190.5f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at("4 ITEMS - 1.5 KB KNOWN", 210.0f, 314.0f));
     CHECK(trace_has_text_face("4 ITEMS - 1.5 KB KNOWN", FONT_STENCIL));
     CHECK(trace_text_at_color("THIS CANNOT BE UNDONE.", 210.0f, 336.0f,
                               C_YELLOW));
-    CHECK(trace_has_text("CANCEL"));
-    CHECK(trace_has_text("DELETE"));
-    CHECK(trace_has_line(256.0f, 362.0f, 464.0f, 362.0f, C_WHITE));
+    {
+        const TraceText *fit = trace_find_text_prefix("A VERY LONG FILE NAME");
+        float size_w = font_width_role(TEXT_LABEL, "DIR", TEXT_TRACK_NONE);
 
-    memset(confirm, 0, sizeof(*confirm));
-    confirm->kind = UI_CONFIRM_CONFLICT;
-    snprintf(confirm->title, sizeof(confirm->title),
-             "2 DESTINATIONS EXIST");
-    snprintf(confirm->context, sizeof(confirm->context),
-             "UPLOADING 5 ITEMS");
-    snprintf(confirm->warning, sizeof(confirm->warning),
-             "THE REPLACED FILES CANNOT BE RESTORED.");
+        CHECK(fit != NULL);
+        if (fit != NULL) {
+            CHECK(strcmp(fit->text + strlen(fit->text) - 2, "..") == 0);
+            CHECK(fit->x + font_width_role(TEXT_READING, fit->text,
+                                           TEXT_TRACK_NONE) <=
+                  750.0f - size_w - 12.0f + 0.51f);
+        }
+    }
+    check_two_choices("CANCEL", "DELETE", 1);
+
+    /* Batch conflict: the three-choice slabs and the unchanged body copy. */
+    confirm_reset(UI_CONFIRM_CONFLICT, "2 DESTINATIONS EXIST",
+                  "UPLOADING 5 ITEMS",
+                  "THE REPLACED FILES CANNOT BE RESTORED.");
     confirm->item_count = 5;
     confirm->existing_count = 2;
     confirm->choices[0] = UI_CHOICE_CANCEL;
@@ -728,24 +875,21 @@ static void test_confirm(void)
     confirm->choices[2] = UI_CHOICE_OVERWRITE;
     confirm->choice_count = 3;
     render();
+    check_confirm_shell("2 DESTINATIONS EXIST");
+    check_confirm_context_label("UPLOADING 5 ITEMS");
     CHECK(trace_text_at("2 OF 5 DESTINATIONS ALREADY EXIST.", 210.0f, 196.0f));
     CHECK(trace_text_at("SKIP KEEPS THE EXISTING FILES.", 210.0f, 220.0f));
     CHECK(trace_text_at("OVERWRITE REPLACES THEM.", 210.0f, 244.0f));
     CHECK(trace_text_at_color("THE REPLACED FILES CANNOT BE RESTORED.",
                               210.0f, 336.0f, C_YELLOW));
-    CHECK(trace_has_text("SKIP EXISTING"));
-    CHECK(trace_has_text("OVERWRITE ALL"));
-    CHECK(trace_has_text("CANCEL"));
+    check_three_choices("CANCEL", "SKIP EXISTING", "OVERWRITE ALL",
+                        0xFF1A1514u, 0xFF1A1514u, C_YELLOW);
 
     /* R16/KTD6: the duplicate question keeps its context, warning, and list
      * together, with CANCEL focused first and SAVE DUPLICATES as the yellow
      * commit. */
-    memset(confirm, 0, sizeof(*confirm));
-    confirm->kind = UI_CONFIRM_DUPLICATE;
-    snprintf(confirm->title, sizeof(confirm->title), "ITEMS ALREADY HERE");
-    snprintf(confirm->context, sizeof(confirm->context), "ux0:data");
-    snprintf(confirm->warning, sizeof(confirm->warning),
-             "SAVE DUPLICATES KEEPS THE ORIGINAL.");
+    confirm_reset(UI_CONFIRM_DUPLICATE, "ITEMS ALREADY HERE", "ux0:data",
+                  "SAVE DUPLICATES KEEPS THE ORIGINAL.");
     confirm->items = s_items;
     confirm->item_count = 2;
     s_items[0].name = "A.TXT";
@@ -761,28 +905,20 @@ static void test_confirm(void)
     confirm->choice_count = 2;
     confirm->choice_focus = 0;
     render();
-    CHECK(trace_text_at("ITEMS ALREADY HERE", 210.0f, 140.0f));
-    CHECK(trace_text_at_face("ux0:data", 210.0f, 165.0f, FONT_SYSTEM));
-    CHECK(trace_text_at_face("A.TXT", 210.0f, 190.5f, FONT_SYSTEM));
-    CHECK(trace_text_at_face("B.TXT", 210.0f, 214.5, FONT_SYSTEM));
-    CHECK(trace_text_right("STAYS", 750.0f, 217.5f, TEXT_LABEL, C_DIM));
+    check_confirm_shell("ITEMS ALREADY HERE");
+    check_confirm_context_data("ux0:data");
+    CHECK(trace_text_at_face("A.TXT", 210.0f, 187.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("B.TXT", 210.0f, 211.5f, FONT_SYSTEM));
+    CHECK(trace_text_right("STAYS", 750.0f, 214.5f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at_color("SAVE DUPLICATES KEEPS THE ORIGINAL.", 210.0f,
                               336.0f, C_YELLOW));
-    CHECK(trace_has_text("CANCEL"));
-    CHECK(trace_has_text("SAVE DUPLICATES"));
-    /* Two slabs: CANCEL focused first, SAVE DUPLICATES painted yellow. */
-    CHECK(trace_has_line(256.0f, 362.0f, 464.0f, 362.0f, C_WHITE));
-    CHECK(trace_has_rect(500.0f, 366.0f, 200.0f, 40.0f, C_YELLOW));
+    check_two_choices("CANCEL", "SAVE DUPLICATES", 1);
 
     /* R15: the move question names the roots and the walk's count, and its
      * warning is the one rule that keeps every source when anything is
      * missing. */
-    memset(confirm, 0, sizeof(*confirm));
-    confirm->kind = UI_CONFIRM_MOVE;
-    snprintf(confirm->title, sizeof(confirm->title), "MOVE");
-    snprintf(confirm->context, sizeof(confirm->context), "4 ENTRIES");
-    snprintf(confirm->warning, sizeof(confirm->warning),
-             "IF ANY ENTRY IS SKIPPED OR UNVERIFIED, NO SOURCE IS DELETED.");
+    confirm_reset(UI_CONFIRM_MOVE, "MOVE", "4 ENTRIES",
+                  "IF ANY ENTRY IS SKIPPED OR UNVERIFIED, NO SOURCE IS DELETED.");
     confirm->items = s_items;
     confirm->item_count = 2;
     s_items[0].name = "SRC";
@@ -797,35 +933,30 @@ static void test_confirm(void)
     confirm->choices[1] = UI_CHOICE_MOVE;
     confirm->choice_count = 2;
     render();
-    CHECK(trace_text_at("MOVE", 210.0f, 140.0f));
-    CHECK(trace_text_at_face("4 ENTRIES", 210.0f, 164.5f, FONT_STENCIL));
-    CHECK(trace_text_at_face("SRC", 210.0f, 190.5f, FONT_SYSTEM));
-    CHECK(trace_text_at_face("OTHER", 210.0f, 214.5, FONT_SYSTEM));
-    CHECK(trace_text_right("DIR", 750.0f, 193.5f, TEXT_LABEL, C_DIM));
+    check_confirm_shell("MOVE");
+    check_confirm_context_label("4 ENTRIES");
+    CHECK(trace_text_at_face("SRC", 210.0f, 187.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("OTHER", 210.0f, 211.5f, FONT_SYSTEM));
+    CHECK(trace_text_right("DIR", 750.0f, 190.5f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at("2 ITEMS", 210.0f, 314.0f));
     CHECK(trace_text_at_color(
         "IF ANY ENTRY IS SKIPPED OR UNVERIFIED, NO SOURCE IS DELETED.",
         210.0f, 336.0f, C_YELLOW));
-    CHECK(trace_has_text("CANCEL"));
-    CHECK(trace_has_text("MOVE"));
-    CHECK(trace_has_rect(500.0f, 366.0f, 200.0f, 40.0f, C_YELLOW));
+    check_two_choices("CANCEL", "MOVE", 1);
 
-    memset(confirm, 0, sizeof(*confirm));
-    confirm->kind = UI_CONFIRM_CANCEL_XFER;
-    snprintf(confirm->title, sizeof(confirm->title), "CANCEL THE TRANSFER");
-    snprintf(confirm->context, sizeof(confirm->context), "FILE.BIN");
-    snprintf(confirm->warning, sizeof(confirm->warning),
-             "THE TRANSFERRED FILE IS REMOVED.");
+    confirm_reset(UI_CONFIRM_CANCEL_XFER, "CANCEL THE TRANSFER", "FILE.BIN",
+                  "THE TRANSFERRED FILE IS REMOVED.");
     confirm->choices[0] = UI_CHOICE_KEEP;
     confirm->choices[1] = UI_CHOICE_CANCEL;
     confirm->choice_count = 2;
     render();
-    CHECK(trace_text_at("CANCEL THE TRANSFER", 210.0f, 140.0f));
+    check_confirm_shell("CANCEL THE TRANSFER");
+    check_confirm_context_data("FILE.BIN");
     CHECK(trace_text_at_face("FILE.BIN", 210.0f, 196.5f, FONT_SYSTEM));
-    CHECK(trace_has_text("KEEP DOWNLOADING"));
     CHECK(trace_text_at("KEEP LEAVES IT RUNNING.", 210.0f, 220.0f));
     CHECK(trace_text_at_color("THE TRANSFERRED FILE IS REMOVED.", 210.0f,
                               336.0f, C_YELLOW));
+    check_two_choices("KEEP DOWNLOADING", "CANCEL", 0);
 
     /* R3: the phase copy rides the same warning slot. */
     snprintf(confirm->warning, sizeof(confirm->warning),
@@ -834,19 +965,18 @@ static void test_confirm(void)
     CHECK(trace_text_at_color("THE COPIES STAY. NO SOURCE IS DELETED.", 210.0f,
                               336.0f, C_YELLOW));
 
-    memset(confirm, 0, sizeof(*confirm));
-    confirm->kind = UI_CONFIRM_STOP_SERVER;
-    snprintf(confirm->title, sizeof(confirm->title), "STOP THE SERVER");
-    snprintf(confirm->context, sizeof(confirm->context), "1 CLIENT");
+    confirm_reset(UI_CONFIRM_STOP_SERVER, "STOP THE SERVER", "1 CLIENT",
+                  "THE PARTIAL FILE IS REMOVED.");
     confirm->choices[0] = UI_CHOICE_KEEP;
     confirm->choices[1] = UI_CHOICE_STOP;
     confirm->choice_count = 2;
     render();
-    CHECK(trace_text_at("STOP THE SERVER", 210.0f, 140.0f));
-    CHECK(trace_has_text("KEEP RUNNING"));
-    CHECK(trace_has_text("STOP SERVER"));
+    check_confirm_shell("STOP THE SERVER");
+    check_confirm_context_label("1 CLIENT");
     CHECK(trace_text_at_face("1 CLIENT", 210.0f, 196.0f, FONT_STENCIL));
     CHECK(trace_text_at("THE WRITE IS INTERRUPTED.", 210.0f, 220.0f));
+    CHECK(trace_text_at("THE PARTIAL FILE IS REMOVED.", 210.0f, 244.0f));
+    check_two_choices("KEEP RUNNING", "STOP SERVER", 1);
 
     /* The app's server-transfer context is a label plus the name: the label
        stays stencil and the name takes the reading face on both lines. */
@@ -854,53 +984,193 @@ static void test_confirm(void)
              "DOWNLOAD");
     snprintf(confirm->context, sizeof(confirm->context), "FILE.BIN");
     render();
-    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 164.5f, FONT_STENCIL));
-    CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));
-    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 196.0f, FONT_STENCIL));
-    CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));
+    {
+        float label_x;
+        float body_x;
 
-    memset(confirm, 0, sizeof(*confirm));
-    confirm->kind = UI_CONFIRM_DISCARD;
-    snprintf(confirm->title, sizeof(confirm->title), "DISCARD CHANGES");
-    snprintf(confirm->context, sizeof(confirm->context), "HOME NAS");
+        label_x = 210.0f +
+                  font_width_role(TEXT_LABEL, "DOWNLOAD", TEXT_TRACK_NONE) +
+                  8.0f;
+        CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 171.0f, FONT_STENCIL));
+        CHECK(trace_text_at_face("FILE.BIN", label_x,
+                                 185.0f - font_ascent_role(TEXT_READING),
+                                 FONT_SYSTEM));
+
+        body_x = 210.0f +
+                 font_width_role(TEXT_TITLE, "DOWNLOAD", TEXT_TRACK_NONE) +
+                 8.0f;
+        CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 196.0f, FONT_STENCIL));
+        CHECK(trace_text_at_face("FILE.BIN", body_x,
+                                 210.0f - font_ascent_role(TEXT_READING),
+                                 FONT_SYSTEM));
+    }
+
+    confirm_reset(UI_CONFIRM_DISCARD, "DISCARD CHANGES", "HOME NAS", "");
     confirm->choices[0] = UI_CHOICE_KEEP;
     confirm->choices[1] = UI_CHOICE_DISCARD;
     confirm->choice_count = 2;
     render();
+    check_confirm_shell("DISCARD CHANGES");
+    check_confirm_context_data("HOME NAS");
     CHECK(trace_text_at_color("UNSAVED CHANGES ARE LOST.", 210.0f, 196.0f,
                               C_YELLOW));
-    CHECK(trace_has_text("KEEP EDITING"));
-    CHECK(trace_has_text("DISCARD"));
+    check_two_choices("KEEP EDITING", "DISCARD", 1);
 
-    memset(confirm, 0, sizeof(*confirm));
-    confirm->kind = UI_CONFIRM_DELETE_SITE;
-    snprintf(confirm->title, sizeof(confirm->title), "DELETE SITE");
-    snprintf(confirm->warning, sizeof(confirm->warning),
-             "THIS CANNOT BE UNDONE.");
+    confirm_reset(UI_CONFIRM_DELETE_SITE, "DELETE SITE", "",
+                  "THIS CANNOT BE UNDONE.");
     confirm->choices[0] = UI_CHOICE_CANCEL;
     confirm->choices[1] = UI_CHOICE_DELETE;
     confirm->choice_count = 2;
     render();
-    CHECK(trace_text_at("DELETE SITE", 210.0f, 140.0f));
+    check_confirm_shell("DELETE SITE");
     CHECK(trace_text_at("THE SITE IS REMOVED FROM THE BOOK.", 210.0f, 196.0f));
+    check_two_choices("CANCEL", "DELETE", 1);
 
     /* R24: a package row's Cross reports the install refusal. The panel names
-     * the file, offers one CLOSE, and states nothing else. */
-    memset(confirm, 0, sizeof(*confirm));
-    confirm->kind = UI_CONFIRM_INSTALL;
-    snprintf(confirm->title, sizeof(confirm->title),
-             "INSTALLING APPLICATIONS IS NOT SUPPORTED");
-    snprintf(confirm->context, sizeof(confirm->context),
-             "ux0:data/GAME.VPK");
+     * the file, offers one CLOSE, and states nothing else. The title is longer
+     * than the bar, so it truncates and keeps its 3.0 step. */
+    confirm_reset(UI_CONFIRM_INSTALL,
+                  "INSTALLING APPLICATIONS IS NOT SUPPORTED",
+                  "ux0:data/GAME.VPK", "");
     confirm->choices[0] = UI_CHOICE_CLOSE;
     confirm->choice_count = 1;
     confirm->choice_focus = 0;
     render();
-    CHECK(trace_text_at("INSTALLING APPLICATIONS IS NOT SUPPORTED", 210.0f,
-                        140.0f));
-    CHECK(trace_text_at_face("ux0:data/GAME.VPK", 210.0f, 165.0f,
-                             FONT_SYSTEM));
-    CHECK(trace_has_text("CLOSE"));
+    check_confirm_shell_chrome();
+    {
+        const TraceText *title = trace_find_text_prefix("INSTALLING");
+
+        CHECK(title != NULL);
+        if (title != NULL) {
+            CHECK(strcmp(title->text + strlen(title->text) - 2, "..") == 0);
+            CHECK(near(title->x, 202.0f));
+            CHECK(near(title->y, 154.0f -
+                                   font_ascent_role(TEXT_EMPHASIS)));
+            CHECK(title->role == (int)TEXT_EMPHASIS);
+            CHECK(title->face == FONT_STENCIL);
+            CHECK(near(title->px, 3.0f));
+            CHECK(title->x + font_width_role(TEXT_EMPHASIS, title->text,
+                                             TEXT_TRACK_NONE) <= 758.51f);
+        }
+    }
+    check_confirm_context_data("ux0:data/GAME.VPK");
+    check_single_close();
+
+    confirm_reset(UI_CONFIRM_PREVIEW_SIZE, "PREVIEW THIS FILE",
+                  "GAME.ISO - 4.2 GB",
+                  "LARGE FILES TAKE LONGER TO PREVIEW.");
+    confirm->choices[0] = UI_CHOICE_CANCEL;
+    confirm->choices[1] = UI_CHOICE_PREVIEW;
+    confirm->choice_count = 2;
+    render();
+    check_confirm_shell("PREVIEW THIS FILE");
+    check_confirm_context_data("GAME.ISO - 4.2 GB");
+    CHECK(trace_text_at_color("LARGE FILES TAKE LONGER TO PREVIEW.", 210.0f,
+                              336.0f, C_YELLOW));
+    check_two_choices("CANCEL", "PREVIEW", 1);
+
+    confirm_reset(UI_CONFIRM_PATH_BUSY, "PATH IN USE", "",
+                  "WAIT RESUMES WHEN THE OTHER OPERATION RELEASES IT.");
+    confirm->choices[0] = UI_CHOICE_WAIT;
+    confirm->choices[1] = UI_CHOICE_SKIP;
+    confirm->choices[2] = UI_CHOICE_CANCEL;
+    confirm->choice_count = 3;
+    render();
+    check_confirm_shell("PATH IN USE");
+    CHECK(trace_text_at("THE PATH IS HELD BY ANOTHER OPERATION.", 210.0f,
+                        196.0f));
+    CHECK(trace_text_at("WAIT RESUMES IT WHEN FREE.", 210.0f, 220.0f));
+    CHECK(trace_text_at("SKIP DROPS THIS ITEM. CANCEL ENDS THE SET.", 210.0f,
+                        244.0f));
+    CHECK(trace_text_at_color(
+        "WAIT RESUMES WHEN THE OTHER OPERATION RELEASES IT.", 210.0f, 336.0f,
+        C_YELLOW));
+    check_three_choices("WAIT", "SKIP EXISTING", "CANCEL", C_YELLOW,
+                        0xFF1A1514u, 0xFF1A1514u);
+
+    confirm_reset(UI_CONFIRM_CANCEL_LANES, "CANCEL WHICH TRANSFER",
+                  "EMACS-29.4.TAR.XZ  +  GBS/TRACKS",
+                  "CANCELLED TRANSFERS REMOVE THEIR FILES.");
+    confirm->choices[0] = UI_CHOICE_KEEP;
+    confirm->choices[1] = UI_CHOICE_CANCEL_NETWORK;
+    confirm->choices[2] = UI_CHOICE_CANCEL_LOCAL;
+    confirm->choice_count = 3;
+    render();
+    check_confirm_shell("CANCEL WHICH TRANSFER");
+    check_confirm_context_data("EMACS-29.4.TAR.XZ  +  GBS/TRACKS");
+    CHECK(trace_text_at("THE NETWORK TRANSFER AND THE LOCAL JOB BOTH RUN.",
+                        210.0f, 196.0f));
+    CHECK(trace_text_at("KEEP LEAVES BOTH RUNNING.", 210.0f, 220.0f));
+    CHECK(trace_text_at_color("CANCELLED TRANSFERS REMOVE THEIR FILES.",
+                              210.0f, 336.0f, C_YELLOW));
+    check_three_choices("KEEP", "CANCEL NETWORK", "CANCEL LOCAL", C_YELLOW,
+                        0xFF1A1514u, 0xFF1A1514u);
+
+    /* A long title truncates in the title bar and a long context value
+     * truncates inside the body's 540 px column. */
+    confirm_reset(UI_CONFIRM_DELETE,
+                  "DELETE EVERY SELECTED ITEM ON EVERY MOUNTED VOLUME",
+                  "UX0:DATA/A VERY LONG FOLDER NAME THAT MUST TRUNCATE INSIDE "
+                  "THE BODY/BACKUP/SET/",
+                  "THIS CANNOT BE UNDONE.");
+    confirm->choices[0] = UI_CHOICE_CANCEL;
+    confirm->choices[1] = UI_CHOICE_DELETE;
+    confirm->choice_count = 2;
+    render();
+    check_confirm_shell_chrome();
+    {
+        const TraceText *title = trace_find_text_prefix("DELETE EVERY");
+        const TraceText *context = trace_find_text_prefix("UX0:DATA/A VERY");
+
+        CHECK(title != NULL);
+        if (title != NULL) {
+            CHECK(strcmp(title->text + strlen(title->text) - 2, "..") == 0);
+            CHECK(near(title->x, 202.0f));
+            CHECK(near(title->y, 154.0f -
+                                   font_ascent_role(TEXT_EMPHASIS)));
+            CHECK(title->role == (int)TEXT_EMPHASIS);
+            CHECK(near(title->px, 3.0f));
+            CHECK(title->x + font_width_role(TEXT_EMPHASIS, title->text,
+                                             TEXT_TRACK_NONE) <= 758.51f);
+        }
+        CHECK(context != NULL);
+        if (context != NULL) {
+            CHECK(strcmp(context->text + strlen(context->text) - 2, "..") ==
+                  0);
+            CHECK(near(context->x, 210.0f));
+            CHECK(near(context->y, 185.0f -
+                                   font_ascent_role(TEXT_READING)));
+            CHECK(context->role == (int)TEXT_READING);
+            CHECK(context->x + font_width_role(TEXT_READING, context->text,
+                                               TEXT_TRACK_NONE) <= 750.51f);
+        }
+    }
+
+    /* A long label plus a long value still fits the body column: the label
+     * stays whole and the value takes the remaining run. */
+    snprintf(confirm->context_label, sizeof(confirm->context_label),
+             "DOWNLOADING ALL");
+    snprintf(confirm->context, sizeof(confirm->context),
+             "UX0:DATA/A VERY LONG FOLDER NAME THAT MUST TRUNCATE INSIDE THE "
+             "BODY/BACKUP/SET/");
+    render();
+    {
+        const TraceText *context = trace_find_text_prefix("UX0:DATA/A VERY");
+        float label_w = font_width_role(TEXT_LABEL, "DOWNLOADING ALL",
+                                        TEXT_TRACK_NONE);
+        float value_x = 210.0f + label_w + 8.0f;
+
+        CHECK(trace_text_at_face("DOWNLOADING ALL", 210.0f, 171.0f,
+                                 FONT_STENCIL));
+        CHECK(context != NULL);
+        if (context != NULL) {
+            CHECK(strcmp(context->text + strlen(context->text) - 2, "..") ==
+                  0);
+            CHECK(near(context->x, value_x));
+            CHECK(context->x + font_width_role(TEXT_READING, context->text,
+                                               TEXT_TRACK_NONE) <= 750.51f);
+        }
+    }
 }
 
 /* Every traced primitive of a direct shell draw must stay inside the card's
