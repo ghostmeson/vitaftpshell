@@ -338,6 +338,21 @@ typedef struct {
     int snapshot_count;
 } Preview;
 
+/*
+ * U7: the local lane's one owner (KTD7). The union makes the single-owner rule
+ * a compile-time shape: a running FsOpRun, a plan waiting on a reservation, and
+ * the archive job (U8/U9) can never occupy the lane together. The kind says
+ * which pointer is live, so a cancel or a terminal never frees the wrong one.
+ */
+typedef struct {
+    LocalJobKind kind;
+    union {
+        FsOpRun *run;
+        FsOpPlan *waiting;
+        void *job;
+    } owner;
+} LocalLane;
+
 struct Worker {
     WorkerPorts ports;
     Handoff *handoff;
@@ -423,7 +438,7 @@ struct Worker {
     int local_cancel_seen;
     /* The resumable local job (U25): the run, its owned plan, and the command
      * that started it survive across worker steps. */
-    FsOpRun *local_run;
+    LocalLane local_lane;
     FsOpPlan *local_plan;
     UiCommand local_run_command;
     uint64_t local_run_started_ms;
@@ -434,7 +449,6 @@ struct Worker {
     /* U26: reservations between the lanes, and the item waiting on one. */
     Reserve *reserve;
     UiCommand busy_command;
-    FsOpPlan *busy_plan;
     char busy_blocker[PATH_MAX_LEN];
     int busy_waiting;
     unsigned prompt_seq;
@@ -561,6 +575,84 @@ static int folder_job_client_done(Worker *worker,
 static uint64_t now_ms(Worker *worker)
 {
     return worker->ports.clock->now_ms(worker->ports.clock->ctx);
+}
+
+/* U7: one predicate for "the local lane is occupied" and one for "a running
+ * local job zeroes the network wait". The kind is the only truth; no call site
+ * tests the owner pointers directly. */
+static int local_lane_busy(const Worker *worker)
+{
+    return worker != NULL && worker->local_lane.kind != LOCAL_JOB_NONE;
+}
+
+static int local_lane_running(const Worker *worker)
+{
+    if (worker == NULL)
+        return 0;
+    switch (worker->local_lane.kind) {
+    case LOCAL_JOB_RUN:
+    case LOCAL_JOB_EXTRACT:
+    case LOCAL_JOB_COMPRESS:
+        return 1;
+    case LOCAL_JOB_NONE:
+    case LOCAL_JOB_WAIT:
+    default:
+        return 0;
+    }
+}
+
+static void local_lane_clear(Worker *worker)
+{
+    worker->local_lane.kind = LOCAL_JOB_NONE;
+    worker->local_lane.owner.job = NULL;
+}
+
+/* Drop a plan that is only waiting on a reservation. The union means this must
+ * never run while the lane's owner is the FsOpRun or an archive job. */
+static void local_wait_drop(Worker *worker)
+{
+    if (worker->local_lane.kind != LOCAL_JOB_WAIT)
+        return;
+    FsOpPlan *plan = worker->local_lane.owner.waiting;
+    local_lane_clear(worker);
+    worker->busy_waiting = 0;
+    free(plan);
+}
+
+LocalJobKind worker_local_kind(const Worker *worker)
+{
+    return worker != NULL ? worker->local_lane.kind : LOCAL_JOB_NONE;
+}
+
+int worker_local_busy(const Worker *worker)
+{
+    return local_lane_busy(worker);
+}
+
+int worker_local_cancel_pending(const Worker *worker)
+{
+    return worker != NULL && worker->local_cancel_requested != 0;
+}
+
+unsigned worker_local_net_wait_ms(const Worker *worker)
+{
+    return local_lane_running(worker) ? 0u : (unsigned)WORKER_NET_WAIT_MS;
+}
+
+int worker_local_archive_direction(const Worker *worker, XferDirection *out)
+{
+    if (worker == NULL || out == NULL)
+        return 0;
+    switch (worker->local_lane.kind) {
+    case LOCAL_JOB_EXTRACT:
+        *out = XFER_DIR_LOCAL_EXTRACT;
+        return 1;
+    case LOCAL_JOB_COMPRESS:
+        *out = XFER_DIR_LOCAL_COMPRESS;
+        return 1;
+    default:
+        return 0;
+    }
 }
 
 /*
@@ -876,6 +968,32 @@ static void reload_views_showing(Worker *worker, const char *folder)
     }
 }
 
+/* U8/U9: an archive terminal rewrote the whole wrapper, so a view showing the
+ * wrapper and every view inside it are stale. A view showing the parent is not:
+ * only the wrapper's own row changed there, and the caller names that folder
+ * separately. FsOpRun keeps its exact-folder reload above. */
+static void reload_views_under(Worker *worker, const char *folder)
+{
+    for (int n = 0; n < local_view_count(); ++n) {
+        UiPane view = local_view_at(n);
+        const char *path = worker->local_path[view];
+        if (strcmp(path, "*") == 0)
+            continue;
+        if (path_ci_equal(path, folder) || path_is_ancestor(folder, path))
+            worker_list_local(worker, view, path);
+    }
+}
+
+void worker_local_reload_tree(Worker *worker, const char *folder)
+{
+    if (worker == NULL || folder == NULL || folder[0] == '\0')
+        return;
+    Path canonical;
+    if (path_canonicalize(folder, &canonical) != PATH_OK)
+        return;
+    reload_views_under(worker, canonical.text);
+}
+
 /* One terminal, then one reload for each affected view and none for the rest
  * (R9, KTD7). A view is reloaded at most once because the view loop owns the
  * outer pass. */
@@ -950,9 +1068,7 @@ static void local_batch_cancel(Worker *worker)
     worker->batch_execute_index = 0;
     worker->batch_preflight_count = 0;
     worker->batch_executing = 0;
-    free(worker->busy_plan);
-    worker->busy_plan = NULL;
-    worker->busy_waiting = 0;
+    local_wait_drop(worker);
 }
 
 static void local_batch_flush(Worker *worker)
@@ -960,7 +1076,7 @@ static void local_batch_flush(Worker *worker)
     LocalBatch *batch = &worker->local_batch;
     if (!batch->active || worker->pending.valid ||
         worker->pending_command_count > 0 || worker->batch_executing ||
-        worker->local_run != NULL || worker->busy_plan != NULL)
+        local_lane_busy(worker))
         return;
     if (now_ms(worker) - batch->last_ms < WORKER_BATCH_IDLE_MS)
         return;
@@ -1063,7 +1179,7 @@ static void local_batch_advance(Worker *worker)
     LocalBatch *batch = &worker->local_batch;
     if (!batch->active || !worker->batch_executing)
         return;
-    if (worker->local_run != NULL || worker->busy_plan != NULL)
+    if (local_lane_busy(worker))
         return;
     if (worker->pending.valid || worker->pending_command_count > 0)
         return;
@@ -1086,7 +1202,7 @@ static void local_batch_advance(Worker *worker)
      * could execute (busy slot, bad name, plan refused). Count it so the
      * terminal reports the batch honestly. A pending prompt records the item
      * when it is answered. */
-    if (worker->local_run != NULL)
+    if (worker->local_lane.kind == LOCAL_JOB_RUN)
         return;
     if (batch->active && !worker->pending.valid &&
         before == batch->done + batch->skipped + batch->failed +
@@ -1428,6 +1544,24 @@ static void log_detail(Worker *worker, LogEvent kind, const char *detail)
     LogRecord record;
     logev_init(&record, kind);
     record.detail = detail;
+    (void)logev_emit(worker->ports.log, now_ms(worker), &record);
+}
+
+/*
+ * R33: an archive terminal is a local job, not a transfer. This is its one log
+ * record; it is never LOGEV_TRANSFER_DONE, so the completion metric (built from
+ * that record) does not count it. U8/U9 call this once at their terminal.
+ */
+void worker_local_log_archive(Worker *worker, const char *path,
+                              const char *detail)
+{
+    if (worker == NULL || worker->ports.log == NULL)
+        return;
+    LogRecord record;
+    logev_init(&record, LOGEV_LOG);
+    record.path = path;
+    record.detail = detail != NULL ? detail : "archive done";
+    record.cls = "app";
     (void)logev_emit(worker->ports.log, now_ms(worker), &record);
 }
 
@@ -4483,6 +4617,45 @@ static void release_local_reservations(Worker *worker)
     reserve_release(worker->reserve, RESERVE_LANE_LOCAL);
 }
 
+/*
+ * U7: the archive jobs' lane entry. FsOpRun and the waiting plan take the lane
+ * from inside the worker; this is the only way in for U8/U9. The caller claims
+ * its source trees and target after the lane is held, so a second job cannot
+ * interleave a claim with this job's.
+ */
+int worker_local_begin(Worker *worker, LocalJobKind kind, void *owner)
+{
+    if (worker == NULL)
+        return 0;
+    if (kind != LOCAL_JOB_EXTRACT && kind != LOCAL_JOB_COMPRESS)
+        return 0;
+    if (local_lane_busy(worker))
+        return 0;
+
+    worker->local_lane.kind = kind;
+    worker->local_lane.owner.job = owner;
+    worker->local_cancel_requested = 0;
+    worker->local_cancel_seen = 0;
+    worker->local_batch_cancel_requested = 0;
+    return 1;
+}
+
+/*
+ * U7: one terminal releases the lane and every claim it took. Safe when the
+ * lane is already idle, so a shutdown path can call it unconditionally. The
+ * owner pointer is the job's to free; the lane never dereferences it.
+ */
+void worker_local_end(Worker *worker)
+{
+    if (worker == NULL || worker->local_lane.kind == LOCAL_JOB_NONE)
+        return;
+    release_local_reservations(worker);
+    local_lane_clear(worker);
+    worker->local_cancel_requested = 0;
+    worker->local_cancel_seen = 0;
+    worker->local_batch_cancel_requested = 0;
+}
+
 static ReserveKind step_source_kind(FsOpStepKind kind)
 {
     switch (kind) {
@@ -4564,7 +4737,8 @@ static void request_path_busy(Worker *worker, const UiCommand *command,
     request.pane = local_view(command);
     confirm_request(worker, &request);
     worker->busy_command = *command;
-    worker->busy_plan = plan;
+    worker->local_lane.kind = LOCAL_JOB_WAIT;
+    worker->local_lane.owner.waiting = plan;
     fmt_copy(worker->busy_blocker, sizeof(worker->busy_blocker), blocker);
     worker->busy_waiting = 0;
     worker->pending.valid = 1;
@@ -4594,7 +4768,8 @@ static void request_network_path_busy(Worker *worker, const XferItem *item,
 
 static void emit_local_progress(Worker *worker)
 {
-    const FsOpProgress *progress = fsop_run_progress(worker->local_run);
+    const FsOpProgress *progress =
+        fsop_run_progress(worker->local_lane.owner.run);
     if (progress == NULL || progress->bytes_done == worker->local_run_last_bytes)
         return;
     worker->local_run_last_bytes = progress->bytes_done;
@@ -4692,7 +4867,8 @@ static void record_local_changes(Worker *worker, const UiCommand *command,
  * command. Mirrors the blocking tail the old run_plan had. */
 static void finish_local_run(Worker *worker, FsOpRunResult result)
 {
-    const FsOpProgress *live = fsop_run_progress(worker->local_run);
+    const FsOpProgress *live =
+        fsop_run_progress(worker->local_lane.owner.run);
     FsOpProgress progress = *live;
     UiCommand command = worker->local_run_command;
     FsOpPlan *plan = worker->local_plan;
@@ -4745,12 +4921,10 @@ static void finish_local_run(Worker *worker, FsOpRunResult result)
         local_batch_complete(worker);
     }
 
-    release_local_reservations(worker);
-    fsop_run_destroy(worker->local_run);
-    worker->local_run = NULL;
+    FsOpRun *run = worker->local_lane.owner.run;
+    worker_local_end(worker);
+    fsop_run_destroy(run);
     worker->local_plan = NULL;
-    worker->local_cancel_requested = 0;
-    worker->local_cancel_seen = 0;
     free(plan);
 }
 
@@ -4758,22 +4932,23 @@ static void finish_local_run(Worker *worker, FsOpRunResult result)
  * queue tick again on the next frame. */
 static void local_run_pump(Worker *worker)
 {
-    if (worker->local_run == NULL)
+    if (worker->local_lane.kind != LOCAL_JOB_RUN)
         return;
 
+    FsOpRun *run = worker->local_lane.owner.run;
     uint64_t start = now_ms(worker);
     FsOpRunResult result = FSOP_RUN_FAILED;
     for (int i = 0; i < WORKER_LOCAL_STEPS_MAX; ++i) {
-        result = fsop_run_step(worker->local_run, worker->ports.fs,
+        result = fsop_run_step(run, worker->ports.fs,
                                WORKER_LOCAL_BYTES_PER_STEP,
                                local_cancel_requested, worker);
-        if (fsop_run_finished(worker->local_run))
+        if (fsop_run_finished(run))
             break;
         if (now_ms(worker) - start >= WORKER_LOCAL_SLICE_MS)
             break;
     }
 
-    if (fsop_run_finished(worker->local_run)) {
+    if (fsop_run_finished(run)) {
         finish_local_run(worker, result);
         return;
     }
@@ -4783,33 +4958,28 @@ static void local_run_pump(Worker *worker)
 /* A WAIT item is head-of-line: retry its reservation every worker step. */
 static void busy_retry(Worker *worker)
 {
-    if (worker->busy_plan == NULL || !worker->busy_waiting)
+    if (worker->local_lane.kind != LOCAL_JOB_WAIT || !worker->busy_waiting)
         return;
-    if (worker->pending.valid || worker->local_run != NULL)
+    if (worker->pending.valid)
         return;
 
+    FsOpPlan *waiting = worker->local_lane.owner.waiting;
     char blocker[PATH_MAX_LEN];
-    int held =
-        reserve_local_plan(worker, worker->busy_plan, blocker, sizeof(blocker));
+    int held = reserve_local_plan(worker, waiting, blocker, sizeof(blocker));
     if (held == 0)
         return;
     if (held < 0) {
         emit_error(worker, local_view(&worker->busy_command),
                    "TOO MANY FILES TO TRACK", OP_CAUSE_APP, OP_STAGE_PLAN);
-        free(worker->busy_plan);
-        worker->busy_plan = NULL;
-        worker->busy_waiting = 0;
+        local_wait_drop(worker);
         return;
     }
 
     /* D73: the wait may have changed the destination. Rebuild the plan from
      * the command so a file that appeared during the wait asks again instead
      * of being overwritten silently. */
-    FsOpPlan *plan = worker->busy_plan;
     UiCommand command = worker->busy_command;
-    worker->busy_plan = NULL;
-    worker->busy_waiting = 0;
-    free(plan);
+    local_wait_drop(worker);
     release_local_reservations(worker);
     execute_action(worker, &command, FSOP_CONFLICT_ASK);
 }
@@ -4840,8 +5010,8 @@ static int start_local_plan(Worker *worker, const UiCommand *command,
 static int run_plan_begin(Worker *worker, const UiCommand *command,
                           FsOpPlan *plan)
 {
-    if (worker->local_run != NULL)
-        return 0; /* the lane is already running; never replace it */
+    if (local_lane_busy(worker))
+        return 0; /* the lane is already owned; never replace it */
 
     FsOpRun *run = fsop_run_create(plan);
     if (run == NULL) {
@@ -4850,7 +5020,8 @@ static int run_plan_begin(Worker *worker, const UiCommand *command,
         return 0;
     }
 
-    worker->local_run = run;
+    worker->local_lane.kind = LOCAL_JOB_RUN;
+    worker->local_lane.owner.run = run;
     worker->local_plan = plan;
     worker->local_run_command = *command;
     worker->local_run_started_ms = now_ms(worker);
@@ -5272,7 +5443,7 @@ static void handle_action(Worker *worker, const UiCommand *command)
 
     /* One local job at a time. A second action must not overwrite the run that
      * is still copying: the old run, its handle, and its temp would leak. */
-    if (worker->local_run != NULL || worker->busy_plan != NULL) {
+    if (local_lane_busy(worker)) {
         emit_error(worker, issuing, "LOCAL JOB IN PROGRESS", OP_CAUSE_APP,
                    OP_STAGE_TRANSFER);
         return;
@@ -8507,21 +8678,29 @@ static void server_event(void *ctx, const FtpServerEvent *event)
 
 static void cancel_local_lane(Worker *worker)
 {
-    if (worker->local_run != NULL) {
+    switch (worker->local_lane.kind) {
+    case LOCAL_JOB_RUN:
         worker->local_cancel_requested = 1;
         worker->local_batch_cancel_requested = 1;
         return;
+    case LOCAL_JOB_EXTRACT:
+    case LOCAL_JOB_COMPRESS:
+        /* The archive pump reads the same latch the executor does. The batch
+         * flag stays clear: an archive job has no batch terminal. */
+        worker->local_cancel_requested = 1;
+        return;
+    case LOCAL_JOB_NONE:
+    case LOCAL_JOB_WAIT:
+    default:
+        break;
     }
     if (worker->local_cancel_seen) {
         /* The executor already saw this cancel and stopped. */
         worker->local_cancel_seen = 0;
         return;
     }
-    if (worker->busy_plan != NULL) {
-        free(worker->busy_plan);
-        worker->busy_plan = NULL;
-        worker->busy_waiting = 0;
-    }
+    if (worker->local_lane.kind == LOCAL_JOB_WAIT)
+        local_wait_drop(worker);
     if (worker->local_batch.active)
         local_batch_cancel(worker);
 }
@@ -8575,8 +8754,7 @@ static void cancel_network_transfer(Worker *worker)
 /* The single-lane confirm means the lane that is running. */
 static void cancel_current_transfer(Worker *worker)
 {
-    if (worker->local_run != NULL || worker->local_batch.active ||
-        worker->busy_plan != NULL) {
+    if (local_lane_busy(worker) || worker->local_batch.active) {
         cancel_local_lane(worker);
         return;
     }
@@ -8844,8 +9022,7 @@ static void handle_command(Worker *worker, const UiCommand *command)
                     worker->local_conflict = conflict;
                     worker->local_conflict_set = 1;
                     execute_action(worker, &pending.command, conflict);
-                    if (worker->local_run == NULL && !worker->pending.valid &&
-                        worker->busy_plan == NULL &&
+                    if (!local_lane_busy(worker) && !worker->pending.valid &&
                         worker->local_batch.active)
                         worker->local_batch.failed++;
                 }
@@ -8877,16 +9054,11 @@ static void handle_command(Worker *worker, const UiCommand *command)
                 if (command->choice == UI_CHOICE_WAIT) {
                     worker->busy_waiting = 1;
                 } else if (command->choice == UI_CHOICE_SKIP) {
-                    FsOpPlan *plan = worker->busy_plan;
                     UiCommand command_copy = worker->busy_command;
-                    worker->busy_plan = NULL;
-                    worker->busy_waiting = 0;
-                    free(plan);
+                    local_wait_drop(worker);
                     local_batch_skip_item(worker, &command_copy);
                 } else {
-                    free(worker->busy_plan);
-                    worker->busy_plan = NULL;
-                    worker->busy_waiting = 0;
+                    local_wait_drop(worker);
                     local_batch_cancel(worker);
                 }
                 break;
@@ -9135,11 +9307,16 @@ void worker_destroy(Worker *worker)
             free(preview);
             worker->preview = NULL;
         }
-        fsop_run_abort(worker->local_run, worker->ports.fs);
-        fsop_run_destroy(worker->local_run);
-        free(worker->busy_plan);
+        if (worker->local_lane.kind == LOCAL_JOB_RUN) {
+            FsOpRun *run = worker->local_lane.owner.run;
+            fsop_run_abort(run, worker->ports.fs);
+            fsop_run_destroy(run);
+        } else if (worker->local_lane.kind == LOCAL_JOB_WAIT) {
+            free(worker->local_lane.owner.waiting);
+        }
+        /* U8/U9 own their archive job's heap release before this clear. */
+        local_lane_clear(worker);
         free(worker->local_plan);
-        worker->local_run = NULL;
         worker->local_plan = NULL;
         if (worker->folder_job != NULL) {
             xfer_plan_free(worker->folder_job->plan);
@@ -9281,10 +9458,9 @@ void worker_step(Worker *worker)
         }
     }
 
-    ftp_client_tick(worker->client,
-                    worker->local_run != NULL ? 0 : WORKER_NET_WAIT_MS);
-    ftp_server_tick(worker->server,
-                    worker->local_run != NULL ? 0 : WORKER_NET_WAIT_MS);
+    unsigned net_wait = worker_local_net_wait_ms(worker);
+    ftp_client_tick(worker->client, net_wait);
+    ftp_server_tick(worker->server, net_wait);
     /* The folder probe goes first after a connect, a navigation, or a refresh,
      * so the pane learns the write facts before the new rows are acted on. */
     remote_perm_pump(worker);

@@ -66,6 +66,21 @@ typedef struct {
     const char *store_dir; /* NULL means STORE_DIR */
 } WorkerPorts;
 
+/*
+ * U7: the local lane's one owner (KTD7). FsOpRun and the plan waiting on a
+ * reservation are internal; the archive jobs (U8/U9) take the lane through
+ * worker_local_begin and release it through worker_local_end after their one
+ * terminal. The busy gate and the dock cancel treat every kind but NONE as
+ * occupied, while only a running kind zeroes the network tick wait.
+ */
+typedef enum {
+    LOCAL_JOB_NONE = 0,
+    LOCAL_JOB_RUN,     /* FsOpRun is stepping through its plan */
+    LOCAL_JOB_WAIT,    /* the plan waits on a reservation prompt */
+    LOCAL_JOB_EXTRACT, /* U8: archive extraction owns the lane */
+    LOCAL_JOB_COMPRESS /* U9: ZIP creation owns the lane */
+} LocalJobKind;
+
 typedef struct Worker Worker;
 
 Worker *worker_create(const WorkerPorts *ports, Handoff *handoff);
@@ -78,6 +93,39 @@ void worker_start(Worker *worker);
 void worker_step(Worker *worker);
 
 int worker_quit(const Worker *worker);
+
+/*
+ * U7: the local lane owner. `worker_local_begin` takes the lane for an archive
+ * job and refuses while any local job kind occupies it. `owner` is the heap job
+ * the job frees at its terminal; the lane never dereferences it.
+ * `worker_local_end` releases the lane and every local reservation after the
+ * job's one terminal, and is safe when the lane is already idle.
+ *
+ * `worker_local_cancel_pending` is the latch a dock cancel sets; the archive
+ * pump reads it exactly like the FsOpRun executor reads its cancel callback.
+ * `worker_local_net_wait_ms` is the tick wait: zero while a running local job
+ * needs the worker's step, the normal network wait while a plan only waits on
+ * a reservation. `worker_local_reload_tree` refreshes the views showing
+ * `folder` or a folder inside it once, for an archive terminal that rewrote the
+ * wrapper.
+ */
+int worker_local_begin(Worker *worker, LocalJobKind kind, void *owner);
+void worker_local_end(Worker *worker);
+LocalJobKind worker_local_kind(const Worker *worker);
+int worker_local_busy(const Worker *worker);
+int worker_local_cancel_pending(const Worker *worker);
+unsigned worker_local_net_wait_ms(const Worker *worker);
+void worker_local_reload_tree(Worker *worker, const char *folder);
+
+/*
+ * U7/R33: the archive lane's dock direction and its one terminal log line. The
+ * direction helper returns 0 when the lane is not an archive job. The log
+ * helper writes LOGEV_LOG, never LOGEV_TRANSFER_DONE, so the archive terminal
+ * stays out of the transfer-completion metric.
+ */
+int worker_local_archive_direction(const Worker *worker, XferDirection *out);
+void worker_local_log_archive(Worker *worker, const char *path,
+                              const char *detail);
 
 /*
  * U2: a job's private remote walk (KTD3). The worker borrows the plan — the

@@ -6510,12 +6510,262 @@ static void test_download_space_cache_invalidated(void)
     fake_peer_destroy(peer);
 }
 
+/*
+ * U7/R29: a plan waiting on a reservation keeps the network tick wait and still
+ * refuses a second local action. The held download owns ux0:data/TEST.BIN, so
+ * the paste into ux0:data asks PATH BUSY and WAIT parks the plan on the lane.
+ */
+static void test_local_lane_waiting_plan(void)
+{
+    App *app = make_app_ex("ux0:data/A.TXT", "A", NULL, NULL, NULL);
+    if (app == NULL)
+        return;
+    fake_fs_add_dir("ux0:data/SRC");
+    fake_fs_seed_file("ux0:data/SRC/TEST.BIN", "B", 1);
+
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
+
+    fake_peer_set_hold_data(peer, 1);
+    press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_SQUARE));
+    start_download(app);
+    for (int i = 0; i < 80; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (fake_peer_retr_count(peer) > 0 && app_state(app)->dock.active)
+            break;
+    }
+    CHECK(fake_peer_retr_count(peer) > 0);
+    CHECK(app_state(app)->dock.active == 1);
+
+    /* Paste a local file into the folder the download is writing. */
+    press(app, INPUT_BIT(INPUT_L1));
+    enter_ux0_data(app);
+    enter_local_named(app, "SRC", "ux0:data/SRC");
+    select_local_named(app, "TEST.BIN");
+    press(app, INPUT_BIT(INPUT_SQUARE));
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_COPY);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    select_local_named(app, "..");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 40; ++i) {
+        (void)app_tick(app);
+        if (strcmp(app_state(app)->panes[UI_PANE_LOCAL].path, "ux0:data") == 0)
+            break;
+    }
+    CHECK(strcmp(app_state(app)->panes[UI_PANE_LOCAL].path, "ux0:data") == 0);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, peer, 10);
+    CHECK(app_state(app)->screen == UI_SCREEN_CONFIRM);
+    CHECK(app_state(app)->confirm.kind == UI_CONFIRM_PATH_BUSY);
+    press(app, INPUT_BIT(INPUT_CROSS)); /* WAIT */
+
+    Worker *worker = app_worker(app);
+    CHECK(worker_local_kind(worker) == LOCAL_JOB_WAIT);
+    CHECK(worker_local_busy(worker) == 1);
+    /* A waiting plan is not a running job: the client may still block. */
+    CHECK(worker_local_net_wait_ms(worker) != 0);
+
+    /* A second local action is refused while the plan waits. */
+    UiCommand blocked;
+    memset(&blocked, 0, sizeof(blocked));
+    blocked.type = UI_CMD_RUN_ACTION;
+    blocked.action = UI_ACTION_NEW_FOLDER;
+    blocked.pane = UI_PANE_LOCAL;
+    snprintf(blocked.path, sizeof(blocked.path), "%s", "ux0:data");
+    snprintf(blocked.path2, sizeof(blocked.path2), "%s", "ux0:data");
+    snprintf(blocked.text, sizeof(blocked.text), "%s", "BLOCKED");
+    CHECK(handoff_command_push(app_handoff(app), &blocked) == 1);
+    pump(app, peer, 5);
+    CHECK(!fake_fs_exists("ux0:data/BLOCKED"));
+    CHECK(log_has("LOCAL%20JOB%20IN%20PROGRESS"));
+    CHECK(worker_local_kind(worker) == LOCAL_JOB_WAIT);
+
+    /* Drop the wait and the held download; the lane goes idle. */
+    UiCommand cancel;
+    memset(&cancel, 0, sizeof(cancel));
+    cancel.type = UI_CMD_CANCEL_LOCAL;
+    CHECK(handoff_command_push(app_handoff(app), &cancel) == 1);
+    pump(app, peer, 5);
+    CHECK(worker_local_kind(worker) == LOCAL_JOB_NONE);
+    CHECK(worker_local_busy(worker) == 0);
+
+    memset(&cancel, 0, sizeof(cancel));
+    cancel.type = UI_CMD_CANCEL_NETWORK;
+    CHECK(handoff_command_push(app_handoff(app), &cancel) == 1);
+    pump(app, peer, 40);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/*
+ * U7/R29/R33: a running archive job owns the lane. A second local action is
+ * refused, the network tick wait is zero, and the dock's single-lane cancel
+ * reaches the archive latch instead of aborting the live download.
+ */
+static void test_local_lane_archive_owner(void)
+{
+    App *app = make_app_ex("ux0:data/A.TXT", "A", NULL, NULL, NULL);
+    if (app == NULL)
+        return;
+    fake_fs_add_dir("ux0:data/DEST");
+
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
+
+    fake_peer_set_hold_data(peer, 1);
+    press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_SQUARE));
+    start_download(app);
+    for (int i = 0; i < 80; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (fake_peer_retr_count(peer) > 0 && app_state(app)->dock.active)
+            break;
+    }
+    CHECK(fake_peer_retr_count(peer) > 0);
+    CHECK(app_state(app)->dock.active == 1);
+
+    Worker *worker = app_worker(app);
+    int owner = 0;
+    CHECK(worker_local_begin(worker, LOCAL_JOB_EXTRACT, &owner) == 1);
+    CHECK(worker_local_kind(worker) == LOCAL_JOB_EXTRACT);
+    CHECK(worker_local_busy(worker) == 1);
+    CHECK(worker_local_net_wait_ms(worker) == 0);
+    XferDirection direction = XFER_DIR_DOWNLOAD;
+    CHECK(worker_local_archive_direction(worker, &direction) == 1);
+    CHECK(direction == XFER_DIR_LOCAL_EXTRACT);
+    /* Only one local job kind may own the lane. */
+    CHECK(worker_local_begin(worker, LOCAL_JOB_COMPRESS, &owner) == 0);
+
+    /* A local action is refused while the archive job owns the lane. */
+    UiCommand copy;
+    memset(&copy, 0, sizeof(copy));
+    copy.type = UI_CMD_RUN_ACTION;
+    copy.action = UI_ACTION_COPY;
+    copy.pane = UI_PANE_LOCAL;
+    snprintf(copy.path, sizeof(copy.path), "%s", "ux0:data/A.TXT");
+    snprintf(copy.path2, sizeof(copy.path2), "%s", "ux0:data/DEST");
+    CHECK(handoff_command_push(app_handoff(app), &copy) == 1);
+    pump(app, peer, 5);
+    CHECK(!fake_fs_exists("ux0:data/DEST/A.TXT"));
+    CHECK(log_has("LOCAL%20JOB%20IN%20PROGRESS"));
+    CHECK(worker_local_kind(worker) == LOCAL_JOB_EXTRACT);
+
+    /* The dock cancel is the single-lane command; it must reach the local
+     * owner and not the network transfer. */
+    UiCommand cancel;
+    memset(&cancel, 0, sizeof(cancel));
+    cancel.type = UI_CMD_CANCEL_TRANSFER;
+    CHECK(handoff_command_push(app_handoff(app), &cancel) == 1);
+    pump(app, peer, 5);
+    CHECK(worker_local_cancel_pending(worker) == 1);
+    CHECK(worker_local_kind(worker) == LOCAL_JOB_EXTRACT);
+    CHECK(fake_peer_abort_count(peer) == 0);
+    CHECK(app_state(app)->dock.active == 1);
+
+    /* One terminal releases the lane; the download is still live. */
+    worker_local_end(worker);
+    CHECK(worker_local_kind(worker) == LOCAL_JOB_NONE);
+    CHECK(worker_local_busy(worker) == 0);
+    CHECK(worker_local_cancel_pending(worker) == 0);
+    CHECK(worker_local_net_wait_ms(worker) != 0);
+    CHECK(worker_local_archive_direction(worker, &direction) == 0);
+
+    /* R33: the creation lane logs a plain record, never the transfer-done
+     * record the completion metric counts. */
+    CHECK(worker_local_begin(worker, LOCAL_JOB_COMPRESS, &owner) == 1);
+    CHECK(worker_local_archive_direction(worker, &direction) == 1);
+    CHECK(direction == XFER_DIR_LOCAL_COMPRESS);
+    int done_before = log_count("\ttransfer_done\t");
+    worker_local_log_archive(worker, "ux0:data/game.zip", "archive done");
+    CHECK(log_count("\ttransfer_done\t") == done_before);
+    CHECK(log_has("archive%20done"));
+    worker_local_end(worker);
+
+    memset(&cancel, 0, sizeof(cancel));
+    cancel.type = UI_CMD_CANCEL_NETWORK;
+    CHECK(handoff_command_push(app_handoff(app), &cancel) == 1);
+    pump(app, peer, 40);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/*
+ * U7: the archive terminal reloads the view showing the wrapper and a view
+ * inside it, but leaves a view showing the wrapper's parent alone.
+ */
+static void test_local_lane_reload_tree(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+    fake_fs_add_dir("ux0:data/game");
+    fake_fs_add_dir("ux0:data/game/sub");
+    pump(app, NULL, 10);
+
+    switch_right_view(app, 1);
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data/game");
+    open_view_path(app, UI_PANE_LOCAL_RIGHT, "ux0:data/game/sub");
+
+    fake_fs_seed_file("ux0:data/game/readme.txt", "R", 1);
+    fake_fs_seed_file("ux0:data/game/sub/new.txt", "N", 1);
+    worker_local_reload_tree(app_worker(app), "ux0:data/game");
+    pump(app, NULL, 10);
+
+    /* The wrapper view sees the extracted file. */
+    const UiPaneState *left = &app_state(app)->panes[UI_PANE_LOCAL];
+    CHECK(strcmp(left->path, "ux0:data/game") == 0);
+    int seen_readme = 0;
+    for (int i = 0; i < left->row_count; ++i) {
+        if (strcmp(left->rows[i].name, "readme.txt") == 0)
+            seen_readme = 1;
+    }
+    CHECK(seen_readme == 1);
+
+    /* The view inside the wrapper sees its own new file. */
+    const UiPaneState *right = &app_state(app)->panes[UI_PANE_LOCAL_RIGHT];
+    CHECK(strcmp(right->path, "ux0:data/game/sub") == 0);
+    int seen_new = 0;
+    for (int i = 0; i < right->row_count; ++i) {
+        if (strcmp(right->rows[i].name, "new.txt") == 0)
+            seen_new = 1;
+    }
+    CHECK(seen_new == 1);
+
+    /* A view showing the parent is not inside the wrapper: it is not reloaded
+     * by this terminal (the caller names the parent folder separately). */
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+    left = &app_state(app)->panes[UI_PANE_LOCAL];
+    const UiRow *parent_rows = left->rows;
+    int parent_count = left->row_count;
+    fake_fs_seed_file("ux0:data/game/extra.txt", "E", 1);
+    worker_local_reload_tree(app_worker(app), "ux0:data/game");
+    pump(app, NULL, 10);
+    left = &app_state(app)->panes[UI_PANE_LOCAL];
+    CHECK(left->rows == parent_rows);
+    CHECK(left->row_count == parent_count);
+
+    app_destroy(app);
+}
+
 int main(void)
 {
     test_download_destination_failure();
     test_download_read_only_destination();
     test_two_lanes_progress();
     test_two_cancel_presses();
+    test_local_lane_waiting_plan();
+    test_local_lane_archive_owner();
+    test_local_lane_reload_tree();
     test_wait_resume_rechecks();
     test_connect_list_download();
     test_connect_from_sites_returns();
