@@ -1,7 +1,7 @@
 # Verification
 
 **Build:** vitaftpshell-v01.00-b111.vpk (packaged 2026-12-03)
-**SHA-256:** ead79e5d2d0d5bbdbf6e3585e044e4f45ac551e19c5971816e46e802d2fac6d5
+**SHA-256:** 4c1240c79b74306c70f3129ce67174f1042e9ce7636c07cb5d962521c83ca38e
 **ELF:** build/vitaftpshell, 2,814,156 bytes
 **Commit:** `feat/two-zone-type` (the two-zone type pass, stacked on the preview merge)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
@@ -74,7 +74,7 @@ is BLOCKED, never PASS. The matrix runs once on the v1 code-freeze build
 
 **Date:** 2026-12-03
 **Build:** `vitaftpshell-v01.00-b111.vpk`, 1,453,638 bytes, SHA-256
-`ead79e5d2d0d5bbdbf6e3585e044e4f45ac551e19c5971816e46e802d2fac6d5`
+`4c1240c79b74306c70f3129ce67174f1042e9ce7636c07cb5d962521c83ca38e`
 **Commit:** `65ac688` on `feat/two-zone-type`
 
 **Scope:** the two-zone type pass in
@@ -89,9 +89,10 @@ the `src/ui` call path, and the literal manifest. The one-size plan moved to
 **Result:** 27 host suites pass, including `test_gfx`, `test_render_screens`,
 and `test_render_workspace`; the text-size guard, the semantic pin, the docs
 gate, the link gate, and `./build.sh` pass, and the build emits the b111 VPK
-with the unstripped ELF kept. This is host evidence only. M36 and M38 remain
-PENDING for the D95 console pass; the host preview states are U5 and follow this
-record.
+with the unstripped ELF kept. The 69-state preview renders the two-zone chrome,
+the card band/body split, the failure state, and the safe and unsafe runtime
+replies. This is host evidence only. M36 and M38 remain PENDING for the D95
+console pass.
 
 ## PGF UI type pass (b97, host, historical)
 
