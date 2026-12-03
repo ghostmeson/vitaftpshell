@@ -43,6 +43,10 @@ static const char *action_label(UiAction action)
         return "SWITCH TO REMOTE";
     case UI_ACTION_PREVIEW:
         return "PREVIEW";
+    case UI_ACTION_EXTRACT:
+        return "EXTRACT";
+    case UI_ACTION_COMPRESS:
+        return "COMPRESS TO ZIP";
     default:
         return "";
     }
@@ -88,6 +92,11 @@ static const char *action_desc(const UiState *state, UiAction action,
             return row->name;
         return "PREVIEW THIS FILE";
     }
+    case UI_ACTION_EXTRACT:
+        /* R1: the row follows the cursor archive, never the marks. */
+        return "INTO A FOLDER BESIDE IT";
+    case UI_ACTION_COMPRESS:
+        return "TO A NEW ZIP";
     default:
         return "";
     }
@@ -132,6 +141,10 @@ static const char *action_consequence(const UiState *state, UiAction action,
         return "THE OTHER VIEW KEEPS ITS PLACE.";
     case UI_ACTION_PREVIEW:
         return "READS THE FILE WITHOUT CHANGING IT.";
+    case UI_ACTION_EXTRACT:
+        return "UNPACKS THE WHOLE ARCHIVE.";
+    case UI_ACTION_COMPRESS:
+        return "WRITES ONE NEW ZIP.";
     default:
         return "";
     }
@@ -273,8 +286,19 @@ static void hero_count(const char *count, const char *label)
 }
 
 static int target_size(const UiState *state, const UiActions *actions,
-                       uint64_t *bytes, int *known)
+                       UiAction selected, uint64_t *bytes, int *known)
 {
+    if (selected == UI_ACTION_EXTRACT) {
+        *bytes = actions->extract_size;
+        *known = actions->extract_size_known;
+        return actions->extract_path[0] != '\0';
+    }
+    if (selected == UI_ACTION_COMPRESS) {
+        *bytes = actions->compress_bytes;
+        *known = actions->compress_bytes_known;
+        return actions->compress_count > 0;
+    }
+
     if (actions->marked > 0) {
         const UiPaneState *pane = &state->panes[state->active_pane];
         *bytes = pane->marked_bytes;
@@ -318,7 +342,7 @@ static void target_draw(const UiState *state, const LayoutRect *r)
 
     uint64_t bytes = 0;
     int known = 0;
-    int have_size = target_size(state, actions, &bytes, &known);
+    int have_size = target_size(state, actions, selected, &bytes, &known);
 
     if (switches) {
         font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
@@ -333,6 +357,41 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     } else if (selected == UI_ACTION_DISCONNECT) {
         font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
         font_text_role(TEXT_TITLE, "SESSION", 596.0f, 178.0f, C_DIM, TEXT_TRACK_NONE);
+    } else if (selected == UI_ACTION_EXTRACT) {
+        /* R1: the cursor archive, even while a marked set is armed. */
+        if (actions->extract_path[0] == '\0') {
+            font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
+            font_text_role(TEXT_TITLE, "NO SELECTION", 596.0f, 178.0f, C_DIM, TEXT_TRACK_NONE);
+        } else {
+            const char *name = last_segment(actions->extract_path);
+            char fitted[PATH_NAME_MAX + 4];
+            font_fit_role(TEXT_READING, name, 332.0f, fitted, sizeof(fitted), TEXT_TRACK_NONE);
+            font_text_role(TEXT_READING, fitted, 596.0f, 148.0f, C_WHITE, TEXT_TRACK_NONE);
+            char size[32];
+            fmt_size(size, sizeof(size), bytes, known);
+            font_text_role(TEXT_TITLE, size, 596.0f, 178.0f, known ? C_WHITE : C_DIM, TEXT_TRACK_NONE);
+        }
+    } else if (selected == UI_ACTION_COMPRESS) {
+        /* R13: the marks in this folder, or the cursor row. */
+        if (actions->compress_count <= 0) {
+            font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
+            font_text_role(TEXT_TITLE, "NO SELECTION", 596.0f, 178.0f, C_DIM, TEXT_TRACK_NONE);
+        } else if (actions->compress_count > 1) {
+            char count[32];
+            snprintf(count, sizeof(count), "%d", actions->compress_count);
+            hero_count(count, "MARKED");
+            char total[32];
+            fmt_size(total, sizeof(total), bytes, known);
+            font_text_role_right(TEXT_LABEL, total, 928.0f, 169.0f, C_WHITE, TEXT_TRACK_NONE);
+        } else {
+            const char *name = last_segment(actions->compress_path);
+            char fitted[PATH_NAME_MAX + 4];
+            font_fit_role(TEXT_READING, name, 332.0f, fitted, sizeof(fitted), TEXT_TRACK_NONE);
+            font_text_role(TEXT_READING, fitted, 596.0f, 148.0f, C_WHITE, TEXT_TRACK_NONE);
+            char size[32];
+            fmt_size(size, sizeof(size), bytes, known);
+            font_text_role(TEXT_TITLE, size, 596.0f, 178.0f, known ? C_WHITE : C_DIM, TEXT_TRACK_NONE);
+        }
     } else if (!actions->has_selection && actions->marked == 0) {
         font_text_role(TEXT_EMPHASIS, "--", 596.0f, 148.0f, C_DIM, TEXT_TRACK_NONE);
         font_text_role(TEXT_TITLE, "NO SELECTION", 596.0f, 178.0f, C_DIM, TEXT_TRACK_NONE);
@@ -366,9 +425,12 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     const char *destination =
         selected == UI_ACTION_DISCONNECT || switches
             ? "--"
-            : (clipboard_row ? "CLIPBOARD"
-                             : (targets_other ? actions->other
-                                              : actions->dest));
+            : ((selected == UI_ACTION_COMPRESS &&
+                actions->compress_name[0] != '\0')
+                   ? actions->compress_name
+                   : (clipboard_row ? "CLIPBOARD"
+                                    : (targets_other ? actions->other
+                                                     : actions->dest)));
     float dest_x = 596.0f + font_width_role(TEXT_LABEL, "DESTINATION", TEXT_TRACK_NONE) + 8.0f;
     char fitted_destination[PATH_MAX_LEN + 4];
     font_fit_role(TEXT_READING, destination, 928.0f - dest_x, fitted_destination, sizeof(fitted_destination), TEXT_TRACK_NONE);
@@ -404,10 +466,18 @@ static void dock_actions(const UiState *state)
     p.subject = action_label(dock_selected);
     p.path = dock_selected == UI_ACTION_DISCONNECT || dock_switch
                  ? "--"
-                 : ((dock_selected == UI_ACTION_COPY ||
-                     dock_selected == UI_ACTION_MOVE)
-                        ? "CLIPBOARD"
-                        : actions->dest);
+                 : (dock_selected == UI_ACTION_EXTRACT
+                        ? (actions->extract_path[0] != '\0'
+                               ? actions->extract_path
+                               : "--")
+                        : (dock_selected == UI_ACTION_COMPRESS
+                               ? (actions->compress_name[0] != '\0'
+                                      ? actions->compress_name
+                                      : actions->dest)
+                               : ((dock_selected == UI_ACTION_COPY ||
+                                   dock_selected == UI_ACTION_MOVE)
+                                      ? "CLIPBOARD"
+                                      : actions->dest)));
     if (state->clip_mode != UI_CLIP_NONE) {
         p.right_a = "CLIPBOARD";
         p.right_a_color = C_YELLOW;

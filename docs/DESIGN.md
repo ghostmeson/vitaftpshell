@@ -387,20 +387,29 @@ keycap and label at the right.
 - **Legend:** only the keys that still act. The Circle action for the state
   draws in the title bar (`CLOSE`, `CANCEL`, or `BACK`) and is not repeated in
   the legend. `[X] OPEN` for a folder, a listable package, or a refused peek;
-  `[X] UP` for `..`; `[X] OPEN` inside an archive subfolder. `STICK SCROLL`
-  appears only when the body overflows.
+  `[X] UP` for `..`; `[X] OPEN` inside an archive subfolder. `[□] EXTRACT`
+  appears on the archive root and subfolder listings, the entry render, and a
+  listable `.vpk`; it is absent on the empty archive, a folder peek, a refusal,
+  a failure, and an unsafe row. `STICK SCROLL` appears only when the body
+  overflows.
 - **Input:** the d-pad moves the pane selection and rebinds (an archive listing
   moves its entry cursor instead); the stick scrolls; Cross acts only where the
   legend names it; Circle closes or ascends one archive level; L/R cancels a
-  fetch, switches slots, and rebinds; Square still marks; Triangle/Start/Select
-  close first; Down on the last row enters an active dock.
+  fetch, switches slots, and rebinds; Square is the card's extraction key and
+  never marks while the card is open; Triangle/Start/Select close first; Down
+  on the last row enters an active dock.
+- **Extraction:** `[□] EXTRACT` unpacks the focused entry, or a folder row's
+  subtree, into the archive's wrapper. The command carries the archive path,
+  the focused row's flat archive index, the card level, and the pane; the card
+  closes before the job starts. A remote archive card shows the key and refuses
+  with `DOWNLOAD FIRST`.
 - **Remote:** a file above 5 MB or with an unknown size asks in CONFIRM, CANCEL
   first and `PREVIEW` second. Text and hex stream from the worker's mirror; an
   image appears after the commit rename. The dock reads `PREVIEW`/`PREVIEWED`,
   `n OF 1`, and the spool is removed on close, rebind, cancel, failure, session
   loss, and at launch.
 - **Package:** `.vpk` lists as a ZIP; `.pkg` states that its contents cannot be
-  listed. The card never installs, extracts, or promotes either.
+  listed. The card never installs or promotes either.
 - **No card** is drawn over the ALL DRIVES root.
 
 ## SITES
@@ -629,7 +638,7 @@ its paste and a MOVE set clears (D109); a remote set dies with its session
 (D110). Remote row actions run over the FTP session; the remote ledger adds
 REFRESH and DISCONNECT (D64/D65). The four early states are in
 [`design/2026-11-08-actions-a-states.html`](design/2026-11-08-actions-a-states.html);
-the both-local state and the seven-row panel are in
+the both-local state and the nine-row local ledger are in
 [`design/2026-11-17-local-workspace-states.html`](design/2026-11-17-local-workspace-states.html).
 
 ### Geometry
@@ -648,18 +657,19 @@ the both-local state and the seven-row panel are in
   ITEM(S)`, `n MARKED`, `COPY n`, `MOVE n`, `NO SELECTION`, `VOLUME ROOT`, or
   `PROTECTED PATH`, in stencil 1.5.
 - A hairline at 119; rows from 124 at 44 px. Seven whole rows fit inside the
-  panel. At rest the local ledgers show seven rows (eight in the right local
-  view, whose switch is last) and the remote ledger ten. While a set is armed
+  panel. At rest the left local ledger is nine rows (COPY, COMPRESS TO ZIP,
+  MOVE, UPLOAD, NEW FOLDER, RENAME, DELETE, PREVIEW, EXTRACT), the right local
+  view ten (its switch last), and the remote ledger ten. While a set is armed
   the order is PASTE, COPY, MOVE, CLEAR, then the pane's remaining rows, so the
-  left local ledger is nine rows, the right local view ten, and the remote
-  eleven. Every armed ledger scrolls in place by whole rows; at rest the right
-  local view and the remote one do. The window starts at the top and follows
-  the selection, and a 2 px scroll indicator at the panel's right edge appears
-  when the set overflows. The 44 px pitch never changes.
+  left local ledger is eleven rows, the right local view twelve, and the remote
+  eleven. Every ledger scrolls in place by whole rows. The window starts at the
+  top and follows the selection, and a 2 px scroll indicator at the panel's
+  right edge appears when the set overflows. The 44 px pitch never changes.
 - Each row: label at 50 (stencil 2.0), description at 50 (stencil 1.5,
   `y+23`). Disabled rows
   are dim and carry the reason (`NO SELECTION`, `PROTECTED PATH`, `VOLUME ROOT`,
-  `READ ONLY`, `READ-ONLY MOUNT`, `SAME SERVER`, `TRANSFER IN PROGRESS`).
+  `READ ONLY`, `READ-ONLY MOUNT`, `SAME FOLDER ONLY`, `NOT AN ARCHIVE`,
+  `SAME SERVER`, `TRANSFER IN PROGRESS`).
   A destructive row’s description is yellow (`CANNOT BE UNDONE`). The selected
   row is a cyan slab from `x+1` to `x+w-1`; its label, description, and disabled
   reason are near-black.
@@ -690,7 +700,13 @@ the both-local state and the seven-row panel are in
 - The selected action at 300 in stencil 2.0 and its consequence at 320 in
   stencil 1.5; the remote MOVE consequence wraps to a second 1.5 line at 332
   because it is named in full by R10. The note sits at 400 in stencil 1.5.
-- The target is the single source of truth for where an action goes.
+- The target is the single source of truth for where an action goes. EXTRACT
+  reads the cursor archive even while a marked set is armed: its 148 row names
+  that archive and its size. COMPRESS TO ZIP reads the marks in the current
+  folder, or the cursor file or folder: one source shows its name and size,
+  several show the count in stencil 5.0 with `MARKED` beside it. Its
+  `DESTINATION` row names the derived ZIP (`GAME copy.ZIP`, `data.zip`, or
+  `ARCHIVE.zip`), never the folder it lands in.
 
 ### States
 
@@ -705,6 +721,18 @@ the both-local state and the seven-row panel are in
 - **Local multi:** copy and move put the marks on the clipboard (`TO
   CLIPBOARD`); rename is dim (`ONE ITEM ONLY`); delete is flagged; the marks
   stay after the operation (D18).
+- **Local archive:** EXTRACT reads the cursor file, never the marks, and
+  unpacks the whole archive into the wrapper beside it. Its row is dim with
+  `NOT AN ARCHIVE` on another file, `FOLDER` on a directory, `NO SELECTION` on
+  `..`, `ROOT` on the ALL DRIVES root, `READ ONLY` on `gro0:` or `app0:`, and
+  `READING` while the pane loads. The worker still opens the file for the
+  authoritative refusal.
+- **Local ZIP creation:** COMPRESS TO ZIP takes the marks in the current
+  folder, or the cursor file or folder. A mark from another folder dims the row
+  with `SAME FOLDER ONLY`; the volume row, the ALL DRIVES root, `..`, a
+  `READING` pane, and a read-only volume refuse it. A pane folder at a volume
+  root stays allowed with marks and derives `ARCHIVE.zip`. The row is never
+  offered on the remote pane.
 - **Clipboard armed:** the order is PASTE, COPY, MOVE, CLEAR, then the pane's
   remaining rows, on both panes (D111). COPY and MOVE stay live and replace the
   set silently (D112). The target reads `n CLIPBOARD`; the destination is the
@@ -773,6 +801,9 @@ the both-local state and the seven-row panel are in
 - Dock: `READY`, the selected action and its target, the size or destination on
   the right, and `X TO RUN`. A disabled action's reason replaces `X TO RUN` in
   yellow until the next key.
+- An archive job reads `EXTRACT` / `EXTRACTED` or `COMPRESS` / `COMPRESSED` on
+  the local lane and reports `n OF m` where both count files and directories
+  the job attempted. It never enters the transfer metric.
 - Running an action returns to WORKSPACE so the transfer dock shows its progress
   and result. A confirmation also returns to WORKSPACE after its run.
 - The workspace idle dock shows `COPY n - TRIANGLE TO PASTE` or `MOVE n -
@@ -788,7 +819,8 @@ five-row viewport; a longer set scrolls (D29). It draws in the floating shell
 (see FLOATING CARD) with the confirm's title in the title bar and no right
 keycap. The original six states are in
 [`design/2026-11-08-confirm-a-states.html`](design/2026-11-08-confirm-a-states.html);
-the duplicate question is the seventh and is described below.
+the later questions (duplicate, move, preview size, install, and the three
+archive kinds) are described below.
 
 ### Geometry
 
@@ -860,7 +892,24 @@ the duplicate question is the seventh and is described below.
   DOWNLOADING / CANCEL. A folder job's warning follows its phase instead: SCAN
   says nothing has been transferred or deleted, VERIFY says the copies stay and
   no source is deleted, and DELETE says the deleted sources cannot be restored
-  and the remaining sources stay (R3, R14).
+  and the remaining sources stay (R3, R14). An archive job uses its own copy:
+  `CANCEL THE EXTRACTION` says `COMPLETED ENTRIES STAY.`, and `CANCEL THE
+  COMPRESSION` says `ONLY THE PARTIAL ZIP IS REMOVED.` The transferred-file
+  wording describes neither.
+- **Archive conflict:** `FILES ALREADY EXIST`; the wrapper name in the context
+  line; the five-row scrolling list names only the entries the job would
+  replace and the count reads `n FILES WOULD BE REPLACED.`;
+  `THE REPLACED FILES CANNOT BE RESTORED.` in the warning slot; CANCEL
+  (first), SKIP ALL, OVERWRITE ALL. One answer covers the whole job (R5).
+- **Archive target exists:** `TARGET EXISTS`; the target path in the context
+  line; `REPLACE SWAPS ONLY WHEN THE JOB SUCCEEDS.` and `KEEP BOTH USES A COPY
+  NAME.` in the body; CANCEL (first), REPLACE, KEEP BOTH. REPLACE commits
+  through the aside rule, so the old archive survives a failed or cancelled
+  job; a target that is a directory is refused before this panel (R16).
+- **Archive password:** `PASSWORD`; the archive path in the context line;
+  `NO PASSWORD WRITES AN UNPROTECTED ZIP.` and `SET PASSWORD NEEDS AES-256.` in
+  the body; NO PASSWORD (first), SET PASSWORD. SET is answered by the worker
+  with `ENCRYPTION UNAVAILABLE`; no creation password card is built (R22, R23).
 - **Stop the server during a write:** the client’s write and the partial removed;
   KEEP RUNNING / STOP SERVER.
 - **Discard editor changes:** the site, the lost changes; KEEP EDITING / DISCARD.
@@ -914,8 +963,8 @@ look and how focus moves.
 | SITES | Saved site list | empty, populated, selected, deleting |
 | SITE EDITOR | Name, host, port, user, password, anonymous | new, edit, invalid field, password warning |
 | SERVER | Start/stop, port, IP, client count, access | OFF, starting, ON, client connected, stop, error |
-| ACTIONS | Context actions for the active pane | local, remote, multi-select, read-only |
-| CONFIRM | Destructive confirmation or batch conflict | delete, overwrite all, skip existing, items already here, cancel |
+| ACTIONS | Context actions for the active pane | local, remote, multi-select, read-only, archive extract, ZIP creation |
+| CONFIRM | Destructive confirmation or batch conflict | delete, overwrite all, skip existing, items already here, cancel, archive conflict/target/password |
 | TEXT INPUT | System IME for paths, names, and fields | open, cancelled, unavailable |
 | ERROR / RECONNECT | Inline failure and reconnect | network lost, login failed, transfer failed, server failed |
 

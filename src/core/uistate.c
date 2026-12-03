@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/archive_plan.h"
 #include "core/fmt.h"
 #include "core/fileicon.h"
 #include "core/listing.h"
@@ -156,6 +157,29 @@ static void apply_phase_cancel_copy(UiState *state)
              text);
 }
 
+/* R10/R21: an archive job keeps what it already wrote. Extraction keeps its
+ * completed entries; creation removes only its sidecar temp, never a
+ * previously existing ZIP. The transferred-file wording describes neither. */
+static void apply_archive_cancel_copy(UiState *state)
+{
+    if (state == NULL)
+        return;
+    UiConfirm *c = &state->confirm;
+    switch ((XferDirection)state->local_dock.direction) {
+    case XFER_DIR_LOCAL_EXTRACT:
+        snprintf(c->title, sizeof(c->title), "CANCEL THE EXTRACTION");
+        snprintf(c->warning, sizeof(c->warning), "COMPLETED ENTRIES STAY.");
+        break;
+    case XFER_DIR_LOCAL_COMPRESS:
+        snprintf(c->title, sizeof(c->title), "CANCEL THE COMPRESSION");
+        snprintf(c->warning, sizeof(c->warning),
+                 "ONLY THE PARTIAL ZIP IS REMOVED.");
+        break;
+    default:
+        break;
+    }
+}
+
 /* Clear an action failure on the next key. A failed listing (no rows) and a
  * lost session keep their detail because their centered state reads it. */
 static void open_dock_cancel(UiState *state)
@@ -175,6 +199,7 @@ static void open_dock_cancel(UiState *state)
     }
     if (local) {
         open_confirm(state, UI_CONFIRM_CANCEL_XFER);
+        apply_archive_cancel_copy(state);
         return;
     }
     if (network) {
@@ -425,8 +450,10 @@ static const UiRow *selected_row(const UiState *state, UiPane pane)
 
 static int is_local_direction(int direction)
 {
+    /* R33: the archive jobs sit at the top of the local range so the dock
+     * draws them on the local lane without entering the transfer metric. */
     return direction >= XFER_DIR_LOCAL_COPY &&
-           direction <= XFER_DIR_LOCAL_MKDIR;
+           direction <= XFER_DIR_LOCAL_COMPRESS;
 }
 
 static int is_server_direction(int direction)
@@ -615,6 +642,36 @@ static void open_confirm(UiState *state, UiConfirmKind kind)
         snprintf(c->title, sizeof(c->title),
                  "INSTALLING APPLICATIONS IS NOT SUPPORTED");
         break;
+    case UI_CONFIRM_ARCHIVE_CONFLICT:
+        /* R5/R16: one answer covers every entry the job would replace. The
+         * worker fills the replacement list and the wrapper name. */
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_SKIP;
+        c->choices[2] = UI_CHOICE_OVERWRITE;
+        c->choice_count = 3;
+        snprintf(c->title, sizeof(c->title), "FILES ALREADY EXIST");
+        snprintf(c->warning, sizeof(c->warning),
+                 "THE REPLACED FILES CANNOT BE RESTORED.");
+        break;
+    case UI_CONFIRM_ARCHIVE_TARGET:
+        /* R16: REPLACE swaps only at commit, so the old archive survives a
+         * failed or cancelled job. KEEP BOTH uses the copy-name rule. */
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_OVERWRITE;
+        c->choices[2] = UI_CHOICE_SAVE_DUPLICATE;
+        c->choice_count = 3;
+        snprintf(c->title, sizeof(c->title), "TARGET EXISTS");
+        break;
+    case UI_CONFIRM_ARCHIVE_PASSWORD:
+        /* R22/R23: NO PASSWORD is focused first, so an accidental Cross
+         * writes an unprotected ZIP rather than a silent AES refusal. SET is
+         * answered by the worker with ENCRYPTION UNAVAILABLE; no creation
+         * password card exists. */
+        c->choices[0] = UI_CHOICE_NO_PASSWORD;
+        c->choices[1] = UI_CHOICE_SET_PASSWORD;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "PASSWORD");
+        break;
     case UI_CONFIRM_NONE:
     default:
         break;
@@ -662,6 +719,45 @@ static UiPreviewState preview_state_for(const UiRow *row)
                    : UI_PREVIEW_PACKAGE;
     }
     return UI_PREVIEW_DECODING;
+}
+
+/* R1: EXTRACT is offered for a row the reader treats as an archive. A VPK is
+ * a ZIP; a PKG is not an archive and never extracts (R12). The worker still
+ * opens the file, so a mislabeled name is refused there. */
+static int row_is_archive(const UiRow *row)
+{
+    if (row == NULL || row->type != UI_ROW_FILE)
+        return 0;
+    FileIcon icon = file_icon_for(row->name, UI_ROW_FILE, row->debris);
+    if (icon == FILE_ICON_ARCHIVE)
+        return 1;
+    return icon == FILE_ICON_PACKAGE && !name_extension_is(row->name, "pkg");
+}
+
+/* R13: a COMPRESS mark must be a direct child of the current folder. A mark
+ * kept from another folder names a path the job refuses with SAME FOLDER
+ * ONLY, so the row is dim before the command exists. */
+static int mark_in_folder(const UiPaneState *pane, const UiMark *mark)
+{
+    Path parent;
+    return path_parent(mark->path.text, &parent) == PATH_OK &&
+           ci_equal(parent.text, pane->path);
+}
+
+/* R2: the card's third key is present only where it can name an entry to
+ * unpack. The empty archive, a folder peek, a refusal, a failure, and an
+ * unsafe row all keep the two-key legend. */
+static int preview_can_extract(const UiPreview *preview)
+{
+    switch (preview->state) {
+    case UI_PREVIEW_ARCHIVE_ROOT:
+    case UI_PREVIEW_ARCHIVE_SUB:
+    case UI_PREVIEW_ARCHIVE_ENTRY:
+    case UI_PREVIEW_PACKAGE:
+        return 1;
+    default:
+        return 0;
+    }
 }
 
 static void preview_clear(UiState *state)
@@ -787,12 +883,14 @@ static const UiRow *row_by_name(const UiRow *rows, int count, const char *name)
 }
 
 /* KTD6: the ledger order is explicit, never the enum order. While a set is
- * armed the first four come from ARMED_ORDER (D111). PREVIEW sits before the
- * switch row: it is a read, and the switch stays last. */
+ * armed the first four come from ARMED_ORDER (D111). COMPRESS sits beside
+ * COPY and EXTRACT sits beside PREVIEW; both are local rows. The switch stays
+ * last and only the right local view draws it. */
 static const UiAction LOCAL_ORDER[] = {
-    UI_ACTION_COPY,       UI_ACTION_MOVE,        UI_ACTION_UPLOAD,
-    UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,      UI_ACTION_DELETE,
-    UI_ACTION_PREVIEW,    UI_ACTION_SWITCH_REMOTE,
+    UI_ACTION_COPY,       UI_ACTION_COMPRESS, UI_ACTION_MOVE,
+    UI_ACTION_UPLOAD,     UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,
+    UI_ACTION_DELETE,     UI_ACTION_PREVIEW,  UI_ACTION_EXTRACT,
+    UI_ACTION_SWITCH_REMOTE,
 };
 
 static const UiAction REMOTE_ORDER[] = {
@@ -828,6 +926,8 @@ static int action_is_write(UiAction action)
     case UI_ACTION_NEW_FOLDER:
     case UI_ACTION_RENAME:
     case UI_ACTION_DELETE:
+    case UI_ACTION_EXTRACT:
+    case UI_ACTION_COMPRESS:
         return 1;
     default:
         return 0;
@@ -1042,6 +1142,63 @@ void ui_actions_prepare(UiState *state)
     }
 
     /*
+     * R1/R13: the archive rows have their own selection. EXTRACT reads the
+     * cursor even while marks are armed; COMPRESS reads the marks in this
+     * folder, then the cursor. Resolving both here keeps the target panel and
+     * the apply path on one source.
+     */
+    actions->extract_path[0] = '\0';
+    actions->extract_type = UI_ROW_FILE;
+    actions->extract_size = 0;
+    actions->extract_size_known = 0;
+    actions->compress_path[0] = '\0';
+    actions->compress_name[0] = '\0';
+    actions->compress_count = 0;
+    actions->compress_bytes = 0;
+    actions->compress_bytes_known = 0;
+    if (local_pane && row != NULL && row->type != UI_ROW_UP &&
+        row->type != UI_ROW_VOLUME) {
+        char full[PATH_MAX_LEN];
+        if (join_path(pane_index, pane, row->name, full, sizeof(full))) {
+            fmt_copy(actions->extract_path, sizeof(actions->extract_path),
+                     full);
+            actions->extract_type = row->type;
+            actions->extract_size = row->size;
+            actions->extract_size_known = row->size_known;
+        }
+    }
+    if (local_pane) {
+        ArchiveSelectionItem items[UI_CLIP_MAX];
+        int item_count = 0;
+        if (pane->mark_count > 0) {
+            actions->compress_count = pane->mark_count;
+            actions->compress_bytes = pane->marked_bytes;
+            actions->compress_bytes_known = pane->marked_bytes_known;
+            fmt_copy(actions->compress_path, sizeof(actions->compress_path),
+                     pane->marks[0].path.text);
+            for (int i = 0; i < pane->mark_count && i < UI_CLIP_MAX; ++i) {
+                items[item_count].source = pane->marks[i].path.text;
+                items[item_count].is_dir = pane->marks[i].type == UI_ROW_DIR;
+                item_count++;
+            }
+        } else if (row != NULL && actions->extract_path[0] != '\0' &&
+                   (row->type == UI_ROW_FILE || row->type == UI_ROW_DIR)) {
+            actions->compress_count = 1;
+            actions->compress_bytes = row->size;
+            actions->compress_bytes_known = row->size_known;
+            fmt_copy(actions->compress_path, sizeof(actions->compress_path),
+                     actions->extract_path);
+            items[0].source = actions->compress_path;
+            items[0].is_dir = row->type == UI_ROW_DIR;
+            item_count = 1;
+        }
+        if (item_count > 0)
+            (void)archive_creation_name(pane->path, items, item_count,
+                                        actions->compress_name,
+                                        sizeof(actions->compress_name));
+    }
+
+    /*
      * R2: PREVIEW follows the cursor row, never the marks, and only a file or
      * a package row has a card. The reason order names the strongest fact:
      * a running listing, an empty root, the virtual root, then the row type.
@@ -1056,6 +1213,79 @@ void ui_actions_prepare(UiState *state)
         disable(actions, UI_ACTION_PREVIEW, "NO SELECTION");
     } else if (row->type != UI_ROW_FILE) {
         disable(actions, UI_ACTION_PREVIEW, "FOLDER");
+    }
+
+    /*
+     * R1: EXTRACT unpacks the cursor archive, whole. The UI names the row's
+     * refusal; the worker still opens the file for the authoritative check.
+     */
+    if (local_pane) {
+        if (pane->loading) {
+            disable(actions, UI_ACTION_EXTRACT, "READING");
+        } else if (virtual_root) {
+            disable(actions, UI_ACTION_EXTRACT, "ROOT");
+        } else if (row == NULL) {
+            disable(actions, UI_ACTION_EXTRACT, "NO SELECTION");
+        } else if (row->type == UI_ROW_VOLUME) {
+            disable(actions, UI_ACTION_EXTRACT, "VOLUME ROOT");
+        } else if (row->type == UI_ROW_UP) {
+            disable(actions, UI_ACTION_EXTRACT, "NO SELECTION");
+        } else if (row->type != UI_ROW_FILE) {
+            disable(actions, UI_ACTION_EXTRACT, "FOLDER");
+        } else if (actions->extract_path[0] == '\0') {
+            disable(actions, UI_ACTION_EXTRACT, "NO SELECTION");
+        } else {
+            PathResult check =
+                path_check_delete(actions->extract_path, 0, NULL);
+            if (check == PATH_READ_ONLY) {
+                disable(actions, UI_ACTION_EXTRACT, "READ ONLY");
+            } else if (check == PATH_DENIED) {
+                disable(actions, UI_ACTION_EXTRACT, "BOOT CONFIG DENIED");
+            } else if (check == PATH_PROTECTED) {
+                disable(actions, UI_ACTION_EXTRACT, "PROTECTED PATH");
+            } else if (!row_is_archive(row)) {
+                disable(actions, UI_ACTION_EXTRACT, "NOT AN ARCHIVE");
+            }
+        }
+    }
+
+    /*
+     * R13: COMPRESS takes the marks in this folder, then the cursor file or
+     * folder. A mark kept from another folder disables the row; the volume
+     * row, the ALL DRIVES root, `..`, and a read-only volume refuse it.
+     */
+    if (local_pane) {
+        int all_marks_here = 1;
+        for (int i = 0; i < pane->mark_count; ++i) {
+            if (!mark_in_folder(pane, &pane->marks[i])) {
+                all_marks_here = 0;
+                break;
+            }
+        }
+        if (pane->loading) {
+            disable(actions, UI_ACTION_COMPRESS, "READING");
+        } else if (virtual_root) {
+            disable(actions, UI_ACTION_COMPRESS, "ROOT");
+        } else if (row == NULL) {
+            disable(actions, UI_ACTION_COMPRESS, "NO SELECTION");
+        } else if (row->type == UI_ROW_VOLUME) {
+            disable(actions, UI_ACTION_COMPRESS, "VOLUME ROOT");
+        } else if (pane->mark_count == 0 && row->type == UI_ROW_UP) {
+            disable(actions, UI_ACTION_COMPRESS, "NO SELECTION");
+        } else if (pane->mark_count == 0 && row->type != UI_ROW_FILE &&
+                   row->type != UI_ROW_DIR) {
+            disable(actions, UI_ACTION_COMPRESS, "NO SELECTION");
+        } else {
+            Volume dest_volume;
+            int pane_read_only =
+                path_volume(pane->path, &dest_volume) &&
+                path_volume_is_read_only(dest_volume);
+            if (pane_read_only) {
+                disable(actions, UI_ACTION_COMPRESS, "READ ONLY");
+            } else if (!all_marks_here) {
+                disable(actions, UI_ACTION_COMPRESS, "SAME FOLDER ONLY");
+            }
+        }
     }
 
     if (local_pane) {
@@ -1221,10 +1451,48 @@ void ui_actions_prepare(UiState *state)
     }
 }
 
+/* KTD8/R11: Square on the card sends the archive path and the focused row's
+ * flat archive index. The card closes in the same emission, before the job;
+ * the worker reopens the archive, so no drawn (possibly truncated) name travels
+ * with the command. A remote card names the refusal and stays open. */
+static void preview_extract_card(UiState *state, UiCommand *out, int max,
+                                 int *count)
+{
+    UiPreview *preview = &state->preview;
+    if (!preview_can_extract(preview))
+        return;
+    if (!ui_pane_is_local(preview->pane)) {
+        set_status(state, "DOWNLOAD FIRST");
+        return;
+    }
+    if (preview->payload.entries == NULL || preview->entry_count <= 0 ||
+        preview->entry_selected < 0 ||
+        preview->entry_selected >= preview->entry_count)
+        return;
+
+    const UiPreviewEntry *entry =
+        &preview->payload.entries[preview->entry_selected];
+    char archive[PATH_MAX_LEN];
+    fmt_copy(archive, sizeof(archive), preview->path);
+    int row_index = entry->flat_index;
+    int depth = preview->archive_depth;
+    UiPane pane = preview->pane;
+
+    preview_close(state, out, max, count);
+    UiCommand *c = emit(out, max, count, UI_CMD_ARCHIVE_EXTRACT);
+    if (c == NULL)
+        return;
+    c->pane = pane;
+    c->index = row_index;
+    c->value = depth;
+    fmt_copy(c->path, sizeof(c->path), archive);
+}
+
 /* KTD1/R4: while the card is open it owns the d-pad, the stick, Cross, and
  * Circle. It returns 0 only for the keys that must fall through after the card
- * closes (Triangle, Start, Select) or that keep their workspace meaning
- * (Square). Every other key is consumed here. */
+ * closes (Triangle, Start, Select). Square is the card's own extraction key
+ * now, so it never reaches the pane's marking rule (R2). Every other key is
+ * consumed here. */
 static int handle_preview_key(UiState *state, const UiStateEvent *event,
                               UiCommand *out, int max, int *count)
 {
@@ -1235,8 +1503,12 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
 
     switch (event->key) {
     case UI_KEY_SQUARE:
-        /* R4: marking still works with the card open. */
-        return 0;
+        /* R2: Square stops marking while the card is open. On a card state
+         * with the third key it starts the focused entry's extraction; every
+         * other state consumes the press so no mark is toggled behind the
+         * card. */
+        preview_extract_card(state, out, max, count);
+        return 1;
     case UI_KEY_TRIANGLE:
     case UI_KEY_START:
     case UI_KEY_SELECT:
@@ -2112,6 +2384,110 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 set_status(state, "NO SELECTION");
                 return;
             }
+            return;
+        }
+
+        /* R1/R10: EXTRACT is the cursor archive, whole. It never reads the
+         * marks; the worker reopens the file and owns the authoritative
+         * non-archive and read-only refusals. */
+        if (action == UI_ACTION_EXTRACT) {
+            if (!ui_state_writes_allowed(state)) {
+                set_status(state, "FONT UNAVAILABLE");
+                return;
+            }
+            const UiRow *row = selected_row(state, state->active_pane);
+            if (row == NULL || row->type != UI_ROW_FILE) {
+                set_status(state, "NO SELECTION");
+                return;
+            }
+            char full[PATH_MAX_LEN];
+            if (!join_path(state->active_pane, pane, row->name, full,
+                           sizeof(full))) {
+                set_status(state, "PATH TOO LONG");
+                return;
+            }
+            state->batch_seq++;
+            UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
+            if (c != NULL) {
+                stamp_batch(state, c, 0, 1);
+                c->action = action;
+                c->pane = state->active_pane;
+                c->source_type = UI_ROW_FILE;
+                c->total = row->size;
+                c->total_known = row->size_known;
+                fmt_copy(c->path, sizeof(c->path), full);
+            }
+            leave_screen(state);
+            return;
+        }
+
+        /* R13/R21: COMPRESS carries one command per source in one batch, like
+         * a transfer set; the worker gathers the batch into U9's one
+         * selection. Marks win, but only the ones in this folder. */
+        if (action == UI_ACTION_COMPRESS) {
+            if (!ui_state_writes_allowed(state)) {
+                set_status(state, "FONT UNAVAILABLE");
+                return;
+            }
+            const char *sources[UI_CLIP_MAX];
+            int types[UI_CLIP_MAX];
+            uint64_t sizes[UI_CLIP_MAX];
+            int known[UI_CLIP_MAX];
+            int source_count = 0;
+            char cursor_path[PATH_MAX_LEN];
+
+            if (pane->mark_count > 0) {
+                if (pane->mark_count > UI_CLIP_MAX) {
+                    set_status(state, "TOO MANY ITEMS");
+                    return;
+                }
+                for (int i = 0; i < pane->mark_count; ++i) {
+                    if (!mark_in_folder(pane, &pane->marks[i])) {
+                        set_status(state, "SAME FOLDER ONLY");
+                        return;
+                    }
+                    sources[source_count] = pane->marks[i].path.text;
+                    types[source_count] = pane->marks[i].type;
+                    sizes[source_count] = pane->marks[i].size;
+                    known[source_count] = pane->marks[i].size_known;
+                    source_count++;
+                }
+            } else {
+                const UiRow *row = selected_row(state, state->active_pane);
+                if (row == NULL ||
+                    (row->type != UI_ROW_FILE && row->type != UI_ROW_DIR)) {
+                    set_status(state, "NO SELECTION");
+                    return;
+                }
+                if (!join_path(state->active_pane, pane, row->name,
+                               cursor_path, sizeof(cursor_path))) {
+                    set_status(state, "PATH TOO LONG");
+                    return;
+                }
+                sources[0] = cursor_path;
+                types[0] = row->type;
+                sizes[0] = row->size;
+                known[0] = row->size_known;
+                source_count = 1;
+            }
+
+            state->batch_seq++;
+            for (int i = 0; i < source_count; ++i) {
+                UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
+                if (c == NULL) {
+                    set_status(state, "COMMAND LIMIT");
+                    break;
+                }
+                stamp_batch(state, c, i, source_count);
+                c->action = action;
+                c->pane = state->active_pane;
+                c->source_type = types[i];
+                c->total = sizes[i];
+                c->total_known = known[i];
+                fmt_copy(c->path, sizeof(c->path), sources[i]);
+                fmt_copy(c->path2, sizeof(c->path2), pane->path);
+            }
+            leave_screen(state);
             return;
         }
 
@@ -3251,6 +3627,12 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         lane->elapsed_ms = event->elapsed_ms;
         lane->elapsed_known = event->elapsed_known;
         set_lane_queue(state, lane, event);
+        /* R10/R21: the terminal carries the attempted count; the done dock
+         * reports it even when the last progress event was a step behind. */
+        if (event->item_index > 0)
+            lane->item_index = event->item_index;
+        if (event->item_total > 0)
+            lane->item_total = event->item_total;
         lane_terminal(state, lane);
         break;
     }

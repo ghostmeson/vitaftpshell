@@ -447,6 +447,13 @@ struct Worker {
     PendingWork pending;
     int pending_command_count;
     UiCommand pending_commands[64];
+    /* U10/R13: the UI sends one COMPRESS command per source in one batch; the
+     * job begins once the last arrives. The paths are copied because the
+     * command slot is transient and U9 takes a source array. */
+    int compress_count;
+    unsigned compress_batch_id;
+    char compress_sources[UI_CLIP_MAX][PATH_MAX_LEN];
+    const char *compress_ptrs[UI_CLIP_MAX];
     /* U5: one marked set's transfer commands, gathered until its last mark.
      * A set with a folder becomes one folder job; a pure file set keeps one
      * queue item per command. */
@@ -8547,6 +8554,43 @@ static void handle_disconnect(Worker *worker)
               NULL, "disconnect", "app", 0, 0);
 }
 
+/* U10/R13: the COMPRESS selection crosses the command handoff one source at a
+ * time. Gather the batch and start U9's one job on its last command; the job
+ * then owns the local lane and the dock. */
+static void handle_archive_compress(Worker *worker, const UiCommand *command)
+{
+    if (command->batch_id != worker->compress_batch_id) {
+        worker->compress_batch_id = command->batch_id;
+        worker->compress_count = 0;
+    }
+    if (worker->compress_count >= UI_CLIP_MAX) {
+        worker->compress_count = 0;
+        emit_error(worker, local_view(command), "TOO MANY ITEMS",
+                   OP_CAUSE_APP, OP_STAGE_PLAN);
+        return;
+    }
+    fmt_copy(worker->compress_sources[worker->compress_count], PATH_MAX_LEN,
+             command->path);
+    worker->compress_count++;
+    if (!command->batch_last)
+        return;
+
+    const char *const *sources = worker->compress_ptrs;
+    for (int i = 0; i < worker->compress_count; ++i)
+        worker->compress_ptrs[i] = worker->compress_sources[i];
+
+    ArchiveCompressRequest request;
+    memset(&request, 0, sizeof(request));
+    request.pane = ui_pane_is_local(command->pane) ? command->pane
+                                                  : UI_PANE_LOCAL;
+    request.pane_folder = command->path2;
+    request.source_count = worker->compress_count;
+    request.sources = sources;
+    worker->compress_count = 0;
+    worker->compress_batch_id = 0;
+    (void)worker_archive_compress_begin(worker, &request);
+}
+
 static void handle_action(Worker *worker, const UiCommand *command)
 {
     UiPane issuing = local_view(command);
@@ -8555,6 +8599,24 @@ static void handle_action(Worker *worker, const UiCommand *command)
         /* Keep the command's action and move flag: the transfer bridge needs
          * them to tell a plain download from a verified move (R12, U5). */
         handle_transfer(worker, command);
+        return;
+    }
+
+    /* R1/R10: the ACTIONS row unpacks the whole cursor archive. U8 owns the
+     * non-archive, read-only, and lane checks. */
+    if (command->action == UI_ACTION_EXTRACT) {
+        ArchiveExtractRequest request;
+        memset(&request, 0, sizeof(request));
+        request.pane = command->pane;
+        request.archive_path = command->path;
+        request.whole_archive = 1;
+        (void)worker_archive_extract_begin(worker, &request);
+        return;
+    }
+
+    /* R13/R21: one ZIP from the gathered marked set or cursor. */
+    if (command->action == UI_ACTION_COMPRESS) {
+        handle_archive_compress(worker, command);
         return;
     }
 
@@ -10409,6 +10471,10 @@ static void preview_archive_publish_level(Worker *worker)
         row->size = entry->size;
         row->size_known = entry->size_known;
         preview->level_map[count] = i;
+        /* KTD8: the card's extraction carries this flat index, never the
+         * drawn name, so a stored path over the 256-byte name field still
+         * resolves when the worker reopens the archive. */
+        row->flat_index = preview->level_map[count];
         count++;
     }
     preview->level_count = count;
@@ -12075,6 +12141,19 @@ static void handle_command(Worker *worker, const UiCommand *command)
     case UI_CMD_PREVIEW_ENTRY:
         preview_command(worker, command);
         break;
+    case UI_CMD_ARCHIVE_EXTRACT: {
+        /* KTD8/R11: the card closed before this command; the worker reopens
+         * the archive and resolves the flat row index at the stated depth. */
+        ArchiveExtractRequest request;
+        memset(&request, 0, sizeof(request));
+        request.pane = command->pane;
+        request.archive_path = command->path;
+        request.row_index = command->index;
+        request.depth = command->value;
+        request.whole_archive = 0;
+        (void)worker_archive_extract_begin(worker, &request);
+        break;
+    }
     case UI_CMD_EDIT_SITE: {
         const Site *site = site_book_at(&worker->book,
                                         (unsigned)command->index);

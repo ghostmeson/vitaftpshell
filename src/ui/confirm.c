@@ -115,7 +115,13 @@ static void items_draw(const UiConfirm *confirm, Rect body)
             }
         }
         char line[64];
-        if (known) {
+        if (confirm->kind == UI_CONFIRM_ARCHIVE_CONFLICT) {
+            /* R5: the count names the replacements, never every scanned
+             * entry; the list above names each one. */
+            snprintf(line, sizeof(line), "%d FILE%s WOULD BE REPLACED.",
+                     confirm->item_count,
+                     confirm->item_count == 1 ? "" : "S");
+        } else if (known) {
             char size[32];
             fmt_size(size, sizeof(size), total, 1);
             snprintf(line, sizeof(line), "%d ITEMS - %s KNOWN",
@@ -204,6 +210,32 @@ static void body_draw(const UiConfirm *confirm, Rect body)
         font_text_role(TEXT_TITLE, "THE COPY IS CHECKED BEFORE ANY SOURCE IS DELETED.", x, y, C_WHITE, TEXT_TRACK_NONE);
         font_text_role(TEXT_TITLE, "A SKIP OR AN UNVERIFIED ENTRY KEEPS EVERY SOURCE.", x, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
         break;
+    case UI_CONFIRM_ARCHIVE_CONFLICT:
+        /* R5: the list names only the replacements; this fallback still says
+         * what the two whole-set answers do. */
+        if (confirm->item_count > 0) {
+            snprintf(line, sizeof(line), "%d FILE%s WOULD BE REPLACED.",
+                     confirm->item_count,
+                     confirm->item_count == 1 ? "" : "S");
+        } else {
+            snprintf(line, sizeof(line), "SOME ENTRIES ALREADY EXIST.");
+        }
+        font_text_role(TEXT_TITLE, line, x, y, C_WHITE, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "SKIP ALL KEEPS THEM.", x, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "OVERWRITE ALL REPLACES THEM.", x, y + 48.0f, C_DIM, TEXT_TRACK_NONE);
+        break;
+    case UI_CONFIRM_ARCHIVE_TARGET:
+        /* R16: REPLACE never touches the old archive before the commit, so a
+         * failed or cancelled job leaves it in place. */
+        font_text_role(TEXT_TITLE, "REPLACE SWAPS ONLY WHEN THE JOB SUCCEEDS.", x, y, C_WHITE, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "KEEP BOTH USES A COPY NAME.", x, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
+        break;
+    case UI_CONFIRM_ARCHIVE_PASSWORD:
+        /* R22/R23: this build cannot create AES, so the worker answers SET
+         * with ENCRYPTION UNAVAILABLE and keeps the question open. */
+        font_text_role(TEXT_TITLE, "NO PASSWORD WRITES AN UNPROTECTED ZIP.", x, y, C_WHITE, TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, "SET PASSWORD NEEDS AES-256.", x, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
+        break;
     default:
         break;
     }
@@ -239,6 +271,9 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             case UI_CHOICE_CANCEL_LOCAL:
                 label = "CANCEL LOCAL";
                 break;
+            case UI_CHOICE_SAVE_DUPLICATE:
+                label = "KEEP BOTH";
+                break;
             case UI_CHOICE_PREVIEW:
                 label = "PREVIEW";
                 break;
@@ -248,6 +283,11 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             default:
                 break;
             }
+            /* R5/R16: the archive questions name the whole-set answers. */
+            if (confirm->kind == UI_CONFIRM_ARCHIVE_CONFLICT && i == 1)
+                label = "SKIP ALL";
+            if (confirm->kind == UI_CONFIRM_ARCHIVE_TARGET && i == 1)
+                label = "REPLACE";
             int primary = confirm->choices[i] == UI_CHOICE_OVERWRITE ||
                           confirm->choices[i] == UI_CHOICE_WAIT ||
                           confirm->choices[i] == UI_CHOICE_KEEP ||
@@ -306,6 +346,13 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             label = "MOVE";
             primary = 1;
             break;
+        case UI_CHOICE_NO_PASSWORD:
+            label = "NO PASSWORD";
+            primary = 1;
+            break;
+        case UI_CHOICE_SET_PASSWORD:
+            label = "SET PASSWORD";
+            break;
         case UI_CHOICE_PREVIEW:
             label = "PREVIEW";
             primary = 1;
@@ -353,7 +400,11 @@ static void legend_draw(const UiConfirm *confirm)
  * the list-or-body layout it had. */
 static void panel_draw(const UiConfirm *confirm, Rect body)
 {
-    int has_items = confirm->items != NULL && confirm->item_count > 0;
+    /* R16: the target question names its path in the context line and explains
+     * the two answers; a one-row "list" whose size is unknown would print DIR.
+     */
+    int has_items = confirm->items != NULL && confirm->item_count > 0 &&
+                    confirm->kind != UI_CONFIRM_ARCHIVE_TARGET;
     if (has_items)
         items_draw(confirm, body);
     else
@@ -373,6 +424,9 @@ static int context_is_data(UiConfirmKind kind)
     case UI_CONFIRM_DUPLICATE:
     case UI_CONFIRM_PREVIEW_SIZE:
     case UI_CONFIRM_INSTALL:
+    case UI_CONFIRM_ARCHIVE_CONFLICT:
+    case UI_CONFIRM_ARCHIVE_TARGET:
+    case UI_CONFIRM_ARCHIVE_PASSWORD:
         return 1;
     case UI_CONFIRM_NONE:
     case UI_CONFIRM_CONFLICT:

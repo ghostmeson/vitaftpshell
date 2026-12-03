@@ -6,6 +6,8 @@ src/ui/actions.c	role	TEXT_EMPHASIS	"--"	2
 src/ui/actions.c	role	TEXT_EMPHASIS	"--"	3
 src/ui/actions.c	role	TEXT_EMPHASIS	"--"	4
 src/ui/actions.c	role	TEXT_EMPHASIS	"--"	5
+src/ui/actions.c	role	TEXT_EMPHASIS	"--"	6
+src/ui/actions.c	role	TEXT_EMPHASIS	"--"	7
 src/ui/actions.c	role	TEXT_HERO	count	1
 src/ui/actions.c	role	TEXT_HERO	count	2
 src/ui/actions.c	role	TEXT_LABEL	"DELETES THE SOURCE AFTER"	1
@@ -20,15 +22,20 @@ src/ui/actions.c	role	TEXT_LABEL	consequence	1
 src/ui/actions.c	role	TEXT_LABEL	desc	1
 src/ui/actions.c	role	TEXT_LABEL	label	1
 src/ui/actions.c	role	TEXT_LABEL	total	1
+src/ui/actions.c	role	TEXT_LABEL	total	2
 src/ui/actions.c	role	TEXT_READING	actions->path	1
 src/ui/actions.c	role	TEXT_READING	desc	1
 src/ui/actions.c	role	TEXT_READING	destination	1
 src/ui/actions.c	role	TEXT_READING	fitted	1
+src/ui/actions.c	role	TEXT_READING	fitted	2
+src/ui/actions.c	role	TEXT_READING	fitted	3
 src/ui/actions.c	role	TEXT_READING	fitted_desc	1
 src/ui/actions.c	role	TEXT_READING	fitted_dest	1
 src/ui/actions.c	role	TEXT_READING	fitted_destination	1
 src/ui/actions.c	role	TEXT_READING	fitted_path	1
 src/ui/actions.c	role	TEXT_READING	name	1
+src/ui/actions.c	role	TEXT_READING	name	2
+src/ui/actions.c	role	TEXT_READING	name	3
 src/ui/actions.c	role	TEXT_READING	switches ? "--" : actions->dest	1
 src/ui/actions.c	role	TEXT_SMALL	"ACTION"	1
 src/ui/actions.c	role	TEXT_SMALL	"CLOSE"	1
@@ -39,6 +46,8 @@ src/ui/actions.c	role	TEXT_SMALL	"UP/DOWN"	2
 src/ui/actions.c	role	TEXT_SMALL	"X"	1
 src/ui/actions.c	role	TEXT_TITLE	"FOLDER"	1
 src/ui/actions.c	role	TEXT_TITLE	"NO SELECTION"	1
+src/ui/actions.c	role	TEXT_TITLE	"NO SELECTION"	2
+src/ui/actions.c	role	TEXT_TITLE	"NO SELECTION"	3
 src/ui/actions.c	role	TEXT_TITLE	"PANE"	1
 src/ui/actions.c	role	TEXT_TITLE	"SESSION"	1
 src/ui/actions.c	role	TEXT_TITLE	action_label(action)	1
@@ -46,6 +55,8 @@ src/ui/actions.c	role	TEXT_TITLE	action_label(selected)	1
 src/ui/actions.c	role	TEXT_TITLE	actions->reason[UI_ACTION_DELETE]	1
 src/ui/actions.c	role	TEXT_TITLE	local ? "LOCAL ACTIONS" : "REMOTE ACTIONS"	1
 src/ui/actions.c	role	TEXT_TITLE	size	1
+src/ui/actions.c	role	TEXT_TITLE	size	2
+src/ui/actions.c	role	TEXT_TITLE	size	3
 src/ui/actions.c	role	TEXT_TITLE	switches ? "PANE" : (ui_pane_is_local(pane) ? "LOCAL" : "REMOTE")	1
 src/ui/card.c	role	title_role	fitted	1
 src/ui/card.c	role	title_role	title	1
@@ -80,9 +91,15 @@ src/ui/confirm.c	role	TEXT_SMALL	"UP/DOWN"	2
 src/ui/confirm.c	role	TEXT_SMALL	"X"	1
 src/ui/confirm.c	role	TEXT_TITLE	"A SKIP OR AN UNVERIFIED ENTRY KEEPS EVERY SOURCE."	1
 src/ui/confirm.c	role	TEXT_TITLE	"EVERY ITEM ALREADY LIVES IN THIS FOLDER."	1
+src/ui/confirm.c	role	TEXT_TITLE	"KEEP BOTH USES A COPY NAME."	1
 src/ui/confirm.c	role	TEXT_TITLE	"KEEP LEAVES BOTH RUNNING."	1
 src/ui/confirm.c	role	TEXT_TITLE	"KEEP LEAVES IT RUNNING."	1
+src/ui/confirm.c	role	TEXT_TITLE	"NO PASSWORD WRITES AN UNPROTECTED ZIP."	1
+src/ui/confirm.c	role	TEXT_TITLE	"OVERWRITE ALL REPLACES THEM."	1
 src/ui/confirm.c	role	TEXT_TITLE	"OVERWRITE REPLACES THEM."	1
+src/ui/confirm.c	role	TEXT_TITLE	"REPLACE SWAPS ONLY WHEN THE JOB SUCCEEDS."	1
+src/ui/confirm.c	role	TEXT_TITLE	"SET PASSWORD NEEDS AES-256."	1
+src/ui/confirm.c	role	TEXT_TITLE	"SKIP ALL KEEPS THEM."	1
 src/ui/confirm.c	role	TEXT_TITLE	"SKIP DROPS THIS ITEM. CANCEL ENDS THE SET."	1
 src/ui/confirm.c	role	TEXT_TITLE	"SKIP KEEPS THE EXISTING FILES."	1
 src/ui/confirm.c	role	TEXT_TITLE	"THE ACTIVE TRANSFER"	1
@@ -98,6 +115,7 @@ src/ui/confirm.c	role	TEXT_TITLE	confirm->context_label	1
 src/ui/confirm.c	role	TEXT_TITLE	confirm->context_label	2
 src/ui/confirm.c	role	TEXT_TITLE	label	1
 src/ui/confirm.c	role	TEXT_TITLE	line	1
+src/ui/confirm.c	role	TEXT_TITLE	line	2
 src/ui/confirm.c	role	TEXT_TITLE	text	1
 src/ui/dock.c	role	TEXT_LABEL	a	1
 src/ui/dock.c	role	TEXT_LABEL	a	2
@@ -209,6 +227,8 @@ src/ui/preview.c	role	TEXT_READING	subject	1
 src/ui/preview.c	role	TEXT_READING	value	1
 src/ui/preview.c	role	TEXT_READING	value	2
 src/ui/preview.c	role	TEXT_READING	word	1
+src/ui/preview.c	role	TEXT_SMALL	"EXTRACT"	1
+src/ui/preview.c	role	TEXT_SMALL	"SQUARE"	1
 src/ui/preview.c	role	TEXT_SMALL	"STICK SCROLL"	1
 src/ui/preview.c	role	TEXT_SMALL	key	1
 src/ui/preview.c	role	TEXT_SMALL	label	1

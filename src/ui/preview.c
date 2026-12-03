@@ -757,12 +757,29 @@ static const char *circle_label(const UiPreview *preview)
     }
 }
 
+/* R2: Square names the focused entry only on a listing or an entry render.
+ * This mirrors the reducer's state rule; the card is drawn from state, so the
+ * key and the action cannot come from different owners. */
+static int preview_can_extract(const UiPreview *preview)
+{
+    switch (preview->state) {
+    case UI_PREVIEW_ARCHIVE_ROOT:
+    case UI_PREVIEW_ARCHIVE_SUB:
+    case UI_PREVIEW_ARCHIVE_ENTRY:
+    case UI_PREVIEW_PACKAGE:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static void legend_spec(const UiPreview *preview, const char **key,
-                        const char **label, int *scroll)
+                        const char **label, int *scroll, int *extract)
 {
     *key = NULL;
     *label = NULL;
     *scroll = 0;
+    *extract = preview_can_extract(preview);
 
     switch (preview->state) {
     case UI_PREVIEW_FOLDER:
@@ -824,16 +841,21 @@ void preview_legend_draw(const UiState *state)
     const char *key;
     const char *label;
     int scroll;
+    int extract;
     float x = (float)LAYOUT_MARGIN;
 
     if (!card_visible(state))
         return;
 
     preview = &state->preview;
-    legend_spec(preview, &key, &label, &scroll);
+    legend_spec(preview, &key, &label, &scroll, &extract);
 
     if (label != NULL)
         x = ui_keycap(key, label, x, (float)LAYOUT_LEGEND_Y);
+    /* R2: the third key acts only where the card names an entry, and Square
+     * never marks while the card is open. */
+    if (extract)
+        x = ui_keycap("SQUARE", "EXTRACT", x, (float)LAYOUT_LEGEND_Y);
     /* R22: the stick appears only when the body actually scrolls. */
     if (scroll)
         font_text_role(TEXT_SMALL, "STICK SCROLL", x,

@@ -53,6 +53,12 @@ typedef enum {
     /* R2: the ledger's way into the preview card. It follows the cursor row,
      * never the marks, and never sends. */
     UI_ACTION_PREVIEW,
+    /* R1/R10: the whole-archive unpack. It follows the cursor row, never the
+     * marks, and the worker owns the archive check. */
+    UI_ACTION_EXTRACT,
+    /* R13/R21: one ZIP from the marks in the current folder, or the cursor
+     * file or folder. The derived name is shown, never edited. */
+    UI_ACTION_COMPRESS,
     UI_ACTION_COUNT
 } UiAction;
 
@@ -156,6 +162,10 @@ typedef enum {
     /* R10: Cross on an archive listing asks the reader to descend or render
      * the entry at `value`. */
     UI_CMD_PREVIEW_ENTRY,
+    /* KTD8/R11: Square on the card carries the archive path, the flat row
+     * index in `index`, the card level in `value`, and the pane; the worker
+     * reopens the archive and extracts that entry or folder. */
+    UI_CMD_ARCHIVE_EXTRACT,
     UI_CMD_QUIT
 } UiCommandType;
 

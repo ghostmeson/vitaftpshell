@@ -273,6 +273,8 @@ static UiPane pane_for_direction(XferDirection direction)
     case XFER_DIR_LOCAL_DELETE:
     case XFER_DIR_LOCAL_RENAME:
     case XFER_DIR_LOCAL_MKDIR:
+    case XFER_DIR_LOCAL_EXTRACT:
+    case XFER_DIR_LOCAL_COMPRESS:
         return UI_PANE_LOCAL;
     default:
         return UI_PANE_REMOTE;
@@ -296,7 +298,7 @@ static void drain_events(App *app)
                 event.direction == XFER_DIR_DOWNLOAD ||
                 event.direction == XFER_DIR_UPLOAD ||
                 (event.direction >= XFER_DIR_LOCAL_COPY &&
-                 event.direction <= XFER_DIR_LOCAL_MKDIR) ||
+                 event.direction <= XFER_DIR_LOCAL_COMPRESS) ||
                 event.direction == XFER_DIR_SERVER_DOWNLOAD ||
                 event.direction == XFER_DIR_SERVER_UPLOAD ||
                 event.direction == XFER_DIR_PREVIEW;
@@ -550,12 +552,16 @@ static void drain_events(App *app)
         request.items = app->confirm_items;
         request.item_count = confirm.item_count;
         request.existing_count = confirm.existing_count;
-        /* Only the duplicate prompt and the preview-size prompt carry a
-         * context line: the destination folder a paste would fill (R16), or
-         * the file and its size the card cannot show behind the panel (R14).
-         * The other kinds keep their own text, unchanged. */
+        /* The duplicate, preview-size, and archive prompts carry a context
+         * line: the destination folder a paste would fill (R16), the file and
+         * its size the card cannot show behind the panel (R14), or the wrapper
+         * or target the archive question names. The other kinds keep their own
+         * text, unchanged. */
         if (confirm.kind == UI_CONFIRM_DUPLICATE ||
-            confirm.kind == UI_CONFIRM_PREVIEW_SIZE)
+            confirm.kind == UI_CONFIRM_PREVIEW_SIZE ||
+            confirm.kind == UI_CONFIRM_ARCHIVE_CONFLICT ||
+            confirm.kind == UI_CONFIRM_ARCHIVE_TARGET ||
+            confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD)
             snprintf(request.text, sizeof(request.text), "%s",
                      confirm.context);
         feed(app, &request);

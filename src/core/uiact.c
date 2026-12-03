@@ -18,6 +18,10 @@ const char *ui_action_context(UiAction action)
         return "TRANSFER";
     case UI_ACTION_PREVIEW:
         return "PREVIEW";
+    case UI_ACTION_EXTRACT:
+        return "EXTRACT";
+    case UI_ACTION_COMPRESS:
+        return "COMPRESS";
     default:
         return "COPY";
     }
@@ -78,6 +82,8 @@ const char *ui_command_name(UiCommandType type)
         return "preview_back";
     case UI_CMD_PREVIEW_ENTRY:
         return "preview_entry";
+    case UI_CMD_ARCHIVE_EXTRACT:
+        return "archive_extract";
     case UI_CMD_QUIT:
         return "quit";
     case UI_CMD_NONE:

@@ -23,10 +23,10 @@
  */
 
 #define UI_ROWS_VISIBLE 10
-/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest the right
- * local view and the remote ledger scroll (eight and ten rows); while a set is
- * armed all three do (nine rows on the left local pane, ten on the right local
- * view, eleven remote). */
+/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest the left
+ * local ledger shows nine rows (seven visible), the right local view ten, and
+ * the remote ledger ten; while a set is armed all three scroll (eleven on the
+ * left local pane, twelve on the right local view, eleven remote). */
 #define UI_ACTIONS_VISIBLE 7
 #define UI_SITES_VISIBLE 6
 #define UI_CONFIRM_VIEW 5
@@ -273,11 +273,24 @@ typedef struct {
     int source_size_known;
     char dest[PATH_MAX_LEN];
     char other[PATH_MAX_LEN];
+    /* U10/R1: EXTRACT reads the cursor archive even while marks are armed.
+     * The path is resolved once with the same join the apply path uses. */
+    char extract_path[PATH_MAX_LEN];
+    int extract_type;
+    uint64_t extract_size;
+    int extract_size_known;
+    /* U10/R13: COMPRESS reads the marked set in this folder, or the cursor.
+     * `compress_name` is the derived ZIP name the target panel shows. */
+    char compress_path[PATH_MAX_LEN];
+    char compress_name[PATH_NAME_MAX];
+    int compress_count;
+    uint64_t compress_bytes;
+    int compress_bytes_known;
     int pane;
     int visible[UI_ACTION_COUNT];
     int visible_count;
-    /* KTD6: the first visible row. Every armed ledger scrolls in whole rows;
-     * the window starts at the top and follows the selection. */
+    /* KTD6: the first visible row. Every ledger scrolls in whole rows; the
+     * window starts at the top and follows the selection. */
     int first;
 } UiActions;
 
@@ -347,6 +360,10 @@ typedef struct {
     uint64_t size;
     int size_known;
     int is_dir;
+    /* KTD8: the flat index in the archive's own entry list. A card extraction
+     * sends this index, never the drawn name, so a stored path longer than the
+     * 256-byte name field still resolves in the worker. Zero for a peek. */
+    int flat_index;
 } UiPreviewEntry;
 
 typedef struct {

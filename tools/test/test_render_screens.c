@@ -316,12 +316,19 @@ static void test_actions(void)
     CHECK(trace_has_text_role("COPY", TEXT_TITLE));
     CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 148.0f));
     CHECK(trace_has_text_role("TO CLIPBOARD", TEXT_LABEL));
-    CHECK(trace_text_at("MOVE", 50.0f, 172.0f));
-    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 192.0f));
-    CHECK(trace_text_at("DELETE", 50.0f, 348.0f));
-    CHECK(trace_text_at_color("CANNOT BE UNDONE", 50.0f, 368.0f, C_YELLOW));
-    CHECK(trace_text_at("PREVIEW", 50.0f, 392.0f));
-    CHECK(trace_text_at("FILE.BIN", 50.0f, 412.0f));
+    CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 172.0f));
+    CHECK(trace_text_at("TO A NEW ZIP", 50.0f, 192.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 216.0f));
+    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 236.0f));
+    CHECK(trace_text_at("RENAME", 50.0f, 348.0f));
+    CHECK(trace_text_at("DELETE", 50.0f, 392.0f));
+    CHECK(trace_text_at_color("CANNOT BE UNDONE", 50.0f, 412.0f, C_YELLOW));
+    /* Nine rows at the unchanged pitch: PREVIEW and EXTRACT sit below the
+     * window until the selection scrolls them in (KTD6). */
+    CHECK(!trace_has_text("PREVIEW"));
+    CHECK(!trace_has_text("EXTRACT"));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 239.56f, C_DIM));
     CHECK(!trace_has_text("SWITCH TO LOCAL"));
     CHECK(!trace_has_text("SWITCH TO REMOTE"));
     CHECK(trace_text_at("TARGET", 596.0f, 84.0f));
@@ -459,11 +466,10 @@ static void test_actions(void)
     CHECK(trace_text_at("LOCAL", 596.0f, 108.0f));
     CHECK(trace_text_at_face("COPY", 50.0f, 128.0f, FONT_STENCIL));
     CHECK(trace_has_text_role("COPY", TEXT_TITLE));
-    CHECK(trace_text_at("UPLOAD", 50.0f, 216.0f));
-    CHECK(trace_text_at("DELETE", 50.0f, 348.0f));
-    /* Eight rows: the switch is one row below the window; the selection
-     * scrolls it in. */
-    s_state.actions.first = 1;
+    CHECK(trace_text_at("UPLOAD", 50.0f, 260.0f));
+    CHECK(trace_text_at("RENAME", 50.0f, 348.0f));
+    /* Ten rows: the switch is below the window; the selection scrolls it in. */
+    s_state.actions.first = 3;
     s_state.actions.selected = UI_ACTION_SWITCH_REMOTE;
     render();
     CHECK(trace_text_at("SWITCH TO REMOTE", 50.0f, 392.0f));
@@ -507,33 +513,267 @@ static void test_actions(void)
     CHECK(trace_text_at("ARMS THE SET. PASTE IN A LOCAL PANE.", 596.0f,
                         320.0f));
 
-    /* D111: the armed left local ledger is nine rows and scrolls; the thumb is
-     * seven ninths of the track. */
+    /* D111: the armed left local ledger is eleven rows and scrolls; the thumb
+     * is seven elevenths of the track. */
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.active_pane = UI_PANE_LOCAL;
     arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 9);
+    CHECK(s_state.actions.visible_count == 11);
     render();
     CHECK(trace_text_at("PASTE", 50.0f, 128.0f));
     CHECK(trace_text_at("COPY", 50.0f, 172.0f));
     CHECK(trace_text_at("MOVE", 50.0f, 216.0f));
     CHECK(trace_text_at("CLEAR", 50.0f, 260.0f));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 239.56f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 196.0f, C_DIM));
 
-    /* The armed right local view is ten rows with the switch last. */
+    /* The armed right local view is twelve rows with the switch last. */
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 10);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_REMOTE);
     render();
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 215.6f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 179.67f, C_DIM));
+}
+
+static void test_archive_actions(void)
+{
+    setup();
+    row_init(3, "GAME.ZIP", UI_ROW_FILE, 303202, 1);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_rows, 4, 0);
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_LOCAL;
+    s_state.panes[UI_PANE_LOCAL].selected = 3; /* GAME.ZIP */
+    s_state.panes[UI_PANE_LOCAL].mark_count = 2;
+    snprintf(s_local_marks[0].path.text, sizeof(s_local_marks[0].path.text),
+             "ux0:data/FILE.BIN");
+    s_local_marks[0].size = 1024;
+    s_local_marks[0].size_known = 1;
+    snprintf(s_local_marks[1].path.text, sizeof(s_local_marks[1].path.text),
+             "ux0:data/FOLDER");
+    s_state.panes[UI_PANE_LOCAL].marked_bytes = 1024;
+    s_state.panes[UI_PANE_LOCAL].marked_bytes_known = 1;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.compress_count == 2);
+    CHECK(strcmp(s_state.actions.compress_name, "data.zip") == 0);
+
+    /* COMPRESS reads the marks and names the derived ZIP as the destination. */
+    s_state.actions.selected = UI_ACTION_COMPRESS;
+    render();
+    CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 172.0f));
+    CHECK(trace_text_at("TO A NEW ZIP", 50.0f, 192.0f));
+    CHECK(trace_text_at_color("2", 596.0f, 148.0f, C_WHITE));
+    CHECK(trace_text_at("MARKED", 635.0f, 169.0f));
+    CHECK(trace_text_right_face(FONT_SYSTEM, "data.zip", 928.0f, 224.0f,
+                                TEXT_READING, C_CYAN));
+    CHECK(trace_text_at("WRITES ONE NEW ZIP.", 596.0f, 320.0f));
+
+    /* EXTRACT reads the cursor archive even while the marks are armed. */
+    s_state.actions.selected = UI_ACTION_EXTRACT;
+    render();
+    CHECK(trace_text_at("GAME.ZIP", 596.0f, 148.0f));
+    CHECK(trace_text_right_face(FONT_SYSTEM, "ux0:data", 928.0f, 224.0f,
+                                TEXT_READING, C_CYAN));
+    CHECK(trace_text_at("UNPACKS THE WHOLE ARCHIVE.", 596.0f, 320.0f));
+    CHECK(!trace_has_rect_any(592.0f, 148.0f,
+                              font_width_role(TEXT_HERO, "2",
+                                              TEXT_TRACK_NONE) +
+                                  8.0f,
+                              TEXT_PX));
+
+    /* Scrolled to the archive rows: EXTRACT sits beside PREVIEW. */
+    s_state.actions.first = 2;
+    render();
+    CHECK(trace_text_at("MOVE", 50.0f, 128.0f));
+    CHECK(trace_text_at("UPLOAD", 50.0f, 172.0f));
+    CHECK(trace_text_at("NEW FOLDER", 50.0f, 216.0f));
+    CHECK(trace_text_at("RENAME", 50.0f, 260.0f));
+    CHECK(trace_text_at("DELETE", 50.0f, 304.0f));
+    CHECK(trace_text_at("PREVIEW", 50.0f, 348.0f));
+    CHECK(trace_text_at("EXTRACT", 50.0f, 392.0f));
+
+    /* The two read-only mounts refuse both archive rows by name. */
+    setup();
+    row_init(3, "GAME.ZIP", UI_ROW_FILE, 303202, 1);
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "gro0:data");
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_rows, 4, 0);
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_LOCAL;
+    s_state.panes[UI_PANE_LOCAL].selected = 3;
+    ui_actions_prepare(&s_state);
+    s_state.actions.first = 2;
+    s_state.actions.selected = UI_ACTION_EXTRACT;
+    render();
+    CHECK(trace_text_at("EXTRACT", 50.0f, 392.0f));
+    CHECK(trace_text_at("READ ONLY", 50.0f, 412.0f));
+
+    s_state.actions.first = 0;
+    s_state.actions.selected = UI_ACTION_COMPRESS;
+    render();
+    CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 172.0f));
+    CHECK(trace_text_at("READ ONLY", 50.0f, 192.0f));
+
+    /* A remote pane offers neither archive row. */
+    setup();
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_REMOTE;
+    s_state.panes[UI_PANE_REMOTE].selected = 1;
+    ui_actions_prepare(&s_state);
+    render();
+    CHECK(!trace_has_text("COMPRESS TO ZIP"));
+    CHECK(!trace_has_text("EXTRACT"));
+}
+
+/* The confirm helpers are defined below with the other shell checks; the
+ * archive kinds use the same assertions. */
+static void confirm_reset(UiConfirmKind kind, const char *title,
+                          const char *context, const char *warning);
+static void check_confirm_shell(const char *title);
+static void check_confirm_context_data(const char *text);
+static void check_three_choices(const char *first, const char *second,
+                                const char *third, uint32_t first_fill,
+                                uint32_t second_fill, uint32_t third_fill);
+
+/* R5/R16/R22/R23: the three archive confirm kinds draw in the shared shell. */
+static void test_archive_confirms(void)
+{
+    static const uint32_t DARK = 0xFF1A1514u;
+
+    setup();
+    s_state.screen = UI_SCREEN_CONFIRM;
+    UiConfirm *confirm = &s_state.confirm;
+
+    confirm_reset(UI_CONFIRM_ARCHIVE_CONFLICT, "FILES ALREADY EXIST", "game",
+                  "THE REPLACED FILES CANNOT BE RESTORED.");
+    confirm->items = s_items;
+    confirm->item_count = 2;
+    s_items[0].name = "ux0:data/game/readme.txt";
+    s_items[0].size = 12;
+    s_items[0].size_known = 1;
+    s_items[1].name = "ux0:data/game/data.bin";
+    s_items[1].size = 4096;
+    s_items[1].size_known = 1;
+    confirm->choices[0] = UI_CHOICE_CANCEL;
+    confirm->choices[1] = UI_CHOICE_SKIP;
+    confirm->choices[2] = UI_CHOICE_OVERWRITE;
+    confirm->choice_count = 3;
+    render();
+    check_confirm_shell("FILES ALREADY EXIST");
+    check_confirm_context_data("game");
+    CHECK(trace_text_at_face("ux0:data/game/readme.txt", 210.0f, 187.5f,
+                             FONT_SYSTEM));
+    CHECK(trace_text_at("2 FILES WOULD BE REPLACED.", 210.0f, 314.0f));
+    CHECK(trace_text_at_color("THE REPLACED FILES CANNOT BE RESTORED.",
+                              210.0f, 336.0f, C_YELLOW));
+    check_three_choices("CANCEL", "SKIP ALL", "OVERWRITE ALL", DARK, DARK,
+                        C_YELLOW);
+
+    confirm_reset(UI_CONFIRM_ARCHIVE_TARGET, "TARGET EXISTS",
+                  "ux0:data/game.zip", "");
+    confirm->items = s_items;
+    confirm->item_count = 1;
+    s_items[0].name = "ux0:data/game.zip";
+    s_items[0].size = 0;
+    s_items[0].size_known = 0;
+    confirm->choices[0] = UI_CHOICE_CANCEL;
+    confirm->choices[1] = UI_CHOICE_OVERWRITE;
+    confirm->choices[2] = UI_CHOICE_SAVE_DUPLICATE;
+    confirm->choice_count = 3;
+    render();
+    check_confirm_shell("TARGET EXISTS");
+    check_confirm_context_data("ux0:data/game.zip");
+    CHECK(trace_text_at("REPLACE SWAPS ONLY WHEN THE JOB SUCCEEDS.", 210.0f,
+                        196.0f));
+    CHECK(trace_text_at("KEEP BOTH USES A COPY NAME.", 210.0f, 220.0f));
+    /* The one-row list is suppressed so an unknown target size cannot print
+     * DIR; the context names the target instead. */
+    CHECK(!trace_has_text("DIR"));
+    check_three_choices("CANCEL", "REPLACE", "KEEP BOTH", DARK, C_YELLOW,
+                        DARK);
+
+    confirm_reset(UI_CONFIRM_ARCHIVE_PASSWORD, "PASSWORD", "ux0:data/game.zip",
+                  "");
+    confirm->choices[0] = UI_CHOICE_NO_PASSWORD;
+    confirm->choices[1] = UI_CHOICE_SET_PASSWORD;
+    confirm->choice_count = 2;
+    render();
+    check_confirm_shell("PASSWORD");
+    check_confirm_context_data("ux0:data/game.zip");
+    CHECK(trace_text_at("NO PASSWORD WRITES AN UNPROTECTED ZIP.", 210.0f,
+                        196.0f));
+    CHECK(trace_text_at("SET PASSWORD NEEDS AES-256.", 210.0f, 220.0f));
+    CHECK(trace_has_text_role("NO PASSWORD", TEXT_TITLE));
+    CHECK(trace_has_text_role("SET PASSWORD", TEXT_TITLE));
+    CHECK(trace_has_rect(260.0f, 366.0f, 200.0f, 40.0f, C_YELLOW));
+    CHECK(trace_has_rect(500.0f, 366.0f, 200.0f, 40.0f, DARK));
+}
+
+/* R10/R21: the local dock's archive words and count. */
+static void test_archive_dock(void)
+{
+    setup();
+    s_state.screen = UI_SCREEN_WORKSPACE;
+    s_state.local_shown = 1;
+    s_state.dock_primary = UI_DOCK_LANE_LOCAL;
+    s_state.local_dock.state = UI_DOCK_ACTIVE;
+    s_state.local_dock.active = 1;
+    s_state.local_dock.direction = XFER_DIR_LOCAL_EXTRACT;
+    snprintf(s_state.local_dock.name, sizeof(s_state.local_dock.name),
+             "GAME.ZIP");
+    s_state.local_dock.item_index = 3;
+    s_state.local_dock.item_total = 5;
+    render();
+    CHECK(trace_has_text("EXTRACT"));
+    CHECK(trace_has_text("3 OF 5"));
+
+    s_state.local_dock.state = UI_DOCK_DONE;
+    s_state.local_dock.active = 0;
+    s_state.local_dock.item_index = 5;
+    s_state.local_dock.item_total = 5;
+    s_state.local_dock.elapsed_ms = 4000;
+    s_state.local_dock.elapsed_known = 1;
+    render();
+    CHECK(trace_has_text("EXTRACTED"));
+    CHECK(trace_has_text("5 OF 5"));
+
+    s_state.local_dock.state = UI_DOCK_ACTIVE;
+    s_state.local_dock.active = 1;
+    s_state.local_dock.direction = XFER_DIR_LOCAL_COMPRESS;
+    s_state.local_dock.item_index = 2;
+    s_state.local_dock.item_total = 4;
+    snprintf(s_state.local_dock.name, sizeof(s_state.local_dock.name),
+             "data.zip");
+    render();
+    CHECK(trace_has_text("COMPRESS"));
+    CHECK(trace_has_text("2 OF 4"));
+
+    s_state.local_dock.state = UI_DOCK_DONE;
+    s_state.local_dock.active = 0;
+    s_state.local_dock.item_index = 4;
+    s_state.local_dock.item_total = 4;
+    render();
+    CHECK(trace_has_text("COMPRESSED"));
+
+    /* A partial extraction with completed entries keeps its verb, never the
+     * red FAILED / NO PARTIAL KEPT pair. */
+    s_state.local_dock.state = UI_DOCK_FAILED;
+    s_state.local_dock.active = 0;
+    s_state.local_dock.direction = XFER_DIR_LOCAL_EXTRACT;
+    s_state.local_dock.item_index = 2;
+    s_state.local_dock.item_total = 5;
+    snprintf(s_state.local_dock.message, sizeof(s_state.local_dock.message),
+             "CORRUPT ARCHIVE");
+    render();
+    CHECK(trace_has_text("EXTRACTED"));
+    CHECK(trace_has_text_color("EXTRACTED", C_YELLOW));
+    CHECK(!trace_has_text("NO PARTIAL KEPT"));
 }
 
 static void test_server(void)
@@ -1481,8 +1721,20 @@ static float legend_key(const char *glyph, const char *label, float x)
            18.0f;
 }
 
-static void legend_expect(const char *key1, const char *label1,
-                          const char *key2, const char *label2, int scroll)
+/* R2: the Square keycap draws the mark rect, not a glyph string, so the
+ * legend helper checks the rect and the label run. */
+static float legend_square_key(const char *label, float x)
+{
+    CHECK(trace_has_rect(x + 5.0f, (float)LAYOUT_LEGEND_Y + 5.0f, 8.0f, 8.0f,
+                         C_WHITE));
+    CHECK(legend_label_at(label, x + 22.0f));
+    return x + 22.0f + font_width_role(TEXT_SMALL, label, TEXT_TRACK_NONE) +
+           18.0f;
+}
+
+static void legend_expect_full(const char *key1, const char *label1,
+                               const char *key2, const char *label2,
+                               int extract, int scroll)
 {
     float x = (float)LAYOUT_MARGIN;
     int runs = 0;
@@ -1495,11 +1747,21 @@ static void legend_expect(const char *key1, const char *label1,
         x = legend_key(key2, label2, x);
         runs++;
     }
+    if (extract) {
+        x = legend_square_key("EXTRACT", x);
+        runs++;
+    }
     if (scroll) {
         CHECK(legend_label_at("STICK SCROLL", x));
         runs++;
     }
     CHECK(legend_run_count() == runs);
+}
+
+static void legend_expect(const char *key1, const char *label1,
+                          const char *key2, const char *label2, int scroll)
+{
+    legend_expect_full(key1, label1, key2, label2, 0, scroll);
 }
 
 static Rect preview_body_rect(void)
@@ -1950,7 +2212,7 @@ static void test_preview(void)
     CHECK(trace_text_at("HELP.TXT", 82.0f, 263.5f));
     CHECK(trace_text_right("1.0 KB  FILE", 920.0f, 170.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_right("ROW 2 OF 5", 920.0f, 121.0f, TEXT_LABEL, C_DIM));
-    legend_expect("X", "OPEN", NULL, NULL, 0);
+    legend_expect_full("X", "OPEN", NULL, NULL, 1, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_ROOT, "GAME.VPK", UI_ROW_FILE, 303202, 1);
     s_state.preview.entry_selected = 0;
@@ -1960,7 +2222,7 @@ static void test_preview(void)
     render();
     preview_title_expect("CLOSE");
     CHECK(trace_text_at_face("GAME.VPK", 40.0f, 199.0f, FONT_SYSTEM));
-    legend_expect("X", "OPEN", NULL, NULL, 0);
+    legend_expect_full("X", "OPEN", NULL, NULL, 1, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_ENTRY, "GAME.VPK", UI_ROW_FILE, 303202, 1);
     s_state.preview.archive_depth = 1;
@@ -1972,7 +2234,7 @@ static void test_preview(void)
     preview_title_expect("BACK");
     CHECK(trace_text_at_face("GAME.VPK / DOCS", 40.0f, 199.0f, FONT_SYSTEM));
     CHECK(trace_text_at("HELP BODY", 40.0f, 225.0f));
-    legend_expect(NULL, NULL, NULL, NULL, 0);
+    legend_expect_full(NULL, NULL, NULL, NULL, 1, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_EMPTY, "EMPTY.ZIP", UI_ROW_FILE, 22, 1);
     render();
@@ -1986,7 +2248,7 @@ static void test_preview(void)
     render();
     preview_title_expect("CLOSE");
     CHECK(trace_text_at_face("GAME.VPK", 40.0f, 199.0f, FONT_SYSTEM));
-    legend_expect("X", "OPEN", NULL, NULL, 0);
+    legend_expect_full("X", "OPEN", NULL, NULL, 1, 0);
 
     preview_band(UI_PREVIEW_PACKAGE_UNLISTABLE, "GAME.PKG", UI_ROW_FILE, 303202,
                  1);
@@ -2008,6 +2270,16 @@ static void test_preview(void)
     preview_title_expect("CLOSE");
     CHECK(trace_has_text("SPOOL IS FULL"));
     legend_expect(NULL, NULL, NULL, NULL, 0);
+
+    /* R2: an unsafe row is a failure card, and it never gains the key. */
+    preview_band(UI_PREVIEW_FAILURE, "A/B", UI_ROW_FILE, 0, 0);
+    snprintf(s_state.preview.reason, sizeof(s_state.preview.reason),
+             "UNSAFE NAME");
+    render();
+    preview_title_expect("CLOSE");
+    CHECK(trace_has_text("UNSAFE NAME"));
+    legend_expect(NULL, NULL, NULL, NULL, 0);
+    CHECK(!trace_has_text("EXTRACT"));
 
     /* R23: no card is drawn over the ALL DRIVES root. */
     preview_band(UI_PREVIEW_TEXT, "NOTES.TXT", UI_ROW_FILE, 2458, 1);
@@ -2042,11 +2314,14 @@ int main(void)
     test_dock_message();
     test_editor();
     test_actions();
+    test_archive_actions();
     test_server();
     test_confirm();
+    test_archive_confirms();
     test_card_shell();
     test_textentry();
     test_preview();
+    test_archive_dock();
     test_font_failure_render();
 
     if (s_failures != 0) {

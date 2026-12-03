@@ -780,6 +780,39 @@ static void actions_states(void)
     state.panes[UI_PANE_REMOTE].selected = 5;
     ui_actions_prepare(&state);
     save_state("actions-remote-armed", &state);
+
+    /* U10/R1: the whole-archive row reads the cursor archive. */
+    base(&state);
+    state.screen = UI_SCREEN_ACTIONS;
+    state.active_pane = UI_PANE_LOCAL;
+    state.panes[UI_PANE_LOCAL].selected = 6; /* EMACS-29.4.TAR.XZ */
+    ui_actions_prepare(&state);
+    state.actions.selected = UI_ACTION_EXTRACT;
+    save_state("actions-local-archive", &state);
+
+    /* U10/R13: the marks name the set and the derived ZIP is the target. */
+    base(&state);
+    state.screen = UI_SCREEN_ACTIONS;
+    state.active_pane = UI_PANE_LOCAL;
+    state.panes[UI_PANE_LOCAL].selected = 6;
+    state.panes[UI_PANE_LOCAL].mark_count = 2;
+    snprintf(s_local_marks[0].path.text, sizeof(s_local_marks[0].path.text),
+             "ux0:data/README");
+    s_local_marks[0].size = 2458;
+    s_local_marks[0].size_known = 1;
+    snprintf(s_local_marks[1].path.text, sizeof(s_local_marks[1].path.text),
+             "ux0:data/EMACS-29.4.TAR.XZ");
+    s_local_marks[1].size = 124465971;
+    s_local_marks[1].size_known = 1;
+    state.panes[UI_PANE_LOCAL].marked_bytes = 124468429;
+    state.panes[UI_PANE_LOCAL].marked_bytes_known = 1;
+    ui_actions_prepare(&state);
+    state.actions.selected = UI_ACTION_COMPRESS;
+    save_state("actions-local-compress", &state);
+
+    /* U10/R1: EXTRACT still names the cursor archive with the set armed. */
+    state.actions.selected = UI_ACTION_EXTRACT;
+    save_state("actions-local-extract-marks", &state);
 }
 
 static UiConfirmItem s_confirm_items[12];
@@ -872,6 +905,37 @@ static void confirm_states(void)
     confirm_state(&state, UI_CONFIRM_DELETE_SITE, "DELETE SITE", "HOME NAS",
                   "THIS CANNOT BE UNDONE.");
     save_state("confirm-delete-site", &state);
+
+    confirm_state(&state, UI_CONFIRM_ARCHIVE_CONFLICT, "FILES ALREADY EXIST",
+                  "game", "THE REPLACED FILES CANNOT BE RESTORED.");
+    state.confirm.items = s_confirm_items;
+    state.confirm.item_count = 2;
+    s_confirm_items[0].name = "ux0:data/game/readme.txt";
+    s_confirm_items[0].size = 1229;
+    s_confirm_items[0].size_known = 1;
+    s_confirm_items[1].name = "ux0:data/game/data.bin";
+    s_confirm_items[1].size = 4096;
+    s_confirm_items[1].size_known = 1;
+    state.confirm.choices[0] = UI_CHOICE_CANCEL;
+    state.confirm.choices[1] = UI_CHOICE_SKIP;
+    state.confirm.choices[2] = UI_CHOICE_OVERWRITE;
+    state.confirm.choice_count = 3;
+    save_state("confirm-archive-conflict", &state);
+
+    confirm_state(&state, UI_CONFIRM_ARCHIVE_TARGET, "TARGET EXISTS",
+                  "ux0:data/game.zip", "");
+    state.confirm.choices[0] = UI_CHOICE_CANCEL;
+    state.confirm.choices[1] = UI_CHOICE_OVERWRITE;
+    state.confirm.choices[2] = UI_CHOICE_SAVE_DUPLICATE;
+    state.confirm.choice_count = 3;
+    save_state("confirm-archive-target", &state);
+
+    confirm_state(&state, UI_CONFIRM_ARCHIVE_PASSWORD, "PASSWORD",
+                  "ux0:data/game.zip", "");
+    state.confirm.choices[0] = UI_CHOICE_NO_PASSWORD;
+    state.confirm.choices[1] = UI_CHOICE_SET_PASSWORD;
+    state.confirm.choice_count = 2;
+    save_state("confirm-archive-password", &state);
 }
 
 static void textentry_state(void)
@@ -1133,6 +1197,25 @@ static void preview_states(void)
     snprintf(state.preview.reason, sizeof(state.preview.reason),
              "THE SERVER CLOSED THE DATA CONNECTION");
     save_state("preview-failure", &state);
+
+    /* R2: an unsafe row is a failure card and keeps the two-key legend. */
+    pv_setup(&state, UI_PREVIEW_FAILURE, "A/B", UI_ROW_FILE, 0, 0);
+    snprintf(state.preview.reason, sizeof(state.preview.reason),
+             "UNSAFE NAME");
+    save_state("preview-unsafe", &state);
+
+    /* R2: the key is state-based, so a remote archive card shows it and the
+     * dock names the refusal; pressing it does not extract a remote path. */
+    pv_setup(&state, UI_PREVIEW_ARCHIVE_ROOT, "GAME.VPK", UI_ROW_FILE, 303202,
+             1);
+    state.preview.pane = UI_PANE_REMOTE;
+    snprintf(state.preview.folder, sizeof(state.preview.folder), "/GNU/");
+    snprintf(state.preview.path, sizeof(state.preview.path), "/GNU/GAME.VPK");
+    pv_entry(0, "EBOOT.BIN", 0, 4096, 1);
+    pv_entry(1, "SCE_SYS/", 1, 0, 0);
+    pv_entries(&state, 2, 2);
+    snprintf(state.status, sizeof(state.status), "DOWNLOAD FIRST");
+    save_state("preview-archive-remote", &state);
 }
 
 /* The shared shell at both settled rects. A flat stand-in field is painted
