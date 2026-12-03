@@ -118,11 +118,15 @@ static void test_sites(void)
     CHECK(trace_has_rect(18.0f, 198.0f, 924.0f, 230.0f, C_PANEL));
     CHECK(trace_text_at("SITES", 18.0f, 42.0f));
     CHECK(trace_text_at("SELECTED SITE", 32.0f, 86.0f));
+    CHECK(trace_has_text_role("SELECTED SITE", TEXT_LABEL));
     CHECK(trace_text_at("HOME NAS", 32.0f, 104.0f));
+    CHECK(trace_has_text_role("HOME NAS", TEXT_READING));
     CHECK(trace_text_at_face("192.168.1.20:2121", 32.0f, 125.0f, FONT_SYSTEM));
+    CHECK(trace_has_text_role("ftp.gnu.org:21", TEXT_READING));
     CHECK(trace_text_at("LOGIN", 600.0f, 104.0f));
+    CHECK(trace_has_text_role("LOGIN", TEXT_TITLE));
     CHECK(trace_text_at("PASSWORD", 600.0f, 134.0f));
-    CHECK(trace_text_right("user", 928.0f, 104.0f, TEXT_TITLE, C_WHITE));
+    CHECK(trace_text_right("user", 928.0f, 104.0f, TEXT_READING, C_WHITE));
     CHECK(trace_text_right("STORED", 928.0f, 134.0f, TEXT_TITLE, C_WHITE));
     CHECK(trace_text_at("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 160.0f));
     CHECK(trace_text_right("SQUARE TO EDIT", 928.0f, 160.0f, TEXT_LABEL, C_DIM));
@@ -132,7 +136,7 @@ static void test_sites(void)
     CHECK(trace_text_at("FTP.GNU.ORG", 50.0f, 254.0f));
     CHECK(trace_text_at_face("ftp.gnu.org:21", 318.0f, 254.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("192.168.1.20:2121", 318.0f, 284.5f, FONT_SYSTEM));
-    CHECK(trace_text_right("LOGIN", 928.0f, 284.0f, TEXT_LABEL, C_FIELD));
+    CHECK(trace_text_right("LOGIN", 928.0f, 287.5f, TEXT_LABEL, C_FIELD));
     CHECK(!trace_has_rect_at(936.0f, 246.0f, C_HAIR));
 
     s_state.sites.rows[1].anonymous = 1;
@@ -146,6 +150,18 @@ static void test_sites(void)
              "530 LOGIN INCORRECT");
     render();
     CHECK(trace_has_text_prefix("LOGIN FAILED  -  "));
+    CHECK(trace_has_text_role("LOGIN FAILED  -  530 LOGIN INCORRECT",
+                              TEXT_LABEL));
+    CHECK(trace_has_text_face_px("LOGIN FAILED  -  530 LOGIN INCORRECT",
+                                 FONT_STENCIL, 1.5f));
+
+    snprintf(s_state.sites.reply, sizeof(s_state.sites.reply),
+             "530 Login incorrect");
+    render();
+    CHECK(trace_has_text_role("LOGIN FAILED  -  530 Login incorrect",
+                              TEXT_READING));
+    CHECK(trace_has_text_face_px("LOGIN FAILED  -  530 Login incorrect",
+                                 FONT_SYSTEM, 18.0f));
 
     /* Every failure class keeps its reason on the card, not only a login
      * failure (R22). */
@@ -168,7 +184,7 @@ static void test_sites(void)
     CHECK(trace_text_right("0 SAVED", 928.0f, 84.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at_face("NO SITES",
                              18.0f + (924.0f - font_width_role(TEXT_TITLE, "NO SITES", TEXT_TRACK_NONE)) * 0.5f,
-                             222.0f, FONT_SYSTEM));
+                             222.0f, FONT_STENCIL));
     CHECK(trace_has_text("TRIANGLE TO ADD A SITE"));
 
     setup();
@@ -205,6 +221,11 @@ static void test_dock_message(void)
     snprintf(s_state.status, sizeof(s_state.status), "RESOLVE FAILED");
     render();
     CHECK(trace_text_at_color("RESOLVE FAILED", 32.0f, 483.0f, C_YELLOW));
+    CHECK(trace_has_text_role("RESOLVE FAILED", TEXT_LABEL));
+
+    snprintf(s_state.status, sizeof(s_state.status), "resolve failed");
+    render();
+    CHECK(trace_has_text_role("resolve failed", TEXT_READING));
 }
 
 static void test_editor(void)
@@ -226,10 +247,12 @@ static void test_editor(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 924.0f, 110.0f, C_PANEL));
     CHECK(trace_has_rect(18.0f, 198.0f, 924.0f, 230.0f, C_PANEL));
     CHECK(trace_text_at("SITE PREVIEW", 32.0f, 86.0f));
+    CHECK(trace_has_text_role("SITE PREVIEW", TEXT_LABEL));
     CHECK(trace_text_at("HOME NAS", 32.0f, 104.0f));
+    CHECK(trace_has_text_role("HOME NAS", TEXT_READING));
     CHECK(trace_text_at_face("192.168.1.20:2121", 32.0f, 128.0f,
                              FONT_SYSTEM));
-    CHECK(trace_has_text_role_face("192.168.1.20:2121", TEXT_TITLE,
+    CHECK(trace_has_text_role_face("192.168.1.20:2121", TEXT_READING,
                                    FONT_SYSTEM));
     CHECK(trace_text_right("SET", 928.0f, 134.0f, TEXT_TITLE, C_WHITE));
     CHECK(trace_text_at("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 160.0f));
@@ -239,10 +262,10 @@ static void test_editor(void)
     CHECK(trace_text_at("NAME", 50.0f, 254.0f));
     CHECK(trace_text_at("HOST", 50.0f, 284.0f));
     CHECK(trace_text_at("PORT", 50.0f, 314.0f));
-    CHECK(trace_text_right_role(TEXT_EMPHASIS, "2121", 928.0f, 314.0f, C_WHITE));
+    CHECK(trace_text_right_role(TEXT_TITLE, "2121", 928.0f, 314.0f, C_WHITE));
     CHECK(trace_has_rect(26.0f, 306.0f, 2.0f, 30.0f, C_WHITE));
     CHECK(trace_text_at_color("PORT", 50.0f, 314.0f, C_WHITE));
-    CHECK(trace_text_right_role(TEXT_EMPHASIS, "..........", 928.0f, 404.0f, C_DIM));
+    CHECK(trace_text_right_role(TEXT_TITLE, "..........", 928.0f, 404.0f, C_DIM));
 
     editor->anonymous = 1;
     editor->password_set = 0;
@@ -286,8 +309,10 @@ static void test_actions(void)
     CHECK(trace_text_at("LOCAL ACTIONS", 32.0f, 84.0f));
     CHECK(trace_text_at_face("ux0:data/FILE.BIN", 32.0f, 99.0f, FONT_SYSTEM));
     CHECK(trace_text_right("1 ITEM", 556.0f, 84.0f, TEXT_LABEL, C_DIM));
-    CHECK(trace_text_at_face("COPY", 50.0f, 128.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("COPY", 50.0f, 128.0f, FONT_STENCIL));
+    CHECK(trace_has_text_role("COPY", TEXT_TITLE));
     CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 148.0f));
+    CHECK(trace_has_text_role("TO CLIPBOARD", TEXT_LABEL));
     CHECK(trace_text_at("MOVE", 50.0f, 172.0f));
     CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 192.0f));
     CHECK(trace_text_at("DELETE", 50.0f, 348.0f));
@@ -315,12 +340,13 @@ static void test_actions(void)
     ui_actions_prepare(&s_state);
     render();
     CHECK(trace_text_right("2 MARKED", 556.0f, 84.0f, TEXT_LABEL, C_YELLOW));
-    CHECK(trace_text_at_color("2", 596.0f, 148.0f, C_FIELD));
-    CHECK(trace_has_rect(592.0f, 148.0f,
-                         font_width_role(TEXT_HERO, "2", TEXT_TRACK_NONE) + 8.0f,
-                         TEXT_PX, C_YELLOW));
-    CHECK(trace_text_at("2", 596.0f, 148.0f));
-    CHECK(trace_text_at("MARKED", 596.0f, 169.0f));
+    CHECK(trace_text_at_color("2", 596.0f, 148.0f, C_WHITE));
+    CHECK(!trace_has_rect_any(592.0f, 148.0f,
+                              font_width_role(TEXT_HERO, "2",
+                                              TEXT_TRACK_NONE) +
+                                  8.0f,
+                              TEXT_PX));
+    CHECK(trace_text_at("MARKED", 635.0f, 169.0f));
     CHECK(trace_text_right("1.0 KB", 928.0f, 169.0f, TEXT_LABEL, C_WHITE));
 
     setup();
@@ -410,7 +436,12 @@ static void test_actions(void)
     CHECK(trace_text_at("MOVE", 50.0f, 216.0f));
     CHECK(trace_text_at("CLEAR", 50.0f, 260.0f));
     CHECK(trace_text_at("2", 596.0f, 148.0f));
-    CHECK(trace_text_at("CLIPBOARD", 596.0f, 169.0f));
+    CHECK(!trace_has_rect_any(592.0f, 148.0f,
+                              font_width_role(TEXT_HERO, "2",
+                                              TEXT_TRACK_NONE) +
+                                  8.0f,
+                              TEXT_PX));
+    CHECK(trace_text_at("CLIPBOARD", 635.0f, 169.0f));
 
     /* The right local view is still a LOCAL ledger and a LOCAL target. */
     setup();
@@ -423,7 +454,8 @@ static void test_actions(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 552.0f, 360.0f, C_PANEL));
     CHECK(trace_text_at("LOCAL ACTIONS", 32.0f, 84.0f));
     CHECK(trace_text_at("LOCAL", 596.0f, 108.0f));
-    CHECK(trace_text_at_face("COPY", 50.0f, 128.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("COPY", 50.0f, 128.0f, FONT_STENCIL));
+    CHECK(trace_has_text_role("COPY", TEXT_TITLE));
     CHECK(trace_text_at("UPLOAD", 50.0f, 216.0f));
     CHECK(trace_text_at("DELETE", 50.0f, 348.0f));
     /* Eight rows: the switch is one row below the window; the selection
@@ -516,17 +548,23 @@ static void test_server(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 552.0f, 352.0f, C_PANEL));
     CHECK(trace_has_rect(582.0f, 76.0f, 360.0f, 352.0f, C_PANEL));
     CHECK(trace_text_at("STATUS", 32.0f, 84.0f));
-    CHECK(trace_text_at_color("OFF", 32.0f, 108.0f, C_FIELD));
-    CHECK(trace_has_rect(28.0f, 108.0f,
-                         font_width_role(TEXT_HERO, "OFF", TEXT_TRACK_NONE) + 8.0f,
-                         TEXT_PX, C_DIM));
-    CHECK(trace_text_at("FTP://", 32.0f, 156.0f));
+    CHECK(trace_text_at_color("OFF", 32.0f, 108.0f, C_DIM));
+    CHECK(trace_has_text_role("OFF", TEXT_HERO));
+    CHECK(!trace_has_rect_any(28.0f, 108.0f,
+                              font_width_role(TEXT_HERO, "OFF",
+                                              TEXT_TRACK_NONE) +
+                                  8.0f,
+                              TEXT_PX));
+    CHECK(trace_text_at("FTP://", 32.0f, 166.5f));
+    CHECK(trace_has_text_role("FTP://", TEXT_LABEL));
     float ip_x = 32.0f + font_width_role(TEXT_LABEL, "FTP://", TEXT_TRACK_NONE) + 8.0f;
     CHECK(trace_text_at("192.168.1.10", ip_x, 156.0f));
+    CHECK(trace_has_text_role("192.168.1.10", TEXT_EMPHASIS));
     CHECK(trace_text_at(":1337",
                         ip_x + font_width_role(TEXT_EMPHASIS, "192.168.1.10", TEXT_TRACK_NONE) + 6.0f,
-                        156.0f));
+                        166.5f));
     CHECK(trace_text_at("PORT", 32.0f, 214.0f));
+    CHECK(trace_has_text_role("PORT", TEXT_TITLE));
     CHECK(trace_text_right("1337", 538.0f, 214.0f, TEXT_EMPHASIS, C_WHITE));
     CHECK(trace_text_at("CLIENTS", 32.0f, 244.0f));
     CHECK(trace_text_right("0", 538.0f, 244.0f, TEXT_EMPHASIS, C_WHITE));
@@ -538,10 +576,10 @@ static void test_server(void)
     CHECK(trace_text_at("UP TO 4 CLIENTS", 596.0f, 130.0f));
     CHECK(trace_text_at_color("START SERVER", 32.0f + (488.0f -
                               font_width_role(TEXT_TITLE, "START SERVER", TEXT_TRACK_NONE)) * 0.5f,
-                              340.0f + (40.0f - TEXT_PX) * 0.5f, C_FIELD));
+                              340.0f + (40.0f - font_height_role(TEXT_TITLE)) * 0.5f, C_FIELD));
     CHECK(trace_text_at_color("IDLE", 32.0f, 450.0f, C_DIM));
     CHECK(trace_has_text("SERVER OFF"));
-    CHECK(trace_has_text_face("SERVER OFF", FONT_SYSTEM));
+    CHECK(trace_has_text_face("SERVER OFF", FONT_STENCIL));
     CHECK(trace_has_text("PORT 1337"));
     CHECK(trace_has_text("X TO START"));
     CHECK(trace_has_text_color("OFF", C_DIM));
@@ -549,10 +587,12 @@ static void test_server(void)
     s_state.server.run = UI_SERVER_STARTING;
     s_state.server.focus_start = 1;
     render();
-    CHECK(trace_text_at_color("STARTING", 32.0f, 108.0f, C_FIELD));
-    CHECK(trace_has_rect(28.0f, 108.0f,
-                         font_width_role(TEXT_HERO, "STARTING", TEXT_TRACK_NONE) + 8.0f,
-                         TEXT_PX, C_YELLOW));
+    CHECK(trace_text_at_color("STARTING", 32.0f, 108.0f, C_YELLOW));
+    CHECK(!trace_has_rect_any(28.0f, 108.0f,
+                              font_width_role(TEXT_HERO, "STARTING",
+                                              TEXT_TRACK_NONE) +
+                                  8.0f,
+                              TEXT_PX));
     CHECK(trace_has_text("CANCEL"));
     CHECK(trace_has_text("X TO CANCEL"));
     CHECK(trace_has_text_color("STARTING", C_YELLOW));
@@ -571,10 +611,12 @@ static void test_server(void)
     s_state.server.client_total = 30932992;
     s_state.server.client_total_known = 1;
     render();
-    CHECK(trace_text_at_color("ON", 32.0f, 108.0f, C_FIELD));
-    CHECK(trace_has_rect(28.0f, 108.0f,
-                         font_width_role(TEXT_HERO, "ON", TEXT_TRACK_NONE) + 8.0f,
-                         TEXT_PX, C_GREEN));
+    CHECK(trace_text_at_color("ON", 32.0f, 108.0f, C_GREEN));
+    CHECK(!trace_has_rect_any(28.0f, 108.0f,
+                              font_width_role(TEXT_HERO, "ON",
+                                              TEXT_TRACK_NONE) +
+                                  8.0f,
+                              TEXT_PX));
     CHECK(trace_has_text("RUNNING"));
     CHECK(trace_has_text_role("1 CLIENT", TEXT_TITLE));
     CHECK(trace_has_text("X TO STOP"));
@@ -588,6 +630,11 @@ static void test_server(void)
     CHECK(trace_text_at("UP TO 4 CLIENTS", 596.0f, 170.0f));
     CHECK(trace_has_text_color("1 CLIENT", C_WHITE));
 
+    snprintf(s_state.server.client_addr,
+             sizeof(s_state.server.client_addr), "fe80::1");
+    render();
+    CHECK(trace_has_text_role("fe80::1", TEXT_READING));
+
     s_state.server.run = UI_SERVER_OFF;
     s_state.server.clients = 0;
     s_state.server.client_active = 0;
@@ -598,6 +645,12 @@ static void test_server(void)
     CHECK(trace_text_at_color("PORT 1337 BUSY - ANOTHER SERVER MAY USE IT",
                               32.0f, 190.0f, C_RED));
     CHECK(trace_has_rect(26.0f, 210.0f, 2.0f, 30.0f, C_WHITE));
+
+    snprintf(s_state.server.error, sizeof(s_state.server.error),
+             "port 1337 busy - another server may use it");
+    render();
+    CHECK(trace_has_text_role("port 1337 busy - another server may use it",
+                              TEXT_READING));
 
     setup();
     s_state.screen = UI_SCREEN_SERVER;
@@ -649,9 +702,9 @@ static void test_confirm(void)
     CHECK(trace_text_at_face("SCREENSHOTS/", 210.0f, 190.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("CONFIG.TXT", 210.0f, 214.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("NOTES.TXT", 210.0f, 238.5f, FONT_SYSTEM));
-    CHECK(trace_text_right("DIR", 750.0f, 190.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_right("DIR", 750.0f, 193.5f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at("4 ITEMS - 1.5 KB KNOWN", 210.0f, 314.0f));
-    CHECK(trace_has_text_face("4 ITEMS - 1.5 KB KNOWN", FONT_SYSTEM));
+    CHECK(trace_has_text_face("4 ITEMS - 1.5 KB KNOWN", FONT_STENCIL));
     CHECK(trace_text_at_color("THIS CANNOT BE UNDONE.", 210.0f, 336.0f,
                               C_YELLOW));
     CHECK(trace_has_text("CANCEL"));
@@ -710,7 +763,7 @@ static void test_confirm(void)
     CHECK(trace_text_at_face("ux0:data", 210.0f, 165.0f, FONT_SYSTEM));
     CHECK(trace_text_at_face("A.TXT", 210.0f, 190.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("B.TXT", 210.0f, 214.5, FONT_SYSTEM));
-    CHECK(trace_text_right("STAYS", 750.0f, 214.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_right("STAYS", 750.0f, 217.5f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at_color("SAVE DUPLICATES KEEPS THE ORIGINAL.", 210.0f,
                               336.0f, C_YELLOW));
     CHECK(trace_has_text("CANCEL"));
@@ -743,10 +796,10 @@ static void test_confirm(void)
     confirm->choice_count = 2;
     render();
     CHECK(trace_text_at("MOVE", 210.0f, 140.0f));
-    CHECK(trace_text_at_face("4 ENTRIES", 210.0f, 164.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("4 ENTRIES", 210.0f, 164.5f, FONT_STENCIL));
     CHECK(trace_text_at_face("SRC", 210.0f, 190.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("OTHER", 210.0f, 214.5, FONT_SYSTEM));
-    CHECK(trace_text_right("DIR", 750.0f, 190.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_right("DIR", 750.0f, 193.5f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at("2 ITEMS", 210.0f, 314.0f));
     CHECK(trace_text_at_color(
         "IF ANY ENTRY IS SKIPPED OR UNVERIFIED, NO SOURCE IS DELETED.",
@@ -790,7 +843,7 @@ static void test_confirm(void)
     CHECK(trace_text_at("STOP THE SERVER", 210.0f, 140.0f));
     CHECK(trace_has_text("KEEP RUNNING"));
     CHECK(trace_has_text("STOP SERVER"));
-    CHECK(trace_text_at_face("1 CLIENT", 210.0f, 196.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("1 CLIENT", 210.0f, 196.0f, FONT_STENCIL));
     CHECK(trace_text_at("THE WRITE IS INTERRUPTED.", 210.0f, 220.0f));
 
     /* The app's server-transfer context is a label plus the name: the label
@@ -799,9 +852,9 @@ static void test_confirm(void)
              "DOWNLOAD");
     snprintf(confirm->context, sizeof(confirm->context), "FILE.BIN");
     render();
-    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 164.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 164.5f, FONT_STENCIL));
     CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));
-    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 196.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 196.0f, FONT_STENCIL));
     CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));
 
     memset(confirm, 0, sizeof(*confirm));
@@ -1059,11 +1112,24 @@ static void test_preview(void)
     render();
     CHECK(trace_has_rect(18.0f, 76.0f, 924.0f, 352.0f, C_PANEL));
     CHECK(trace_count_text_color("LOCAL", C_YELLOW) == 1); /* the band; the covered panes are skipped */
+    CHECK(trace_has_text_role("LOCAL", TEXT_TITLE));
     CHECK(trace_text_right("ROW 2 OF 3", 928.0f, 80.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at_face("ux0:data/PHOTOS", 32.0f, 99.0f, FONT_SYSTEM));
+    CHECK(trace_has_text_role("ux0:data/PHOTOS", TEXT_READING));
     CHECK(trace_text_at("PHOTO.JPG", 32.0f, 126.0f));
-    CHECK(trace_text_right("4.5 MB  FILE", 928.0f, 126.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_has_text_role("PHOTO.JPG", TEXT_READING));
+    CHECK(trace_text_right("4.5 MB  FILE", 928.0f, 129.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_has_text_role("4.5 MB  FILE", TEXT_LABEL));
     CHECK(trace_has_text("DECODING"));
+    CHECK(trace_has_text_role("DECODING", TEXT_READING));
+
+    preview_band(UI_PREVIEW_DECODING,
+                 "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT", UI_ROW_FILE, 1, 1);
+    render();
+    CHECK(trace_has_text_face("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT",
+                              FONT_SYSTEM));
+    CHECK(trace_has_text_face_px("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT",
+                                 FONT_SYSTEM, 18.0f));
     legend_expect("O", "CLOSE", NULL, NULL, 0);
     /* R3: the dock and the legend stay visible under the card. */
     CHECK(trace_has_rect(18.0f, 440.0f, 924.0f, 64.0f, C_PANEL));
@@ -1132,6 +1198,7 @@ static void test_preview(void)
     render();
     CHECK(trace_has_text("FIRST LINE"));
     CHECK(trace_has_text("TRUNCATED AT 5 MB"));
+    CHECK(trace_has_text_role("TRUNCATED AT 5 MB", TEXT_READING));
     legend_expect("O", "CLOSE", NULL, NULL, 0);
 
     /* R8/KTD13: the image body is one texture rectangle fitted inside it. */
@@ -1181,6 +1248,8 @@ static void test_preview(void)
     CHECK(trace_text_at_face("ux0:data/PHOTOS/GAMES", 32.0f, 158.0f,
                              FONT_SYSTEM));
     CHECK(trace_text_at("A.TXT", 74.0f, 192.5f));
+    CHECK(trace_has_text_role("A.TXT", TEXT_READING));
+    CHECK(trace_has_text_role("1.2 KB  FILE", TEXT_READING));
     legend_expect("X", "OPEN", "O", "CLOSE", 0);
 
     preview_band(UI_PREVIEW_UP, "..", UI_ROW_UP, 0, 0);
@@ -1207,7 +1276,7 @@ static void test_preview(void)
     CHECK(trace_text_at_face("GAME.VPK / DOCS", 32.0f, 158.0f, FONT_SYSTEM));
     CHECK(trace_has_rect(32.0f, 214.0f, 896.0f, 30.0f, C_CYAN));
     CHECK(trace_text_at("HELP.TXT", 74.0f, 222.5f));
-    CHECK(trace_text_right("1.0 KB  FILE", 928.0f, 126.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_right("1.0 KB  FILE", 928.0f, 129.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_right("ROW 2 OF 5", 928.0f, 80.0f, TEXT_LABEL, C_DIM));
     legend_expect("X", "OPEN", "O", "BACK", 0);
 
@@ -1278,8 +1347,11 @@ static void test_font_failure_render(void)
 
     CHECK(trace_has_text_face("VITAFTPSHELL", FONT_STENCIL));
     CHECK(trace_has_text_face("WORKSPACE", FONT_STENCIL));
+    CHECK(trace_has_text_face_px("LOCAL", FONT_STENCIL, 1.5f));
+    CHECK(trace_has_text_face_px("ux0:data", FONT_STENCIL, 1.5f));
+    CHECK(trace_has_text_face_px("FILE.BIN", FONT_STENCIL, 1.5f));
     CHECK(trace_has_text_face(
-        "FONT FAILURE - NAMES UPPERCASE ONLY; NON-ASCII BOXED", FONT_STENCIL));
+        "FONT FAILURE - NAMES UPPERCASE ONLY. NON-ASCII BOXED", FONT_STENCIL));
     CHECK(trace_count_face(FONT_SYSTEM) == 0);
     draw_text_set_ready_for_test(1);
 }

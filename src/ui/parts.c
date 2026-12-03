@@ -44,8 +44,8 @@ void ui_hair(float x, float y, float w)
     draw_rect(x, y, w, 1.0f, C_HAIR);
 }
 
-void ui_slab(float x, float y, float w, float h, const char *label, int primary,
-             int focused)
+void ui_slab(TextRole role, float x, float y, float w, float h,
+             const char *label, int primary, int focused)
 {
     uint32_t fill = primary ? C_YELLOW : 0xFF1A1514u; /* #14151A in ABGR */
     uint32_t text_color = primary ? C_FIELD : C_WHITE;
@@ -63,8 +63,8 @@ void ui_slab(float x, float y, float w, float h, const char *label, int primary,
     draw_rect(x, y + h - 3.0f, w, 3.0f,
               primary ? THEME_RGBA8(0xC9, 0xBD, 0x08, 0xFF) : C_FIELD);
 
-    ui_center(TEXT_TITLE, label, x, w, y + (h - TEXT_PX) * 0.5f,
-              text_color);
+    ui_center(role, label, x, w,
+              y + (h - font_height_role(role)) * 0.5f, text_color);
 }
 
 void ui_row_select(float x, float y, float w, float h)
@@ -142,14 +142,13 @@ void ui_lines(TextRole role, const char *const *lines, int count, float x,
 
 void ui_header_identity(const char *host, int port, const char *state,
                         int connected)
-{
-    const char *label = connected ? state : "NOT CONNECTED";
+{    const char *label = connected ? state : "NOT CONNECTED";
     if (label == NULL || label[0] == '\0')
         label = connected ? "CONNECTED" : "NOT CONNECTED";
 
     float state_w = font_width_role(TEXT_SMALL, label, TEXT_TRACK_NONE);
     float state_x = 942.0f - state_w;
-    font_text_role(TEXT_SMALL, label, state_x, 22.0f, connected ? C_GREEN : C_DIM,
+    font_text_role(TEXT_SMALL, label, state_x, 25.5f, connected ? C_GREEN : C_DIM,
                    TEXT_TRACK_NONE);
 
     if (!connected || host == NULL || host[0] == '\0')
@@ -159,15 +158,35 @@ void ui_header_identity(const char *host, int port, const char *state,
     snprintf(port_text, sizeof(port_text), ":%d", port);
     float port_w = font_width_role(TEXT_SMALL, port_text, TEXT_TRACK_NONE);
     float port_x = state_x - 12.0f - port_w;
-    font_text_role(TEXT_SMALL, port_text, port_x, 22.0f, C_CYAN_DIM,
+    font_text_role(TEXT_SMALL, port_text, port_x, 25.5f, C_CYAN_DIM,
                    TEXT_TRACK_NONE);
 
     float host_max = port_x - 12.0f - 600.0f;
     char fitted[160];
     if (host_max > 24.0f)
-        font_fit_role(TEXT_TITLE, host, host_max, fitted, sizeof(fitted),
+        font_fit_role(TEXT_READING, host, host_max, fitted, sizeof(fitted),
                       TEXT_TRACK_NONE);
     else
         fitted[0] = '\0';
-    font_text_role(TEXT_TITLE, fitted, 600.0f, 22.0f, C_CYAN, TEXT_TRACK_NONE);
+    font_text_role(TEXT_READING, fitted, 600.0f, 22.0f, C_CYAN,
+                   TEXT_TRACK_NONE);
+}
+
+void ui_login_value(const char *username, int anonymous)
+{
+    if (anonymous) {
+        font_text_role_right(TEXT_TITLE, "ANONYMOUS", 928.0f, 104.0f,
+                             C_WHITE, TEXT_TRACK_NONE);
+        return;
+    }
+    if (username != NULL && username[0] != '\0') {
+        char fitted[128];
+        font_fit_role(TEXT_READING, username, 328.0f, fitted, sizeof(fitted),
+                      TEXT_TRACK_NONE);
+        font_text_role_right(TEXT_READING, fitted, 928.0f, 104.0f, C_WHITE,
+                             TEXT_TRACK_NONE);
+        return;
+    }
+    font_text_role_right(TEXT_TITLE, "--", 928.0f, 104.0f, C_WHITE,
+                         TEXT_TRACK_NONE);
 }

@@ -7,16 +7,17 @@
 #include <stddef.h>
 
 /*
- * The D115 fallback ladder only. Every role draws at TEXT_PX in the system
- * face; the stencil sizes below are the failure state's deliberate exception.
+ * The role table. The five fixed-chrome roles draw the 5x7 stencil; READING
+ * draws PVF at 18 px with a 1.5 stencil fallback. The wordmark's 4.0 step is
+ * owned by font_wordmark.
  */
 static const TypeSpec SPECS[TEXT_ROLE_COUNT] = {
-    {5.0f},   /* HERO */
-    {3.0f},   /* EMPHASIS */
-    {2.0f},   /* TITLE */
-    {1.5f},   /* READING */
-    {1.5f},   /* LABEL */
-    {1.5f}    /* SMALL */
+    {FONT_STENCIL, 5.0f, 5.0f},   /* HERO */
+    {FONT_STENCIL, 3.0f, 3.0f},   /* EMPHASIS */
+    {FONT_STENCIL, 2.0f, 2.0f},   /* TITLE */
+    {FONT_SYSTEM, 18.0f, 1.5f},   /* READING */
+    {FONT_STENCIL, 1.5f, 1.5f},   /* LABEL */
+    {FONT_STENCIL, 1.5f, 1.5f}    /* SMALL */
 };
 
 static const char *const NAMES[TEXT_ROLE_COUNT] = {

@@ -26,35 +26,40 @@ static void card_draw(const UiState *state, const LayoutRect *r)
                    TEXT_TRACK_NONE);
 
     char name[128];
-    if (editor->name[0] != '\0') {
-        font_fit_role(TEXT_EMPHASIS, editor->name, 540.0f, name, sizeof(name),
+    int named = editor->name[0] != '\0';
+    if (named) {
+        font_fit_role(TEXT_READING, editor->name, 540.0f, name, sizeof(name),
                       TEXT_TRACK_NONE);
     } else {
         snprintf(name, sizeof(name), "NEW SITE");
     }
-    font_text_role(TEXT_EMPHASIS, name, 32.0f, 104.0f,
-                   editor->name[0] != '\0' ? C_WHITE : C_DIM,
-                   TEXT_TRACK_NONE);
+    if (named)
+        font_text_role(TEXT_READING, name, 32.0f, 104.0f, C_WHITE,
+                       TEXT_TRACK_NONE);
+    else
+        font_text_role(TEXT_TITLE, name, 32.0f, 104.0f, C_DIM,
+                       TEXT_TRACK_NONE);
 
     char host[320];
     char fitted_host[192];
-    if (editor->host[0] != '\0')
+    int hosted = editor->host[0] != '\0';
+    if (hosted)
         snprintf(host, sizeof(host), "%s:%d", editor->host, editor->port);
     else
         snprintf(host, sizeof(host), "--");
-    font_fit_role(TEXT_TITLE, host, 540.0f, fitted_host,
-                  sizeof(fitted_host), TEXT_TRACK_NONE);
-    font_text_role(TEXT_TITLE, fitted_host, 32.0f, 128.0f, C_CYAN,
-                   TEXT_TRACK_NONE);
+    if (hosted) {
+        font_fit_role(TEXT_READING, host, 540.0f, fitted_host,
+                      sizeof(fitted_host), TEXT_TRACK_NONE);
+        font_text_role(TEXT_READING, fitted_host, 32.0f, 128.0f, C_CYAN,
+                       TEXT_TRACK_NONE);
+    } else {
+        font_text_role(TEXT_TITLE, "--", 32.0f, 128.0f, C_CYAN,
+                       TEXT_TRACK_NONE);
+    }
 
     font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 104.0f, C_DIM,
                    TEXT_TRACK_NONE);
-    font_text_role_right(TEXT_TITLE,
-                         editor->anonymous
-                             ? "ANONYMOUS"
-                             : (editor->username[0] != '\0' ? editor->username
-                                                            : "--"),
-                         928.0f, 104.0f, C_WHITE, TEXT_TRACK_NONE);
+    ui_login_value(editor->username, editor->anonymous);
 
     font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, 134.0f, C_DIM,
                    TEXT_TRACK_NONE);
@@ -174,8 +179,15 @@ static void fields_draw(const UiState *state, const LayoutRect *r)
             value_color = editor->anonymous ? C_GREEN : C_DIM;
         else
             value_color = valid ? C_WHITE : C_DIM;
-        font_text_role_right(TEXT_EMPHASIS, value, 928.0f, y + 8.0f, value_color,
-                         TEXT_TRACK_NONE);
+        int user_value = (i == UI_FIELD_NAME || i == UI_FIELD_HOST ||
+                          i == UI_FIELD_USERNAME) &&
+                         valid;
+        if (user_value)
+            font_text_role_right(TEXT_READING, value, 928.0f, y + 8.0f,
+                                 value_color, TEXT_TRACK_NONE);
+        else
+            font_text_role_right(TEXT_TITLE, value, 928.0f, y + 8.0f,
+                                 value_color, TEXT_TRACK_NONE);
     }
 }
 
@@ -188,6 +200,7 @@ static void dock_editor(const UiState *state)
     p.word = "EDITING";
     p.word_color = C_YELLOW;
     p.subject = editor->name[0] != '\0' ? editor->name : "NEW SITE";
+    p.subject_is_name = editor->name[0] != '\0';
     p.left = editor->dirty ? "SQUARE TO SAVE  -  CIRCLE TO CANCEL"
                            : "CIRCLE TO CLOSE";
     p.left_color = C_WHITE;

@@ -417,6 +417,10 @@ int vita2d_pvf_text_width(vita2d_pvf *font, float scale, const char *text)
 {
     int cells = 0;
 
+    /*
+     * The stencil is drawn by font.c through draw_rect; this shim stands in
+     * only for the PVF face: Spleen 6x12 at 1.5 (18 px) per 1.0 PVF scale.
+     */
     (void)font;
     if (text == NULL || scale <= 0.0f)
         return 0;

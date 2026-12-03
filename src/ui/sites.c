@@ -32,9 +32,9 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     }
 
     char name[128];
-    font_fit_role(TEXT_EMPHASIS, site->name, 540.0f, name, sizeof(name),
+    font_fit_role(TEXT_READING, site->name, 540.0f, name, sizeof(name),
                   TEXT_TRACK_NONE);
-    font_text_role(TEXT_EMPHASIS, name, 32.0f, 104.0f, C_WHITE,
+    font_text_role(TEXT_READING, name, 32.0f, 104.0f, C_WHITE,
                    TEXT_TRACK_NONE);
 
     char host[192];
@@ -48,12 +48,7 @@ static void card_draw(const UiState *state, const LayoutRect *r)
 
     font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 104.0f, C_DIM,
                    TEXT_TRACK_NONE);
-    font_text_role_right(TEXT_TITLE,
-                         site->anonymous
-                             ? "ANONYMOUS"
-                             : (site->username[0] != '\0' ? site->username
-                                                           : "--"),
-                         928.0f, 104.0f, C_WHITE, TEXT_TRACK_NONE);
+    ui_login_value(site->username, site->anonymous);
 
     font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, 134.0f, C_DIM,
                    TEXT_TRACK_NONE);
@@ -71,10 +66,10 @@ static void card_draw(const UiState *state, const LayoutRect *r)
         char fitted_footer[192];
         snprintf(footer, sizeof(footer), "LOGIN FAILED  -  %s",
                  sites->reply[0] != '\0' ? sites->reply : "NO REPLY");
-        font_fit_role(TEXT_LABEL, footer, 700.0f, fitted_footer,
-                  sizeof(fitted_footer), TEXT_TRACK_NONE);
-        font_text_role(TEXT_LABEL, fitted_footer, 32.0f, 160.0f, C_RED,
-                       TEXT_TRACK_NONE);
+        font_text_runtime_fit(TEXT_LABEL, footer, 700.0f, fitted_footer,
+                              sizeof(fitted_footer), 32.0f,
+                              160.0f + font_ascent_role(TEXT_LABEL), C_RED,
+                              TEXT_TRACK_NONE);
     } else if (site->anonymous) {
         font_text_role(TEXT_LABEL, "NO PASSWORD STORED", 32.0f, 160.0f, C_DIM,
                        TEXT_TRACK_NONE);
@@ -114,7 +109,7 @@ static void row_draw(const UiSiteList *sites, const LayoutRect *r, int index,
 
     const char *badge = site->anonymous ? "ANON" : "LOGIN";
     font_text_role_right(TEXT_LABEL, badge, (float)(r->x + r->w) - 14.0f,
-                         y + 8.0f,
+                         y + 11.5f,
                          selected ? C_FIELD
                                   : (site->anonymous ? C_DIM : C_CYAN),
                          TEXT_TRACK_NONE);
@@ -209,6 +204,7 @@ static void dock_sites(const UiState *state)
         p.word = "READY";
         p.word_color = C_DIM;
         p.subject = site->name;
+        p.subject_is_name = 1;
         snprintf(host, sizeof(host), "%s:%u", site->host,
                  (unsigned)site->port);
         p.path = host;

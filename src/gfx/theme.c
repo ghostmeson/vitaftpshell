@@ -81,7 +81,7 @@ void theme_panel(Rect r, const char *title, uint32_t accent,
         draw_line(r.x, r.y + r.h, r.x, r.y, outline);
     }
 
-    float title_h = TEXT_PX;
+    float title_h = font_height_role(TEXT_TITLE);
     float title_y = (chrome == CHROME_STRIP)
                         ? r.y + (r.h - title_h) * 0.5f
                         : r.y + PANEL_TITLE_Y;

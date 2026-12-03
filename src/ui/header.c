@@ -29,19 +29,18 @@ static void wordmark(void)
     const char *text = "VITAFTPSHELL";
     const float x = (float)LAYOUT_MARGIN;
     const float y = 8.0f;
-    const float px = PX_HERO;
 
     draw_set_additive(1);
-    font_stencil_text(text, x - 2.0f, y, px, alpha_color(C_YELLOW, 0.10f));
-    font_stencil_text(text, x + 2.0f, y, px, alpha_color(C_YELLOW, 0.10f));
-    font_stencil_text(text, x, y - 2.0f, px, alpha_color(C_YELLOW, 0.10f));
-    font_stencil_text(text, x, y + 2.0f, px, alpha_color(C_YELLOW, 0.10f));
+    font_wordmark(text, x - 2.0f, y, alpha_color(C_YELLOW, 0.10f));
+    font_wordmark(text, x + 2.0f, y, alpha_color(C_YELLOW, 0.10f));
+    font_wordmark(text, x, y - 2.0f, alpha_color(C_YELLOW, 0.10f));
+    font_wordmark(text, x, y + 2.0f, alpha_color(C_YELLOW, 0.10f));
     draw_set_additive(0);
 
     /* Chroma: one offset per side, as in the settled header. */
-    font_stencil_text(text, x - 2.0f, y, px, alpha_color(C_YELLOW, 0.45f));
-    font_stencil_text(text, x + 2.0f, y, px, alpha_color(C_CYAN, 0.35f));
-    font_stencil_text(text, x, y, px, C_YELLOW);
+    font_wordmark(text, x - 2.0f, y, alpha_color(C_YELLOW, 0.45f));
+    font_wordmark(text, x + 2.0f, y, alpha_color(C_CYAN, 0.35f));
+    font_wordmark(text, x, y, C_YELLOW);
 }
 
 static void server_line(const UiState *state)

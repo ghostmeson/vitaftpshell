@@ -2865,7 +2865,8 @@ that is a new implementation change, not a silent pass.
 **Date:** 2026-12-02
 **Status:** accepted; supersedes D113's face choice and six-size ladder. D113's
 wordmark, font-failure gate, and preview rule carry forward. D114's CJK and
-kept-name gates carry forward with PVF metrics.
+kept-name gates carry forward with PVF metrics. Superseded by D121 on
+2026-12-03; retained as history.
 
 **Context:** b97 put six sizes on one PGF bitmap face. libvita2d rasterizes that
 face once and rescales the atlas, so every size other than 1.0 is a resample;
@@ -2909,7 +2910,7 @@ swaps five back-end calls and keeps its per-codepoint probe. The host preview
 implements the PVF entry-point names with the Spleen stand-in. The link gate,
 the semantic pin, DESIGN, ARCHITECTURE, THIRD_PARTY, FIXES, VERIFICATION, and
 the status blocks change with it. The implementation plan is
-`docs/plans/2026-12-02-1442-feat-pvf-one-size-type-plan.md`. M36 and M38 remain
+`docs/plans/archive/2026-12-02-1442-feat-pvf-one-size-type-plan.md`. M36 and M38 remain
 PENDING until the console pass; the PGF pass in PR #3 is superseded and must not
 merge as the type fix.
 
@@ -3106,3 +3107,72 @@ the card.
 bounded chunk valid only inside the callback, and `worker.c` owns the pump,
 the spool, the mirror, and the gate. `preview_pump` joins the stack budget.
 The remote preview rows are PENDING until the D95 console pass.
+
+## D121. The UI type splits into two zones
+
+**Date:** 2026-12-03
+**Status:** accepted; supersedes D115's one-size rule and D113's ladder
+retirement. D113's wordmark, failure gate, and preview rule carry forward;
+D114's CJK box and kept-name gates carry forward.
+
+**Context:** D115 put every string on PVF at 18 px. The workspace became
+readable, but the fixed chrome lost the hierarchy it had before D113: the
+server `ON` no longer dominated its readouts, the dock state word no longer
+separated from its subject, and the confirm title and item list looked alike.
+The old screens used the 5x7 stencil at five steps, and `docs/DESIGN.md` still
+records those steps per screen. The regression came from replacing the face
+everywhere instead of only where reading mattered. A name or path also needs
+case and non-Latin glyphs, which the stencil cannot draw.
+
+**Decision:**
+
+1. **Two zones by role.** The fixed chrome draws the 5x7 stencil at the
+   pre-D113 ladder: HERO 5.0, EMPHASIS 3.0, TITLE 2.0, LABEL 1.5, SMALL 1.5.
+   The wordmark draws the stencil at 4.0. The two workspace panes, the preview
+   card's body, and the user-typed names draw PVF at 18 px and 1.0. No size
+   sits between the five fixed-copy steps. The role table owns each role's
+   face, draw size, and fallback size; no call site passes a face.
+2. **The user-typed name exception.** CONFIRM item names and user-typed
+   context, SITES selected-site and row names, hosts, the LOGIN username, the
+   SITE EDITOR name, host, and USERNAME value, the SERVER client path, the
+   ACTIONS path, destination, target name, and the PREVIEW row's filename
+   description, the dock filename subject and path, the preview card's
+   selected-row name and folder line, and the header site host stay on PVF 18.
+   The local dock badge draws `LOCAL n/m` on the stencil at 1.5 and its
+   filename on PVF 18 as a second right-aligned run. This keeps case and
+   non-Latin glyphs identifiable, especially in the destructive confirm.
+3. **The card is the one mixed surface.** Its band labels and legend are fixed
+   chrome at their ladder steps; its selected name, folder, body text, archive
+   entries, breadcrumb, hex, and body status lines are PVF 18.
+4. **The HERO inversion band retires.** The server state and ACTIONS count draw
+   their 5.0 word in the state or white colour with no band. The server IP and
+   readout values stay at 3.0, the `FTP://` prefix and `:port` suffix at 1.5,
+   and the readout labels at 2.0.
+5. **Runtime text falls back per string.** Runtime server replies, the SERVER
+   error line, the SITES footer, the dock line-three message, and the SERVER
+   client address draw the stencil at their recorded step when every codepoint
+   has an exact 5x7 glyph, and PVF 18 at the same baseline otherwise. The
+   helper is the only place a runtime string's face is chosen; a codepoint
+   outside the BMP or an invalid byte still draws one box.
+6. **PVF failure is unchanged and visible.** The panes, the card body, and every
+   user-typed name fall back to the stencil at 1.5, the notice shows, every
+   write and destructive action is refused, browsing stays available, and the
+   fixed chrome is unaffected.
+7. **The guard proves the split.** `tools/test/check_text_size.py` validates the
+   role table, bans direct face draws in `src/ui`, and fails closed on an
+   unclassified UI text call or a role mismatch in
+   `tools/test/text_zone_manifest.txt`. The render traces prove each string's
+   face. The host preview draws fixed chrome with the real stencil and PVF with
+   the Spleen stand-in; it makes no pixel-exact PVF claim.
+
+**Consequences:** `TypeSpec` carries `face`, `px`, and `fallback_px`; `FontFace`
+moves to `type.h`; `font_wordmark`, `font_height_role`, and the runtime helper
+group join the role API; the header wordmark leaves the direct stencil call.
+The server and ACTIONS bands are removed. DESIGN, ARCHITECTURE, THIRD_PARTY,
+FIXES, VERIFICATION M36/M38, AGENTS, README, PROJECT, the status blocks, the
+semantic pin, and the plans index change with it. The completed one-size plan
+moves to `docs/plans/archive/` and its PVF design sheet and index row are marked
+historical. The implementation plan is
+`docs/plans/2026-12-02-2132-feat-two-zone-type-plan.md`. M36 and M38 remain
+PENDING until the D95 console pass; the b106 one-size rows never ran and are not
+type evidence.

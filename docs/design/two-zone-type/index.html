@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-zone type — visual preview</title>
+<style>
+  :root {
+    --field: #050608;
+    --panel: #0b1012;
+    --panel-2: #0e1518;
+    --hair: #1d2a2e;
+    --dim: #7d8b8f;
+    --white: #e8eeee;
+    --yellow: #f2e900;
+    --cyan: #2de2e6;
+    --green: #3cf08a;
+    --red: #ff4d5e;
+  }
+  * { box-sizing: border-box; }
+  html { background: var(--field); }
+  body {
+    margin: 0;
+    color: var(--white);
+    background:
+      radial-gradient(1200px 500px at 20% -10%, rgba(45,226,230,.08), transparent 60%),
+      radial-gradient(900px 420px at 100% 0%, rgba(242,233,0,.06), transparent 55%),
+      var(--field);
+    font: 15px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  .wrap { max-width: 1480px; margin: 0 auto; padding: 40px 28px 80px; }
+  header.hero { border-bottom: 1px solid var(--hair); padding-bottom: 26px; margin-bottom: 34px; }
+  .kicker { color: var(--cyan); letter-spacing: .22em; font-size: 12px; text-transform: uppercase; }
+  h1 { margin: 8px 0 10px; font-size: clamp(34px, 6vw, 72px); line-height: .95; letter-spacing: -.04em; color: var(--yellow); }
+  h1 span { color: var(--white); }
+  .lede { max-width: 900px; color: #b9c5c7; font-size: 16px; }
+  .rulebar {
+    display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px;
+  }
+  .chip {
+    border: 1px solid var(--hair); background: var(--panel); padding: 7px 11px;
+    font-size: 12px; letter-spacing: .06em; text-transform: uppercase;
+  }
+  .chip b { color: var(--yellow); font-weight: 600; }
+  .chip.cyan b { color: var(--cyan); }
+  h2 { margin: 48px 0 6px; font-size: 13px; letter-spacing: .24em; text-transform: uppercase; color: var(--cyan); }
+  h2 .num { color: var(--dim); margin-right: 10px; }
+  .sub { color: var(--dim); margin: 0 0 18px; max-width: 980px; }
+  .big {
+    border: 1px solid var(--hair); background: var(--panel); padding: 10px;
+  }
+  .big img { display: block; width: 100%; height: auto; }
+  .caption { color: var(--dim); font-size: 12px; margin-top: 9px; }
+  .caption b { color: var(--white); font-weight: 600; }
+  .callouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 14px; }
+  .callout { border-left: 2px solid var(--yellow); background: var(--panel); padding: 10px 13px; font-size: 13px; }
+  .callout.cyan { border-left-color: var(--cyan); }
+  .callout .tag { display: block; color: var(--dim); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; margin-bottom: 3px; }
+  .pairgrid { display: grid; grid-template-columns: 1fr; gap: 22px; }
+  .pair {
+    border: 1px solid var(--hair); background: var(--panel); padding: 12px;
+  }
+  .pair h3 { margin: 0 0 10px; font-size: 13px; letter-spacing: .14em; text-transform: uppercase; color: var(--white); }
+  .pair h3 em { color: var(--dim); font-style: normal; letter-spacing: 0; text-transform: none; font-size: 12px; }
+  .shots { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .shot { background: #000; border: 1px solid #121a1c; }
+  .shot img { display: block; width: 100%; height: auto; }
+  .shot .label { padding: 7px 9px; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); border-top: 1px solid #121a1c; }
+  .shot .label b { color: var(--yellow); font-weight: 600; }
+  .shot .label.cyan b { color: var(--cyan); }
+  .kept { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+  .kept .stack { display: grid; gap: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--hair); vertical-align: top; }
+  th { color: var(--dim); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; font-weight: 500; }
+  td b { color: var(--yellow); font-weight: 600; }
+  .ok { color: var(--green); }
+  .note { border: 1px solid var(--hair); background: var(--panel-2); padding: 14px 16px; color: #b9c5c7; font-size: 13px; }
+  .note b { color: var(--white); }
+  .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  footer { margin-top: 54px; padding-top: 18px; border-top: 1px solid var(--hair); color: var(--dim); font-size: 12px; }
+  code { color: var(--cyan); }
+  @media (max-width: 900px) {
+    .shots, .twocol, .kept { grid-template-columns: 1fr; }
+    .wrap { padding: 24px 14px 60px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="kicker">vitaFTPShell · type system proposal</div>
+  <h1>TWO-ZONE <span>TYPE</span></h1>
+  <p class="lede">
+    The fixed chrome goes back to the 5×7 stencil at the old 5.0 / 3.0 / 2.0 / 1.5 / 1.5 ladder.
+    The two workspace panes, the preview card body, and every user-typed name stay on PVF at 18 px.
+    Runtime replies fall back per string: all-caps ASCII stays on the stencil, anything else uses PVF 18 on the same baseline.
+  </p>
+  <div class="rulebar">
+    <div class="chip"><b>Stencil</b> fixed chrome</div>
+    <div class="chip cyan"><b>PVF 18</b> panes · card body · names</div>
+    <div class="chip"><b>No boxes</b> runtime per-string fallback</div>
+    <div class="chip"><b>Same geometry</b> 960×544 · 30 px rows · 64 px dock</div>
+  </div>
+</header>
+
+<h2><span class="num">01</span>The mix in one screen</h2>
+<p class="sub">
+  The proposed workspace: the old stencil header, dock, and legend over the current PVF panes.
+  The panes keep their current content. This composite is the clearest single view of the change.
+</p>
+<div class="big">
+  <img src="proposed-workspace.png" alt="Proposed workspace: stencil chrome around PVF panes">
+  <div class="caption">
+    <b>Proposed workspace.</b> Header, dock, and legend are the old 5×7 stencil ladder.
+    Pane titles, paths, rows, FREE, and the in-pane states stay PVF 18.
+    The host preview uses Spleen 1.5 as the PVF stand-in; the device PVF is anti-aliased and smoother.
+  </div>
+</div>
+<div class="callouts">
+  <div class="callout"><span class="tag">Stencil · header</span>Wordmark 4.0, screen name 2.0 tracked 1, port and server status 1.5.</div>
+  <div class="callout"><span class="tag">Stencil · dock</span>State word 2.0 tracked 2, readouts 1.5; a filename subject is PVF 18.</div>
+  <div class="callout cyan"><span class="tag">PVF 18 · panes</span>Title, path, host, FREE, row names, row values, and in-pane states.</div>
+  <div class="callout cyan"><span class="tag">PVF 18 · names</span>Site names, hosts, action paths and targets, CONFIRM items, the card band's name and folder.</div>
+</div>
+
+<h2><span class="num">02</span>Chrome restored · old design vs current</h2>
+<p class="sub">
+  Left is the old settled sheet: the chrome steps this plan restores. Right is b106: every string on one
+  18 px face, which is what the plan replaces. The old sheets predate the name exception, so a user-typed
+  name that was stencil there now draws PVF 18.
+</p>
+<div class="pairgrid">
+
+  <div class="pair">
+    <h3>Server <em>status, address, readouts, client</em></h3>
+    <div class="shots">
+      <div class="shot"><img src="../2026-11-08-server-a-on-idle.png" alt="Old stencil server screen"><div class="label"><b>Restored</b> · stencil 5.0 ON, 3.0 IP, 2.0 labels</div></div>
+      <div class="shot"><img src="current-server.png" alt="Current one-size server screen"><div class="label cyan"><b>b106</b> · one 18 px face with inversion band</div></div>
+    </div>
+  </div>
+
+  <div class="pair">
+    <h3>Sites <em>selected site, names, hosts, list</em></h3>
+    <div class="shots">
+      <div class="shot"><img src="../2026-11-08-sites-a.png" alt="Old stencil sites screen"><div class="label"><b>Restored</b> · stencil labels and values</div></div>
+      <div class="shot"><img src="current-sites.png" alt="Current one-size sites screen"><div class="label cyan"><b>b106</b> · one 18 px face</div></div>
+    </div>
+  </div>
+
+  <div class="pair">
+    <h3>Actions <em>rows, target, destination</em></h3>
+    <div class="shots">
+      <div class="shot"><img src="../2026-11-08-actions-a-local-multi.png" alt="Old stencil actions screen"><div class="label"><b>Restored</b> · stencil 2.0 rows, 3.0 target</div></div>
+      <div class="shot"><img src="current-actions.png" alt="Current one-size actions screen"><div class="label cyan"><b>b106</b> · one 18 px face</div></div>
+    </div>
+  </div>
+
+  <div class="pair">
+    <h3>Confirm <em>destructive item list</em></h3>
+    <div class="shots">
+      <div class="shot"><img src="../2026-11-08-confirm-a-delete-3.png" alt="Old stencil confirm screen"><div class="label"><b>Restored</b> · 3.0 title, 1.5 items, 1.5 sizes</div></div>
+      <div class="shot"><img src="current-confirm.png" alt="Current one-size confirm screen"><div class="label cyan"><b>b106</b> · one 18 px face</div></div>
+    </div>
+  </div>
+
+  <div class="pair">
+    <h3>Site editor <em>name, host, fields</em></h3>
+    <div class="shots">
+      <div class="shot"><img src="../2026-11-08-site-editor-a-edit-clean.png" alt="Old stencil site editor"><div class="label"><b>Restored</b> · 3.0 name, 1.5 host, 2.0 fields</div></div>
+      <div class="shot"><img src="current-editor.png" alt="Current one-size site editor"><div class="label cyan"><b>b106</b> · one 18 px face</div></div>
+    </div>
+  </div>
+
+</div>
+
+<h2><span class="num">03</span>Kept readable · workspace and preview</h2>
+<p class="sub">
+  These are the surfaces the plan does not change in spirit: the file rows, paths, and preview content
+  stay on PVF 18. The card's band labels and hints become stencil; its name, folder, and body stay PVF.
+</p>
+<div class="kept">
+  <div class="big">
+    <img src="current-workspace.png" alt="Current workspace panes">
+    <div class="caption"><b>Workspace panes.</b> Mixed case, accents, long names, and the selected row all stay PVF 18. This is the part you called great.</div>
+  </div>
+  <div class="stack">
+    <div class="big">
+      <img src="current-preview-text.png" alt="Current preview text card">
+      <div class="caption"><b>Preview · text.</b> Body text and the file name stay PVF. The band labels and key hints revert to stencil.</div>
+    </div>
+    <div class="big">
+      <img src="current-preview-archive.png" alt="Current preview archive card">
+      <div class="caption"><b>Preview · archive.</b> Entries, breadcrumb, and the selected name stay PVF.</div>
+    </div>
+  </div>
+</div>
+<div class="note" style="margin-top:14px">
+  <b>Host preview caveat.</b> The host preview cannot render the Vita's PVF face; it uses Spleen 1.5 as the documented stand-in.
+  The stencil chrome is exact in these images. The device PVF is anti-aliased, so the real content is smoother than what you see here.
+</div>
+
+<h2><span class="num">04</span>The rule</h2>
+<p class="sub">One role table owns the face and the size. A call site picks a role; it does not pick a face.</p>
+<table>
+  <thead>
+    <tr><th>Role</th><th>Face</th><th>Draw px</th><th>Fallback</th><th>Zone</th></tr>
+  </thead>
+  <tbody>
+    <tr><td><b>HERO</b></td><td>Stencil</td><td>5.0</td><td>5.0</td><td>Server ON/OFF, ACTIONS count</td></tr>
+    <tr><td><b>EMPHASIS</b></td><td>Stencil</td><td>3.0</td><td>3.0</td><td>Server IP and values, confirm title</td></tr>
+    <tr><td><b>TITLE</b></td><td>Stencil</td><td>2.0</td><td>2.0</td><td>Panel titles, dock words, screen name</td></tr>
+    <tr><td><b>LABEL</b></td><td>Stencil</td><td>1.5</td><td>1.5</td><td>Labels, descriptions, paths on chrome</td></tr>
+    <tr><td><b>SMALL</b></td><td>Stencil</td><td>1.5</td><td>1.5</td><td>Legend, header status</td></tr>
+    <tr><td><b>READING</b></td><td><b style="color:var(--cyan)">PVF</b></td><td>18.0</td><td>1.5 stencil</td><td>Panes, card body, user-typed names</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="num">05</span>Names and runtime</h2>
+<div class="twocol">
+  <div class="note">
+    <b>User-typed names → PVF 18.</b><br>
+    CONFIRM item names and context, SITES site names and hosts, the SITE EDITOR name and host,
+    the SERVER client path, the ACTIONS path and target name, the dock filename subject and path,
+    the card band's name and folder, and the header site host.
+    Fixed labels, values, counts, and readouts stay stencil.
+  </div>
+  <div class="note">
+    <b>Runtime text → per-string fallback.</b><br>
+    An all-caps ASCII server reply, error, or client address stays on the stencil at its recorded step.
+    Any reply with lowercase, an accent, Japanese, or a missing punctuation mark draws PVF 18 at the same
+    baseline. No runtime string draws a box.
+  </div>
+</div>
+
+<footer>
+  Source plan: <code>docs/plans/2026-12-02-2132-feat-two-zone-type-plan.md</code><br>
+  Images: old sheets under <code>docs/design/</code>; current host previews rendered by <code>tools/preview/run.sh</code> at 2×.
+  This page is a visual aid, not the design authority — <code>docs/DESIGN.md</code> owns the settled values.
+</footer>
+
+</div>
+</body>
+</html>

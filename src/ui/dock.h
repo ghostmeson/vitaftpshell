@@ -32,6 +32,7 @@ typedef struct {
     /* A compact local-lane badge on line three while the network lane is the
      * full dock (KTD22). It reserves its width from the right. */
     const char *badge;
+    const char *badge_name;
     uint32_t badge_color;
 
     float progress; /* 0..1; ignored when progress_valid is 0 */

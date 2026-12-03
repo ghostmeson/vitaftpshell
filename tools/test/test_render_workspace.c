@@ -147,8 +147,8 @@ static void test_truncation_and_value(void)
     CHECK(trace_has_text_suffix(".."));
     CHECK(trace_text_at_face("SHORT.BIN", 60.0f, 162.5f, FONT_SYSTEM));
     CHECK(!trace_has_text("THIS IS A VERY LONG FILE NAME THAT CANNOT FIT IN THE COLUMN"));
-    CHECK(trace_text_right("12.4 MB", 460.0f, 132.0f, TEXT_LABEL, C_WHITE));
-    CHECK(trace_text_right("--", 460.0f, 162.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_right("12.4 MB", 460.0f, 132.0f, TEXT_READING, C_WHITE));
+    CHECK(trace_text_right("--", 460.0f, 162.0f, TEXT_READING, C_DIM));
 }
 
 static void test_active_pane(void)
@@ -162,6 +162,7 @@ static void test_active_pane(void)
                           C_YELLOW));
     CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_YELLOW));
     CHECK(trace_text_at_color("REMOTE", 500.0f, 80.0f, C_DIM));
+    CHECK(trace_has_text_role("LOCAL", TEXT_READING));
 
     s_state.active_pane = UI_PANE_REMOTE;
     render();
@@ -182,7 +183,7 @@ static void test_first_2000(void)
     render();
 
     CHECK(trace_text_at_color("FIRST 2000",
-                              460.0f - font_width_role(TEXT_LABEL, "FIRST 2000", TEXT_TRACK_NONE),
+                              460.0f - font_width_role(TEXT_READING, "FIRST 2000", TEXT_TRACK_NONE),
                               80.0f, C_YELLOW));
 
     s_state.panes[UI_PANE_LOCAL].selected = 2;
@@ -195,6 +196,7 @@ static void test_first_2000(void)
     render();
     CHECK(trace_has_text("1 MARKED"));
     CHECK(trace_has_text_color("FIRST 2000", C_YELLOW));
+    CHECK(trace_has_text_role("FIRST 2000", TEXT_READING));
 }
 
 static void test_risk_mark(void)
@@ -218,7 +220,7 @@ static void test_dock_states(void)
     s_state.dock.state = UI_DOCK_IDLE;
     render();
     CHECK(trace_text_at_color("IDLE", 32.0f, 450.0f, C_DIM));
-    CHECK(trace_text_at_face("IDLE", 32.0f, 450.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("IDLE", 32.0f, 450.0f, FONT_STENCIL));
     CHECK(trace_has_text_role("LOCAL", TEXT_TITLE));
     CHECK(trace_has_text_role("ux0:data", TEXT_READING));
     CHECK(trace_has_text("NO MARKS"));
@@ -237,7 +239,7 @@ static void test_dock_states(void)
     s_state.dock.rate_known = 1;
     render();
     CHECK(trace_text_at_color("DOWNLOAD", 32.0f, 450.0f, C_YELLOW));
-    CHECK(trace_text_at_face("DOWNLOAD", 32.0f, 450.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("DOWNLOAD", 32.0f, 450.0f, FONT_STENCIL));
     CHECK(trace_has_text_role("FILE.BIN", TEXT_READING));
     CHECK(trace_has_text("FILE.BIN"));
     CHECK(trace_has_text("1 OF 2"));
@@ -320,7 +322,7 @@ static void test_dock_states(void)
     render();
     CHECK(trace_text_at_color("DOWNLOADED", 32.0f, 450.0f, C_GREEN));
     CHECK(trace_has_text("2 ITEMS"));
-    CHECK(trace_has_text_face("2 ITEMS", FONT_SYSTEM));
+    CHECK(trace_has_text_face("2 ITEMS", FONT_STENCIL));
     CHECK(trace_has_text("1.0 KB IN 00:01:04"));
     CHECK(trace_has_text("1.0 KB/S AVG"));
 
@@ -391,9 +393,21 @@ static void test_dock_states(void)
     s_state.dock_primary = UI_DOCK_LANE_NETWORK;
     render();
     CHECK(trace_text_at_color("DOWNLOAD", 32.0f, 450.0f, C_YELLOW));
-    CHECK(trace_has_text("LOCAL 1/2 LOCAL.BIN"));
-    CHECK(trace_has_text_color("LOCAL 1/2 LOCAL.BIN", C_CYAN));
-    CHECK(trace_has_text_face("LOCAL 1/2 LOCAL.BIN", FONT_SYSTEM));
+    CHECK(trace_has_text("LOCAL 1/2"));
+    CHECK(trace_has_text_color("LOCAL 1/2", C_CYAN));
+    CHECK(trace_has_text_face("LOCAL 1/2", FONT_STENCIL));
+    CHECK(trace_has_text("LOCAL.BIN"));
+    CHECK(trace_has_text_color("LOCAL.BIN", C_CYAN));
+    CHECK(trace_has_text_face("LOCAL.BIN", FONT_SYSTEM));
+    {
+        float name_w = font_width_role(TEXT_READING, "LOCAL.BIN",
+                                       TEXT_TRACK_NONE);
+        float prefix_w = font_width_role(TEXT_LABEL, "LOCAL 1/2",
+                                        TEXT_TRACK_NONE);
+        CHECK(trace_text_at("LOCAL.BIN", 928.0f - name_w, 480.0f));
+        CHECK(trace_text_at("LOCAL 1/2",
+                            928.0f - name_w - 8.0f - prefix_w, 483.0f));
+    }
 
     /* The local lane alone takes the full dock. */
     s_state.dock.active = 0;
@@ -401,7 +415,7 @@ static void test_dock_states(void)
     s_state.dock_primary = UI_DOCK_LANE_LOCAL;
     render();
     CHECK(trace_text_at_color("COPY", 32.0f, 450.0f, C_YELLOW));
-    CHECK(!trace_has_text("LOCAL 1/2 LOCAL.BIN"));
+    CHECK(!trace_has_text("LOCAL 1/2"));
 
     /* Its terminal persists with its own word. */
     s_state.local_dock.active = 0;
@@ -510,13 +524,28 @@ static void test_header(void)
     render();
 
     CHECK(trace_text_at("WORKSPACE", 18.0f, 42.0f));
+    CHECK(trace_has_text_role("WORKSPACE", TEXT_TITLE));
     CHECK(trace_has_text("CONNECTED"));
+    CHECK(trace_has_text_role("CONNECTED", TEXT_SMALL));
     CHECK(trace_has_text("ftp.gnu.org"));
+    CHECK(trace_has_text_role("ftp.gnu.org", TEXT_READING));
     CHECK(trace_has_text(":21"));
+    CHECK(trace_has_text_role(":21", TEXT_SMALL));
+    {
+        float state_w = font_width_role(TEXT_SMALL, "CONNECTED",
+                                        TEXT_TRACK_NONE);
+        float port_w = font_width_role(TEXT_SMALL, ":21", TEXT_TRACK_NONE);
+        float state_x = 942.0f - state_w;
+        CHECK(trace_text_at("CONNECTED", state_x, 25.5f));
+        CHECK(trace_text_at(":21", state_x - 12.0f - port_w, 25.5f));
+    }
+    CHECK(trace_text_at_face("ftp.gnu.org", 600.0f, 22.0f, FONT_SYSTEM));
     CHECK(trace_has_text("SERVER"));
+    CHECK(trace_has_text_role("SERVER", TEXT_SMALL));
     CHECK(trace_has_text_color("ON", C_GREEN));
+    CHECK(trace_has_text_role("ON", TEXT_SMALL));
     CHECK(trace_has_text("1 CLIENT"));
-    CHECK(trace_count_face(FONT_STENCIL) == 7);
+    CHECK(trace_has_text_role("1 CLIENT", TEXT_SMALL));
     CHECK(trace_count_text_face("VITAFTPSHELL", FONT_STENCIL) == 7);
 
     s_state.server.run = UI_SERVER_OFF;
@@ -694,16 +723,16 @@ static void test_reading_face_paths(void)
         CHECK(near(p->px, 18.0f));
         CHECK(near(p->x, 32.0f) && near(p->y, 99.0f));
         CHECK(strcmp(p->text + strlen(p->text) - 2, "..") == 0);
-        float free_w = font_width_role(TEXT_LABEL, "23.4 GB",
+        float free_w = font_width_role(TEXT_READING, "23.4 GB",
                                        TEXT_TRACK_NONE);
-        float free_label = font_width_role(TEXT_LABEL, "FREE",
+        float free_label = font_width_role(TEXT_READING, "FREE",
                                            TEXT_TRACK_NONE);
         float path_max = 460.0f - free_w - 8.0f - free_label - 8.0f - 32.0f;
         CHECK(font_width_role(TEXT_READING, p->text, TEXT_TRACK_NONE) <=
               path_max);
     }
     CHECK(trace_has_text_color("FREE", C_DIM));
-    CHECK(trace_text_right("23.4 GB", 460.0f, 98.5f, TEXT_LABEL, C_WHITE));
+    CHECK(trace_text_right("23.4 GB", 460.0f, 98.5f, TEXT_READING, C_WHITE));
 
     setup();
     UiPaneState *remote = &s_state.panes[UI_PANE_REMOTE];
@@ -768,11 +797,25 @@ static void test_icon_rail(void)
     CHECK(trace_has_rect(48.0f, 201.0f, 8.0f, 8.0f, C_FIELD));
 }
 
+static void test_reading_cjk(void)
+{
+    setup();
+    row_init(1, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT", UI_ROW_FILE, 1, 1, 0);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_rows, 3, 0);
+    s_state.panes[UI_PANE_LOCAL].selected = 1;
+    render();
+    CHECK(trace_has_text_face("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT",
+                              FONT_SYSTEM));
+    CHECK(trace_has_text_face_px("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT",
+                                 FONT_SYSTEM, 18.0f));
+}
+
 int main(void)
 {
     test_ten_rows_and_scroll();
     test_truncation_and_value();
     test_reading_face_paths();
+    test_reading_cjk();
     test_icon_rail();
     test_aside_debris_mark();
     test_active_pane();

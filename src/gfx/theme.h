@@ -54,7 +54,7 @@ typedef enum {
 #define PANEL_BODY_Y (PANEL_RULE_Y + SP_4)
 #define STRIP_BODY_X 110.0f
 
-/* The wordmark keeps its own stencil scale; UI text has one size. */
+/* The wordmark's own stencil scale; the role table owns every other size. */
 #define PX_HERO 4.0f
 
 /* Spacing scale: 4 px base, dividing the 12 px gutter and 18 px margin. */

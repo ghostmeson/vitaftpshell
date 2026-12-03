@@ -65,11 +65,11 @@ read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, the one-size PVF type pass, and the
-preview card (D116-D120) are host-complete, and the earlier review fixes are
-applied. The console matrix covers M36-M44 at the one pass that runs at v1 code
-freeze (D95); the preview ships after that pass, so the project is `building`,
-not `verified`.
+read-only state — the remote clipboard, the two-zone UI type pass (D121), and
+the preview card (D116-D120) are host-complete, and the earlier review fixes
+are applied. The console matrix covers M36-M44 at the one pass that runs at v1
+code freeze (D95); the preview ships after that pass, so the project is
+`building`, not `verified`.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
@@ -434,7 +434,7 @@ the host without a Vita header.
 | Policy | `src/core/` | FTP client and server, listing parsing, path and risk rules, site book, settings, store, log events, transfer queue, planners, executor, UI state |
 | Platform ports | `src/platform/*.h` | Plain-C contracts for net, filesystem, input, text entry, clock, and log |
 | Platform adapters | `src/platform/psp2_*.c` | SceNet, sceIo, SceCtrl, IME, clock, and log |
-| Renderer | `src/gfx/` | Theme, the D115 one-size PVF role, the wordmark/fallback stencil, and draw primitives |
+| Renderer | `src/gfx/` | Theme, the D121 two-zone role table (stencil chrome and PVF reading), the wordmark/fallback stencil, and draw primitives |
 | Presentation | `src/ui/` | Draws `UiState` and maps input to commands |
 | Runtime | `src/app/` | Frame loop, the one worker, rings, and snapshot handoff |
 | Composition | `src/main.c` | Constructs adapters and starts the runtime |

@@ -82,11 +82,19 @@ static __attribute__((unused)) int trace_has_text_role_face(const char *text,
     return 0;
 }
 
+static __attribute__((unused)) FontFace trace_role_face(int role)
+{
+    const TypeSpec *spec = type_spec((TextRole)role);
+    if (spec == NULL)
+        return FONT_SYSTEM;
+    return spec->face == FONT_SYSTEM && draw_text_ready() ? FONT_SYSTEM
+                                                          : FONT_STENCIL;
+}
+
 static __attribute__((unused)) int trace_has_text_role(const char *text,
                                                        int role)
 {
-    /* Converted screens draw every role on the system face. */
-    return trace_has_text_role_face(text, role, FONT_SYSTEM);
+    return trace_has_text_role_face(text, role, trace_role_face(role));
 }
 
 static __attribute__((unused)) int trace_text_at_role_face(const char *text,
@@ -106,8 +114,7 @@ static __attribute__((unused)) int trace_text_at_role_face(const char *text,
 static __attribute__((unused)) int trace_text_at_role(const char *text, float x,
                                                       float y, int role)
 {
-    /* Converted screens draw every role on the system face. */
-    return trace_text_at_role_face(text, x, y, role, FONT_SYSTEM);
+    return trace_text_at_role_face(text, x, y, role, trace_role_face(role));
 }
 
 static __attribute__((unused)) int trace_has_text_face(const char *text,
@@ -116,6 +123,18 @@ static __attribute__((unused)) int trace_has_text_face(const char *text,
     for (int i = 0; i < s_trace_text_count; ++i) {
         if (strcmp(s_trace_text[i].text, text) == 0 &&
             s_trace_text[i].face == face)
+            return 1;
+    }
+    return 0;
+}
+
+static __attribute__((unused)) int trace_has_text_face_px(const char *text,
+                                                          FontFace face,
+                                                          float px)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            s_trace_text[i].face == face && near(s_trace_text[i].px, px))
             return 1;
     }
     return 0;

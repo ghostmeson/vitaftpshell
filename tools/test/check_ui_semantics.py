@@ -33,13 +33,18 @@ def main() -> int:
         "`y+23`",
         "draw origin 23.0, baseline 36.5",
         "red risk diamond is 8×8 at `x+31`, `y+4`",
+        "HERO (5.0 px: the server state and ACTIONS count",
+        "EMPHASIS (3.0 px: server readouts, the confirm title and warning",
+        "TITLE (2.0 px: panel titles, dock words, the header screen name",
         "READING (18 px: names, paths, hosts",
+        "LABEL (1.5 px: labels, values, status lines, and dock readouts",
+        "SMALL (1.5 px: the legend and header status",
     ):
         if needle not in flat:
             fail(f"docs/DESIGN.md no longer says {needle!r}")
 
-    if "EMPHASIS (18 px: server readouts, the selected-site card name" not in flat:
-        fail("docs/DESIGN.md no longer puts the selected-site name in EMPHASIS")
+    if "User-typed names stay on PVF 18" not in flat:
+        fail("docs/DESIGN.md no longer records the user-typed name exception")
 
     for needle in (
         "The name column targets 35 kept characters beside a six-character value",

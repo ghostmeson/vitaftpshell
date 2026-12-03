@@ -83,9 +83,31 @@ static void test_text_port(void)
 
     CHECK(type_spec(TEXT_READING) != NULL);
     CHECK(TEXT_PX == 18.0f);
+    CHECK(type_spec(TEXT_HERO)->face == FONT_STENCIL);
+    CHECK(type_spec(TEXT_HERO)->px == 5.0f);
     CHECK(type_spec(TEXT_HERO)->fallback_px == 5.0f);
+    CHECK(type_spec(TEXT_EMPHASIS)->face == FONT_STENCIL);
+    CHECK(type_spec(TEXT_EMPHASIS)->px == 3.0f);
+    CHECK(type_spec(TEXT_TITLE)->face == FONT_STENCIL);
+    CHECK(type_spec(TEXT_TITLE)->px == 2.0f);
+    CHECK(type_spec(TEXT_READING)->face == FONT_SYSTEM);
+    CHECK(type_spec(TEXT_READING)->px == 18.0f);
     CHECK(type_spec(TEXT_READING)->fallback_px == 1.5f);
+    CHECK(type_spec(TEXT_LABEL)->face == FONT_STENCIL);
+    CHECK(type_spec(TEXT_LABEL)->px == 1.5f);
+    CHECK(type_spec(TEXT_SMALL)->face == FONT_STENCIL);
+    CHECK(type_spec(TEXT_SMALL)->px == 1.5f);
     CHECK(type_spec(TEXT_ROLE_COUNT) == NULL);
+
+    CHECK(font_height_role(TEXT_TITLE) == 14.0f);
+    CHECK(font_height_role(TEXT_READING) == 18.0f);
+    CHECK(font_ascent_role(TEXT_TITLE) == 14.0f);
+    CHECK(font_ascent_role(TEXT_LABEL) == 10.5f);
+    CHECK(font_ascent_role(TEXT_READING) == draw_text_native_ascent());
+    CHECK(font_stencil_supports_exact("NO SUCH FILE") == 1);
+    CHECK(font_stencil_supports_exact("no such file") == 0);
+    CHECK(font_stencil_supports_exact("\xE6\x97\xA5") == 0);
+    CHECK(font_stencil_supports_exact("A;B") == 0);
 
     float untracked = font_width_role(TEXT_TITLE, "AB", TEXT_TRACK_NONE);
     float tracked = font_width_role(TEXT_TITLE, "AB", TEXT_TRACK_TITLE);
@@ -306,6 +328,7 @@ static void test_font_stencil_ink(void)
 }
 
 static FontFace s_last_face;
+static float s_last_x;
 static float s_last_y;
 static float s_last_px;
 static int s_last_role;
@@ -317,9 +340,9 @@ static void face_trace_hook(const char *text, float x, float y, float px,
                             float track)
 {
     (void)text;
-    (void)x;
     (void)color;
     s_last_face = face;
+    s_last_x = x;
     s_last_y = y;
     s_last_px = px;
     s_last_role = role;
@@ -335,6 +358,10 @@ static void test_font_trace_face(void)
     font_text("LABEL", 0.0f, 0.0f, 2.0f, C_WHITE);
     CHECK(s_trace_calls == 1);
     CHECK(s_last_face == FONT_STENCIL);
+
+    font_text_role(TEXT_HERO, "ON", 0.0f, 0.0f, C_WHITE, TEXT_TRACK_NONE);
+    CHECK(s_last_face == FONT_STENCIL);
+    CHECK(nearf(s_last_px, 5.0f));
 
     font_text_face_baseline(FONT_STENCIL, "UP", 10.0f, 22.0f, 1.0f, C_WHITE);
     CHECK(s_last_face == FONT_STENCIL);
@@ -354,9 +381,63 @@ static void test_font_trace_face(void)
     CHECK(s_last_role == TEXT_TITLE);
     CHECK(nearf(s_last_track, 2.0f));
 
-    font_stencil_text("VITAFTPSHELL", 0.0f, 0.0f, 4.0f, C_YELLOW);
+    font_wordmark("VITAFTPSHELL", 0.0f, 0.0f, C_YELLOW);
     CHECK(s_last_face == FONT_STENCIL);
     CHECK(s_last_role == -1);
+    CHECK(nearf(s_last_px, 4.0f));
+
+    font_text_runtime(TEXT_LABEL, "NO SUCH FILE", 0.0f, 100.0f, C_WHITE,
+                      TEXT_TRACK_NONE);
+    CHECK(s_last_face == FONT_STENCIL);
+    CHECK(s_last_role == TEXT_LABEL);
+    CHECK(nearf(s_last_px, 1.5f));
+    CHECK(nearf(s_last_y, 89.5f));
+
+    font_text_runtime(TEXT_LABEL, "no such file", 0.0f, 100.0f, C_WHITE,
+                      TEXT_TRACK_NONE);
+    CHECK(s_last_face == FONT_SYSTEM);
+    CHECK(s_last_role == TEXT_READING);
+    CHECK(nearf(s_last_px, 18.0f));
+    CHECK(nearf(s_last_y, 86.5f));
+    CHECK(font_width_runtime(TEXT_LABEL, "no such file", TEXT_TRACK_NONE) >
+          font_width_runtime(TEXT_LABEL, "NO SUCH FILE", TEXT_TRACK_NONE));
+
+    s_trace_calls = 0;
+    font_text_runtime(TEXT_READING, "readme", 0.0f, 100.0f, C_WHITE,
+                      TEXT_TRACK_NONE);
+    CHECK(s_trace_calls == 1);
+    CHECK(s_last_face == FONT_SYSTEM);
+
+    {
+        char fitted[64];
+        float right_w;
+
+        font_fit_runtime(TEXT_LABEL,
+                         "A VERY LONG ALL CAPS NAME THAT WILL NOT FIT",
+                         60.0f, fitted, sizeof(fitted), TEXT_TRACK_NONE);
+        CHECK(strlen(fitted) >= 2);
+        CHECK(strcmp(fitted + strlen(fitted) - 2, "..") == 0);
+        CHECK(font_width_runtime(TEXT_LABEL, fitted, TEXT_TRACK_NONE) <=
+              60.0f);
+
+        right_w = font_width_runtime(TEXT_LABEL, "NO SUCH FILE",
+                                     TEXT_TRACK_NONE);
+        s_trace_calls = 0;
+        font_text_runtime_right(TEXT_LABEL, "NO SUCH FILE", 200.0f, 100.0f,
+                                C_WHITE, TEXT_TRACK_NONE);
+        CHECK(s_trace_calls == 1);
+        CHECK(s_last_face == FONT_STENCIL);
+        CHECK(nearf(s_last_x, 200.0f - right_w));
+
+        s_trace_calls = 0;
+        font_text_runtime_fit(TEXT_LABEL, "no such file", 80.0f, fitted,
+                              sizeof(fitted), 10.0f, 100.0f, C_WHITE,
+                              TEXT_TRACK_NONE);
+        CHECK(s_trace_calls == 1);
+        CHECK(s_last_face == FONT_SYSTEM);
+        CHECK(strlen(fitted) >= 2);
+        CHECK(strcmp(fitted + strlen(fitted) - 2, "..") == 0);
+    }
 
     draw_text_set_ready_for_test(0);
     font_text_role(TEXT_READING, "Readme.md", 0.0f, 8.5f, C_WHITE,
@@ -364,6 +445,7 @@ static void test_font_trace_face(void)
     CHECK(s_last_face == FONT_STENCIL);
     CHECK(s_last_role == TEXT_READING);
     CHECK(nearf(s_last_px, 1.5f));
+    CHECK(font_height_role(TEXT_READING) == 10.5f);
     draw_text_set_ready_for_test(-1);
 
     font_set_trace(NULL);

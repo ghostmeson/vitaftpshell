@@ -277,17 +277,18 @@ static void band_draw(const UiState *state, const LayoutRect *r)
 
     char facts[64];
     snprintf(facts, sizeof(facts), "%s  %s", size, type);
-    font_text_role_right(TEXT_LABEL, facts, right,
-                         (float)r->y + CARD_SUBJECT_Y, C_DIM,
-                         TEXT_TRACK_NONE);
-
     float facts_w = font_width_role(TEXT_LABEL, facts, TEXT_TRACK_NONE);
+    float subject_baseline =
+        (float)r->y + CARD_SUBJECT_Y + font_ascent_role(TEXT_READING);
+    font_text_role_baseline(TEXT_LABEL, facts, right - facts_w,
+                            subject_baseline, C_DIM, TEXT_TRACK_NONE);
+
     float name_max = width - facts_w - CARD_VALUE_GAP;
     if (name_max < 24.0f)
         name_max = 24.0f;
-    font_fit_role(TEXT_EMPHASIS, subject, name_max, fitted, sizeof(fitted),
+    font_fit_role(TEXT_READING, subject, name_max, fitted, sizeof(fitted),
                   TEXT_TRACK_NONE);
-    font_text_role(TEXT_EMPHASIS, fitted, left,
+    font_text_role(TEXT_READING, fitted, left,
                    (float)r->y + CARD_SUBJECT_Y, C_WHITE, TEXT_TRACK_NONE);
 
     ui_hair(left, (float)r->y + CARD_SUBJECT_RULE_Y, width);
@@ -309,14 +310,14 @@ static void body_message(const Rect *b, const char *word, uint32_t color,
     char fitted[160];
     float y = b->y + b->h * 0.5f - CARD_MESSAGE_DROP;
 
-    font_fit_role(TEXT_TITLE, word, b->w, fitted, sizeof(fitted),
+    font_fit_role(TEXT_READING, word, b->w, fitted, sizeof(fitted),
                   TEXT_TRACK_NONE);
-    ui_center(TEXT_TITLE, fitted, b->x, b->w, y, color);
+    ui_center(TEXT_READING, fitted, b->x, b->w, y, color);
 
     if (detail != NULL && detail[0] != '\0') {
-        font_fit_role(TEXT_LABEL, detail, b->w, fitted, sizeof(fitted),
+        font_fit_role(TEXT_READING, detail, b->w, fitted, sizeof(fitted),
                       TEXT_TRACK_NONE);
-        ui_center(TEXT_LABEL, fitted, b->x, b->w, y + CARD_MESSAGE_DETAIL,
+        ui_center(TEXT_READING, fitted, b->x, b->w, y + CARD_MESSAGE_DETAIL,
                   C_DIM);
     }
 }
@@ -394,7 +395,7 @@ static void text_body(const Rect *b, const unsigned char *data, size_t len,
     }
 
     if (footer != NULL) {
-        ui_center(TEXT_LABEL, footer, b->x, b->w,
+        ui_center(TEXT_READING, footer, b->x, b->w,
                   b->y + b->h - CARD_LINE_H, C_YELLOW);
     }
 }
@@ -449,7 +450,7 @@ static void hex_body(const Rect *b, const unsigned char *data, size_t len,
     }
 
     if (footer != NULL) {
-        ui_center(TEXT_LABEL, footer, b->x, b->w,
+        ui_center(TEXT_READING, footer, b->x, b->w,
                   b->y + b->h - CARD_LINE_H, C_YELLOW);
     }
 }
@@ -580,7 +581,7 @@ static void entries_body(const UiState *state, const Rect *b)
         float value_right = b->x + b->w - CARD_INSET;
         float name_x = b->x + (float)LAYOUT_ROW_NAME_X;
         float name_max = value_right -
-                         font_width_role(TEXT_LABEL, value, TEXT_TRACK_NONE) -
+                         font_width_role(TEXT_READING, value, TEXT_TRACK_NONE) -
                          CARD_VALUE_GAP - name_x;
         if (name_max < 24.0f)
             name_max = 24.0f;
@@ -591,7 +592,7 @@ static void entries_body(const UiState *state, const Rect *b)
                                 selected ? C_FIELD
                                          : (entry->is_dir ? C_WHITE : C_DIM),
                                 TEXT_TRACK_NONE);
-        font_text_role_right(TEXT_LABEL, value, value_right, row_y + 8.0f,
+        font_text_role_right(TEXT_READING, value, value_right, row_y + 8.0f,
                              selected ? C_FIELD : C_DIM, TEXT_TRACK_NONE);
     }
 
@@ -672,7 +673,7 @@ static void card_body(const UiState *state, const Rect *b)
                          "TRUNCATED AT 5 MB");
         } else if (payload->width > 0 && payload->height > 0) {
             image_body(b, payload);
-            ui_center(TEXT_LABEL, "TRUNCATED AT 5 MB", b->x, b->w,
+            ui_center(TEXT_READING, "TRUNCATED AT 5 MB", b->x, b->w,
                       b->y + b->h - CARD_LINE_H, C_YELLOW);
         } else {
             body_message(b, "TRUNCATED AT 5 MB", C_YELLOW, NULL);

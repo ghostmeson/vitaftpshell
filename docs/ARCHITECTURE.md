@@ -30,7 +30,7 @@ place.
 | Ports | `src/platform/*.h` | Plain-C contracts for net, filesystem, input, text entry, clock, log | no | C standard library |
 | Adapters | `src/platform/psp2_*.c` | SceNet, sceIo, SceCtrl, IME, clock, session log | no | `psp2/*` |
 | Decode | `src/decode/` | Image/text decoders behind a plain-C contract, the libarchive reader over a random-access byte source, and the decode caps | no | the codec headers: `png.h`, `jpeglib.h`, `turbojpeg.h`, `webp/*`, `archive.h` |
-| Renderer | `src/gfx/` | Theme, the D115 system-face roles and the 5x7 wordmark/fallback stencil, 16x16 1-bit icon masks, rectangles, lines, clipping, the one image slot; `vita2d` only in `draw.c` | no | `vita2d.h` in `draw.c` only |
+| Renderer | `src/gfx/` | Theme, the D121 two-zone role table (stencil chrome and PVF reading), the 5x7 wordmark/fallback stencil, 16x16 1-bit icon masks, rectangles, lines, clipping, the one image slot; `vita2d` only in `draw.c` | no | `vita2d.h` in `draw.c` only |
 | Presentation | `src/ui/` | Draws `UiState` and maps input to commands; returns nothing | no | core, gfx |
 | Runtime | `src/app/` | Frame loop, worker thread, command and event rings, snapshot handoff | no | core, ports, decode, ui, gfx |
 | Composition | `src/main.c` | Constructs the adapters, starts the runtime, owns shutdown | yes | everything below |
@@ -488,14 +488,17 @@ from [`DESIGN.md`](DESIGN.md); the colour and panel vocabulary comes from
 in `src/gfx/draw.c`.
 
 The type and the row marks are data. `src/gfx/file_icons.c` holds the 19 masks,
-and `src/core/fileicon.c` maps a row to one. D115 is in the code: the UI draws
-libvita2d's PVF system face at one native 18 px size through the
-`src/gfx/type.c` role table and the `src/gfx/draw.c` text port, so `vita2d.h`
-still appears only in `draw.c`. `src/gfx/font.c` owns the role API, UTF-8,
-fitting, and the PVF-failure switch. `src/gfx/font_spleen.c` and its BDF
-generator stay host-only for the preview stand-in; the stencil table stays for
-the wordmark, the launcher-art generator, and the failure fallback. The plan is
-[`plans/2026-12-02-1442-feat-pvf-one-size-type-plan.md`](plans/2026-12-02-1442-feat-pvf-one-size-type-plan.md);
+and `src/core/fileicon.c` maps a row to one. D121 is in the code: the fixed
+chrome draws the 5x7 stencil at the 1.5/2.0/3.0/5.0 ladder, the wordmark draws
+it at 4.0, and the panes, the card body, and user-typed names draw libvita2d's
+PVF system face at 18 px. The `src/gfx/type.c` role table owns each role's
+face, size, and fallback; `src/gfx/draw.c` keeps the text port, so `vita2d.h`
+still appears only there. `src/gfx/font.c` owns the role API, UTF-8, fitting,
+the runtime per-string fallback, and the PVF-failure switch.
+`src/gfx/font_spleen.c` and its BDF generator stay host-only for the preview
+stand-in; the stencil table stays for the fixed chrome, the wordmark, the
+launcher-art generator, and the failure fallback. The plan is
+[`plans/2026-12-02-2132-feat-two-zone-type-plan.md`](plans/2026-12-02-2132-feat-two-zone-type-plan.md);
 the host evidence is in [`VERIFICATION.md`](VERIFICATION.md), and the console
 rows are PENDING.
 
@@ -514,9 +517,10 @@ loss, and at launch. `src/ui/preview.c` draws every `UiPreviewState`; the
 workspace keeps the card between the panes and the dock.
 
 The host preview links the same `src/ui/` code against a software `vita2d` shim,
-so a rendered state is the shipped composition, not a copy. Under D115 the type
-is the exception: the preview's stand-in face and its truncation are
-approximate, and the device's PVF measurement is authoritative.
+so a rendered state is the shipped composition, not a copy. Under D121 the type
+is the exception: the preview draws fixed chrome with the real stencil, its PVF
+stand-in and truncation are approximate, and the device's PVF measurement is
+authoritative.
 
 ## Build shape
 
