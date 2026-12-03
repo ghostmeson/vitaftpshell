@@ -223,4 +223,19 @@ int archive_collision_key(const char *path, size_t len, char *out, size_t cap);
 int archive_collision_same(const char *a, size_t a_len, const char *b,
                            size_t b_len);
 
+/*
+ * KTD11: mark the later copy of a case-folded stored path. `later` is one
+ * byte per entry and starts all zero; entry `i` is set to 1 when an earlier
+ * *safe* entry has the same folded path, so the collision prompt can answer
+ * the archive's own duplicate before the write pass reaches it. Unsafe entries
+ * never match: the job skips them and they cannot own a destination.
+ *
+ * The table is private and heap-sized to the entry count; a failed allocation
+ * returns 0 and leaves no marks, which is safe because a later duplicate then
+ * simply finds the first copy on disk and is skipped rather than replaced.
+ * The caller passes the entries it will write, in archive order.
+ */
+int archive_scan_duplicate_marks(const ArchiveScanEntry *entries, int count,
+                                 unsigned char *later);
+
 #endif

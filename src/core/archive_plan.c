@@ -686,3 +686,76 @@ int archive_collision_same(const char *a, size_t a_len, const char *b,
         return 0;
     return ci_equal_n(a, b, a_len);
 }
+
+/* --- duplicate index ---------------------------------------------------- */
+
+/* FNV-1a over the folded bytes; the trailing directory slash is ignored so a
+ * `docs/` header and an implied `docs` sort under one key. */
+static uint32_t duplicate_hash(const char *path, size_t len)
+{
+    uint32_t hash = 2166136261u;
+    while (len > 0 && path[len - 1] == '/')
+        len--;
+    for (size_t i = 0; i < len; ++i) {
+        hash ^= (uint32_t)(unsigned char)lower(path[i]);
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+static size_t duplicate_capacity(int count)
+{
+    size_t cap = 16;
+    while (cap < (size_t)count * 2) {
+        if (cap > (size_t)1 << 24)
+            break;
+        cap <<= 1;
+    }
+    return cap;
+}
+
+int archive_scan_duplicate_marks(const ArchiveScanEntry *entries, int count,
+                                 unsigned char *later)
+{
+    if (entries == NULL || count <= 0 || later == NULL)
+        return 1;
+
+    size_t cap = duplicate_capacity(count);
+    int *buckets = malloc(cap * sizeof(*buckets));
+    if (buckets == NULL)
+        return 0;
+    for (size_t i = 0; i < cap; ++i)
+        buckets[i] = -1;
+
+    size_t mask = cap - 1;
+    for (int i = 0; i < count; ++i) {
+        const ArchiveScanEntry *entry = &entries[i];
+        if (entry->path == NULL)
+            continue;
+        if (archive_path_screen(entry->path, entry->path_len) !=
+            ARCHIVE_PATH_OK)
+            continue;
+
+        size_t slot = duplicate_hash(entry->path, entry->path_len) & mask;
+        int found = -1;
+        while (buckets[slot] >= 0) {
+            int earlier = buckets[slot];
+            if (archive_collision_same(entries[earlier].path,
+                                       entries[earlier].path_len, entry->path,
+                                       entry->path_len)) {
+                found = earlier;
+                break;
+            }
+            slot = (slot + 1) & mask;
+        }
+        if (found >= 0) {
+            later[i] = 1;
+            continue;
+        }
+        buckets[slot] = i;
+    }
+
+    free(buckets);
+    return 1;
+}
+

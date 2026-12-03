@@ -73,7 +73,10 @@ typedef enum {
     /* KTD12: a remote preview over 5 MB asks before any byte moves (R14). */
     UI_CONFIRM_PREVIEW_SIZE,
     /* KTD12/R24: a package row's Cross is this refusal, with one CLOSE. */
-    UI_CONFIRM_INSTALL
+    UI_CONFIRM_INSTALL,
+    /* U8/R5: one answer covers every file an extraction would replace.
+     * CANCEL is first; SKIP ALL keeps them; OVERWRITE ALL replaces them. */
+    UI_CONFIRM_ARCHIVE_CONFLICT
 } UiConfirmKind;
 
 typedef enum {

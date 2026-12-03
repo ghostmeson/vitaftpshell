@@ -57,6 +57,13 @@
  * UI_PANE_COUNT * HANDOFF_LIST_GENS * WORKER_LIST_CAP * sizeof(UiRow). */
 #define WORKER_LISTING_ARENA_BUDGET_BYTES (6u * 1024u * 1024u)
 #define WORKER_FACTS_MAX 1024
+/*
+ * KTD6/R25: the worker's session password memory. Eight archives are enough
+ * for a browsing session; a ninth remembers by replacing the oldest slot.
+ * The value is never longer than the IME's 128-byte English-mode limit.
+ */
+#define WORKER_PASSWORD_MAX 128
+#define WORKER_PASSWORD_SLOTS 8
 
 typedef struct {
     NetPort *net;
@@ -196,6 +203,59 @@ XferPhase worker_folder_phase(const Worker *worker);
 unsigned worker_folder_terminal_count(const Worker *worker);
 /* The last job's skipped-entry count, for the dock's honest partial report. */
 int worker_folder_last_skipped(const Worker *worker);
+
+/*
+ * U8: one extraction request (R1-R10, KTD2, KTD8). `archive_path` is the
+ * canonical local archive. `whole_archive` extracts every safe entry; with it
+ * clear, `row_index` is the card's flat archive index and `depth` is the card
+ * level that produced it. The worker re-lists the archive, resolves that row's
+ * full stored path, and extracts only that file or folder subtree; an index
+ * whose stored path is not at that level is refused rather than resolved to
+ * another row. `pane` is the local view that issued the job.
+ *
+ * `password`/`password_len` are the password card's value, or NULL/0 when the
+ * session may remember one. The bytes are copied into the job and zeroed
+ * there; the caller's buffer is not retained. A password over
+ * WORKER_PASSWORD_MAX refuses the request rather than truncating.
+ *
+ * `begin` claims the local lane immediately, emits the job's start event, and
+ * returns 1; a busy lane, a read-only volume, a non-archive row, a remote
+ * pane, or a failed allocation emits one error event and returns 0. The one
+ * terminal is emitted later from worker_step; the caller never frees the job.
+ * This mutates Worker state and is called on the worker thread from the
+ * command path; the UI sends the command, never a direct call.
+ */
+typedef struct {
+    UiPane pane;
+    const char *archive_path;
+    int row_index;
+    int depth;
+    int whole_archive;
+    const char *password;
+    size_t password_len;
+} ArchiveExtractRequest;
+
+int worker_archive_extract_begin(Worker *worker,
+                                 const ArchiveExtractRequest *request);
+
+/*
+ * U8/R25-R28: the worker's session password memory. A local archive is keyed
+ * by its canonical path (case-folded like the console); a remote preview may
+ * pass its own site-plus-path key, which is stored verbatim. `lookup` copies
+ * the value into `out` and returns 1, or returns 0 and leaves `out` empty.
+ * `remember` copies a value of at most WORKER_PASSWORD_MAX bytes and ignores a
+ * longer or empty one. `clear` zeroes the entry for one key. The table is
+ * zeroed at quit; the value is never logged and never written to disk. These
+ * mutate Worker state and belong to the worker thread, so the UI routes a
+ * card's value through a command instead of calling them itself. The
+ * extraction job uses the same table.
+ */
+int worker_password_lookup(Worker *worker, const char *archive_path, char *out,
+                           size_t cap);
+void worker_password_remember(Worker *worker, const char *archive_path,
+                              const char *password, size_t len);
+void worker_password_clear(Worker *worker, const char *archive_path);
+void worker_password_clear_all(Worker *worker);
 
 /* Valid after worker_start and before the worker thread runs. The app copies
  * what it needs; nothing else reads these across threads. */

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Regenerate the archive fixtures that test_decode reads (U6).
+"""Regenerate the archive fixtures that test_decode reads (U6) and the
+extraction job's fixtures (U8).
 
     python3 tools/test/fixtures/make_archives.py
 
@@ -13,6 +14,7 @@ encrypted fixtures are the same: their salts and timestamps depend on the
 writer, and the committed files are the reference.
 """
 
+import bz2
 import gzip
 import io
 import os
@@ -404,7 +406,6 @@ def write_encrypted_7z():
 
 def write_7z():
     """bsdtar is the only stdlib-free way to write the 7z fixture.
-
     The inputs and mtimes are pinned, but 7z records creation times that macOS
     cannot set, so a rerun is not byte-identical. The committed fixture is the
     reference; a host without bsdtar leaves it untouched.
@@ -428,6 +429,86 @@ def write_7z():
         print("%-18s %5d bytes" % ("sample.7z", os.path.getsize(path)))
     except (OSError, subprocess.CalledProcessError):
         print("sample.7z          left as committed (bsdtar unavailable)")
+
+
+def write_scan_cancel():
+    """96 traversal entries: one scan step, then a cancel before the write."""
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w") as archive:
+        for i in range(96):
+            info = tarfile.TarInfo("../skip%03d.txt" % i)
+            info.size = 0
+            info.mtime = 315532800
+            archive.addfile(info)
+    write("scan-cancel.tar.gz", gzip.compress(raw.getvalue(), mtime=0))
+
+
+def write_corrupt_small_tar_gz():
+    """A complete gzip whose tar stream is short inside its second entry.
+
+    The first entry is complete and the second header declares 4 KiB but only
+    1 KiB is present, so the scan returns both headers and the write pass stops
+    after `good.txt`. The gzip itself is valid (a truncated gzip would fail
+    before the first header), and the fixture fits the fake's 16 KiB ceiling.
+    """
+    raw = io.BytesIO()
+
+    good = tarfile.TarInfo("good.txt")
+    good.size = len(b"good stream entry\n")
+    good.mtime = 315532800
+    raw.write(good.tobuf(format=tarfile.USTAR_FORMAT))
+    raw.write(b"good stream entry\n")
+    raw.write(b"\x00" * (512 - (len(b"good stream entry\n") % 512)))
+
+    big = tarfile.TarInfo("big.bin")
+    big.size = 4096
+    big.mtime = 315532800
+    raw.write(big.tobuf(format=tarfile.USTAR_FORMAT))
+    raw.write(b"\x00" * 1024)
+
+    write("corrupt-small.tar.gz", gzip.compress(raw.getvalue(), mtime=0))
+
+
+def write_extraction_fixtures():
+    """The extraction job's small fixtures (U8).
+
+    The host fake filesystem caps one file's content at 16 KiB, so the cancel
+    and NO SPACE legs use a deflated 15 KiB and 20 KiB payload: the archive
+    stays tiny, while the extracted bytes cross the fake's ceiling. A card
+    selection and the single-root collapse reuse `single-root.zip`.
+    """
+    write("duplicate.zip", build_zip([
+        ("dup.txt", b"first copy\n", 0),
+        ("dup.txt", b"second copy\n", 0),
+    ]))
+    write("case-collision.zip", build_zip([
+        ("README.TXT", b"upper copy\n", 0),
+        ("readme.txt", b"lower copy\n", 0),
+    ]))
+
+    entries = [("f%02d.txt" % i, b"entry %02d\n" % i)
+               for i in range(1, 12)]
+    entries.append(("big.bin", b"\x00" * (15 * 1024)))
+    entries.append(("after.txt", b"after\n"))
+    write_zip("extract-cancel.zip", entries, zipfile.ZIP_DEFLATED)
+
+    write_zip("extract-nospace.zip", [
+        ("first.txt", b"first\n"),
+        ("big.bin", b"\x00" * (20 * 1024)),
+        ("after.txt", b"after\n"),
+    ], zipfile.ZIP_DEFLATED)
+
+    write_zip("extract-mismatch.zip", [
+        ("thing.txt", b"file\n"),
+        ("folder/", b""),
+        ("folder/inner.txt", b"inner\n"),
+        ("ok.txt", b"ok\n"),
+    ], zipfile.ZIP_STORED)
+
+    write_scan_cancel()
+    write_corrupt_small_tar_gz()
+    write("notes.txt.gz", gzip.compress(b"stream payload\n", mtime=0))
+    write("notes.txt.bz2", bz2.compress(b"stream payload\n"))
 
 
 def main():
@@ -503,6 +584,7 @@ def main():
     write_zipcrypto()
     write_encrypted_7z()
     write_7z()
+    write_extraction_fixtures()
 
 
 if __name__ == "__main__":

@@ -465,6 +465,193 @@ static void test_temp_and_aside_cleanup(void)
     xfer_plan_free(plan);
 }
 
+/* The extraction report never replaces an existing report or its sidecars. */
+static void test_archive_report_free_name(void)
+{
+    seed_report_folder();
+    ArchiveSkipList rows;
+    CHECK(archive_skip_list_init(&rows, ARCHIVE_SKIP_ROWS) == 1);
+    archive_skip_list_add(&rows, "bad:name.txt", "TRAVERSAL");
+
+    ArchiveReportRequest req;
+    memset(&req, 0, sizeof(req));
+    req.subject = "ux0:data/game.zip -> ux0:data/game";
+    req.complete = 1;
+
+    char chosen[PATH_MAX_LEN];
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_OK);
+    CHECK(strcmp(chosen, "ux0:data/DEST/skipped.txt") == 0);
+    CHECK(holds(chosen, "vitaFTPShell extraction report\n"));
+    CHECK(holds(chosen, "archive: ux0:data/game.zip -> ux0:data/game\n"));
+    CHECK(holds(chosen, "skipped: 1\n"));
+    CHECK(holds(chosen, "SKIPPED bad:name.txt - TRAVERSAL\n"));
+    CHECK(!holds(chosen, "extraction complete"));
+
+    /* An existing report and its sidecars are taken, so the next free name is
+     * used and the old report survives byte for byte. */
+    fake_fs_seed_file("ux0:data/DEST/skipped.txt", "OLD\n", 4);
+    fake_fs_seed_file("ux0:data/DEST/skipped.txt.tmp", "TMP\n", 4);
+    memset(chosen, 0, sizeof(chosen));
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_OK);
+    CHECK(strcmp(chosen, "ux0:data/DEST/skipped 2.txt") == 0);
+    CHECK(holds("ux0:data/DEST/skipped.txt", "OLD"));
+    CHECK(holds(chosen, "SKIPPED bad:name.txt"));
+
+    /* A sidecar on the base name alone also takes that name. */
+    seed_report_folder();
+    fake_fs_seed_file("ux0:data/DEST/skipped.txt.old", "OLD\n", 4);
+    memset(chosen, 0, sizeof(chosen));
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_OK);
+    CHECK(strcmp(chosen, "ux0:data/DEST/skipped 2.txt") == 0);
+    CHECK(fake_fs_exists("ux0:data/DEST/skipped.txt.old"));
+
+    archive_skip_list_free(&rows);
+}
+
+/* A directory at a candidate makes that name taken, never replaced. */
+static void test_archive_report_directory_taken(void)
+{
+    seed_report_folder();
+    fake_fs_add_dir("ux0:data/DEST/skipped.txt");
+    fake_fs_add_dir("ux0:data/DEST/skipped 2.txt");
+
+    ArchiveSkipList rows;
+    CHECK(archive_skip_list_init(&rows, ARCHIVE_SKIP_ROWS) == 1);
+    ArchiveReportRequest req;
+    memset(&req, 0, sizeof(req));
+    req.subject = "ux0:data/dirs-only.zip -> ux0:data/dirs-only";
+    req.complete = 1;
+
+    char chosen[PATH_MAX_LEN];
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_OK);
+    CHECK(strcmp(chosen, "ux0:data/DEST/skipped 3.txt") == 0);
+    CHECK(fake_fs_exists("ux0:data/DEST/skipped.txt"));
+
+    archive_skip_list_free(&rows);
+}
+
+static int count_text(const char *text, const char *needle)
+{
+    int count = 0;
+    size_t len = strlen(needle);
+    for (const char *p = text; (p = strstr(p, needle)) != NULL; p += len)
+        count++;
+    return count;
+}
+
+/* R7/KTD12: the list holds 1,000 rows and the remainder becomes one tail. */
+static void test_archive_report_row_cap(void)
+{
+    seed_report_folder();
+    ArchiveSkipList rows;
+    CHECK(archive_skip_list_init(&rows, ARCHIVE_SKIP_ROWS) == 1);
+    for (int i = 0; i < ARCHIVE_SKIP_ROWS + 1; ++i)
+        archive_skip_list_add(&rows, "a", "x");
+
+    ArchiveReportRequest req;
+    memset(&req, 0, sizeof(req));
+    req.subject = "ux0:data/many.zip -> ux0:data/many";
+    req.complete = 0;
+
+    char chosen[PATH_MAX_LEN];
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_OK);
+
+    static char text[16384];
+    size_t n = fake_fs_read_file(chosen, text, sizeof(text) - 1);
+    text[n] = '\0';
+    CHECK(holds(chosen, "skipped: 1001\n"));
+    CHECK(count_text(text, "SKIPPED a - x\n") == ARCHIVE_SKIP_ROWS);
+    CHECK(count_text(text, "1 MORE SKIPPED\n") == 1);
+
+    archive_skip_list_free(&rows);
+}
+
+/* A failed write saves nothing and leaves every existing report untouched. */
+static void test_archive_report_write_failure(void)
+{
+    seed_report_folder();
+    fake_fs_seed_file("ux0:data/DEST/skipped.txt", "OLD\n", 4);
+
+    ArchiveSkipList rows;
+    CHECK(archive_skip_list_init(&rows, ARCHIVE_SKIP_ROWS) == 1);
+    archive_skip_list_add(&rows, "safe.txt", "EXISTS");
+    ArchiveReportRequest req;
+    memset(&req, 0, sizeof(req));
+    req.subject = "ux0:data/game.zip -> ux0:data/game";
+    req.complete = 0;
+
+    char chosen[PATH_MAX_LEN];
+    fake_fs_fail_op(FAKE_FS_OP_WRITE, FS_IO);
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_FAILED);
+    CHECK(chosen[0] == '\0');
+    CHECK(holds("ux0:data/DEST/skipped.txt", "OLD"));
+    CHECK(!fake_fs_exists("ux0:data/DEST/skipped 2.txt"));
+    CHECK(!fake_fs_exists("ux0:data/DEST/skipped 2.txt.tmp"));
+
+    fake_fs_fail_op(FAKE_FS_OP_OPEN, FS_DENIED);
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_REFUSED);
+    CHECK(holds("ux0:data/DEST/skipped.txt", "OLD"));
+
+    /* A sync failure is a failed report, not a half-written one. */
+    fake_fs_fail_sync_at(0);
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_FAILED);
+    CHECK(holds("ux0:data/DEST/skipped.txt", "OLD"));
+    CHECK(!fake_fs_exists("ux0:data/DEST/skipped 2.txt"));
+
+    archive_skip_list_free(&rows);
+}
+
+/* The empty-row outcomes are distinct: complete, cancelled, failed. */
+static void test_archive_report_outcomes(void)
+{
+    seed_report_folder();
+    ArchiveSkipList rows;
+    CHECK(archive_skip_list_init(&rows, ARCHIVE_SKIP_ROWS) == 1);
+
+    ArchiveReportRequest req;
+    memset(&req, 0, sizeof(req));
+    req.subject = "ux0:data/game.zip -> ux0:data/game";
+    req.complete = 1;
+    char chosen[PATH_MAX_LEN];
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_OK);
+    CHECK(holds(chosen, "extraction complete - nothing is missing\n"));
+
+    req.complete = 0;
+    req.cancelled = 1;
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_OK);
+    CHECK(holds(chosen, "extraction cancelled before it completed\n"));
+
+    req.cancelled = 0;
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_OK);
+    CHECK(holds(chosen, "extraction finished with skipped entries\n"));
+
+    req.failed = 1;
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_OK);
+    CHECK(holds(chosen, "extraction stopped before it completed\n"));
+    req.failed = 0;
+
+    /* A control byte in a stored path stays one escaped line. */
+    archive_skip_list_add(&rows, "bad\x01.txt", "x\x02");
+    CHECK(archive_report_write(fake_fs_port(), "ux0:data/DEST", &req, &rows,
+                               chosen, sizeof(chosen)) == XFER_REPORT_OK);
+    CHECK(holds(chosen, "SKIPPED bad\\x01.txt - x\\x02\n"));
+    CHECK(!holds(chosen, "SKIPPED bad\x01.txt"));
+
+    archive_skip_list_free(&rows);
+}
+
 int main(void)
 {
     test_upload_header_and_row();
@@ -479,6 +666,11 @@ int main(void)
     test_sidecar_owned_by_transfer();
     test_refused_and_failed_writes();
     test_temp_and_aside_cleanup();
+    test_archive_report_free_name();
+    test_archive_report_directory_taken();
+    test_archive_report_row_cap();
+    test_archive_report_write_failure();
+    test_archive_report_outcomes();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_report: %d failure(s)\n", s_failures);

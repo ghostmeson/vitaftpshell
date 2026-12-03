@@ -5,6 +5,7 @@
 
 #include <stddef.h>
 
+#include "core/archive_plan.h"
 #include "core/xfer_plan.h"
 #include "platform/fs.h"
 
@@ -72,5 +73,33 @@ XferReportResult xfer_report_write(FsPort *fs, const char *report_folder,
                                    const XferPlan *plan,
                                    const XferReportRequest *request,
                                    char *chosen_path, size_t chosen_cap);
+
+/*
+ * KTD12: the extraction report. It is a (path, reason) row list, not a plan,
+ * and it never replaces an existing report: every `skipped.txt`, `skipped
+ * 2.txt`, ... and the `.tmp`/`.old` sidecars beside a candidate are taken, so
+ * a file the job itself wrote under the base name keeps it. The free name is
+ * `skipped 2.txt` onward; a directory at a candidate simply makes that name
+ * taken. The rows come from `ArchiveSkipList`, which already holds at most
+ * 1,000 and counts the remainder for the `N MORE SKIPPED` tail.
+ *
+ * `subject` is the one-line archive/wrapper label the writer escapes; it may
+ * be NULL. `complete` is 1 only when the job finished every attempt with no
+ * skipped row; `cancelled` names a user stop; `failed` names a storage or
+ * format stop. The write goes through a temp, sync, close, and the aside
+ * commit like the transfer report. A refusal or a failed write leaves every
+ * existing report untouched.
+ */
+typedef struct {
+    const char *subject;
+    int complete;
+    int cancelled;
+    int failed;
+} ArchiveReportRequest;
+
+XferReportResult archive_report_write(FsPort *fs, const char *report_folder,
+                                      const ArchiveReportRequest *request,
+                                      const ArchiveSkipList *rows,
+                                      char *chosen_path, size_t chosen_cap);
 
 #endif
