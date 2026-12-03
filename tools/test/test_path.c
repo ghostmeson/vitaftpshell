@@ -108,6 +108,34 @@ static void test_safety(void)
     CHECK(!path_name_is_safe("a:b"));
 }
 
+static void test_component_check(void)
+{
+    CHECK(path_component_check("file.txt", strlen("file.txt")) ==
+          PATH_COMPONENT_OK);
+    CHECK(path_component_check(".hidden", strlen(".hidden")) ==
+          PATH_COMPONENT_OK);
+    CHECK(path_component_check("", 0) == PATH_COMPONENT_EMPTY);
+    CHECK(path_component_check(NULL, 0) == PATH_COMPONENT_EMPTY);
+    CHECK(path_component_check(".", 1) == PATH_COMPONENT_DOT);
+    CHECK(path_component_check("..", 2) == PATH_COMPONENT_DOTDOT);
+    CHECK(path_component_check("a/b", 3) == PATH_COMPONENT_SEPARATOR);
+    CHECK(path_component_check("a\\b", 3) == PATH_COMPONENT_BACKSLASH);
+    CHECK(path_component_check("a:b", 3) == PATH_COMPONENT_DRIVE);
+    CHECK(path_component_check("a.vftp.part", strlen("a.vftp.part")) ==
+          PATH_COMPONENT_SIDECAR);
+    CHECK(path_component_check("a.VFTP.OLD", strlen("a.VFTP.OLD")) ==
+          PATH_COMPONENT_SIDECAR);
+
+    const char nul[] = {'a', '\0', 'b'};
+    CHECK(path_component_check(nul, 3) == PATH_COMPONENT_NUL);
+
+    char component[257];
+    memset(component, 'a', 256);
+    component[256] = '\0';
+    CHECK(path_component_check(component, 255) == PATH_COMPONENT_OK);
+    CHECK(path_component_check(component, 256) == PATH_COMPONENT_TOO_LONG);
+}
+
 static void test_denials_and_risk(void)
 {
     PathRisk risk = PATH_RISK_NORMAL;
@@ -239,6 +267,7 @@ int main(void)
     test_parent_join();
     test_volume();
     test_safety();
+    test_component_check();
     test_denials_and_risk();
     test_sidecar_names();
     test_shared_helpers();

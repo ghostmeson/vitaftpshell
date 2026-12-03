@@ -311,6 +311,9 @@ typedef struct {
     /* The local file's bytes, and the probe of either source. */
     unsigned char *mirror; /* PREVIEW_MIRROR_BYTES, heap */
     unsigned char *scratch; /* PREVIEW_PROBE_BYTES, heap */
+    /* The ISO volume-descriptor sector, read once at PREVIEW_ISO_PROBE_OFFSET
+     * for a local `.iso` candidate (KTD13). */
+    unsigned char *sector; /* PREVIEW_PROBE_BYTES, heap */
     size_t mirror_len;
     /* The remote folder peek's own sink (KTD11). */
     int peek_outstanding;
@@ -6762,6 +6765,26 @@ static int preview_read_prefix(Worker *worker, const char *path,
     return 1;
 }
 
+/* The ISO descriptor is beyond the first probe; one absolute read answers it
+ * without reading the whole image. A failed probe only loses the archive
+ * classification, never the preview. */
+static int preview_read_sector(Worker *worker, const char *path,
+                               unsigned char *buf, size_t cap, size_t *len)
+{
+    FsFile *file = NULL;
+    *len = 0;
+    if (worker->ports.fs->open(worker->ports.fs->ctx, path, FS_OPEN_READ,
+                               &file) != FS_OK)
+        return 0;
+
+    size_t got = 0;
+    FsResult result = worker->ports.fs->read_at(
+        worker->ports.fs->ctx, file, PREVIEW_ISO_PROBE_OFFSET, buf, cap, &got);
+    worker->ports.fs->close(worker->ports.fs->ctx, file);
+    *len = got;
+    return result == FS_OK || result == FS_END;
+}
+
 static int preview_stat_size(Worker *worker, const char *path,
                              uint64_t *size, int *known)
 {
@@ -7071,7 +7094,15 @@ static void preview_archive_entry(Worker *worker, int index)
         return;
     }
 
-    PreviewKind kind = preview_classify(entry->name, bytes, len);
+    PreviewBytes probe;
+    probe.head = bytes;
+    probe.head_len = len;
+    probe.sector = len > PREVIEW_ISO_PROBE_OFFSET
+                       ? bytes + PREVIEW_ISO_PROBE_OFFSET
+                       : NULL;
+    probe.sector_len =
+        probe.sector != NULL ? len - PREVIEW_ISO_PROBE_OFFSET : 0;
+    PreviewKind kind = preview_classify_bytes(entry->name, &probe);
     if (kind == PREVIEW_KIND_IMAGE) {
         unsigned count = 0;
         const LayoutRect *regions = layout_regions(LAYOUT_PREVIEW, &count);
@@ -7210,7 +7241,21 @@ static void preview_local_file(Worker *worker)
         return;
     }
 
-    PreviewKind kind = preview_classify(preview->name, probe, probe_len);
+    PreviewBytes bytes;
+    bytes.head = probe;
+    bytes.head_len = probe_len;
+    bytes.sector = NULL;
+    bytes.sector_len = 0;
+    if (preview_needs_iso_probe(preview->name) && preview->sector != NULL) {
+        size_t sector_len = 0;
+        if (preview_read_sector(worker, preview->path, preview->sector,
+                                PREVIEW_PROBE_BYTES, &sector_len)) {
+            bytes.sector = preview->sector;
+            bytes.sector_len = sector_len;
+        }
+    }
+
+    PreviewKind kind = preview_classify_bytes(preview->name, &bytes);
     preview->kind = kind;
     preview->classified = 1;
     switch (kind) {
@@ -7532,8 +7577,17 @@ static void preview_download_done(Worker *worker,
 
     /* The commit rename has landed; read the spool only now (KTD6). */
     if (!preview->classified) {
-        preview->kind = preview_classify(preview->name, preview->mirror,
-                                         preview->mirror_len);
+        PreviewBytes bytes;
+        bytes.head = preview->mirror;
+        bytes.head_len = preview->mirror_len;
+        bytes.sector = preview->mirror_len > PREVIEW_ISO_PROBE_OFFSET
+                           ? preview->mirror + PREVIEW_ISO_PROBE_OFFSET
+                           : NULL;
+        bytes.sector_len = bytes.sector != NULL
+                               ? preview->mirror_len -
+                                     PREVIEW_ISO_PROBE_OFFSET
+                               : 0;
+        preview->kind = preview_classify_bytes(preview->name, &bytes);
         preview->classified = 1;
     }
 
@@ -7681,13 +7735,28 @@ static void preview_client_progress(Worker *worker,
     }
 
     int complete = event->total_known && event->bytes >= event->total;
-    if (!preview->classified &&
+    /* An ISO's first 4 KiB say nothing; wait for the sector-16 signature
+     * before deciding, or the generic probe would stop a listable image at
+     * the hex cap (KTD13). */
+    int iso_wait = preview_needs_iso_probe(preview->name) && !complete &&
+                   preview->mirror_len <
+                       PREVIEW_ISO_PROBE_OFFSET + 6;
+    if (!preview->classified && !iso_wait &&
         (preview->mirror_len >= PREVIEW_PROBE_BYTES || complete)) {
         size_t probe = preview->mirror_len < PREVIEW_PROBE_BYTES
                            ? preview->mirror_len
                            : PREVIEW_PROBE_BYTES;
-        preview->kind =
-            preview_classify(preview->name, preview->mirror, probe);
+        PreviewBytes bytes;
+        bytes.head = preview->mirror;
+        bytes.head_len = probe;
+        bytes.sector = preview->mirror_len > PREVIEW_ISO_PROBE_OFFSET
+                           ? preview->mirror + PREVIEW_ISO_PROBE_OFFSET
+                           : NULL;
+        bytes.sector_len = bytes.sector != NULL
+                               ? preview->mirror_len -
+                                     PREVIEW_ISO_PROBE_OFFSET
+                               : 0;
+        preview->kind = preview_classify_bytes(preview->name, &bytes);
         preview->classified = 1;
         if (preview->kind == PREVIEW_KIND_IMAGE) {
             preview_publish_status(worker, UI_PREVIEW_FETCHING_IMAGE, NULL, 0,
@@ -9011,6 +9080,7 @@ Worker *worker_create(const WorkerPorts *ports, Handoff *handoff)
         Preview *preview = worker->preview;
         preview->mirror = malloc(PREVIEW_MIRROR_BYTES);
         preview->scratch = malloc(PREVIEW_PROBE_BYTES);
+        preview->sector = malloc(PREVIEW_PROBE_BYTES);
         preview->peek_rows =
             malloc((size_t)WORKER_PREVIEW_ENTRIES * sizeof(UiPreviewEntry));
         preview->level_rows =
@@ -9020,11 +9090,12 @@ Worker *worker_create(const WorkerPorts *ports, Handoff *handoff)
         preview->archive_rows =
             malloc((size_t)WORKER_LIST_CAP * sizeof(ArchiveEntry));
         if (preview->mirror == NULL || preview->scratch == NULL ||
-            preview->peek_rows == NULL ||
+            preview->sector == NULL || preview->peek_rows == NULL ||
             preview->level_rows == NULL || preview->level_map == NULL ||
             preview->archive_rows == NULL) {
             free(preview->mirror);
             free(preview->scratch);
+            free(preview->sector);
             free(preview->peek_rows);
             free(preview->level_rows);
             free(preview->level_map);
@@ -9056,6 +9127,7 @@ void worker_destroy(Worker *worker)
             preview_snapshots_free(worker);
             free(preview->mirror);
             free(preview->scratch);
+            free(preview->sector);
             free(preview->peek_rows);
             free(preview->level_rows);
             free(preview->level_map);

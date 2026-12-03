@@ -511,6 +511,40 @@ PathResult path_check_rename(const char *from, const char *to, int server_role,
     return PATH_OK;
 }
 
+PathComponentResult path_component_check(const char *name, size_t len)
+{
+    if (name == NULL || len == 0)
+        return PATH_COMPONENT_EMPTY;
+    if (len >= PATH_NAME_MAX)
+        return PATH_COMPONENT_TOO_LONG;
+
+    for (size_t i = 0; i < len; ++i) {
+        char c = name[i];
+        if (c == '\0')
+            return PATH_COMPONENT_NUL;
+        if (c == '/')
+            return PATH_COMPONENT_SEPARATOR;
+        if (c == '\\')
+            return PATH_COMPONENT_BACKSLASH;
+        if (c == ':')
+            return PATH_COMPONENT_DRIVE;
+    }
+
+    if (len == 1 && name[0] == '.')
+        return PATH_COMPONENT_DOT;
+    if (len == 2 && name[0] == '.' && name[1] == '.')
+        return PATH_COMPONENT_DOTDOT;
+
+    /* The sidecar test wants a C string; the NUL scan above makes this copy
+     * safe for a component that arrived as a byte slice. */
+    char text[PATH_NAME_MAX];
+    memcpy(text, name, len);
+    text[len] = '\0';
+    if (path_sidecar_kind(text) != PATH_SIDECAR_NONE)
+        return PATH_COMPONENT_SIDECAR;
+    return PATH_COMPONENT_OK;
+}
+
 int path_name_is_safe(const char *name)
 {
     if (name == NULL || name[0] == '\0')

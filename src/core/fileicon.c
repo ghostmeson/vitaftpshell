@@ -50,7 +50,9 @@ static const ExtEntry EXTENSIONS[] = {
     {"gz", FILE_ICON_ARCHIVE},   {"tgz", FILE_ICON_ARCHIVE},
     {"bz2", FILE_ICON_ARCHIVE},  {"xz", FILE_ICON_ARCHIVE},
     {"zst", FILE_ICON_ARCHIVE},  {"lz", FILE_ICON_ARCHIVE},
-    {"cab", FILE_ICON_ARCHIVE},
+    {"cab", FILE_ICON_ARCHIVE},  {"jar", FILE_ICON_ARCHIVE},
+    {"cbz", FILE_ICON_ARCHIVE},  {"epub", FILE_ICON_ARCHIVE},
+    {"zipx", FILE_ICON_ARCHIVE}, {"lha", FILE_ICON_ARCHIVE},
 
     {"c", FILE_ICON_CODE},       {"h", FILE_ICON_CODE},
     {"cpp", FILE_ICON_CODE},     {"py", FILE_ICON_CODE},

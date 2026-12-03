@@ -45,14 +45,26 @@ static int zip_signature(const unsigned char *probe, size_t len)
             (probe[2] == 0x07 && probe[3] == 0x08));
 }
 
+/* ISO 9660 keeps its disc icon; the primary volume descriptor is the only
+ * content proof, and it sits one byte into the sector-16 probe (R32). */
+static int iso_signature(const PreviewBytes *bytes)
+{
+    return bytes->sector != NULL && bytes->sector_len >= 6 &&
+           memcmp(bytes->sector + 1, "CD001", 5) == 0;
+}
+
 /*
  * The probe confirms the format the name promised, not merely "some archive".
  * A `.7z` holding ZIP bytes is a mislabeled file and falls to hex.
  */
-static int archive_signature_for(const char *name, const unsigned char *probe,
-                                 size_t len)
+static int archive_signature_for(const char *name, const PreviewBytes *bytes)
 {
-    if (extension_is(name, "zip") || extension_is(name, "vpk"))
+    const unsigned char *probe = bytes->head;
+    size_t len = bytes->head != NULL ? bytes->head_len : 0;
+
+    if (extension_is(name, "zip") || extension_is(name, "vpk") ||
+        extension_is(name, "jar") || extension_is(name, "cbz") ||
+        extension_is(name, "epub") || extension_is(name, "zipx"))
         return zip_signature(probe, len);
     if (extension_is(name, "rar"))
         return starts_with(probe, len, (const unsigned char *)"Rar!\x1A\x07",
@@ -76,6 +88,8 @@ static int archive_signature_for(const char *name, const unsigned char *probe,
         return starts_with(probe, len, (const unsigned char *)"LZIP", 4);
     if (extension_is(name, "cab"))
         return starts_with(probe, len, (const unsigned char *)"MSCF", 4);
+    if (extension_is(name, "lha"))
+        return len >= 5 && memcmp(probe + 2, "-lh", 3) == 0;
     return 0;
 }
 
@@ -164,35 +178,46 @@ static int extension_is(const char *name, const char *ext)
     return 1;
 }
 
-PreviewKind preview_classify(const char *name, const unsigned char *probe,
-                             size_t probe_len)
+int preview_needs_iso_probe(const char *name)
+{
+    return name != NULL && extension_is(name, "iso");
+}
+
+PreviewKind preview_classify_bytes(const char *name, const PreviewBytes *bytes)
 {
     FileIcon icon;
     int full_probe;
+    PreviewBytes empty = {NULL, 0, NULL, 0};
 
     if (name == NULL)
         return PREVIEW_KIND_HEX;
-    if (probe == NULL)
-        probe_len = 0;
+    if (bytes == NULL)
+        bytes = &empty;
+
+    size_t probe_len = bytes->head != NULL ? bytes->head_len : 0;
+    const unsigned char *probe = bytes->head;
     full_probe = probe_len == PREVIEW_PROBE_BYTES;
 
     icon = file_icon_for(name, UI_ROW_FILE, 0);
+
+    /* The disc icon stays the row's mark; the sector-16 signature alone
+     * decides whether the card can list the ISO (R32, KTD13). */
+    if (preview_needs_iso_probe(name) && iso_signature(bytes))
+        return PREVIEW_KIND_ARCHIVE;
 
     if (icon == FILE_ICON_PACKAGE) {
         /* A VPK is a ZIP; a PKG is the console's own container. */
         if (!extension_is(name, "vpk"))
             return PREVIEW_KIND_PACKAGE;
-        return archive_signature_for(name, probe, probe_len)
-                   ? PREVIEW_KIND_ARCHIVE
-                   : PREVIEW_KIND_HEX;
+        return archive_signature_for(name, bytes) ? PREVIEW_KIND_ARCHIVE
+                                                  : PREVIEW_KIND_HEX;
     }
     if (icon == FILE_ICON_IMAGE)
         return image_signature(probe, probe_len) ? PREVIEW_KIND_IMAGE
                                                  : PREVIEW_KIND_HEX;
     if (icon == FILE_ICON_ARCHIVE)
-        return archive_signature_for(name, probe, probe_len)
-                   ? PREVIEW_KIND_ARCHIVE
-                   : PREVIEW_KIND_HEX;
+        return archive_signature_for(name, bytes) ? PREVIEW_KIND_ARCHIVE
+                                                  : PREVIEW_KIND_HEX;
     if (icon == FILE_ICON_TEXT)
         return utf8_valid(probe, probe_len, full_probe) ? PREVIEW_KIND_TEXT
                                                         : PREVIEW_KIND_HEX;
@@ -200,4 +225,15 @@ PreviewKind preview_classify(const char *name, const unsigned char *probe,
     /* Every other class, and no candidate at all, is decided by the bytes. */
     return utf8_valid(probe, probe_len, full_probe) ? PREVIEW_KIND_TEXT
                                                     : PREVIEW_KIND_HEX;
+}
+
+PreviewKind preview_classify(const char *name, const unsigned char *probe,
+                             size_t probe_len)
+{
+    PreviewBytes bytes;
+    bytes.head = probe;
+    bytes.head_len = probe_len;
+    bytes.sector = NULL;
+    bytes.sector_len = 0;
+    return preview_classify_bytes(name, &bytes);
 }

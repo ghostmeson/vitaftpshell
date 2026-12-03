@@ -50,6 +50,34 @@ static void expect(const char *name, const unsigned char *probe,
     }
 }
 
+static void expect_bytes(const char *name, const unsigned char *head,
+                         size_t head_len, const unsigned char *sector,
+                         size_t sector_len, PreviewKind want)
+{
+    PreviewBytes bytes;
+    bytes.head = head;
+    bytes.head_len = head_len;
+    bytes.sector = sector;
+    bytes.sector_len = sector_len;
+
+    PreviewKind got = preview_classify_bytes(name, &bytes);
+
+    if (got != want) {
+        fprintf(stderr,
+                "preview_classify_bytes(\"%s\", %zu+%zu bytes) = %d, want %d\n",
+                name, head_len, sector_len, (int)got, (int)want);
+        s_failures++;
+    }
+}
+
+/* A whole sector-16 read with the ISO signature at its byte 1. */
+static size_t make_iso(unsigned char *sector, size_t cap)
+{
+    memset(sector, 0, cap);
+    memcpy(sector + 1, "CD001", 5);
+    return cap;
+}
+
 static void test_caps(void)
 {
     CHECK(PREVIEW_PROBE_BYTES == 4096u);
@@ -108,6 +136,35 @@ static void test_archives(void)
     expect("a.b.zip", ZIP, sizeof(ZIP), PREVIEW_KIND_ARCHIVE);
 }
 
+static void test_widened_archives(void)
+{
+    /* The ZIP family shares the ZIP signature and the archive kind. */
+    expect("bundle.jar", ZIP, sizeof(ZIP), PREVIEW_KIND_ARCHIVE);
+    expect("comic.cbz", ZIP, sizeof(ZIP), PREVIEW_KIND_ARCHIVE);
+    expect("book.epub", ZIP, sizeof(ZIP), PREVIEW_KIND_ARCHIVE);
+    expect("bundle.zipx", ZIP, sizeof(ZIP), PREVIEW_KIND_ARCHIVE);
+    expect("bundle.jar", TEXT, sizeof(TEXT) - 1, PREVIEW_KIND_HEX);
+
+    /* ISO 9660 keeps its disc icon, but the second sector decides the read. */
+    unsigned char sector[PREVIEW_PROBE_BYTES];
+    size_t sector_len = make_iso(sector, sizeof(sector));
+    static const unsigned char ZEROS[16] = {0};
+    expect_bytes("game.iso", ZEROS, sizeof(ZEROS), sector, sector_len,
+                 PREVIEW_KIND_ARCHIVE);
+    expect_bytes("GAME.ISO", TEXT, sizeof(TEXT) - 1, sector, sector_len,
+                 PREVIEW_KIND_ARCHIVE);
+    expect_bytes("game.iso", TEXT, sizeof(TEXT) - 1, NULL, 0,
+                 PREVIEW_KIND_TEXT);
+    sector[1] = 'X';
+    expect_bytes("game.iso", ZEROS, sizeof(ZEROS), sector, sector_len,
+                 PREVIEW_KIND_HEX);
+
+    /* LHA carries `-lh` at offset 2. */
+    static const unsigned char LHA[] = {0x1A, 0x00, '-', 'l', 'h', '5', '-'};
+    expect("bundle.lha", LHA, sizeof(LHA), PREVIEW_KIND_ARCHIVE);
+    expect("bundle.lha", ZIP, sizeof(ZIP), PREVIEW_KIND_HEX);
+}
+
 static void test_packages(void)
 {
     /* A VPK is a ZIP, so it lists as an archive. */
@@ -134,6 +191,7 @@ int main(void)
     test_images();
     test_text();
     test_archives();
+    test_widened_archives();
     test_packages();
     test_empty_and_fallback();
 
