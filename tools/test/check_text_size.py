@@ -12,8 +12,9 @@ is the system PVF face at 18 px. This guard checks four things:
   ``text_zone_manifest.txt`` with the role it passes, and the manifest fails
   closed on a new or changed call;
 - no text draw carries a numeric px outside the role table, the PVF native
-  constant, and the wordmark's ``PX_HERO``, and no fixed-copy literal carries
-  ``?``, ``!``, or ``;``.
+  constant, and the wordmark's ``PX_HERO``, and no fixed-copy literal carries a
+  character the 5x7 face cannot draw. The guard checks the full stencil
+  alphabet, not only ``?``, ``!``, and ``;``.
 
 Usage:
   check_text_size.py                  scan src/
@@ -75,21 +76,29 @@ FIXED_CALLS = {
 WORDMARK_CALLS = {"font_wordmark"}
 
 DIRECT_BANNED = (
-    "font_text",
-    "font_text_tracked",
-    "font_text_right",
-    "font_text_face",
-    "font_text_right_face",
-    "font_text_face_baseline",
-    "font_width",
-    "font_width_face",
-    "font_advance_face",
-    "font_fit",
-    "font_fit_face",
-    "font_stencil_text",
     "draw_text",
     "draw_text_tracked",
 )
+
+# Every font entry point src/ui may call. A new gfx text wrapper is refused
+# until it is either a role API or an explicit helper here.
+UI_FONT_ALLOWED = {
+    "font_text_role",
+    "font_text_role_right",
+    "font_text_role_baseline",
+    "font_width_role",
+    "font_advance_role",
+    "font_height_role",
+    "font_ascent_role",
+    "font_fit_role",
+    "font_wordmark",
+    "font_text_runtime",
+    "font_text_runtime_right",
+    "font_text_runtime_fit",
+    "font_width_runtime",
+    "font_fit_runtime",
+}
+UI_FONT_CALL = re.compile(r"\b(font_[A-Za-z0-9_]*)\s*\(")
 
 # Text entry points and the argument that carries px, for the numeric guard.
 PX_CALLS = {
@@ -346,13 +355,17 @@ def scan_direct(path: str, text: str) -> list[str]:
         return []
     masked = mask_comments(text)
     issues = []
+    for match in UI_FONT_CALL.finditer(masked):
+        name = match.group(1)
+        if name not in UI_FONT_ALLOWED:
+            issues.append(f"{path}: font draw {name}() outside the allowed role API")
     for name in DIRECT_BANNED:
         if re.search(rf"\b{re.escape(name)}\s*\(", masked):
             issues.append(f"{path}: direct text draw {name}() outside the role API")
     return issues
 
 
-def scan_punctuation(path: str, text: str) -> list[str]:
+def scan_punctuation(path: str, text: str, alphabet: set[str]) -> list[str]:
     if not path.startswith("src/ui/"):
         return []
     issues = []
@@ -366,9 +379,14 @@ def scan_punctuation(path: str, text: str) -> list[str]:
             continue
         for arg in args:
             for literal in STRING_LITERAL_RE.findall(arg):
-                if any(ch in literal for ch in "?;!"):
+                content = literal[1:-1]
+                unsupported = sorted(
+                    {ch for ch in content if ch != "\\" and ch not in alphabet}
+                )
+                if unsupported:
                     issues.append(
-                        f"{path}: fixed-copy literal {literal} carries ? ! or ;"
+                        f"{path}: fixed-copy literal {literal} uses "
+                        f"stencil-unsupported {unsupported}"
                     )
     return issues
 
@@ -510,15 +528,21 @@ def compare_manifest(calls: list[Call], manifest: list[Call]) -> list[str]:
     return issues
 
 
+def stencil_alphabet(root: pathlib.Path) -> set[str]:
+    font_c = (root / "src/gfx/font.c").read_text(errors="replace")
+    return set(re.findall(r"\{'(.)',\s*\{", font_c)) | {" "}
+
+
 def scan_tree(root: pathlib.Path) -> list[str]:
     issues = check_headers(root)
     calls: list[Call] = []
+    alphabet = stencil_alphabet(root)
 
     for path in sorted((root / "src").rglob("*.c")):
         rel = path.relative_to(root).as_posix()
         text = path.read_text(errors="replace")
         issues.extend(scan_direct(rel, text))
-        issues.extend(scan_punctuation(rel, text))
+        issues.extend(scan_punctuation(rel, text, alphabet))
         issues.extend(scan_numeric_px(rel, text))
         issues.extend(check_retired(rel, text))
         if rel.startswith("src/ui/"):
@@ -621,11 +645,31 @@ def self_test() -> None:
     ):
         raise SystemExit("self-test: a numeric px draw was accepted")
 
+    alphabet = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 :.%/-+,&[]<>_|")
     if not scan_punctuation(
         "src/ui/x.c",
         'void f(void) { font_text_role(TEXT_TITLE, "WHY?", 0, 0, C_WHITE, 0); }',
+        alphabet,
     ):
         raise SystemExit("self-test: a ? in fixed copy was accepted")
+    if not scan_punctuation(
+        "src/ui/x.c",
+        'void f(void) { font_text_role(TEXT_TITLE, "WHY#", 0, 0, C_WHITE, 0); }',
+        alphabet,
+    ):
+        raise SystemExit("self-test: a # in fixed copy was accepted")
+    if not scan_punctuation(
+        "src/ui/x.c",
+        'void f(void) { font_text_role(TEXT_TITLE, "A (B", 0, 0, C_WHITE, 0); }',
+        alphabet,
+    ):
+        raise SystemExit("self-test: a ( in fixed copy was accepted")
+    if scan_punctuation(
+        "src/ui/x.c",
+        'void f(void) { font_text_role(TEXT_TITLE, "ANONYMOUS", 0, 0, C_WHITE, 0); }',
+        alphabet,
+    ):
+        raise SystemExit("self-test: a drawable literal was refused")
 
     print("text size guard: self-test OK")
 

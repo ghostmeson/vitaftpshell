@@ -328,6 +328,7 @@ static void test_font_stencil_ink(void)
 }
 
 static FontFace s_last_face;
+static float s_last_x;
 static float s_last_y;
 static float s_last_px;
 static int s_last_role;
@@ -339,9 +340,9 @@ static void face_trace_hook(const char *text, float x, float y, float px,
                             float track)
 {
     (void)text;
-    (void)x;
     (void)color;
     s_last_face = face;
+    s_last_x = x;
     s_last_y = y;
     s_last_px = px;
     s_last_role = role;
@@ -406,6 +407,37 @@ static void test_font_trace_face(void)
                       TEXT_TRACK_NONE);
     CHECK(s_trace_calls == 1);
     CHECK(s_last_face == FONT_SYSTEM);
+
+    {
+        char fitted[64];
+        float right_w;
+
+        font_fit_runtime(TEXT_LABEL,
+                         "A VERY LONG ALL CAPS NAME THAT WILL NOT FIT",
+                         60.0f, fitted, sizeof(fitted), TEXT_TRACK_NONE);
+        CHECK(strlen(fitted) >= 2);
+        CHECK(strcmp(fitted + strlen(fitted) - 2, "..") == 0);
+        CHECK(font_width_runtime(TEXT_LABEL, fitted, TEXT_TRACK_NONE) <=
+              60.0f);
+
+        right_w = font_width_runtime(TEXT_LABEL, "NO SUCH FILE",
+                                     TEXT_TRACK_NONE);
+        s_trace_calls = 0;
+        font_text_runtime_right(TEXT_LABEL, "NO SUCH FILE", 200.0f, 100.0f,
+                                C_WHITE, TEXT_TRACK_NONE);
+        CHECK(s_trace_calls == 1);
+        CHECK(s_last_face == FONT_STENCIL);
+        CHECK(nearf(s_last_x, 200.0f - right_w));
+
+        s_trace_calls = 0;
+        font_text_runtime_fit(TEXT_LABEL, "no such file", 80.0f, fitted,
+                              sizeof(fitted), 10.0f, 100.0f, C_WHITE,
+                              TEXT_TRACK_NONE);
+        CHECK(s_trace_calls == 1);
+        CHECK(s_last_face == FONT_SYSTEM);
+        CHECK(strlen(fitted) >= 2);
+        CHECK(strcmp(fitted + strlen(fitted) - 2, "..") == 0);
+    }
 
     draw_text_set_ready_for_test(0);
     font_text_role(TEXT_READING, "Readme.md", 0.0f, 8.5f, C_WHITE,

@@ -359,10 +359,10 @@ five states are in
 ### Card
 
 - 28 px hero chamfer, brackets on the two square corners.
-- `SELECTED SITE` at 32, 86 (stencil 1.5, dim); the site name at 32, 100
-  (PVF 18); the host:port at 32, 128 (PVF 18, cyan).
-- `LOGIN` label at 600, 100; the username right-aligned at 928 in PVF 18, or
-  `ANONYMOUS`/`--` in stencil 2.0. `PASSWORD` at 600, 130; its fixed value is
+- `SELECTED SITE` at 32, 86 (stencil 1.5, dim); the site name at 32, 104
+  (PVF 18); the host:port at 32, baseline 138.5 (top 125, PVF 18, cyan).
+- `LOGIN` label at 600, 104; the username right-aligned at 928 in PVF 18, or
+  `ANONYMOUS`/`--` in stencil 2.0. `PASSWORD` at 600, 134; its fixed value is
   right-aligned at 928 in stencil 2.0 and white.
 - Footer at 160: a login site says `PASSWORDS ARE STORED UNENCRYPTED`; an
   anonymous site says `NO PASSWORD STORED`; a failed login says
@@ -433,8 +433,8 @@ four states are in
 ### Card
 
 - The SITES card, titled `SITE PREVIEW`.
-- The name at 32, 100 (PVF 18); the host:port at 32, 128 (PVF 18, cyan).
-  `LOGIN` and `PASSWORD` at 600, 100 and 600, 130, in stencil 2.0; the
+- The name at 32, 104 (PVF 18); the host:port at 32, 128 (PVF 18, cyan).
+  `LOGIN` and `PASSWORD` at 600, 104 and 600, 134, in stencil 2.0; the
   username is PVF 18, the fixed `ANONYMOUS`/`NOT NEEDED`/`SET`/`STORED` values
   are stencil 2.0, all right-aligned at 928.
 - Footer at 160: the password note or validation error in stencil 1.5. The

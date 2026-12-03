@@ -399,6 +399,15 @@ static void test_dock_states(void)
     CHECK(trace_has_text("LOCAL.BIN"));
     CHECK(trace_has_text_color("LOCAL.BIN", C_CYAN));
     CHECK(trace_has_text_face("LOCAL.BIN", FONT_SYSTEM));
+    {
+        float name_w = font_width_role(TEXT_READING, "LOCAL.BIN",
+                                       TEXT_TRACK_NONE);
+        float prefix_w = font_width_role(TEXT_LABEL, "LOCAL 1/2",
+                                        TEXT_TRACK_NONE);
+        CHECK(trace_text_at("LOCAL.BIN", 928.0f - name_w, 480.0f));
+        CHECK(trace_text_at("LOCAL 1/2",
+                            928.0f - name_w - 8.0f - prefix_w, 483.0f));
+    }
 
     /* The local lane alone takes the full dock. */
     s_state.dock.active = 0;

@@ -150,6 +150,18 @@ static void test_sites(void)
              "530 LOGIN INCORRECT");
     render();
     CHECK(trace_has_text_prefix("LOGIN FAILED  -  "));
+    CHECK(trace_has_text_role("LOGIN FAILED  -  530 LOGIN INCORRECT",
+                              TEXT_LABEL));
+    CHECK(trace_has_text_face_px("LOGIN FAILED  -  530 LOGIN INCORRECT",
+                                 FONT_STENCIL, 1.5f));
+
+    snprintf(s_state.sites.reply, sizeof(s_state.sites.reply),
+             "530 Login incorrect");
+    render();
+    CHECK(trace_has_text_role("LOGIN FAILED  -  530 Login incorrect",
+                              TEXT_READING));
+    CHECK(trace_has_text_face_px("LOGIN FAILED  -  530 Login incorrect",
+                                 FONT_SYSTEM, 18.0f));
 
     /* Every failure class keeps its reason on the card, not only a login
      * failure (R22). */
@@ -329,6 +341,11 @@ static void test_actions(void)
     render();
     CHECK(trace_text_right("2 MARKED", 556.0f, 84.0f, TEXT_LABEL, C_YELLOW));
     CHECK(trace_text_at_color("2", 596.0f, 148.0f, C_WHITE));
+    CHECK(!trace_has_rect_any(592.0f, 148.0f,
+                              font_width_role(TEXT_HERO, "2",
+                                              TEXT_TRACK_NONE) +
+                                  8.0f,
+                              TEXT_PX));
     CHECK(trace_text_at("MARKED", 635.0f, 169.0f));
     CHECK(trace_text_right("1.0 KB", 928.0f, 169.0f, TEXT_LABEL, C_WHITE));
 
@@ -419,6 +436,11 @@ static void test_actions(void)
     CHECK(trace_text_at("MOVE", 50.0f, 216.0f));
     CHECK(trace_text_at("CLEAR", 50.0f, 260.0f));
     CHECK(trace_text_at("2", 596.0f, 148.0f));
+    CHECK(!trace_has_rect_any(592.0f, 148.0f,
+                              font_width_role(TEXT_HERO, "2",
+                                              TEXT_TRACK_NONE) +
+                                  8.0f,
+                              TEXT_PX));
     CHECK(trace_text_at("CLIPBOARD", 635.0f, 169.0f));
 
     /* The right local view is still a LOCAL ledger and a LOCAL target. */
@@ -528,6 +550,11 @@ static void test_server(void)
     CHECK(trace_text_at("STATUS", 32.0f, 84.0f));
     CHECK(trace_text_at_color("OFF", 32.0f, 108.0f, C_DIM));
     CHECK(trace_has_text_role("OFF", TEXT_HERO));
+    CHECK(!trace_has_rect_any(28.0f, 108.0f,
+                              font_width_role(TEXT_HERO, "OFF",
+                                              TEXT_TRACK_NONE) +
+                                  8.0f,
+                              TEXT_PX));
     CHECK(trace_text_at("FTP://", 32.0f, 166.5f));
     CHECK(trace_has_text_role("FTP://", TEXT_LABEL));
     float ip_x = 32.0f + font_width_role(TEXT_LABEL, "FTP://", TEXT_TRACK_NONE) + 8.0f;
@@ -561,6 +588,11 @@ static void test_server(void)
     s_state.server.focus_start = 1;
     render();
     CHECK(trace_text_at_color("STARTING", 32.0f, 108.0f, C_YELLOW));
+    CHECK(!trace_has_rect_any(28.0f, 108.0f,
+                              font_width_role(TEXT_HERO, "STARTING",
+                                              TEXT_TRACK_NONE) +
+                                  8.0f,
+                              TEXT_PX));
     CHECK(trace_has_text("CANCEL"));
     CHECK(trace_has_text("X TO CANCEL"));
     CHECK(trace_has_text_color("STARTING", C_YELLOW));
@@ -580,6 +612,11 @@ static void test_server(void)
     s_state.server.client_total_known = 1;
     render();
     CHECK(trace_text_at_color("ON", 32.0f, 108.0f, C_GREEN));
+    CHECK(!trace_has_rect_any(28.0f, 108.0f,
+                              font_width_role(TEXT_HERO, "ON",
+                                              TEXT_TRACK_NONE) +
+                                  8.0f,
+                              TEXT_PX));
     CHECK(trace_has_text("RUNNING"));
     CHECK(trace_has_text_role("1 CLIENT", TEXT_TITLE));
     CHECK(trace_has_text("X TO STOP"));
