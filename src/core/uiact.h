@@ -76,7 +76,14 @@ typedef enum {
     UI_CONFIRM_INSTALL,
     /* U8/R5: one answer covers every file an extraction would replace.
      * CANCEL is first; SKIP ALL keeps them; OVERWRITE ALL replaces them. */
-    UI_CONFIRM_ARCHIVE_CONFLICT
+    UI_CONFIRM_ARCHIVE_CONFLICT,
+    /* U9/R16: a derived creation target already exists. CANCEL is first;
+     * REPLACE swaps only at commit; KEEP BOTH uses the copy-name rule. */
+    UI_CONFIRM_ARCHIVE_TARGET,
+    /* U9/R22: after the target is settled. NO PASSWORD is first; SET is
+     * refused with ENCRYPTION UNAVAILABLE until the SDK can create AES
+     * (R23), so no two-field creation card is built. */
+    UI_CONFIRM_ARCHIVE_PASSWORD
 } UiConfirmKind;
 
 typedef enum {
@@ -95,7 +102,13 @@ typedef enum {
     /* R14: the committing answer of the preview-size confirm. */
     UI_CHOICE_PREVIEW,
     /* R24: the only answer of the install refusal. */
-    UI_CHOICE_CLOSE
+    UI_CHOICE_CLOSE,
+    /* U9/R22: the creation password question. NO PASSWORD is focused first,
+     * so an accidental Cross writes an unprotected ZIP, never a silent AES
+     * refusal; SET is answered by the worker with ENCRYPTION UNAVAILABLE
+     * while the SDK has no AES writer. */
+    UI_CHOICE_NO_PASSWORD,
+    UI_CHOICE_SET_PASSWORD
 } UiChoice;
 
 typedef enum {

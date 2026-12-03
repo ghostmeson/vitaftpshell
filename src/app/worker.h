@@ -239,6 +239,38 @@ int worker_archive_extract_begin(Worker *worker,
                                  const ArchiveExtractRequest *request);
 
 /*
+ * U9: one creation request (R13-R24, R29-R30). `pane_folder` is the local
+ * folder every source must be marked in; `sources` are its direct children
+ * (files or folders) and the worker stats each one to type it. The target is
+ * derived without a prompt and committed beside the selection.
+ *
+ * `passphrase`/`passphrase_len` are the host writer-test hook, not the UI
+ * path: with a passphrase the job skips the password question and writes
+ * AES-256; a writer without AES refuses with ENCRYPTION UNAVAILABLE, never a
+ * ZipCrypto fallback (R23). The UI's SET PASSWORD choice refuses the same
+ * way, so a console build never reaches a two-field password card. A
+ * passphrase over WORKER_PASSWORD_MAX refuses the request.
+ *
+ * `begin` claims the local lane, validates the selection, derives and
+ * reserves the target, emits the job's start event, and returns 1. A remote
+ * pane, an empty or cross-folder selection, a volume row, a read-only volume,
+ * a target inside a selected folder, a target that is a directory, or a busy
+ * lane emits one error event and returns 0. The one terminal is emitted later
+ * from worker_step; the caller never frees the job.
+ */
+typedef struct {
+    UiPane pane;
+    const char *pane_folder;
+    int source_count;
+    const char *const *sources;
+    const char *passphrase;
+    size_t passphrase_len;
+} ArchiveCompressRequest;
+
+int worker_archive_compress_begin(Worker *worker,
+                                  const ArchiveCompressRequest *request);
+
+/*
  * U8/R25-R28: the worker's session password memory. A local archive is keyed
  * by its canonical path (case-folded like the console); a remote preview may
  * pass its own site-plus-path key, which is stored verbatim. `lookup` copies
@@ -248,7 +280,7 @@ int worker_archive_extract_begin(Worker *worker,
  * zeroed at quit; the value is never logged and never written to disk. These
  * mutate Worker state and belong to the worker thread, so the UI routes a
  * card's value through a command instead of calling them itself. The
- * extraction job uses the same table.
+ * extraction job and the creation job's success path use the same table.
  */
 int worker_password_lookup(Worker *worker, const char *archive_path, char *out,
                            size_t cap);

@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "core/cause.h"
+#include "core/fileicon.h"
 #include "core/fmt.h"
 #include "core/ftp/ftp.h"
 #include "core/ftp/limits.h"
@@ -19,6 +20,7 @@
 #include "core/reserve.h"
 #include "core/store.h"
 #include "decode/archive.h"
+#include "decode/archive_write.h"
 #include "decode/decode.h"
 #include "gfx/draw.h"
 #include "gfx/layout.h"
@@ -63,7 +65,11 @@ typedef enum {
     PENDING_FOLDER_CONFLICT,
     PENDING_FOLDER_MOVE,
     PENDING_FOLDER_BUSY,
-    PENDING_ARCHIVE_CONFLICT
+    PENDING_ARCHIVE_CONFLICT,
+    /* U9: the creation job's two questions are answered by kind, so a stale
+     * card cannot answer the other one. */
+    PENDING_CREATE_TARGET,
+    PENDING_CREATE_PASSWORD
 } PendingKind;
 
 /* What a preflight parent-listing refresh did. The caller must tell them apart:
@@ -358,6 +364,9 @@ typedef struct {
 /* U8: the extraction job is defined beside its pump, after the local lane's
  * helpers. The Worker only holds the pointer. */
 typedef struct ArchiveJob ArchiveJob;
+/* U9: the creation job is heap-owned for the same reason: its selection, DFS
+ * frames, and writer state are too large for the worker thread's stack. */
+typedef struct CreateJob CreateJob;
 
 /* KTD6/R25: one remembered archive password. `value` keeps its NUL so the
  * archive reader's setter can take it as a C string; `len` excludes it. A
@@ -529,6 +538,7 @@ struct Worker {
 
     Preview *preview; /* U8: the one card job, NULL before create */
     ArchiveJob *archive_job; /* U8: the one extraction job, NULL when idle */
+    CreateJob *create_job;   /* U9: the one creation job, NULL when idle */
     WorkerPassword passwords[WORKER_PASSWORD_SLOTS];
     int password_next;
 
@@ -579,6 +589,15 @@ static void archive_job_terminal(Worker *worker, ArchiveJob *job, int ok,
                                  OpCause cause, OpStage stage)
     __attribute__((noinline));
 static void archive_job_free(Worker *worker, ArchiveJob *job);
+/* U9: the creation job's pump and terminal. The pump runs from worker_step
+ * before the queue, like the extraction pump; the terminal frees the job
+ * after its one event. Both stay separate symbols for the stack gate (U12). */
+static void create_job_pump(Worker *worker) __attribute__((noinline));
+static void create_job_terminal(Worker *worker, CreateJob *job, int ok,
+                                int cancelled, const char *detail,
+                                OpCause cause, OpStage stage)
+    __attribute__((noinline));
+static void create_job_free(Worker *worker, CreateJob *job);
 /* U8: the card job. The pump runs from worker_step, and the client event
  * handlers claim their own events before the pane collectors. */
 static void preview_pump(Worker *worker) __attribute__((noinline));static void preview_command(Worker *worker, const UiCommand *command);
@@ -5413,6 +5432,32 @@ static int archive_job_zip_name(const char *path)
     return 0;
 }
 
+/* A compressed tar that libarchive could not recognise falls back to the raw
+ * format, exactly like a lone .gz stream; the name distinguishes the corrupt
+ * tar from the single-file case R4 accepts. */
+static int archive_job_tar_name(const char *path)
+{
+    static const char *const extensions[] = {".tar.gz", ".tgz", ".tar.bz2",
+                                             ".tar.zst"};
+    size_t len = strlen(path);
+    for (size_t i = 0; i < sizeof(extensions) / sizeof(extensions[0]); ++i) {
+        size_t ext_len = strlen(extensions[i]);
+        if (len <= ext_len)
+            continue;
+        const char *tail = path + len - ext_len;
+        int same = 1;
+        for (size_t c = 0; c < ext_len; ++c) {
+            if (lower_char(tail[c]) != lower_char(extensions[i][c])) {
+                same = 0;
+                break;
+            }
+        }
+        if (same)
+            return 1;
+    }
+    return 0;
+}
+
 static int archive_job_free_bytes(Worker *worker, const char *path,
                                   uint64_t *out)
 {
@@ -5846,6 +5891,28 @@ static void archive_job_scan_step(Worker *worker, ArchiveJob *job)
     }
     job->stream = container == ARCHIVE_CONTAINER_STREAM;
     fmt_copy(job->wrapper, sizeof(job->wrapper), destination.text);
+
+    /* The scan enables libarchive's raw format, so a plain file arrives as a
+     * lone `data` entry with no declared size. A stream archive is accepted;
+     * a plain file is not an archive, and a compressed tar that fell back to
+     * raw is corrupt. A recognised container's own `data` entry is untouched. */
+    if (!job->stream && job->entry_count == 1 &&
+        job->entries[0].path_len == 4 &&
+        memcmp(job->entries[0].path, "data", 4) == 0 &&
+        !job->entries[0].size_known) {
+        FileIcon icon = file_icon_for(last_name(job->archive), UI_ROW_FILE, 0);
+        if (archive_job_tar_name(job->archive)) {
+            archive_job_terminal(worker, job, 0, 0, "CORRUPT ARCHIVE",
+                                 OP_CAUSE_STORAGE, OP_STAGE_DATA);
+            return;
+        }
+        if (icon != FILE_ICON_ARCHIVE && icon != FILE_ICON_PACKAGE &&
+            icon != FILE_ICON_DISC) {
+            archive_job_terminal(worker, job, 0, 0, "NOT AN ARCHIVE",
+                                 OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+    }
 
     /* KTD8: the card's flat index resolves to a full stored path here, before
      * the index is compacted to the selection. A stale index refuses instead
@@ -6530,8 +6597,11 @@ static void archive_job_write_step(Worker *worker, ArchiveJob *job)
         return;
     }
 
+    /* A wrapper target's parent must exist under the wrapper; a stream's
+     * target is a file in the archive's own folder, whose parent already
+     * exists and is deliberately outside the wrapper. */
     Path parent;
-    if (path_parent(target.text, &parent) == PATH_OK &&
+    if (!job->stream && path_parent(target.text, &parent) == PATH_OK &&
         !path_ci_equal(parent.text, job->wrapper) &&
         !archive_job_ensure_dir(worker, parent.text)) {
         archive_job_skip(job, entry.path, "TYPE MISMATCH");
@@ -6819,6 +6889,1226 @@ int worker_archive_extract_begin(Worker *worker,
     fmt_copy(started.detail, sizeof(started.detail), last_name(job->archive));
     fmt_copy(started.path, sizeof(started.path), job->archive);
     emit(worker, &started);
+    return 1;
+}
+
+/* --- creation job (U9) --------------------------------------------------- */
+
+/*
+ * KTD10: one heap-owned streaming job beside the extraction job. The selection
+ * is small (the clipboard cap), the DFS frame stack is bounded, and the chunk
+ * buffer is the unit of cancel latency. The writer writes a sidecar temp and
+ * the commit is the existing aside rule; no path here opens the target
+ * directly.
+ *
+ * The walk is depth-first with one open listing handle per level, so an empty
+ * folder still gets its own header and a large folder is listed a bounded
+ * number of rows per step. All-or-nothing: the first unreadable, unsupported,
+ * changed, or short/long entry removes the temp and leaves the old target
+ * (R17, R19).
+ */
+#define WORKER_CREATE_SOURCES_MAX UI_CLIP_MAX
+#define WORKER_CREATE_DEPTH 32
+#define WORKER_CREATE_CHUNK_BYTES (8u * 1024u)
+#define WORKER_CREATE_BYTES_PER_STEP (64u * 1024u)
+#define WORKER_CREATE_LIST_PER_STEP 64
+/* R20: the deflate overhead and the per-entry headers are a small fraction of
+ * the payload, but they are not zero. A fixed margin keeps a nearly-full
+ * volume from starting a job that cannot finish. Folder contents are not in
+ * the root sum, so the check is a lower bound like an unknown size. */
+#define WORKER_CREATE_SPACE_MARGIN (1u * 1024u * 1024u)
+#define WORKER_CREATE_COPY_NAMES 100
+
+typedef enum {
+    CREATE_STAGE_TARGET = 0,      /* the target conflict question is open */
+    CREATE_STAGE_PASSWORD,        /* the password question is open */
+    CREATE_STAGE_TARGET_ANSWER,   /* a choice is latched for the pump */
+    CREATE_STAGE_PASSWORD_ANSWER, /* a choice is latched for the pump */
+    CREATE_STAGE_PREFLIGHT,       /* free space, temp open, writer open */
+    CREATE_STAGE_WRITE,           /* entries are streaming */
+    CREATE_STAGE_TERMINAL
+} CreateStage;
+
+/* One folder in the DFS. `stored` is the archive prefix (no trailing slash) and
+ * `dir` is the open listing, NULL until the frame's own turn. */
+typedef struct {
+    char source[PATH_MAX_LEN];
+    char stored[PATH_MAX_LEN];
+    FsDir *dir;
+} CreateFrame;
+
+struct CreateJob {
+    CreateStage stage;
+    FsPort *fs;
+    UiPane pane;
+    char folder[PATH_MAX_LEN];
+    char target[PATH_MAX_LEN];
+    char *passphrase;
+    size_t passphrase_len;
+
+    ArchiveSelectionItem *items;
+    char (*source_paths)[PATH_MAX_LEN];
+    uint64_t *item_sizes;
+    int *item_size_known;
+    int item_count;
+    int root_index;
+
+    CreateFrame stack[WORKER_CREATE_DEPTH];
+    int depth;
+
+    ArchiveWriter *writer;
+    FtpTempWrite temp;
+    FsFile *src;
+    char file_source[PATH_MAX_LEN];
+    char entry_name[PATH_NAME_MAX];
+    uint64_t file_size;
+    int file_size_known;
+    uint64_t file_written;
+
+    unsigned char *chunk;
+    uint64_t bytes_done;
+    uint64_t bytes_total;
+    int bytes_known;
+    int attempted;
+    int total;
+
+    FsResult sink_error;
+
+    /* -1 means "no answer latched"; calloc's 0 is UI_CHOICE_CANCEL, so the
+     * begin explicitly clears both. */
+    int target_choice;
+    int password_choice;
+
+    uint64_t start_ms;
+    char detail[160];
+    int terminal;
+};
+
+static void create_job_emit_progress(Worker *worker, CreateJob *job)
+{
+    HandoffEvent event;
+    event_init(&event, HANDOFF_EVT_PROGRESS);
+    event.direction = XFER_DIR_LOCAL_COMPRESS;
+    event.direction_known = 1;
+    event.bytes = job->bytes_done;
+    event.total = job->bytes_total;
+    event.total_known = job->bytes_known;
+    event.item_index = job->attempted;
+    event.item_total = job->total;
+    uint64_t elapsed = now_ms(worker) - job->start_ms;
+    event.elapsed_ms = elapsed;
+    event.elapsed_known = elapsed > 0;
+    if (elapsed > 0) {
+        event.rate = job->bytes_done * 1000u / elapsed;
+        event.rate_known = 1;
+    }
+    fmt_copy(event.path, sizeof(event.path), job->target);
+    emit(worker, &event);
+}
+
+static void create_job_free(Worker *worker, CreateJob *job)
+{
+    if (job == NULL)
+        return;
+    if (job->src != NULL) {
+        (void)job->fs->close(job->fs->ctx, job->src);
+        job->src = NULL;
+    }
+    if (job->writer != NULL) {
+        archive_writer_abort(job->writer);
+        job->writer = NULL;
+    }
+    if (job->temp.open || job->temp.file != NULL)
+        ftp_temp_abort(job->fs, &job->temp);
+    for (int i = 0; i < job->depth; ++i) {
+        if (job->stack[i].dir != NULL)
+            job->fs->list_close(job->fs->ctx, job->stack[i].dir);
+    }
+    if (job->passphrase != NULL) {
+        worker_zero(job->passphrase, job->passphrase_len + 1);
+        free(job->passphrase);
+    }
+    free(job->items);
+    free(job->source_paths);
+    free(job->item_sizes);
+    free(job->item_size_known);
+    free(job->chunk);
+
+    if (worker != NULL) {
+        if (worker->create_job == job)
+            worker->create_job = NULL;
+        if (worker->pending.valid &&
+            (worker->pending.kind == PENDING_CREATE_TARGET ||
+             worker->pending.kind == PENDING_CREATE_PASSWORD)) {
+            worker->pending.valid = 0;
+            worker->pending.kind = PENDING_NONE;
+        }
+    }
+    memset(job, 0, sizeof(*job));
+    free(job);
+}
+
+static void create_job_terminal(Worker *worker, CreateJob *job, int ok,
+                                int cancelled, const char *detail,
+                                OpCause cause, OpStage stage)
+{
+    if (job == NULL || job->terminal)
+        return;
+    job->terminal = 1;
+    job->stage = CREATE_STAGE_TERMINAL;
+
+    char cancel_text[64];
+    if (cancelled) {
+        snprintf(cancel_text, sizeof(cancel_text), "CANCELLED %d OF %d",
+                 job->attempted, job->total);
+        detail = cancel_text;
+    }
+    if (detail != NULL)
+        fmt_copy(job->detail, sizeof(job->detail), detail);
+
+    HandoffEvent done;
+    event_init(&done, cancelled ? HANDOFF_EVT_TRANSFER_CANCELLED
+                                : HANDOFF_EVT_TRANSFER_DONE);
+    done.ok = ok && !cancelled;
+    done.direction = XFER_DIR_LOCAL_COMPRESS;
+    done.direction_known = 1;
+    done.cause = cause;
+    done.stage = stage;
+    done.item_index = job->attempted;
+    done.item_total = job->total;
+    done.bytes = job->bytes_done;
+    done.total = job->bytes_total;
+    done.total_known = job->bytes_known;
+    done.batch_cancelled = cancelled ? 1 : 0;
+    done.batch_failed = ok || cancelled ? 0 : 1;
+    uint64_t elapsed = now_ms(worker) - job->start_ms;
+    done.elapsed_ms = elapsed;
+    done.elapsed_known = elapsed > 0;
+    if (elapsed > 0) {
+        done.rate = job->bytes_done * 1000u / elapsed;
+        done.rate_known = 1;
+    }
+    fmt_copy(done.path, sizeof(done.path), job->target);
+    fmt_copy(done.detail, sizeof(done.detail), job->detail);
+    emit(worker, &done);
+
+    worker_local_log_archive(worker, job->target, job->detail);
+    if (job->folder[0] != '\0') {
+        volume_free_invalidate(worker, job->folder);
+        worker_local_reload_tree(worker, job->folder);
+    }
+    worker_local_end(worker);
+    create_job_free(worker, job);
+}
+
+static void create_job_fail(Worker *worker, CreateJob *job, const char *reason,
+                            const char *entry, OpCause cause, OpStage stage)
+{
+    char detail[160];
+    if (entry != NULL && entry[0] != '\0')
+        snprintf(detail, sizeof(detail), "%s %s", reason, entry);
+    else
+        fmt_copy(detail, sizeof(detail), reason);
+    create_job_terminal(worker, job, 0, 0, detail, cause, stage);
+}
+
+static const char *create_job_sink_reason(const CreateJob *job)
+{
+    switch (job->sink_error) {
+    case FS_NO_SPACE:
+        return "NO SPACE";
+    case FS_DENIED:
+        return "DENIED";
+    default:
+        return "WRITE FAILED";
+    }
+}
+
+/* The writer's failure vocabulary is the dock's. An AES refusal is final and
+ * keeps the UI's ENCRYPTION UNAVAILABLE word (R23); a size refusal names the
+ * entry that changed. */
+static void create_job_write_failed(Worker *worker, CreateJob *job,
+                                    ArchiveWriteResult result)
+{
+    const char *reason = "ARCHIVE FAILED";
+    OpCause cause = OP_CAUSE_STORAGE;
+    OpStage stage = OP_STAGE_DATA;
+    switch (result) {
+    case ARCHIVE_WRITE_ENCRYPTION:
+        reason = "ENCRYPTION UNAVAILABLE";
+        cause = OP_CAUSE_APP;
+        stage = OP_STAGE_PLAN;
+        break;
+    case ARCHIVE_WRITE_SIZE:
+        reason = "SIZE CHANGED";
+        break;
+    case ARCHIVE_WRITE_SINK:
+        reason = create_job_sink_reason(job);
+        break;
+    case ARCHIVE_WRITE_CLOSE:
+        reason = "CLOSE FAILED";
+        stage = OP_STAGE_COMMIT;
+        break;
+    case ARCHIVE_WRITE_INVALID:
+        reason = "INVALID ARCHIVE";
+        cause = OP_CAUSE_APP;
+        stage = OP_STAGE_PLAN;
+        break;
+    case ARCHIVE_WRITE_FAILED:
+    case ARCHIVE_WRITE_OK:
+    default:
+        break;
+    }
+    create_job_fail(worker, job, reason, job->entry_name, cause, stage);
+}
+
+/* The sink keeps the caller's handle: `ftp_temp_finish` is the one close, sync,
+ * and commit step (KTD10), so the writer must not close it here. */
+static int create_job_sink_write(void *ctx, const void *data, size_t len)
+{
+    CreateJob *job = ctx;
+    if (job == NULL || job->temp.file == NULL ||
+        (data == NULL && len != 0))
+        return -1;
+
+    const unsigned char *bytes = data;
+    size_t done = 0;
+    while (done < len) {
+        size_t wrote = 0;
+        FsResult result = job->fs->write(job->fs->ctx, job->temp.file,
+                                         bytes + done, len - done, &wrote);
+        if (result != FS_OK || wrote == 0 || wrote > len - done) {
+            job->sink_error = result != FS_OK ? result : FS_IO;
+            return -1;
+        }
+        done += wrote;
+    }
+    return 0;
+}
+
+static void create_job_prompt_target(Worker *worker, CreateJob *job)
+{
+    job->stage = CREATE_STAGE_TARGET;
+    memset(&worker->prompt_items[0], 0, sizeof(worker->prompt_items[0]));
+    fmt_copy(worker->prompt_items[0].path.text,
+             sizeof(worker->prompt_items[0].path.text), job->target);
+    request_prompt(worker, UI_CONFIRM_ARCHIVE_TARGET, job->pane, job->target, 1,
+                   0);
+    worker->pending.valid = 1;
+    worker->pending.kind = PENDING_CREATE_TARGET;
+}
+
+static void create_job_prompt_password(Worker *worker, CreateJob *job)
+{
+    job->stage = CREATE_STAGE_PASSWORD;
+    request_prompt(worker, UI_CONFIRM_ARCHIVE_PASSWORD, job->pane, job->target,
+                   0, 0);
+    worker->pending.valid = 1;
+    worker->pending.kind = PENDING_CREATE_PASSWORD;
+}
+
+static void create_job_after_target(Worker *worker, CreateJob *job)
+{
+    /* A host passphrase skips the question; the UI path never supplies one, so
+     * the console flow keeps the NO PASSWORD / SET PASSWORD choice (R22). */
+    if (job->passphrase != NULL) {
+        job->stage = CREATE_STAGE_PREFLIGHT;
+        return;
+    }
+    create_job_prompt_password(worker, job);
+}
+
+/* R16: KEEP BOTH is the same copy-name rule the local planner uses. The target
+ * claim moves with the name, and a candidate that is not free is never
+ * replaced. */
+static int create_job_pick_copy_name(Worker *worker, CreateJob *job)
+{
+    char name[PATH_NAME_MAX];
+    for (int n = 0; n < WORKER_CREATE_COPY_NAMES; ++n) {
+        if (!fsop_copy_name(job->target, 0, n, name, sizeof(name)))
+            break;
+        Path candidate;
+        if (path_join(job->folder, name, &candidate) != PATH_OK)
+            continue;
+        FsEntry entry;
+        memset(&entry, 0, sizeof(entry));
+        FsResult found = worker->ports.fs->stat(worker->ports.fs->ctx,
+                                                candidate.text, &entry);
+        if (found == FS_OK)
+            continue;
+        if (found != FS_NOT_FOUND)
+            continue;
+        /* R15: KEEP BOTH must not land on one of the selected sources either.
+         * The current naming makes this unreachable, but the guard keeps the
+         * rule true if the derivation changes. */
+        int is_source = 0;
+        for (int i = 0; i < job->item_count && !is_source; ++i) {
+            if (path_ci_equal(job->items[i].source, candidate.text))
+                is_source = 1;
+        }
+        if (is_source)
+            continue;
+
+        char blocker[PATH_MAX_LEN];
+        if (!reserve_claim_target(worker->reserve, RESERVE_LANE_LOCAL,
+                                  candidate.text, blocker, sizeof(blocker))) {
+            log_detail(worker, LOGEV_LOG, "compress target held");
+            create_job_fail(worker, job, "PATH IN USE", candidate.text,
+                            OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+        fmt_copy(job->target, sizeof(job->target), candidate.text);
+        return 1;
+    }
+    create_job_fail(worker, job, "NAME IN USE", job->target, OP_CAUSE_APP,
+                    OP_STAGE_PLAN);
+    return 0;
+}
+
+static void create_job_apply_target(Worker *worker, CreateJob *job)
+{
+    int choice = job->target_choice;
+    job->target_choice = -1;
+
+    if (choice == UI_CHOICE_CANCEL) {
+        create_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                            OP_STAGE_COMMAND);
+        return;
+    }
+    if (choice == UI_CHOICE_OVERWRITE) {
+        /* REPLACE changes nothing now: the aside commit swaps the old target
+         * only after the last entry and a successful close (R16). */
+        create_job_after_target(worker, job);
+        return;
+    }
+    if (choice == UI_CHOICE_SAVE_DUPLICATE) {
+        if (!create_job_pick_copy_name(worker, job))
+            return;
+        create_job_after_target(worker, job);
+        return;
+    }
+    /* An answer that is not on the prompt's table confirms nothing. */
+    create_job_prompt_target(worker, job);
+}
+
+static void create_job_apply_password(Worker *worker, CreateJob *job)
+{
+    int choice = job->password_choice;
+    job->password_choice = -1;
+
+    if (choice == UI_CHOICE_CANCEL) {
+        create_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                            OP_STAGE_COMMAND);
+        return;
+    }
+    if (choice == UI_CHOICE_NO_PASSWORD) {
+        job->stage = CREATE_STAGE_PREFLIGHT;
+        return;
+    }
+    if (choice == UI_CHOICE_SET_PASSWORD) {
+        /* R22/R23 AES stop: the current SDK cannot create AES, so SET is a
+         * refusal rather than a card. The question stays open so NO PASSWORD
+         * is still reachable; the writer is never started without a choice. */
+        emit_error(worker, job->pane, "ENCRYPTION UNAVAILABLE", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        create_job_prompt_password(worker, job);
+        return;
+    }
+    create_job_prompt_password(worker, job);
+}
+
+static void create_job_note_file(CreateJob *job, uint64_t size,
+                                 int size_known)
+{
+    job->total++;
+    if (!size_known) {
+        job->bytes_known = 0;
+        return;
+    }
+    if (UINT64_MAX - job->bytes_total < size)
+        job->bytes_total = UINT64_MAX;
+    else
+        job->bytes_total += size;
+}
+
+static int create_job_write_dir_entry(Worker *worker, CreateJob *job,
+                                      const char *stored, const char *name)
+{
+    const char *reason = NULL;
+    ArchiveWriteResult result = archive_writer_entry_begin(
+        job->writer, stored, 1, 0, 1, &reason);
+    if (result == ARCHIVE_WRITE_OK)
+        result = archive_writer_entry_end(job->writer, &reason);
+    if (result != ARCHIVE_WRITE_OK) {
+        fmt_copy(job->entry_name, sizeof(job->entry_name), name);
+        create_job_write_failed(worker, job, result);
+        return 0;
+    }
+    job->attempted++;
+    return 1;
+}
+
+static int create_job_push_dir(Worker *worker, CreateJob *job,
+                               const char *source, const char *stored,
+                               const char *name)
+{
+    if (job->depth >= WORKER_CREATE_DEPTH) {
+        create_job_fail(worker, job, "FOLDER TOO DEEP", name, OP_CAUSE_APP,
+                        OP_STAGE_PLAN);
+        return 0;
+    }
+    CreateFrame *frame = &job->stack[job->depth];
+    memset(frame, 0, sizeof(*frame));
+    fmt_copy(frame->source, sizeof(frame->source), source);
+    fmt_copy(frame->stored, sizeof(frame->stored), stored);
+    job->depth++;
+    return 1;
+}
+
+/* Begin one file entry. `index` is the selection index for a root (its begin
+ * stat is the size baseline) and -1 for a child discovered by the walk. */
+static void create_job_start_file(Worker *worker, CreateJob *job,
+                                  const char *source, const char *stored,
+                                  const char *leaf, int index)
+{
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    FsResult found = job->fs->stat(job->fs->ctx, source, &entry);
+    if (found != FS_OK) {
+        create_job_fail(worker, job, "UNREADABLE", leaf, OP_CAUSE_STORAGE,
+                        OP_STAGE_DATA);
+        return;
+    }
+    if (entry.type != FS_ENTRY_FILE) {
+        /* A selected root's derived name was typed at begin, so a type change
+         * would make that name a lie. A child was typed by the listing just
+         * above, so this is only a late change or an unsupported node. */
+        const char *reason = entry.type == FS_ENTRY_DIR ? "TYPE CHANGED"
+                                                        : "UNSUPPORTED";
+        create_job_fail(worker, job, reason, leaf,
+                        index >= 0 ? OP_CAUSE_APP : OP_CAUSE_STORAGE,
+                        OP_STAGE_DATA);
+        return;
+    }
+    if (index >= 0) {
+        /* R17: the root was stat'd at begin, before the target and password
+         * questions. A change in between is still a change during the job and
+         * would make the begin total a lie. */
+        if (job->item_size_known[index] != entry.size_known ||
+            (entry.size_known && entry.size != job->item_sizes[index])) {
+            create_job_fail(worker, job, "SIZE CHANGED", leaf,
+                            OP_CAUSE_STORAGE, OP_STAGE_DATA);
+            return;
+        }
+    }
+
+    fmt_copy(job->file_source, sizeof(job->file_source), source);
+    fmt_copy(job->entry_name, sizeof(job->entry_name), leaf);
+    job->file_size = entry.size;
+    job->file_size_known = entry.size_known;
+    job->file_written = 0;
+
+    const char *reason = NULL;
+    ArchiveWriteResult result = archive_writer_entry_begin(
+        job->writer, stored, 0, entry.size, entry.size_known, &reason);
+    if (result != ARCHIVE_WRITE_OK) {
+        create_job_write_failed(worker, job, result);
+        return;
+    }
+
+    FsFile *file = NULL;
+    found = job->fs->open(job->fs->ctx, source, FS_OPEN_READ, &file);
+    if (found != FS_OK || file == NULL) {
+        create_job_fail(worker, job,
+                        found == FS_DENIED ? "DENIED" : "UNREADABLE", leaf,
+                        OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+    job->src = file;
+}
+
+static void create_job_finish_file(Worker *worker, CreateJob *job)
+{
+    if (job->src != NULL) {
+        (void)job->fs->close(job->fs->ctx, job->src);
+        job->src = NULL;
+    }
+
+    /* R17: a short or long read against the entry-time stat, or a size (or
+     * type) that changed while the bytes streamed, fails the whole archive.
+     * A same-size content change is invisible here because the Vita stat
+     * reports no mtime (D48). */
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    FsResult found = job->fs->stat(job->fs->ctx, job->file_source, &entry);
+    const char *reason = "SIZE CHANGED";
+    int changed = 0;
+    if (found != FS_OK) {
+        changed = 1;
+    } else if (entry.type != FS_ENTRY_FILE) {
+        changed = 1;
+        reason = "TYPE CHANGED";
+    } else if (job->file_size_known) {
+        if (!entry.size_known || entry.size != job->file_size)
+            changed = 1;
+    } else if (entry.size_known && entry.size != job->file_written) {
+        changed = 1;
+    }
+    if (job->file_size_known && job->file_written != job->file_size)
+        changed = 1;
+    if (changed) {
+        create_job_fail(worker, job, reason, job->entry_name,
+                        OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+
+    const char *reason_text = NULL;
+    ArchiveWriteResult result =
+        archive_writer_entry_end(job->writer, &reason_text);
+    if (result != ARCHIVE_WRITE_OK) {
+        create_job_write_failed(worker, job, result);
+        return;
+    }
+    job->attempted++;
+    create_job_emit_progress(worker, job);
+}
+
+static void create_job_write_file_chunk(Worker *worker, CreateJob *job)
+{
+    size_t budget = WORKER_CREATE_BYTES_PER_STEP;
+    while (budget > 0) {
+        if (archive_job_cancelled(worker)) {
+            create_job_terminal(worker, job, 0, 1, "CANCELLED",
+                                OP_CAUSE_USER, OP_STAGE_COMMAND);
+            return;
+        }
+
+        size_t cap = WORKER_CREATE_CHUNK_BYTES;
+        if (cap > budget)
+            cap = budget;
+        if (job->file_size_known) {
+            uint64_t left = job->file_size - job->file_written;
+            if (left == 0) {
+                /* The declared bytes are in. The re-stat inside the finish
+                 * still catches a source that grew behind the declared size. */
+                create_job_finish_file(worker, job);
+                return;
+            }
+            if (left < cap)
+                cap = (size_t)left;
+        }
+
+        size_t got = 0;
+        FsResult read = job->fs->read(job->fs->ctx, job->src, job->chunk, cap,
+                                      &got);
+        if (read == FS_END) {
+            create_job_finish_file(worker, job);
+            return;
+        }
+        if (read != FS_OK || got == 0) {
+            create_job_fail(worker, job, "UNREADABLE", job->entry_name,
+                            OP_CAUSE_STORAGE, OP_STAGE_DATA);
+            return;
+        }
+        if (got > cap)
+            got = cap;
+        if (job->file_size_known && job->file_written + got > job->file_size) {
+            create_job_fail(worker, job, "SIZE CHANGED", job->entry_name,
+                            OP_CAUSE_STORAGE, OP_STAGE_DATA);
+            return;
+        }
+
+        const char *reason = NULL;
+        ArchiveWriteResult result = archive_writer_data(job->writer,
+                                                        job->chunk, got,
+                                                        &reason);
+        if (result != ARCHIVE_WRITE_OK) {
+            create_job_write_failed(worker, job, result);
+            return;
+        }
+        job->file_written += got;
+        job->bytes_done += got;
+        budget -= got;
+    }
+    create_job_emit_progress(worker, job);
+}
+
+/* Start the next selected root. A folder gets its own header before its first
+ * child, so an empty folder is represented (R17). */
+static void create_job_start_root(Worker *worker, CreateJob *job)
+{
+    int index = job->root_index;
+    job->root_index++;
+    const ArchiveSelectionItem *item = &job->items[index];
+    const char *source = item->source;
+    const char *leaf = last_name(source);
+
+    ArchivePathResult screen = archive_path_screen(leaf, strlen(leaf));
+    if (screen != ARCHIVE_PATH_OK) {
+        create_job_fail(worker, job, archive_path_reason(screen), leaf,
+                        OP_CAUSE_APP, OP_STAGE_PLAN);
+        return;
+    }
+
+    if (item->is_dir) {
+        if (!create_job_write_dir_entry(worker, job, leaf, leaf))
+            return;
+        (void)create_job_push_dir(worker, job, source, leaf, leaf);
+        return;
+    }
+    create_job_start_file(worker, job, source, leaf, leaf, index);
+}
+
+/* One folder frame per step: open its listing, then walk up to a bounded
+ * number of rows. A file or folder start returns so a long file is written in
+ * its own step slices. */
+static void create_job_walk_frame(Worker *worker, CreateJob *job)
+{
+    CreateFrame *frame = &job->stack[job->depth - 1];
+    if (frame->dir == NULL) {
+        FsDir *dir = NULL;
+        FsResult opened =
+            job->fs->list_open(job->fs->ctx, frame->source, &dir);
+        if (opened != FS_OK || dir == NULL) {
+            create_job_fail(worker, job, "UNREADABLE",
+                            last_name(frame->source), OP_CAUSE_STORAGE,
+                            OP_STAGE_DATA);
+            return;
+        }
+        frame->dir = dir;
+        return;
+    }
+
+    for (int row = 0; row < WORKER_CREATE_LIST_PER_STEP; ++row) {
+        FsEntry entry;
+        memset(&entry, 0, sizeof(entry));
+        FsResult next =
+            job->fs->list_next(job->fs->ctx, frame->dir, &entry);
+        if (next == FS_END) {
+            (void)job->fs->list_close(job->fs->ctx, frame->dir);
+            frame->dir = NULL;
+            job->depth--;
+            memset(frame, 0, sizeof(*frame));
+            return;
+        }
+        if (next != FS_OK) {
+            (void)job->fs->list_close(job->fs->ctx, frame->dir);
+            frame->dir = NULL;
+            create_job_fail(worker, job, "UNREADABLE",
+                            last_name(frame->source), OP_CAUSE_STORAGE,
+                            OP_STAGE_DATA);
+            return;
+        }
+        if (strcmp(entry.name, ".") == 0 || strcmp(entry.name, "..") == 0)
+            continue;
+        if (!path_name_is_safe(entry.name)) {
+            create_job_fail(worker, job, "UNSAFE NAME", entry.name,
+                            OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+
+        Path child;
+        if (path_join(frame->source, entry.name, &child) != PATH_OK) {
+            create_job_fail(worker, job, "INVALID PATH", entry.name,
+                            OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+        if (strlen(frame->stored) + 1 + strlen(entry.name) >= PATH_MAX_LEN) {
+            create_job_fail(worker, job, "PATH TOO LONG", entry.name,
+                            OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+        char stored[PATH_MAX_LEN];
+        snprintf(stored, sizeof(stored), "%s/%s", frame->stored, entry.name);
+        ArchivePathResult screen = archive_path_screen(stored, strlen(stored));
+        if (screen != ARCHIVE_PATH_OK) {
+            create_job_fail(worker, job, archive_path_reason(screen),
+                            entry.name, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+
+        /* The listing row can be stale; stat decides the current type so the
+         * archive never writes a file under a directory header (or reverse). */
+        FsEntry current;
+        memset(&current, 0, sizeof(current));
+        FsResult found =
+            job->fs->stat(job->fs->ctx, child.text, &current);
+        if (found != FS_OK) {
+            create_job_fail(worker, job, "UNREADABLE", entry.name,
+                            OP_CAUSE_STORAGE, OP_STAGE_DATA);
+            return;
+        }
+        if (current.type == FS_ENTRY_DIR) {
+            job->total++;
+            if (!create_job_write_dir_entry(worker, job, stored, entry.name))
+                return;
+            (void)create_job_push_dir(worker, job, child.text, stored,
+                                      entry.name);
+            return;
+        }
+        if (current.type != FS_ENTRY_FILE) {
+            create_job_fail(worker, job, "UNSUPPORTED", entry.name,
+                            OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+        create_job_note_file(job, current.size, current.size_known);
+        create_job_start_file(worker, job, child.text, stored, entry.name, -1);
+        return;
+    }
+}
+
+static void create_job_preflight(Worker *worker, CreateJob *job)
+{
+    if (archive_job_cancelled(worker)) {
+        create_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                            OP_STAGE_COMMAND);
+        return;
+    }
+
+    uint64_t need = WORKER_CREATE_SPACE_MARGIN;
+    for (int i = 0; i < job->item_count; ++i) {
+        if (job->items[i].is_dir)
+            continue;
+        /* R20: the begin size can be stale after a password question; stat
+         * the root again. An unknown size leaves the sum a lower bound. */
+        FsEntry current;
+        memset(&current, 0, sizeof(current));
+        if (job->fs->stat(job->fs->ctx, job->items[i].source, &current) !=
+                FS_OK ||
+            current.type != FS_ENTRY_FILE || !current.size_known)
+            continue;
+        if (UINT64_MAX - need < current.size)
+            need = UINT64_MAX;
+        else
+            need += current.size;
+    }
+    uint64_t free_bytes = 0;
+    if (archive_job_free_bytes(worker, job->folder, &free_bytes) &&
+        need > free_bytes) {
+        char shortfall[32];
+        fmt_size(shortfall, sizeof(shortfall), need - free_bytes, 1);
+        char text[96];
+        snprintf(text, sizeof(text), "NOT ENOUGH SPACE - %s SHORT", shortfall);
+        create_job_fail(worker, job, text, NULL, OP_CAUSE_STORAGE,
+                        OP_STAGE_PLAN);
+        return;
+    }
+
+    FsResult opened = ftp_temp_open(job->fs, job->target, &job->temp);
+    if (opened != FS_OK) {
+        const char *reason = opened == FS_NO_SPACE
+                                 ? "NO SPACE"
+                                 : opened == FS_DENIED
+                                       ? "DENIED"
+                                       : opened == FS_INVALID ? "NAME IN USE"
+                                                              : "STORAGE ERROR";
+        create_job_fail(worker, job, reason, NULL, OP_CAUSE_STORAGE,
+                        OP_STAGE_PLAN);
+        return;
+    }
+
+    ArchiveSink sink;
+    memset(&sink, 0, sizeof(sink));
+    sink.ctx = job;
+    sink.write = create_job_sink_write;
+    const char *reason = NULL;
+    ArchiveWriteResult result = archive_writer_open(
+        &sink, job->passphrase, job->passphrase_len, &job->writer, &reason);
+    if (result != ARCHIVE_WRITE_OK) {
+        create_job_write_failed(worker, job, result);
+        return;
+    }
+
+    job->stage = CREATE_STAGE_WRITE;
+    create_job_emit_progress(worker, job);
+}
+
+static void create_job_write_step(Worker *worker, CreateJob *job)
+{
+    if (archive_job_cancelled(worker)) {
+        create_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                            OP_STAGE_COMMAND);
+        return;
+    }
+    if (job->src != NULL) {
+        create_job_write_file_chunk(worker, job);
+        return;
+    }
+    if (job->depth > 0) {
+        create_job_walk_frame(worker, job);
+        return;
+    }
+    if (job->root_index < job->item_count) {
+        create_job_start_root(worker, job);
+        return;
+    }
+
+    /* Last entry done. The close is the writer's proof; the commit is the
+     * existing aside rule, so a failure leaves the old target (R18, R19). */
+    job->entry_name[0] = '\0';
+    ArchiveWriter *writer = job->writer;
+    job->writer = NULL;
+    const char *reason = NULL;
+    ArchiveWriteResult closed = archive_writer_close(writer, &reason);
+    if (closed != ARCHIVE_WRITE_OK) {
+        create_job_write_failed(worker, job, closed);
+        return;
+    }
+
+    FtpCommitStep step = FTP_COMMIT_OK;
+    FsResult committed = ftp_temp_finish(job->fs, &job->temp, &step);
+    if (committed != FS_OK) {
+        const char *text = step == FTP_COMMIT_CLOSE ? "CLOSE FAILED"
+                          : step == FTP_COMMIT_RENAME ? "COMMIT FAILED"
+                                                      : "COMMIT FAILED";
+        create_job_fail(worker, job, text, NULL, OP_CAUSE_STORAGE,
+                        OP_STAGE_COMMIT);
+        return;
+    }
+
+    if (job->passphrase != NULL) {
+        worker_password_remember(worker, job->target, job->passphrase,
+                                 job->passphrase_len);
+    } else {
+        /* R24: an unprotected archive replaced over a previously protected
+         * one must not leave the old value behind for the next open. */
+        worker_password_clear(worker, job->target);
+    }
+    char detail[64];
+    snprintf(detail, sizeof(detail), "COMPRESSED %d OF %d", job->attempted,
+             job->total);
+    create_job_terminal(worker, job, 1, 0, detail, OP_CAUSE_APP,
+                        OP_STAGE_COMMIT);
+}
+
+static void create_job_pump(Worker *worker)
+{
+    if (worker == NULL || worker->create_job == NULL)
+        return;
+    if (worker->local_lane.kind != LOCAL_JOB_COMPRESS ||
+        worker->local_lane.owner.job != worker->create_job)
+        return;
+
+    CreateJob *job = worker->create_job;
+    switch (job->stage) {
+    case CREATE_STAGE_TARGET:
+    case CREATE_STAGE_PASSWORD:
+        if (archive_job_cancelled(worker))
+            create_job_terminal(worker, job, 0, 1, "CANCELLED",
+                                OP_CAUSE_USER, OP_STAGE_COMMAND);
+        break;
+    case CREATE_STAGE_TARGET_ANSWER:
+        create_job_apply_target(worker, job);
+        break;
+    case CREATE_STAGE_PASSWORD_ANSWER:
+        create_job_apply_password(worker, job);
+        break;
+    case CREATE_STAGE_PREFLIGHT:
+        create_job_preflight(worker, job);
+        break;
+    case CREATE_STAGE_WRITE:
+        create_job_write_step(worker, job);
+        break;
+    case CREATE_STAGE_TERMINAL:
+        break;
+    }
+}
+
+int worker_archive_compress_begin(Worker *worker,
+                                  const ArchiveCompressRequest *request)
+{
+    if (worker == NULL || request == NULL)
+        return 0;
+    UiPane pane = ui_pane_is_local(request->pane) ? request->pane
+                                                  : UI_PANE_LOCAL;
+    if (!ui_pane_is_local(request->pane)) {
+        /* R13: COMPRESS is not offered on a remote pane; a caller that asks
+         * anyway is refused before it reads a remote namespace. */
+        emit_error(worker, request->pane, "DOWNLOAD FIRST", OP_CAUSE_APP,
+                   OP_STAGE_COMMAND);
+        return 0;
+    }
+    if (worker->pending.valid || local_lane_busy(worker)) {
+        emit_error(worker, pane, "LOCAL JOB IN PROGRESS", OP_CAUSE_APP,
+                   OP_STAGE_COMMAND);
+        return 0;
+    }
+    if (request->source_count <= 0 || request->sources == NULL) {
+        emit_error(worker, pane, "NOTHING SELECTED", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    if (request->source_count > WORKER_CREATE_SOURCES_MAX) {
+        emit_error(worker, pane, "TOO MANY ITEMS", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    if (request->passphrase != NULL &&
+        request->passphrase_len > WORKER_PASSWORD_MAX) {
+        emit_error(worker, pane, "PASSWORD TOO LONG", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    if (request->passphrase != NULL &&
+        memchr(request->passphrase, '\0', request->passphrase_len) != NULL) {
+        emit_error(worker, pane, "INVALID PASSWORD", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    if (request->pane_folder == NULL || request->pane_folder[0] == '\0' ||
+        strcmp(request->pane_folder, "*") == 0) {
+        emit_error(worker, pane, "INVALID PATH", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+
+    Path folder;
+    if (path_canonicalize(request->pane_folder, &folder) != PATH_OK) {
+        emit_error(worker, pane, "INVALID PATH", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    Volume volume;
+    if (path_volume(folder.text, &volume) &&
+        path_volume_is_read_only(volume)) {
+        /* R20: a read-only volume refuses before any temp exists. */
+        emit_error(worker, pane, "READ ONLY", OP_CAUSE_APP, OP_STAGE_PLAN);
+        return 0;
+    }
+
+    CreateJob *job = calloc(1, sizeof(*job));
+    if (job == NULL) {
+        emit_error(worker, pane, "OUT OF MEMORY", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    job->fs = worker->ports.fs;
+    job->pane = pane;
+    job->start_ms = now_ms(worker);
+    job->target_choice = -1;
+    job->password_choice = -1;
+    job->bytes_known = 1;
+    fmt_copy(job->folder, sizeof(job->folder), folder.text);
+
+    job->item_count = request->source_count;
+    job->items = calloc((size_t)job->item_count, sizeof(*job->items));
+    job->source_paths =
+        malloc((size_t)job->item_count * PATH_MAX_LEN);
+    job->item_sizes =
+        calloc((size_t)job->item_count, sizeof(*job->item_sizes));
+    job->item_size_known =
+        calloc((size_t)job->item_count, sizeof(*job->item_size_known));
+    job->chunk = malloc(WORKER_CREATE_CHUNK_BYTES);
+    if (job->items == NULL || job->source_paths == NULL ||
+        job->item_sizes == NULL || job->item_size_known == NULL ||
+        job->chunk == NULL) {
+        create_job_free(worker, job);
+        emit_error(worker, pane, "OUT OF MEMORY", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+
+    if (request->passphrase != NULL && request->passphrase_len > 0) {
+        job->passphrase = malloc(request->passphrase_len + 1);
+        if (job->passphrase == NULL) {
+            create_job_free(worker, job);
+            emit_error(worker, pane, "OUT OF MEMORY", OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return 0;
+        }
+        memcpy(job->passphrase, request->passphrase, request->passphrase_len);
+        job->passphrase[request->passphrase_len] = '\0';
+        job->passphrase_len = request->passphrase_len;
+    }
+
+    /* R13/R15: every source is a direct child of the pane folder and the
+     * target must not land inside a selected folder. The inside check comes
+     * first because a source that is the pane's ancestor makes the derived
+     * target a child of that source, which is the more specific refusal. */
+    for (int i = 0; i < job->item_count; ++i) {
+        const char *raw = request->sources[i];
+        if (raw == NULL || raw[0] == '\0') {
+            create_job_free(worker, job);
+            emit_error(worker, pane, "INVALID PATH", OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return 0;
+        }
+        Path source;
+        if (path_canonicalize(raw, &source) != PATH_OK) {
+            create_job_free(worker, job);
+            emit_error(worker, pane, "INVALID PATH", OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return 0;
+        }
+        FsEntry entry;
+        memset(&entry, 0, sizeof(entry));
+        FsResult found = worker->ports.fs->stat(worker->ports.fs->ctx,
+                                                source.text, &entry);
+        if (found != FS_OK) {
+            char reason[32];
+            fmt_copy(reason, sizeof(reason),
+                     found == FS_NOT_FOUND ? "NOT FOUND" : "UNREADABLE");
+            create_job_free(worker, job);
+            char detail[160];
+            snprintf(detail, sizeof(detail), "%s %s", reason,
+                     last_name(source.text));
+            emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+        if (entry.type != FS_ENTRY_FILE && entry.type != FS_ENTRY_DIR) {
+            create_job_free(worker, job);
+            char detail[160];
+            snprintf(detail, sizeof(detail), "UNSUPPORTED %s",
+                     last_name(source.text));
+            emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+        /* R13: the row for a volume in the ALL DRIVES root is not a selection;
+         * it is the volume itself. */
+        if (path_is_volume_root(source.text)) {
+            create_job_free(worker, job);
+            char detail[160];
+            snprintf(detail, sizeof(detail), "SAME FOLDER ONLY %s",
+                     last_name(source.text));
+            emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+        if (entry.type == FS_ENTRY_DIR &&
+            (path_ci_equal(source.text, folder.text) ||
+             path_is_ancestor(source.text, folder.text))) {
+            create_job_free(worker, job);
+            emit_error(worker, pane, "TARGET INSIDE SELECTION", OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return 0;
+        }
+        if (!source_in_folder(source.text, folder.text)) {
+            create_job_free(worker, job);
+            char detail[160];
+            snprintf(detail, sizeof(detail), "SAME FOLDER ONLY %s",
+                     last_name(source.text));
+            emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+        for (int j = 0; j < i; ++j) {
+            if (path_ci_equal(job->source_paths[j], source.text)) {
+                create_job_free(worker, job);
+                emit_error(worker, pane, "DUPLICATE ENTRY", OP_CAUSE_APP,
+                           OP_STAGE_PLAN);
+                return 0;
+            }
+        }
+        const char *leaf = last_name(source.text);
+        ArchivePathResult screen = archive_path_screen(leaf, strlen(leaf));
+        if (screen != ARCHIVE_PATH_OK) {
+            create_job_free(worker, job);
+            char detail[160];
+            snprintf(detail, sizeof(detail), "%s %s",
+                     archive_path_reason(screen), leaf);
+            emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+
+        fmt_copy(job->source_paths[i], PATH_MAX_LEN, source.text);
+        job->items[i].source = job->source_paths[i];
+        job->items[i].is_dir = entry.type == FS_ENTRY_DIR;
+        job->item_sizes[i] = entry.size;
+        job->item_size_known[i] = entry.size_known;
+    }
+
+    Path target;
+    ArchiveCreateResult created = archive_creation_target(
+        folder.text, job->items, job->item_count, &target);
+    if (created != ARCHIVE_CREATE_OK) {
+        create_job_free(worker, job);
+        emit_error(worker, pane, archive_create_reason(created),
+                   OP_CAUSE_APP, OP_STAGE_PLAN);
+        return 0;
+    }
+    fmt_copy(job->target, sizeof(job->target), target.text);
+
+    if (!worker_local_begin(worker, LOCAL_JOB_COMPRESS, job)) {
+        create_job_free(worker, job);
+        emit_error(worker, pane, "LOCAL JOB IN PROGRESS", OP_CAUSE_APP,
+                   OP_STAGE_COMMAND);
+        return 0;
+    }
+
+    char blocker[PATH_MAX_LEN];
+    for (int i = 0; i < job->item_count; ++i) {
+        if (!reserve_claim_tree(worker->reserve, RESERVE_LANE_LOCAL,
+                                RESERVE_READ_TREE, job->items[i].source,
+                                blocker, sizeof(blocker))) {
+            log_detail(worker, LOGEV_LOG, "compress source held");
+            worker_local_end(worker);
+            create_job_free(worker, job);
+            emit_error(worker, pane, "PATH IN USE", OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return 0;
+        }
+    }
+    if (!reserve_claim_target(worker->reserve, RESERVE_LANE_LOCAL,
+                              job->target, blocker, sizeof(blocker))) {
+        log_detail(worker, LOGEV_LOG, "compress target held");
+        worker_local_end(worker);
+        create_job_free(worker, job);
+        emit_error(worker, pane, "PATH IN USE", OP_CAUSE_APP, OP_STAGE_PLAN);
+        return 0;
+    }
+
+    FsEntry existing;
+    memset(&existing, 0, sizeof(existing));
+    FsResult found = worker->ports.fs->stat(worker->ports.fs->ctx,
+                                            job->target, &existing);
+    if (found == FS_OK && existing.type != FS_ENTRY_FILE) {
+        /* R16: a directory is never replaced by a file. */
+        worker_local_end(worker);
+        create_job_free(worker, job);
+        emit_error(worker, pane, "NAME IN USE", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    if (found != FS_OK && found != FS_NOT_FOUND) {
+        worker_local_end(worker);
+        create_job_free(worker, job);
+        emit_error(worker, pane, "STORAGE ERROR", OP_CAUSE_STORAGE,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    int target_exists = found == FS_OK;
+
+    job->total = job->item_count;
+    for (int i = 0; i < job->item_count; ++i) {
+        if (job->items[i].is_dir)
+            continue;
+        if (job->item_size_known[i]) {
+            if (UINT64_MAX - job->bytes_total < job->item_sizes[i])
+                job->bytes_total = UINT64_MAX;
+            else
+                job->bytes_total += job->item_sizes[i];
+        } else {
+            job->bytes_known = 0;
+        }
+    }
+    worker->create_job = job;
+
+    HandoffEvent started;
+    event_init(&started, HANDOFF_EVT_TRANSFER_STARTED);
+    started.direction = XFER_DIR_LOCAL_COMPRESS;
+    started.direction_known = 1;
+    started.ok = 1;
+    started.item_total = job->total;
+    started.total = job->bytes_total;
+    started.total_known = job->bytes_known;
+    fmt_copy(started.detail, sizeof(started.detail), last_name(job->target));
+    fmt_copy(started.path, sizeof(started.path), job->target);
+    emit(worker, &started);
+
+    if (target_exists)
+        create_job_prompt_target(worker, job);
+    else if (job->passphrase != NULL)
+        job->stage = CREATE_STAGE_PREFLIGHT;
+    else
+        create_job_prompt_password(worker, job);
     return 1;
 }
 
@@ -10885,6 +12175,24 @@ static void handle_command(Worker *worker, const UiCommand *command)
                 }
                 break;
             }
+            case PENDING_CREATE_TARGET: {
+                /* Latch the answer; create_job_pump applies it from the step
+                 * frame so no filesystem work nests inside handle_action. */
+                CreateJob *job = worker->create_job;
+                if (job != NULL && job->stage == CREATE_STAGE_TARGET) {
+                    job->target_choice = (int)command->choice;
+                    job->stage = CREATE_STAGE_TARGET_ANSWER;
+                }
+                break;
+            }
+            case PENDING_CREATE_PASSWORD: {
+                CreateJob *job = worker->create_job;
+                if (job != NULL && job->stage == CREATE_STAGE_PASSWORD) {
+                    job->password_choice = (int)command->choice;
+                    job->stage = CREATE_STAGE_PASSWORD_ANSWER;
+                }
+                break;
+            }
             case PENDING_TRANSFER:
                 if (command->choice == UI_CHOICE_CANCEL) {
                     /* CANCEL ends the batch, not just the item in the prompt. */
@@ -11214,6 +12522,11 @@ void worker_destroy(Worker *worker)
          * handle; release them before the lane's union is cleared. */
         if (worker->archive_job != NULL)
             archive_job_free(worker, worker->archive_job);
+        /* U9: a creation still holding the lane owns a temp, a writer, and up
+         * to WORKER_CREATE_DEPTH listing handles; release them before the
+         * lane's union is cleared. */
+        if (worker->create_job != NULL)
+            create_job_free(worker, worker->create_job);
         worker_password_clear_all(worker);
         if (worker->preview != NULL) {
             Preview *preview = worker->preview;
@@ -11401,6 +12714,9 @@ void worker_step(Worker *worker)
     /* U8: the extraction job owns the local lane; its pump runs before the
      * queue so a queued network item never takes this step's local slice. */
     archive_job_pump(worker);
+    /* U9: the creation job owns the same local lane. Its pump runs beside the
+     * extraction pump, before the queue can take this step's local slice. */
+    create_job_pump(worker);
     if (worker->refresh_remote && worker->connected &&
         !worker_walk_active(worker) && worker->folder_job == NULL &&
         !worker->transfer_active &&

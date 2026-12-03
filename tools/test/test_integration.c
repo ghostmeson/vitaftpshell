@@ -6791,25 +6791,8 @@ static size_t load_archive_fixture(const char *name, unsigned char *buf,
     return 0;
 }
 
-static int archive_harness_start(ArchiveHarness *harness, const char *fixture,
-                                 const char *archive_path)
+static int harness_worker_start(ArchiveHarness *harness)
 {
-    unsigned char bytes[16384];
-    size_t len = load_archive_fixture(fixture, bytes, sizeof(bytes));
-    CHECK(len > 0);
-    if (len == 0)
-        return 0;
-
-    fake_net_reset();
-    fake_fs_reset();
-    fake_clock_reset();
-    fake_input_reset();
-    fake_ime_reset();
-    fake_log_reset();
-    fake_fs_add_dir("ux0:");
-    fake_fs_add_dir("ux0:data");
-    fake_fs_seed_file(archive_path, bytes, len);
-
     harness->handoff = calloc(1, sizeof(Handoff));
     CHECK(harness->handoff != NULL);
     if (harness->handoff == NULL)
@@ -6832,6 +6815,28 @@ static int archive_harness_start(ArchiveHarness *harness, const char *fixture,
     worker_start(harness->worker);
     worker_step(harness->worker);
     return 1;
+}
+
+static int archive_harness_start(ArchiveHarness *harness, const char *fixture,
+                                 const char *archive_path)
+{
+    unsigned char bytes[16384];
+    size_t len = load_archive_fixture(fixture, bytes, sizeof(bytes));
+    CHECK(len > 0);
+    if (len == 0)
+        return 0;
+
+    fake_net_reset();
+    fake_fs_reset();
+    fake_clock_reset();
+    fake_input_reset();
+    fake_ime_reset();
+    fake_log_reset();
+    fake_fs_add_dir("ux0:");
+    fake_fs_add_dir("ux0:data");
+    fake_fs_seed_file(archive_path, bytes, len);
+
+    return harness_worker_start(harness);
 }
 
 static void archive_harness_free(ArchiveHarness *harness)
@@ -7619,6 +7624,796 @@ static void test_archive_empty(void)
     archive_harness_free(&harness);
 }
 
+/* --- U9: creation job ---------------------------------------------------- */
+
+static int create_harness_start(ArchiveHarness *harness)
+{
+    fake_net_reset();
+    fake_fs_reset();
+    fake_clock_reset();
+    fake_input_reset();
+    fake_ime_reset();
+    fake_log_reset();
+    fake_fs_add_dir("ux0:");
+    fake_fs_add_dir("ux0:data");
+    return harness_worker_start(harness);
+}
+
+static int create_begin(ArchiveHarness *harness, const char *folder,
+                        const char *const *sources, int count,
+                        const char *passphrase)
+{
+    ArchiveCompressRequest request;
+    memset(&request, 0, sizeof(request));
+    request.pane = UI_PANE_LOCAL;
+    request.pane_folder = folder;
+    request.source_count = count;
+    request.sources = sources;
+    request.passphrase = passphrase;
+    request.passphrase_len = passphrase != NULL ? strlen(passphrase) : 0;
+    return worker_archive_compress_begin(harness->worker, &request);
+}
+
+typedef struct {
+    HandoffEvent started;
+    int started_seen;
+    HandoffEvent progress;
+    int progress_seen;
+    HandoffEvent terminal;
+    int terminal_seen;
+} CreateOutcome;
+
+/* Run the job to its one terminal and keep every event it published. The
+ * prompts must already be answered; a job still waiting on one ends here with
+ * no terminal, which every caller treats as a failure. */
+static CreateOutcome create_finish(ArchiveHarness *harness, int max_steps)
+{
+    CreateOutcome outcome;
+    memset(&outcome, 0, sizeof(outcome));
+    outcome.terminal.kind = HANDOFF_EVT_ERROR;
+
+    for (int i = 0; i < max_steps; ++i) {
+        if (worker_local_kind(harness->worker) == LOCAL_JOB_NONE)
+            break;
+        worker_step(harness->worker);
+    }
+
+    HandoffEvent event;
+    while (handoff_event_pop(harness->handoff, &event)) {
+        switch (event.kind) {
+        case HANDOFF_EVT_TRANSFER_STARTED:
+            outcome.started = event;
+            outcome.started_seen = 1;
+            break;
+        case HANDOFF_EVT_PROGRESS:
+            outcome.progress = event;
+            outcome.progress_seen = 1;
+            break;
+        case HANDOFF_EVT_TRANSFER_DONE:
+        case HANDOFF_EVT_TRANSFER_CANCELLED:
+            outcome.terminal = event;
+            outcome.terminal_seen = 1;
+            break;
+        default:
+            break;
+        }
+    }
+    return outcome;
+}
+
+/* The fake filesystem caps a file at 16 KiB, so the archive inspection stays
+ * inside that ceiling. The first local header is at offset 0. */
+static unsigned create_le16(const unsigned char *p)
+{
+    return (unsigned)p[0] | ((unsigned)p[1] << 8);
+}
+
+/* R18/R23: 8 is deflate, 99 is WinZip AES. -1 means the bytes are not a ZIP
+ * local header. */
+static int create_zip_method(const char *path)
+{
+    unsigned char bytes[16384];
+    size_t len = fake_fs_read_file(path, bytes, sizeof(bytes));
+    if (len < 30 || bytes[0] != 'P' || bytes[1] != 'K' || bytes[2] != 3 ||
+        bytes[3] != 4)
+        return -1;
+    return (int)create_le16(bytes + 8);
+}
+
+/* WinZip AES strength: 1 = 128, 2 = 192, 3 = 256. The 0x9901 extra field
+ * carries it after the version and the "AE" vendor id. */
+static int create_zip_aes_strength(const char *path)
+{
+    unsigned char bytes[16384];
+    size_t len = fake_fs_read_file(path, bytes, sizeof(bytes));
+    if (len < 30 || bytes[0] != 'P' || bytes[1] != 'K' || bytes[2] != 3 ||
+        bytes[3] != 4)
+        return -1;
+    size_t name = create_le16(bytes + 26);
+    size_t extra = create_le16(bytes + 28);
+    size_t off = 30 + name;
+    size_t end = off + extra;
+    while (off + 4 <= end && off + 4 <= len) {
+        unsigned id = create_le16(bytes + off);
+        unsigned size = create_le16(bytes + off + 2);
+        off += 4;
+        if (id == 0x9901 && size >= 5 && off + 5 <= len)
+            return bytes[off + 4];
+        off += size;
+    }
+    return -1;
+}
+
+static int create_zip_contains(const char *path, const char *text)
+{
+    unsigned char bytes[16384];
+    size_t len = fake_fs_read_file(path, bytes, sizeof(bytes));
+    size_t n = strlen(text);
+    if (len < n)
+        return 0;
+    for (size_t i = 0; i + n <= len; ++i) {
+        if (memcmp(bytes + i, text, n) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static int create_same_file(const char *path, const unsigned char *want,
+                            size_t want_len)
+{
+    unsigned char bytes[16384];
+    size_t len = fake_fs_read_file(path, bytes, sizeof(bytes));
+    return len == want_len && memcmp(bytes, want, want_len) == 0;
+}
+
+/* AE7: one file uses its stem, and the archive opens unprotected with the
+ * source bytes. The job logs a plain record and leaves the lane idle. */
+static void test_create_single_file(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+    fake_fs_seed_file("ux0:data/readme.txt", "hello zip\n", 10);
+
+    const char *sources[] = {"ux0:data/readme.txt"};
+    int done_before = log_count("\ttransfer_done\t");
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+
+    CreateOutcome outcome = create_finish(&harness, 2000);
+    CHECK(outcome.started_seen);
+    CHECK(outcome.started.direction == XFER_DIR_LOCAL_COMPRESS);
+    CHECK(outcome.terminal_seen);
+    CHECK(outcome.terminal.ok == 1);
+    CHECK(outcome.terminal.direction == XFER_DIR_LOCAL_COMPRESS);
+    CHECK(outcome.terminal.item_index == 1);
+    CHECK(outcome.terminal.item_total == 1);
+    CHECK(fake_fs_exists("ux0:data/readme.zip"));
+    CHECK(!fake_fs_exists("ux0:data/readme.zip.vftp.part"));
+    CHECK(!fake_fs_exists("ux0:data/readme.zip.vftp.old"));
+    CHECK(create_zip_method("ux0:data/readme.zip") == 8);
+    CHECK(create_zip_contains("ux0:data/readme.zip", "readme.txt"));
+    CHECK(log_count("\ttransfer_done\t") == done_before);
+    CHECK(log_has("COMPRESSED%201%20OF%201"));
+    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_NONE);
+    CHECK(worker_local_busy(harness.worker) == 0);
+
+    /* R24/R19: the committed ZIP is a real archive and extracts with no
+     * password prompt. */
+    CHECK(archive_begin(&harness, "ux0:data/readme.zip", 1, -1, 0, NULL) == 1);
+    ArchiveOutcome extracted = archive_finish(&harness, 2000);
+    CHECK(extracted.seen);
+    CHECK(extracted.terminal.ok == 1);
+    CHECK(content_is("ux0:data/readme/readme.txt", "hello zip\n"));
+
+    archive_harness_free(&harness);
+}
+
+/* R14/R17: one folder uses its whole name and recurses under it; an empty
+ * folder still gets a directory header. */
+static void test_create_folder_and_empty(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+    fake_fs_add_dir("ux0:data/game");
+    fake_fs_seed_file("ux0:data/game/readme.txt", "game readme\n", 12);
+    fake_fs_add_dir("ux0:data/empty");
+
+    const char *game[] = {"ux0:data/game"};
+    CHECK(create_begin(&harness, "ux0:data", game, 1, NULL) == 1);
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CreateOutcome folder = create_finish(&harness, 2000);
+    CHECK(folder.terminal_seen);
+    CHECK(folder.terminal.ok == 1);
+    CHECK(folder.terminal.item_index == 2);
+    CHECK(folder.terminal.item_total == 2);
+    CHECK(fake_fs_exists("ux0:data/game.zip"));
+    CHECK(create_zip_contains("ux0:data/game.zip", "game/"));
+    CHECK(create_zip_contains("ux0:data/game.zip", "game/readme.txt"));
+
+    const char *empty[] = {"ux0:data/empty"};
+    CHECK(create_begin(&harness, "ux0:data", empty, 1, NULL) == 1);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CreateOutcome empty_zip = create_finish(&harness, 2000);
+    CHECK(empty_zip.terminal_seen);
+    CHECK(empty_zip.terminal.ok == 1);
+    CHECK(empty_zip.terminal.item_index == 1);
+    CHECK(empty_zip.terminal.item_total == 1);
+    CHECK(fake_fs_exists("ux0:data/empty.zip"));
+    CHECK(create_zip_contains("ux0:data/empty.zip", "empty/"));
+
+    archive_harness_free(&harness);
+}
+
+/* AE7: three marks in one folder use the folder's name, not a mark's. */
+static void test_create_marks_name(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+    fake_fs_add_dir("ux0:data/games");
+    fake_fs_seed_file("ux0:data/games/a.txt", "A", 1);
+    fake_fs_seed_file("ux0:data/games/b.txt", "B", 1);
+    fake_fs_add_dir("ux0:data/games/c");
+    fake_fs_seed_file("ux0:data/games/c/d.txt", "D", 1);
+
+    const char *sources[] = {"ux0:data/games/a.txt", "ux0:data/games/b.txt",
+                             "ux0:data/games/c"};
+    CHECK(create_begin(&harness, "ux0:data/games", sources, 3, NULL) == 1);
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CreateOutcome outcome = create_finish(&harness, 2000);
+    CHECK(outcome.terminal_seen);
+    CHECK(outcome.terminal.ok == 1);
+    CHECK(fake_fs_exists("ux0:data/games/games.zip"));
+    CHECK(create_zip_contains("ux0:data/games/games.zip", "a.txt"));
+    CHECK(create_zip_contains("ux0:data/games/games.zip", "b.txt"));
+    CHECK(create_zip_contains("ux0:data/games/games.zip", "c/d.txt"));
+
+    archive_harness_free(&harness);
+}
+
+/* R14/R15: a volume-root pane with marks derives ARCHIVE.zip, and a selected
+ * game.zip is never overwritten by its own output. */
+static void test_create_volume_root_and_source_collision(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+    fake_fs_seed_file("ux0:a.txt", "A", 1);
+    fake_fs_seed_file("ux0:b.txt", "B", 1);
+    fake_fs_seed_file("ux0:data/game.zip", "SOURCE ZIP", 10);
+
+    const char *marks[] = {"ux0:a.txt", "ux0:b.txt"};
+    CHECK(create_begin(&harness, "ux0:", marks, 2, NULL) == 1);
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CreateOutcome root = create_finish(&harness, 2000);
+    CHECK(root.terminal_seen);
+    CHECK(root.terminal.ok == 1);
+    CHECK(fake_fs_exists("ux0:ARCHIVE.zip"));
+
+    const char *zip[] = {"ux0:data/game.zip"};
+    CHECK(create_begin(&harness, "ux0:data", zip, 1, NULL) == 1);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CreateOutcome collision = create_finish(&harness, 2000);
+    CHECK(collision.terminal_seen);
+    CHECK(collision.terminal.ok == 1);
+    CHECK(content_is("ux0:data/game.zip", "SOURCE ZIP"));
+    CHECK(fake_fs_exists("ux0:data/game copy.zip"));
+    CHECK(create_zip_contains("ux0:data/game copy.zip", "game.zip"));
+
+    archive_harness_free(&harness);
+}
+
+/* R16: CANCEL keeps the old archive; REPLACE swaps only at commit; KEEP BOTH
+ * takes the copy-name rule. The platform that cannot replace on rename must
+ * take the aside path. */
+static void test_create_target_conflict(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+    fake_fs_seed_file("ux0:data/readme.txt", "new payload\n", 12);
+    fake_fs_seed_file("ux0:data/readme.zip", "OLD ZIP", 7);
+    fake_fs_set_rename_replaces(0);
+
+    const char *sources[] = {"ux0:data/readme.txt"};
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
+    CHECK(confirm.pane == UI_PANE_LOCAL);
+    CHECK(confirm.item_count == 1);
+    CHECK(strcmp(confirm.items[0].name, "ux0:data/readme.zip") == 0);
+    archive_answer(&harness, &confirm, UI_CHOICE_CANCEL);
+    CreateOutcome cancelled = create_finish(&harness, 2000);
+    CHECK(cancelled.terminal_seen);
+    CHECK(cancelled.terminal.kind == HANDOFF_EVT_TRANSFER_CANCELLED);
+    CHECK(content_is("ux0:data/readme.zip", "OLD ZIP"));
+    CHECK(!fake_fs_exists("ux0:data/readme.zip.vftp.part"));
+
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
+    archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CreateOutcome replaced = create_finish(&harness, 2000);
+    CHECK(replaced.terminal_seen);
+    CHECK(replaced.terminal.ok == 1);
+    CHECK(create_zip_method("ux0:data/readme.zip") == 8);
+    CHECK(!fake_fs_exists("ux0:data/readme.zip.vftp.old"));
+    CHECK(!fake_fs_exists("ux0:data/readme.zip.vftp.part"));
+
+    unsigned char kept[16384];
+    size_t kept_len = fake_fs_read_file("ux0:data/readme.zip", kept,
+                                        sizeof(kept));
+    CHECK(kept_len > 0);
+
+    /* REPLACE with a failing source keeps the old target byte for byte. */
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    fake_fs_fail_op(FAKE_FS_OP_READ, FS_DENIED);
+    CreateOutcome failed = create_finish(&harness, 2000);
+    CHECK(failed.terminal_seen);
+    CHECK(failed.terminal.ok == 0);
+    CHECK(strstr(failed.terminal.detail, "readme.txt") != NULL);
+    CHECK(create_same_file("ux0:data/readme.zip", kept, kept_len));
+    CHECK(!fake_fs_exists("ux0:data/readme.zip.vftp.part"));
+    CHECK(!fake_fs_exists("ux0:data/readme.zip.vftp.old"));
+
+    /* KEEP BOTH leaves the existing archive alone and picks a free name. */
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_SAVE_DUPLICATE);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CreateOutcome both = create_finish(&harness, 2000);
+    CHECK(both.terminal_seen);
+    CHECK(both.terminal.ok == 1);
+    CHECK(fake_fs_exists("ux0:data/readme copy.zip"));
+    CHECK(create_same_file("ux0:data/readme.zip", kept, kept_len));
+
+    archive_harness_free(&harness);
+}
+
+/* R15: the target may not land inside a selected folder; R13: a mark from
+ * another folder refuses and a read-only volume refuses before writing. */
+static void test_create_refusals(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+    fake_fs_add_dir("ux0:data/game");
+    fake_fs_seed_file("ux0:data/game/x.txt", "X", 1);
+    fake_fs_seed_file("ux0:data/readme.txt", "R", 1);
+    fake_fs_add_dir("ux0:data/readme.zip");
+
+    const char *inside[] = {"ux0:data/game"};
+    CHECK(create_begin(&harness, "ux0:data/game", inside, 1, NULL) == 0);
+    CHECK(log_has("TARGET%20INSIDE%20SELECTION"));
+    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_NONE);
+
+    const char *cross[] = {"ux0:data/game/x.txt"};
+    CHECK(create_begin(&harness, "ux0:data", cross, 1, NULL) == 0);
+    CHECK(log_has("SAME%20FOLDER%20ONLY"));
+
+    const char *volume[] = {"ux0:"};
+    CHECK(create_begin(&harness, "ux0:", volume, 1, NULL) == 0);
+    CHECK(log_has("SAME%20FOLDER%20ONLY"));
+
+    fake_fs_add_dir("gro0:");
+    fake_fs_add_dir("gro0:data");
+    fake_fs_seed_file("gro0:data/file.txt", "G", 1);
+    const char *readonly[] = {"gro0:data/file.txt"};
+    CHECK(create_begin(&harness, "gro0:data", readonly, 1, NULL) == 0);
+    CHECK(log_has("READ%20ONLY"));
+
+    CHECK(create_begin(&harness, "ux0:data", NULL, 0, NULL) == 0);
+    CHECK(log_has("NOTHING%20SELECTED"));
+
+    const char *file[] = {"ux0:data/readme.txt"};
+    CHECK(create_begin(&harness, "ux0:data", file, 1, NULL) == 0);
+    CHECK(log_has("NAME%20IN%20USE"));
+
+    ArchiveCompressRequest remote;
+    memset(&remote, 0, sizeof(remote));
+    remote.pane = UI_PANE_REMOTE;
+    remote.pane_folder = "ux0:data";
+    remote.source_count = 1;
+    remote.sources = file;
+    CHECK(worker_archive_compress_begin(harness.worker, &remote) == 0);
+    CHECK(log_has("DOWNLOAD%20FIRST"));
+
+    archive_harness_free(&harness);
+}
+
+/* R17: an unreadable entry fails the whole job and its temp is gone; an
+ * existing target is untouched. */
+static void test_create_unreadable_entry(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+    fake_fs_seed_file("ux0:data/bad.txt", "BAD", 3);
+    fake_fs_seed_file("ux0:data/bad.zip", "OLD", 3);
+
+    const char *sources[] = {"ux0:data/bad.txt"};
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
+    archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    fake_fs_fail_op(FAKE_FS_OP_READ, FS_DENIED);
+    CreateOutcome outcome = create_finish(&harness, 2000);
+    CHECK(outcome.terminal_seen);
+    CHECK(outcome.terminal.ok == 0);
+    CHECK(strstr(outcome.terminal.detail, "bad.txt") != NULL);
+    CHECK(content_is("ux0:data/bad.zip", "OLD"));
+    CHECK(!fake_fs_exists("ux0:data/bad.zip.vftp.part"));
+    CHECK(!fake_fs_exists("ux0:data/bad.zip.vftp.old"));
+
+    /* A folder listing that fails is the same all-or-nothing failure. */
+    fake_fs_add_dir("ux0:data/locked");
+    fake_fs_seed_file("ux0:data/locked/inside.txt", "I", 1);
+    const char *folder[] = {"ux0:data/locked"};
+    CHECK(create_begin(&harness, "ux0:data", folder, 1, NULL) == 1);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    fake_fs_fail_op(FAKE_FS_OP_LIST, FS_DENIED);
+    CreateOutcome unreadable = create_finish(&harness, 2000);
+    CHECK(unreadable.terminal_seen);
+    CHECK(unreadable.terminal.ok == 0);
+    CHECK(strstr(unreadable.terminal.detail, "locked") != NULL);
+    CHECK(!fake_fs_exists("ux0:data/locked.zip"));
+    CHECK(!fake_fs_exists("ux0:data/locked.zip.vftp.part"));
+
+    archive_harness_free(&harness);
+}
+
+/* R17: a source whose size changes after the entry-time stat fails. The fake
+ * filesystem completes a small file in one step, so the step after the entry
+ * start is the point where the source is swapped. */
+static void test_create_size_change(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+
+    static unsigned char big[12288];
+    static unsigned char bigger[16384];
+    memset(big, 'A', sizeof(big));
+    memset(bigger, 'B', sizeof(bigger));
+    fake_fs_seed_file("ux0:data/big.bin", big, sizeof(big));
+
+    const char *sources[] = {"ux0:data/big.bin"};
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+
+    /* PREFLIGHT opens the temp; the next step stats the source and opens it. */
+    worker_step(harness.worker);
+    CHECK(fake_fs_exists("ux0:data/big.zip.vftp.part"));
+    worker_step(harness.worker);
+    fake_fs_seed_file("ux0:data/big.bin", bigger, sizeof(bigger));
+
+    CreateOutcome outcome = create_finish(&harness, 2000);
+    CHECK(outcome.terminal_seen);
+    CHECK(outcome.terminal.ok == 0);
+    CHECK(strstr(outcome.terminal.detail, "big.bin") != NULL);
+    CHECK(strstr(outcome.terminal.detail, "SIZE CHANGED") != NULL);
+    CHECK(!fake_fs_exists("ux0:data/big.zip"));
+    CHECK(!fake_fs_exists("ux0:data/big.zip.vftp.part"));
+
+    /* A change between the begin stat and the entry start is still a change
+     * during the job; the begin size is the root's baseline. */
+    static unsigned char root_a[100];
+    static unsigned char root_b[200];
+    memset(root_a, 'F', sizeof(root_a));
+    memset(root_b, 'G', sizeof(root_b));
+    fake_fs_seed_file("ux0:data/root.bin", root_a, sizeof(root_a));
+    const char *root_sources[] = {"ux0:data/root.bin"};
+    CHECK(create_begin(&harness, "ux0:data", root_sources, 1, NULL) == 1);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    fake_fs_seed_file("ux0:data/root.bin", root_b, sizeof(root_b));
+    CreateOutcome root = create_finish(&harness, 2000);
+    CHECK(root.terminal_seen);
+    CHECK(root.terminal.ok == 0);
+    CHECK(strstr(root.terminal.detail, "root.bin") != NULL);
+    CHECK(strstr(root.terminal.detail, "SIZE CHANGED") != NULL);
+    CHECK(!fake_fs_exists("ux0:data/root.zip"));
+    CHECK(!fake_fs_exists("ux0:data/root.zip.vftp.part"));
+
+    /* The documented limit: a same-size content change is invisible because
+     * the Vita stat reports no mtime (D48). The job succeeds and stores the
+     * bytes it read. */
+    static unsigned char same[12288];
+    memset(same, 'D', sizeof(same));
+    fake_fs_seed_file("ux0:data/same.bin", big, sizeof(big));
+    const char *same_sources[] = {"ux0:data/same.bin"};
+    CHECK(create_begin(&harness, "ux0:data", same_sources, 1, NULL) == 1);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    worker_step(harness.worker);
+    worker_step(harness.worker);
+    fake_fs_seed_file("ux0:data/same.bin", same, sizeof(same));
+    CreateOutcome hidden = create_finish(&harness, 2000);
+    CHECK(hidden.terminal_seen);
+    CHECK(hidden.terminal.ok == 1);
+    CHECK(create_zip_method("ux0:data/same.zip") == 8);
+    CHECK(archive_begin(&harness, "ux0:data/same.zip", 1, -1, 0, NULL) == 1);
+    ArchiveOutcome same_extract = archive_finish(&harness, 2000);
+    CHECK(same_extract.seen);
+    CHECK(same_extract.terminal.ok == 1);
+    unsigned char got[16384];
+    size_t got_len =
+        fake_fs_read_file("ux0:data/same/same.bin", got, sizeof(got));
+    CHECK(got_len == sizeof(same));
+    CHECK(got_len > 0 && got[0] == 'D' && got[got_len - 1] == 'D');
+
+    archive_harness_free(&harness);
+}
+
+/* R18: a close failure invalidates the output and removes the temp; no target
+ * is published. The source is closed before the commit, so the one close the
+ * fake refuses is the temp's. */
+static void test_create_close_failure(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+    fake_fs_seed_file("ux0:data/close.txt", "close\n", 6);
+
+    const char *sources[] = {"ux0:data/close.txt"};
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+
+    worker_step(harness.worker); /* preflight: temp and writer */
+    worker_step(harness.worker); /* entry start: stat and open */
+    worker_step(harness.worker); /* read, entry end, source close */
+    fake_fs_fail_op(FAKE_FS_OP_CLOSE, FS_IO);
+
+    CreateOutcome outcome = create_finish(&harness, 2000);
+    CHECK(outcome.terminal_seen);
+    CHECK(outcome.terminal.ok == 0);
+    CHECK(strstr(outcome.terminal.detail, "CLOSE FAILED") != NULL);
+    CHECK(!fake_fs_exists("ux0:data/close.zip"));
+    CHECK(!fake_fs_exists("ux0:data/close.zip.vftp.part"));
+    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_NONE);
+
+    archive_harness_free(&harness);
+}
+
+/* R19: a cancel removes the temp and leaves the old target untouched. */
+static void test_create_cancel(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+
+    static unsigned char big[12288];
+    memset(big, 'C', sizeof(big));
+    fake_fs_seed_file("ux0:data/big.bin", big, sizeof(big));
+    fake_fs_seed_file("ux0:data/big.zip", "OLD ARCHIVE", 11);
+
+    const char *sources[] = {"ux0:data/big.bin"};
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
+    archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+
+    worker_step(harness.worker);
+    CHECK(fake_fs_exists("ux0:data/big.zip.vftp.part"));
+    UiCommand cancel;
+    memset(&cancel, 0, sizeof(cancel));
+    cancel.type = UI_CMD_CANCEL_LOCAL;
+    CHECK(handoff_command_push(harness.handoff, &cancel) == 1);
+
+    CreateOutcome outcome = create_finish(&harness, 2000);
+    CHECK(outcome.terminal_seen);
+    CHECK(outcome.terminal.kind == HANDOFF_EVT_TRANSFER_CANCELLED);
+    CHECK(outcome.terminal.ok == 0);
+    CHECK(outcome.terminal.batch_cancelled == 1);
+    CHECK(content_is("ux0:data/big.zip", "OLD ARCHIVE"));
+    CHECK(!fake_fs_exists("ux0:data/big.zip.vftp.part"));
+    CHECK(!fake_fs_exists("ux0:data/big.zip.vftp.old"));
+    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_NONE);
+
+    archive_harness_free(&harness);
+}
+
+/* R22-R24: no password writes an unprotected ZIP; a host passphrase writes
+ * AES-256 and the session remembers it, so extraction opens without a prompt.
+ * SET PASSWORD refuses with ENCRYPTION UNAVAILABLE and returns to the
+ * question; an answer that is not on the table starts nothing. */
+static void test_create_password(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+    fake_fs_seed_file("ux0:data/secret.txt", "secret\n", 7);
+
+    const char *sources[] = {"ux0:data/secret.txt"};
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, "vitaftpshell") == 1);
+    CreateOutcome aes = create_finish(&harness, 2000);
+    CHECK(aes.started_seen);
+    CHECK(aes.terminal_seen);
+    CHECK(aes.terminal.ok == 1);
+    CHECK(create_zip_method("ux0:data/secret.zip") == 99);
+    CHECK(create_zip_aes_strength("ux0:data/secret.zip") == 3);
+
+    char remembered[WORKER_PASSWORD_MAX + 1];
+    CHECK(worker_password_lookup(harness.worker, "ux0:data/secret.zip",
+                                 remembered, sizeof(remembered)) == 1);
+    CHECK(strcmp(remembered, "vitaftpshell") == 0);
+
+    CHECK(archive_begin(&harness, "ux0:data/secret.zip", 1, -1, 0, NULL) == 1);
+    ArchiveOutcome extracted = archive_finish(&harness, 2000);
+    CHECK(extracted.seen);
+    CHECK(extracted.terminal.ok == 1);
+    CHECK(content_is("ux0:data/secret/secret.txt", "secret\n"));
+    CHECK(!log_has("vitaftpshell"));
+
+    /* R24: an unprotected REPLACE clears the stale value, so the next open
+     * does not try the old password on the new archive. */
+    HandoffConfirm confirm;
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
+    archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CreateOutcome replaced = create_finish(&harness, 2000);
+    CHECK(replaced.terminal_seen);
+    CHECK(replaced.terminal.ok == 1);
+    CHECK(create_zip_method("ux0:data/secret.zip") == 8);
+    CHECK(worker_password_lookup(harness.worker, "ux0:data/secret.zip",
+                                 remembered, sizeof(remembered)) == 0);
+
+    /* SET is refused before a card or a writer exists; NO PASSWORD still
+     * writes the unprotected archive. */
+    fake_fs_seed_file("ux0:data/plain.txt", "plain\n", 6);
+    const char *plain[] = {"ux0:data/plain.txt"};
+    CHECK(create_begin(&harness, "ux0:data", plain, 1, NULL) == 1);
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
+    archive_answer(&harness, &confirm, UI_CHOICE_SET_PASSWORD);
+    CHECK(log_has("ENCRYPTION%20UNAVAILABLE"));
+    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_COMPRESS);
+    CHECK(!fake_fs_exists("ux0:data/plain.zip.vftp.part"));
+
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
+    archive_answer(&harness, &confirm, UI_CHOICE_SKIP);
+    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_COMPRESS);
+    CHECK(!fake_fs_exists("ux0:data/plain.zip.vftp.part"));
+
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CreateOutcome plain_zip = create_finish(&harness, 2000);
+    CHECK(plain_zip.terminal_seen);
+    CHECK(plain_zip.terminal.ok == 1);
+    CHECK(create_zip_method("ux0:data/plain.zip") == 8);
+
+    archive_harness_free(&harness);
+}
+
+/* R19/R29: a shutdown while the creation job owns the lane still removes its
+ * temp and releases the handles. */
+static void test_create_destroy_mid_job(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+
+    static unsigned char big[12288];
+    memset(big, 'E', sizeof(big));
+    fake_fs_seed_file("ux0:data/big.bin", big, sizeof(big));
+
+    const char *sources[] = {"ux0:data/big.bin"};
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, "vitaftpshell") == 1);
+    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_COMPRESS);
+    worker_step(harness.worker);
+    CHECK(fake_fs_exists("ux0:data/big.zip.vftp.part"));
+
+    archive_harness_free(&harness);
+    CHECK(!fake_fs_exists("ux0:data/big.zip"));
+    CHECK(!fake_fs_exists("ux0:data/big.zip.vftp.part"));
+}
+
+/* R20: a known shortfall refuses before the temp is opened. */
+static void test_create_space(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+    static unsigned char bytes[8192];
+    memset(bytes, 'S', sizeof(bytes));
+    fake_fs_seed_file("ux0:data/big.bin", bytes, sizeof(bytes));
+    fake_fs_set_free("ux0", 1024, 1);
+
+    const char *sources[] = {"ux0:data/big.bin"};
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CreateOutcome outcome = create_finish(&harness, 2000);
+    CHECK(outcome.terminal_seen);
+    CHECK(outcome.terminal.ok == 0);
+    CHECK(strstr(outcome.terminal.detail, "NOT ENOUGH SPACE") != NULL);
+    CHECK(!fake_fs_exists("ux0:data/big.zip"));
+    CHECK(!fake_fs_exists("ux0:data/big.zip.vftp.part"));
+
+    archive_harness_free(&harness);
+}
+
 int main(void)
 {
     test_download_destination_failure();
@@ -7776,6 +8571,19 @@ int main(void)
     test_archive_card_selection();
     test_archive_name_in_use();
     test_archive_empty();
+    test_create_single_file();
+    test_create_folder_and_empty();
+    test_create_marks_name();
+    test_create_volume_root_and_source_collision();
+    test_create_target_conflict();
+    test_create_refusals();
+    test_create_unreadable_entry();
+    test_create_size_change();
+    test_create_close_failure();
+    test_create_cancel();
+    test_create_password();
+    test_create_destroy_mid_job();
+    test_create_space();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_integration: %d failure(s)\n", s_failures);
