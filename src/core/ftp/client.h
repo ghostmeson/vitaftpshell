@@ -3,6 +3,7 @@
 #ifndef VFTP_CORE_FTP_CLIENT_H
 #define VFTP_CORE_FTP_CLIENT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "core/ftp/ftp.h"
@@ -101,6 +102,14 @@ typedef struct {
     /* The transfer ended without its final reply but the file is complete and
      * stays at its destination. Only a download can set this. */
     int file_kept;
+    /*
+     * KTD6: a download's just-received bytes on a PROGRESS event, so the
+     * worker can mirror a remote preview without reading the growing spool.
+     * The pointer is valid only inside the callback; `data_len` is 0 on every
+     * other event and on the upload side.
+     */
+    const unsigned char *data;
+    size_t data_len;
 } FtpClientEvent;
 
 typedef void (*FtpClientEventFn)(void *ctx, const FtpClientEvent *event);

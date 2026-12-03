@@ -50,6 +50,9 @@ typedef enum {
     UI_ACTION_DISCONNECT,
     UI_ACTION_SWITCH_LOCAL,
     UI_ACTION_SWITCH_REMOTE,
+    /* R2: the ledger's way into the preview card. It follows the cursor row,
+     * never the marks, and never sends. */
+    UI_ACTION_PREVIEW,
     UI_ACTION_COUNT
 } UiAction;
 
@@ -66,7 +69,11 @@ typedef enum {
     /* A same-folder paste asks SAVE DUPLICATES or CANCEL (R16, KTD6). */
     UI_CONFIRM_DUPLICATE,
     /* A cross-pane move asks once before it starts (R15). */
-    UI_CONFIRM_MOVE
+    UI_CONFIRM_MOVE,
+    /* KTD12: a remote preview over 5 MB asks before any byte moves (R14). */
+    UI_CONFIRM_PREVIEW_SIZE,
+    /* KTD12/R24: a package row's Cross is this refusal, with one CLOSE. */
+    UI_CONFIRM_INSTALL
 } UiConfirmKind;
 
 typedef enum {
@@ -81,7 +88,11 @@ typedef enum {
     UI_CHOICE_CANCEL_NETWORK,
     UI_CHOICE_CANCEL_LOCAL,
     UI_CHOICE_SAVE_DUPLICATE,
-    UI_CHOICE_MOVE
+    UI_CHOICE_MOVE,
+    /* R14: the committing answer of the preview-size confirm. */
+    UI_CHOICE_PREVIEW,
+    /* R24: the only answer of the install refusal. */
+    UI_CHOICE_CLOSE
 } UiChoice;
 
 typedef enum {
@@ -117,6 +128,18 @@ typedef enum {
     UI_CMD_CANCEL_NETWORK,
     UI_CMD_CANCEL_LOCAL,
     UI_CMD_CLEAR_QUEUE,
+    /* R16: the card tears its binding down before a rebind or a close. */
+    UI_CMD_PREVIEW_CANCEL,
+    /* R6/R13: a card bind starts its read; the worker classifies, decodes,
+     * lists, or spools. `path` is the bound row, `source_type` its kind. */
+    UI_CMD_PREVIEW_BEGIN,
+    /* R14: the size confirm's PREVIEW answer releases the download. */
+    UI_CMD_PREVIEW_FETCH,
+    /* R10: Circle inside an archive asks for the parent level's listing. */
+    UI_CMD_PREVIEW_BACK,
+    /* R10: Cross on an archive listing asks the reader to descend or render
+     * the entry at `value`. */
+    UI_CMD_PREVIEW_ENTRY,
     UI_CMD_QUIT
 } UiCommandType;
 

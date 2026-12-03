@@ -2912,3 +2912,197 @@ the status blocks change with it. The implementation plan is
 `docs/plans/2026-12-02-1442-feat-pvf-one-size-type-plan.md`. M36 and M38 remain
 PENDING until the console pass; the PGF pass in PR #3 is superseded and must not
 merge as the type fix.
+
+## D116. The preview card is workspace state with its own input model
+
+**Date:** 2026-12-02
+**Status:** accepted; supersedes the v1 Cross clauses named below. The v1
+R9 mark semantics stay in force.
+
+**Context:** The workspace shows a name, a size, and a type icon, so a file
+can only be identified by transferring it. The plan's card is one overlay over
+both panes, opened from the cursor, that shows metadata and a rendering
+without sending the file. Cross previously opened a directory or transferred a
+file or marked set; that made Cross the transfer key and left no inspection
+surface. The product choice is one card, one cursor-following inspector, and
+transfers only in the ACTIONS ledger.
+
+**Decision:**
+
+1. **One card over both panes.** `LAYOUT_PREVIEW` is `{18, 76, 924, 352}`:
+   the two panes and the gutter, from the header's foot to the dock's top. The
+   dock and control legend stay visible; the card draws between them and the
+   panes. Inside an archive the breadcrumb is the body's first line.
+2. **Cross is OPEN.** A directory opens; a file opens its card; a package row
+   (`.vpk`/`.pkg`) reports `INSTALLING APPLICATIONS IS NOT SUPPORTED` in the
+   CONFIRM panel with one `CLOSE`; an unsafe remote file opens a metadata-only
+   card with the reason and never builds a fetch path. Cross never transfers.
+3. **Transfers live in ACTIONS.** DOWNLOAD and UPLOAD keep their rows, and a
+   PREVIEW row opens the same card. PREVIEW follows the cursor, never the
+   marks, and is disabled on a directory, `..`, the ALL DRIVES root, and a
+   `READING` pane. The v1 R6 and R9 Cross clauses and the WORKSPACE row of the
+   v1 screen-binding table are superseded; R9's marking, persistence, and
+   clearing rules stand.
+4. **The card owns its keys.** D-pad Up/Down move the pane selection and rebind
+   (an archive listing moves its own entry cursor); the stick scrolls the body
+   and is inert when it fits; Cross acts only where the legend names it; Circle
+   closes, or ascends one archive level; L/R cancel a fetch, switch slots, and
+   rebind; Square still marks; Triangle/Start/Select close first; Down on the
+   last row enters an active dock.
+5. **Two UI-local confirms.** The preview-size confirm puts CANCEL first and
+   `PREVIEW` second; the install refusal has the single `CLOSE`. The reducer
+   resolves both; the size answer also releases or cancels the worker's
+   pending preview.
+6. **The card is live.** A cursor move rebinds it, a reload that keeps the name
+   rebinds silently, and one that loses the row closes it. The subject (name,
+   path, type, size, pane) is captured once; the renderer never re-reads the
+   listing arena.
+
+**Consequences:** DESIGN gains the card's geometry, input, legends, and row
+counts; UiState gains `UiPreview` and the payload view; `src/ui/preview.c`
+draws every R21 state; the input tests move the transfer coverage from Cross to
+the ACTIONS rows. The card's console rows are PENDING until the D95 pass. The
+plan is `docs/plans/2026-12-02-0049-feat-file-preview-panel-plan.md`.
+
+## D117. The decode layer owns the codecs; the renderer owns the image slot
+
+**Date:** 2026-12-02
+**Status:** accepted; the layer table and the third-party record change with it.
+
+**Context:** The card renders JPEG, PNG, BMP, WebP, UTF-8 text, hex, and
+libarchive-backed archives. The policy layer may use only the C standard
+library, and the renderer must not learn a codec header. The toolchain ships
+libpng, libjpeg-turbo, libwebp, libarchive, zlib, bzip2, and zstd; the prebuilt
+libarchive has no LZMA backend.
+
+**Decision:**
+
+1. **One owning layer.** `src/decode/` is the only directory that includes
+   `png.h`, `jpeglib.h`, `turbojpeg.h`, `webp/*`, or `archive.h`. It exposes a
+   plain-C contract (`decode.h`, `archive.h`) with no platform, renderer, or UI
+   type. `src/core/previewfmt.c` classifies by name and probe and stays
+   codec-free.
+2. **The caps refuse before allocating.** `PREVIEW_PIXEL_MAX` is 24 MP and the
+   texture ceiling is 4096 px; an image header above either is refused. Text is
+   capped at 64 KiB and truncated on a line boundary. An archive entry is
+   capped at 4 MiB and refused rather than spooled.
+3. **The renderer owns one opaque image slot.** `draw_image_upload`,
+   `draw_image`, and `draw_image_release` take bytes and a size; the
+   `vita2d_texture` handle stays in `src/gfx/draw.c`. The host shim composites
+   the same slot into the preview buffer.
+4. **The codecs are linked, not vendored.** The Vita build links `png16`,
+   `jpeg`, `turbojpeg`, `webp`, `archive`, `bz2`, `zstd`, and `z`; the VPK
+   grows from 315 KB to about 1.45 MB. The host suites use the Homebrew
+   libraries, with libarchive from its keg because macOS ships no `archive.h`.
+5. **The decode failure is a short reason.** The worker logs one cause and one
+   stage; a library message never reaches the card or the log.
+
+**Consequences:** ARCHITECTURE gains the decode layer and the codec include
+rule; THIRD_PARTY names each library and licence; `test_decode` proves the
+fit, alpha, EXIF rotation, the caps, the text wrap, and the archive cases. The
+archive path still needs the two hardware `read_at` probes.
+
+## D118. One tagged payload lane carries what the card draws
+
+**Date:** 2026-12-02
+**Status:** accepted.
+
+**Context:** The worker owns every read and decode; the main thread owns the
+card and the texture. Listing rows already travel through a three-generation
+handoff lane, but decoded pixels, text, hex, and entry rows need their own
+transport without either side reading the other's state.
+
+**Decision:**
+
+1. **One tagged lane.** `HandoffPreview` carries `PIXELS`, `TEXT`, `HEX`,
+   `ENTRIES`, or `STATE`, a generation, the bound path, the pane, the geometry,
+   and the entry count. Two slots let the worker publish while the reader holds
+   one record.
+2. **Claim before release.** The reader keeps its held slot until a newer
+   claim succeeds; the old slot is released only then. The held slot is never a
+   publish target.
+3. **Invalidate on teardown.** Closing the card, rebinding it, or cancelling a
+   fetch drops both slots and makes every earlier generation stale.
+4. **The payload view is a frame-boundary copy.** `UiPreviewPayload` in
+   `UiState` points at the held bytes and entries; the app fills it when it
+   adopts the lane and uploads pixels through the image slot. The worker's
+   buffers stay alive for the frame and are never freed by the UI.
+5. **The budget is its own line.** The mirror and the card-sized frame buffers
+   sit outside the 6 MiB listing arena.
+
+**Consequences:** `test_handoff` proves the held-slot protection, the adopt
+switch, and the stale generation; U7 reads the view; U8 fills it. The worker's
+PVF width call shares a mutex with the UI thread's text draws.
+
+## D119. The filesystem port gains one absolute-offset read
+
+**Date:** 2026-12-02
+**Status:** accepted; the two hardware probes remain open.
+
+**Context:** A ZIP's central directory sits at the end of the file, and the 7z
+and RAR readers seek. `FsPort` had only forward reads, so the archive reader
+could not cover a format safely. A forward-only pass is not equivalent.
+
+**Decision:**
+
+1. **One member.** `FsPort.read_at(ctx, file, offset, buf, cap, got)` reads at
+   an absolute offset and never uses the handle's position. A read at or past
+   EOF returns `FS_END` with `*got == 0`; a failed seek or read returns
+   `FS_IO` with no partial success.
+2. **The Vita adapter seeks.** `psp2_fs.c` uses `sceIoLseek(fd, (SceOff)offset,
+   SCE_SEEK_SET)` then `sceIoRead`. The `[C]` records the 64-bit choice and
+   that past-EOF behaviour and the handle's position after the call are
+   unconfirmed on hardware.
+3. **The fake mirrors the contract.** The host fake reads the stored content at
+   the requested offset and proves the handle's own offset never moves.
+4. **The archive reader is callback-based.** `src/decode/archive.c` gives
+   libarchive a read/skip/seek/close bridge over `read_at`, so the same reader
+   serves a user file and the app's spool. It never extracts or writes.
+
+**Consequences:** `test_ports` proves the offset reads and the EOF contract;
+`test_decode` proves the listing, the entry cap, and the unsupported/corrupt
+cases. The console pass must confirm the two `[C]` probes before the archive
+path is called verified.
+
+## D120. A preview is a lane occupant, not a transfer
+
+**Date:** 2026-12-02
+**Status:** accepted.
+
+**Context:** A remote preview downloads the same bytes a transfer does. It must
+not become a second read path, a batch item, or a hidden download, and a
+mistaken preview must not become an unbounded pull. The spool must not outlive
+the card.
+
+**Decision:**
+
+1. **One lane, one word.** A preview occupies the single network lane and the
+   dock under `PREVIEW` (active) and `PREVIEWED` (done), keeps `n OF 1`, stays
+   out of the batch counters, and is excluded from the transfer-completion
+   metric. At most one preview queues.
+2. **The 5 MB gate.** A remote file above 5 MB, or with an unknown size, asks
+   through the CONFIRM panel before any byte moves; CANCEL starts nothing.
+   An unknown size stops at a 5 MB ceiling, keeps the prefix, and says
+   `TRUNCATED AT 5 MB`. The download's own SIZE reply stays the authority; a
+   reply above the confirmed size cancels and keeps no partial.
+3. **The spool has one reserved slot.** `STORE_SPOOL_DIR` / `STORE_SPOOL_FILE`
+   under the app data folder; the name never comes from the remote path. Free
+   space is checked against the confirmed size before the sidecar opens. The
+   spool is removed on close, rebind, cancel, failure, session loss, and at
+   every launch.
+4. **Text and hex stream; images wait for the commit.** A 128 KiB mirror
+   publishes text/hex as bytes arrive; a hex-classified remote file stops at
+   4096 bytes; an image publishes after the commit rename and a decode. A
+   remote archive opens from the committed spool so its entries can be
+   browsed, and the spool is removed when the card closes.
+5. **A folder peek never aborts.** It starts only when the client is ready,
+   otherwise refuses with `NETWORK BUSY`; a started peek finishes into its own
+   small sink, is discarded if the cursor moved, and never touches the pane's
+   listing generation.
+6. **Every failure is one cause and one stage.** The worker writes the line;
+   the dock names the selected row, never the spool path.
+
+**Consequences:** `xfer.h` gains `XFER_DIR_PREVIEW`, the client event carries a
+bounded chunk valid only inside the callback, and `worker.c` owns the pump,
+the spool, the mirror, and the gate. `preview_pump` joins the stack budget.
+The remote preview rows are PENDING until the D95 console pass.

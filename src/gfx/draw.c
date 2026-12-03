@@ -8,6 +8,7 @@
 #include "gfx/draw.h"
 
 #include <math.h>
+#include <pthread.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -30,9 +31,19 @@
 #define PVF_ASCENT_PX 13.5f
 
 static vita2d_pvf *s_pvf;
+/* The worker measures text for wrapping while the UI thread draws; libvita2d's
+ * PVF state is not thread-safe, so every width/measure/draw call serializes.
+ * [C] The concurrent PVF query is unverified on hardware; the host shim is
+ * single-threaded, so the console pass is the evidence for this lock. */
+static pthread_mutex_t s_text_lock = PTHREAD_MUTEX_INITIALIZER;
 static const char *s_face_name = "none";
 static int s_text_ready;
 static int s_text_ready_override = -1;
+
+/* The one card image. The thread that uploads owns it; the draw only reads. */
+static vita2d_texture *s_image;
+static int s_image_w;
+static int s_image_h;
 
 int draw_init(void)
 {
@@ -44,8 +55,57 @@ int draw_init(void)
 
 void draw_shutdown(void)
 {
+    draw_image_release();
     draw_text_shutdown();
     vita2d_fini();
+}
+
+int draw_image_upload(const unsigned char *rgba, int width, int height)
+{
+    unsigned stride;
+    unsigned char *dst;
+    vita2d_texture *texture;
+
+    if (rgba == NULL || width <= 0 || height <= 0)
+        return 0;
+    if (width > DRAW_IMAGE_MAX_DIM || height > DRAW_IMAGE_MAX_DIM)
+        return 0;
+
+    draw_image_release();
+    texture = vita2d_create_empty_texture((unsigned)width, (unsigned)height);
+    if (texture == NULL)
+        return 0;
+    stride = vita2d_texture_get_stride(texture);
+    dst = vita2d_texture_get_datap(texture);
+    if (dst == NULL) {
+        vita2d_free_texture(texture);
+        return 0;
+    }
+    for (int y = 0; y < height; ++y)
+        memcpy(dst + (size_t)y * stride, rgba + (size_t)y * width * 4,
+               (size_t)width * 4);
+    s_image = texture;
+    s_image_w = width;
+    s_image_h = height;
+    return 1;
+}
+
+void draw_image(float x, float y, float w, float h)
+{
+    if (s_image == NULL || s_image_w <= 0 || s_image_h <= 0 || w <= 0.0f ||
+        h <= 0.0f)
+        return;
+    vita2d_draw_texture_scale(s_image, x, y, w / (float)s_image_w,
+                              h / (float)s_image_h);
+}
+
+void draw_image_release(void)
+{
+    if (s_image != NULL)
+        vita2d_free_texture(s_image);
+    s_image = NULL;
+    s_image_w = 0;
+    s_image_h = 0;
 }
 
 static int is_cjk(unsigned int c)
@@ -139,7 +199,10 @@ float draw_text_width(float px, const char *s)
     scale = text_scale(px);
     if (scale <= 0.0f)
         return 0.0f;
-    return (float)vita2d_pvf_text_width(s_pvf, scale, s);
+    pthread_mutex_lock(&s_text_lock);
+    float width = (float)vita2d_pvf_text_width(s_pvf, scale, s);
+    pthread_mutex_unlock(&s_text_lock);
+    return width;
 }
 
 static size_t text_utf8_next(const char *s, uint32_t *cp)
@@ -225,7 +288,10 @@ float draw_text_codepoint_width(float px, uint32_t codepoint)
     scale = text_scale(px);
     if (scale <= 0.0f)
         return 0.0f;
-    return (float)vita2d_pvf_text_width(s_pvf, scale, buf);
+    pthread_mutex_lock(&s_text_lock);
+    float width = (float)vita2d_pvf_text_width(s_pvf, scale, buf);
+    pthread_mutex_unlock(&s_text_lock);
+    return width;
 }
 
 void draw_text(float x, float baseline, float px, uint32_t color,
@@ -238,7 +304,9 @@ void draw_text(float x, float baseline, float px, uint32_t color,
     scale = text_scale(px);
     if (scale <= 0.0f)
         return;
+    pthread_mutex_lock(&s_text_lock);
     vita2d_pvf_draw_text(s_pvf, (int)x, (int)baseline, color, scale, s);
+    pthread_mutex_unlock(&s_text_lock);
 }
 
 void draw_text_tracked(float x, float baseline, float px, float track,
@@ -253,6 +321,7 @@ void draw_text_tracked(float x, float baseline, float px, float track,
     if (scale <= 0.0f)
         return;
 
+    pthread_mutex_lock(&s_text_lock);
     for (const char *p = s; *p != '\0';) {
         uint32_t cp;
         char buf[5];
@@ -268,6 +337,7 @@ void draw_text_tracked(float x, float baseline, float px, float track,
         }
         p += len;
     }
+    pthread_mutex_unlock(&s_text_lock);
 }
 
 void draw_begin_frame(void)

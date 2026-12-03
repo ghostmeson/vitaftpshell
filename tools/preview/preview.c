@@ -877,6 +877,247 @@ static void textentry_state(void)
     save_state("text-entry-unavailable", &state);
 }
 
+/* --- Preview card (U7) ---------------------------------------------------- */
+
+static char s_pv_text[4096];
+static unsigned char s_pv_hex[256];
+static unsigned char s_pv_rgba[32 * 24 * 4];
+static UiPreviewEntry s_pv_entries[8];
+
+static void pv_setup(UiState *state, UiPreviewState preview_state, const char *name,
+                     UiRowType type, uint64_t size, int size_known)
+{
+    base(state);
+    state->screen = UI_SCREEN_WORKSPACE;
+    state->active_pane = UI_PANE_LOCAL;
+    state->panes[UI_PANE_LOCAL].selected = 1;
+
+    UiPreview *p = &state->preview;
+    p->state = preview_state;
+    p->pane = UI_PANE_LOCAL;
+    p->type = (uint8_t)type;
+    p->size = size;
+    p->size_known = size_known;
+    snprintf(p->name, sizeof(p->name), "%s", name);
+    snprintf(p->folder, sizeof(p->folder), "ux0:data");
+    snprintf(p->path, sizeof(p->path), "ux0:data/%s", name);
+}
+
+static void pv_text(UiState *state, const char *text)
+{
+    UiPreviewPayload payload;
+    size_t n = strlen(text);
+    if (n >= sizeof(s_pv_text))
+        n = sizeof(s_pv_text) - 1;
+    memcpy(s_pv_text, text, n);
+    s_pv_text[n] = '\0';
+    memset(&payload, 0, sizeof(payload));
+    payload.data = (const unsigned char *)s_pv_text;
+    payload.len = n;
+    payload.is_text = 1;
+    payload.scrolling = 1;
+    ui_state_set_preview_payload(state, &payload);
+}
+
+static void pv_hex(UiState *state)
+{
+    UiPreviewPayload payload;
+    for (size_t i = 0; i < sizeof(s_pv_hex); ++i)
+        s_pv_hex[i] = (unsigned char)(i * 7u);
+    memset(&payload, 0, sizeof(payload));
+    payload.data = s_pv_hex;
+    payload.len = sizeof(s_pv_hex);
+    payload.scrolling = 1;
+    ui_state_set_preview_payload(state, &payload);
+}
+
+static void pv_entry(int i, const char *name, int is_dir, uint64_t size,
+                     int size_known)
+{
+    UiPreviewEntry *entry = &s_pv_entries[i];
+    memset(entry, 0, sizeof(*entry));
+    snprintf(entry->name, sizeof(entry->name), "%s", name);
+    entry->is_dir = is_dir;
+    entry->size = size;
+    entry->size_known = size_known;
+}
+
+static void pv_entries(UiState *state, int count, int total)
+{
+    UiPreviewPayload payload;
+    memset(&payload, 0, sizeof(payload));
+    payload.entries = s_pv_entries;
+    payload.entry_count = count;
+    payload.entry_total = total;
+    ui_state_set_preview_payload(state, &payload);
+    state->preview.entry_count = count;
+}
+
+static void preview_states(void)
+{
+    static const char *const LINES =
+        "THE PREVIEW CARD SHOWS THE FILE IT READS.\n"
+        "TEXT IS WRAPPED BY THE DECODER AT THE CARD WIDTH.\n"
+        "\n"
+        "FTP PASSIVE MODE OPENS ONE DATA CONNECTION.\n"
+        "THE SERVER EXPOSES UX0, UR0, AND UMA0 READ-WRITE.\n"
+        "THE TRANSFER DOCK STAYS VISIBLE UNDER THE CARD.\n"
+        "THE LEGEND NAMES ONLY THE KEYS THIS STATE ACCEPTS.\n"
+        "THE STICK SCROLLS THE BODY WHEN IT OVERFLOWS.\n"
+        "CIRCLE CLOSES THE CARD AND RESTORES THE PANE.\n"
+        "AN ARCHIVE LISTS ITS ENTRIES WITH SIZE AND TYPE.\n"
+        "AN IMAGE FITS INSIDE THE BODY WITHOUT ZOOM.\n"
+        "AN EMPTY FILE SAYS SO INSTEAD OF DRAWING NOTHING.\n";
+    UiState state;
+
+    pv_setup(&state, UI_PREVIEW_DECODING, "PHOTO.JPG", UI_ROW_FILE, 4821130, 1);
+    save_state("preview-decoding", &state);
+
+    pv_setup(&state, UI_PREVIEW_READING, "INBOX", UI_ROW_DIR, 0, 0);
+    save_state("preview-reading", &state);
+
+    pv_setup(&state, UI_PREVIEW_QUEUED, "EMACS-29.4.TAR.XZ", UI_ROW_FILE,
+             124465971, 1);
+    save_state("preview-queued", &state);
+
+    pv_setup(&state, UI_PREVIEW_FETCHING_TEXT, "README", UI_ROW_FILE, 2458, 1);
+    pv_text(&state,
+            "THE PREFIX ARRIVES WHILE THE FILE DOWNLOADS.\n"
+            "THE STICK SCROLLS ONLY WHEN IT OVERFLOWS.\n"
+            "CIRCLE CANCELS THE FETCH AND CLOSES.\n");
+    state.preview.scroll_max = 2;
+    save_state("preview-fetching-text", &state);
+
+    pv_setup(&state, UI_PREVIEW_FETCHING_IMAGE, "PHOTO.JPG", UI_ROW_FILE,
+             4821130, 1);
+    {
+        UiPreviewPayload payload;
+        memset(&payload, 0, sizeof(payload));
+        payload.len = 1258292;
+        ui_state_set_preview_payload(&state, &payload);
+    }
+    save_state("preview-fetching-image", &state);
+
+    pv_setup(&state, UI_PREVIEW_TRUNCATED, "EMACS-29.4.TAR.XZ", UI_ROW_FILE,
+             0, 0);
+    pv_text(&state, LINES);
+    state.preview.scroll_max = 4;
+    save_state("preview-truncated", &state);
+
+    pv_setup(&state, UI_PREVIEW_IMAGE, "PHOTO.JPG", UI_ROW_FILE, 4821130, 1);
+    for (int y = 0; y < 24; ++y) {
+        for (int x = 0; x < 32; ++x) {
+            unsigned char *px = &s_pv_rgba[(y * 32 + x) * 4];
+            int light = ((x / 4) + (y / 4)) % 2 == 0;
+            px[0] = light ? (unsigned char)(32 + x * 6) : 20;
+            px[1] = light ? (unsigned char)(216 - y * 6) : 24;
+            px[2] = light ? 232 : 40;
+            px[3] = 255;
+        }
+    }
+    {
+        UiPreviewPayload payload;
+        memset(&payload, 0, sizeof(payload));
+        payload.data = s_pv_rgba;
+        payload.len = sizeof(s_pv_rgba);
+        payload.width = 32;
+        payload.height = 24;
+        ui_state_set_preview_payload(&state, &payload);
+    }
+    if (draw_image_upload(s_pv_rgba, 32, 24))
+        save_state("preview-image", &state);
+    else
+        fprintf(stderr, "preview: image upload failed\n");
+    draw_image_release();
+
+    pv_setup(&state, UI_PREVIEW_TEXT, "README", UI_ROW_FILE, 2458, 1);
+    pv_text(&state, LINES);
+    state.preview.scroll_max = 4;
+    save_state("preview-text", &state);
+
+    pv_setup(&state, UI_PREVIEW_HEX, "DATA.BIN", UI_ROW_FILE, 256, 1);
+    pv_hex(&state);
+    state.preview.scroll_max = 12;
+    save_state("preview-hex", &state);
+
+    pv_setup(&state, UI_PREVIEW_EMPTY, "EMPTY.TXT", UI_ROW_FILE, 0, 1);
+    save_state("preview-empty", &state);
+
+    pv_setup(&state, UI_PREVIEW_FOLDER, "GAMES", UI_ROW_DIR, 0, 0);
+    pv_entry(0, "A.TXT", 0, 1229, 1);
+    pv_entry(1, "SAVES", 1, 0, 0);
+    pv_entries(&state, 2, 2);
+    save_state("preview-folder", &state);
+
+    pv_setup(&state, UI_PREVIEW_UP, "..", UI_ROW_UP, 0, 0);
+    snprintf(state.preview.path, sizeof(state.preview.path), "ux0:data");
+    pv_entry(0, "PHOTOS", 1, 0, 0);
+    pv_entries(&state, 1, 1);
+    save_state("preview-up", &state);
+
+    pv_setup(&state, UI_PREVIEW_EMPTY_FOLDER, "EMPTY", UI_ROW_DIR, 0, 0);
+    save_state("preview-empty-folder", &state);
+
+    pv_setup(&state, UI_PREVIEW_ARCHIVE_SUB, "GAME.VPK", UI_ROW_FILE, 303202,
+             1);
+    state.preview.archive_depth = 1;
+    state.preview.entry_selected = 1;
+    pv_entry(0, "DOCS/README.TXT", 0, 2048, 1);
+    pv_entry(1, "DOCS/HELP.TXT", 0, 1024, 1);
+    pv_entries(&state, 2, 5);
+    save_state("preview-archive-sub", &state);
+
+    pv_setup(&state, UI_PREVIEW_ARCHIVE_ROOT, "GAME.VPK", UI_ROW_FILE, 303202,
+             1);
+    state.preview.entry_selected = 0;
+    pv_entry(0, "DOCS/", 1, 0, 0);
+    pv_entry(1, "README.TXT", 0, 512, 1);
+    pv_entries(&state, 2, 2);
+    save_state("preview-archive-root", &state);
+
+    pv_setup(&state, UI_PREVIEW_ARCHIVE_ENTRY, "GAME.VPK", UI_ROW_FILE, 303202,
+             1);
+    state.preview.archive_depth = 1;
+    state.preview.entry_selected = 1;
+    pv_entry(0, "DOCS/README.TXT", 0, 2048, 1);
+    pv_entry(1, "DOCS/HELP.TXT", 0, 1024, 1);
+    pv_text(&state, "HELP IS A TEXT ENTRY INSIDE THE ARCHIVE.\n");
+    {
+        UiPreviewPayload payload;
+        memset(&payload, 0, sizeof(payload));
+        payload.data = (const unsigned char *)s_pv_text;
+        payload.len = strlen(s_pv_text);
+        payload.scrolling = 1;
+        payload.entries = s_pv_entries;
+        payload.entry_count = 2;
+        payload.entry_total = 5;
+        ui_state_set_preview_payload(&state, &payload);
+        state.preview.entry_count = 2;
+    }
+    save_state("preview-archive-entry", &state);
+
+    pv_setup(&state, UI_PREVIEW_ARCHIVE_EMPTY, "EMPTY.ZIP", UI_ROW_FILE, 22, 1);
+    save_state("preview-archive-empty", &state);
+
+    pv_setup(&state, UI_PREVIEW_PACKAGE, "GAME.VPK", UI_ROW_FILE, 303202, 1);
+    pv_entry(0, "EBOOT.BIN", 0, 4096, 1);
+    pv_entry(1, "SCE_SYS/", 1, 0, 0);
+    pv_entries(&state, 2, 2);
+    save_state("preview-package", &state);
+
+    pv_setup(&state, UI_PREVIEW_PACKAGE_UNLISTABLE, "GAME.PKG", UI_ROW_FILE,
+             303202, 1);
+    save_state("preview-package-unlistable", &state);
+
+    pv_setup(&state, UI_PREVIEW_REFUSED, "GAMES", UI_ROW_DIR, 0, 0);
+    save_state("preview-refused", &state);
+
+    pv_setup(&state, UI_PREVIEW_FAILURE, "BROKEN.BIN", UI_ROW_FILE, 0, 0);
+    snprintf(state.preview.reason, sizeof(state.preview.reason),
+             "THE SERVER CLOSED THE DATA CONNECTION");
+    save_state("preview-failure", &state);
+}
+
 int main(int argc, char **argv)
 {
     s_out_dir = argc > 1 ? argv[1] : "build/preview";
@@ -901,6 +1142,7 @@ int main(int argc, char **argv)
     actions_states();
     confirm_states();
     textentry_state();
+    preview_states();
 
     if (s_files == 0) {
         fprintf(stderr, "preview: no states rendered\n");

@@ -233,7 +233,8 @@ static void client_set_stage(FtpClient *client, FtpStage stage)
     client->stage = stage;
 }
 
-static void client_emit_progress(FtpClient *client)
+static void client_emit_progress_event(FtpClient *client,
+                                       const unsigned char *data, size_t len)
 {
     if (client->data_kind == CDATA_LIST)
         return;
@@ -247,7 +248,14 @@ static void client_emit_progress(FtpClient *client)
     event.bytes = client->transferred;
     event.total = client->total;
     event.total_known = client->total_known;
+    event.data = data;
+    event.data_len = len;
     client_emit(client, &event);
+}
+
+static void client_emit_progress(FtpClient *client)
+{
+    client_emit_progress_event(client, NULL, 0);
 }
 
 static void client_emit_listing_begin(FtpClient *client)
@@ -881,7 +889,13 @@ static int client_pump_receive(FtpClient *client)
     client->data_budget = got >= client->data_budget
                               ? 0
                               : client->data_budget - (unsigned)got;
-    client_emit_progress(client);
+    /* KTD6: the download's bytes ride the progress event so a preview never
+     * reads the spool while the platform may still be appending to it. */
+    client_emit_progress_event(
+        client, client->data_kind == CDATA_RETR
+                    ? (const unsigned char *)buf
+                    : NULL,
+        client->data_kind == CDATA_RETR ? got : 0);
     return 1;
 }
 

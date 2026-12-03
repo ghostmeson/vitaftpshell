@@ -98,6 +98,64 @@ static void test_text_port(void)
     CHECK(strcmp(out + strlen(out) - 2, "..") == 0);
 }
 
+static void test_preview_image(void)
+{
+    unsigned char rgba[4 * 4 * 4];
+    PreviewTrace t;
+    unsigned n = 0;
+    const LayoutRect *p;
+
+    memset(rgba, 0, sizeof(rgba));
+    for (int i = 0; i < 16; ++i) {
+        rgba[i * 4 + 0] = 0x11;
+        rgba[i * 4 + 1] = 0x22;
+        rgba[i * 4 + 2] = 0x33;
+        rgba[i * 4 + 3] = 0xFF;
+    }
+
+    preview_clear();
+    preview_trace_reset();
+    CHECK(draw_image_upload(rgba, 4, 4) == 1);
+    draw_image(100.0f, 100.0f, 40.0f, 40.0f);
+    CHECK(preview_trace_count() == 1);
+    CHECK(preview_trace_get(0, &t) == 1);
+    CHECK(t.kind == PREVIEW_TRACE_RECT);
+    CHECK(fabsf(t.x - 100.0f) < 0.51f && fabsf(t.y - 100.0f) < 0.51f);
+    CHECK(fabsf(t.w - 40.0f) < 0.51f && fabsf(t.h - 40.0f) < 0.51f);
+
+    /* The uploaded bytes, not only the recorded rect: a real upload copies
+     * RGBA rows and the shim composites them at the drawn rect. */
+    const unsigned int *pixels = preview_pixels();
+    int stride = preview_width();
+    CHECK(pixels[(100 * stride) + 100] == 0xFF332211u);
+    CHECK(pixels[(139 * stride) + 139] == 0xFF332211u);
+
+    /* Release is idempotent and a released slot draws nothing. */
+    draw_image_release();
+    draw_image_release();
+    preview_trace_reset();
+    draw_image(0.0f, 0.0f, 10.0f, 10.0f);
+    CHECK(preview_trace_count() == 0);
+
+    /* Invalid and above-ceiling uploads refuse and draw nothing. */
+    preview_trace_reset();
+    CHECK(draw_image_upload(NULL, 4, 4) == 0);
+    CHECK(draw_image_upload(rgba, 0, 4) == 0);
+    CHECK(draw_image_upload(rgba, 4, 0) == 0);
+    CHECK(draw_image_upload(rgba, DRAW_IMAGE_MAX_DIM + 1, 1) == 0);
+    CHECK(draw_image_upload(rgba, 1, DRAW_IMAGE_MAX_DIM + 1) == 0);
+    draw_image(0.0f, 0.0f, 10.0f, 10.0f);
+    CHECK(preview_trace_count() == 0);
+
+    /* The card covers the pane region and stops above the dock. */
+    p = layout_regions(LAYOUT_PREVIEW, &n);
+    CHECK(n == 1);
+    CHECK(p[0].x >= LAYOUT_MARGIN);
+    CHECK(p[0].y + p[0].h <= LAYOUT_DOCK_Y);
+    CHECK(p[0].x + p[0].w <= LAYOUT_SCREEN_W - LAYOUT_MARGIN);
+    CHECK(strcmp(layout_surface_name(LAYOUT_PREVIEW), "PREVIEW") == 0);
+}
+
 static void test_palette(void)
 {
     CHECK(C_FIELD == 0xFF000000u);
@@ -405,6 +463,7 @@ int main(void)
     test_file_icons();
     test_palette();
     test_layout();
+    test_preview_image();
     test_theme_draws();
     test_font_trace_face();
 

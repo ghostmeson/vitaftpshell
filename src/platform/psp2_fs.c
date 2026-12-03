@@ -3,6 +3,7 @@
 #include "platform/psp2_fs.h"
 
 #include <errno.h>
+#include <stdint.h>
 #include <string.h>
 
 #include <psp2/appmgr.h>
@@ -298,6 +299,46 @@ static FsResult fs_read(void *ctx, FsFile *file, void *buf, size_t cap,
     return FS_OK;
 }
 
+static FsResult fs_read_at(void *ctx, FsFile *file, uint64_t offset, void *buf,
+                           size_t cap, size_t *got)
+{
+    SceOff at;
+    SceSSize rc;
+
+    (void)ctx;
+    if (file == NULL || !file->used || got == NULL ||
+        (buf == NULL && cap != 0))
+        return FS_INVALID;
+
+    *got = 0;
+    if (cap == 0)
+        return FS_OK;
+    /* SceOff is signed; the port's offsets are unsigned. */
+    if (offset > (uint64_t)INT64_MAX)
+        return FS_INVALID;
+
+    /*
+     * [C] The random-access read seeks with sceIoLseek (the 64-bit SceOff
+     * call, not sceIoLseek32) and then reads, so the fd's own position moves.
+     * Whether a seek past EOF and a read from it behave as assumed here is
+     * unverified on hardware; the plan's probe settles both. Until then treat
+     * the handle's position as unspecified after read_at and never mix read
+     * and read_at on one handle.
+     */
+    at = sceIoLseek(file->fd, (SceOff)offset, SCE_SEEK_SET);
+    if (at < 0)
+        return FS_IO; /* no partial success: *got stays 0 */
+
+    rc = sceIoRead(file->fd, buf, (SceSize)cap);
+    if (rc < 0)
+        return FS_IO;
+    if (rc == 0)
+        return FS_END;
+
+    *got = (size_t)rc;
+    return FS_OK;
+}
+
 static FsResult fs_write(void *ctx, FsFile *file, const void *buf, size_t len,
                          size_t *written)
 {
@@ -482,6 +523,7 @@ FsPort *psp2_fs_port(void)
     s_port.stat = fs_stat;
     s_port.open = fs_open;
     s_port.read = fs_read;
+    s_port.read_at = fs_read_at;
     s_port.write = fs_write;
     s_port.sync = fs_sync;
     s_port.close = fs_close;

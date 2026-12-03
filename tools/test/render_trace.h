@@ -291,6 +291,19 @@ static __attribute__((unused)) int trace_has_rect(float x, float y, float w, flo
     return 0;
 }
 
+static __attribute__((unused)) int trace_has_rect_any(float x, float y, float w, float h)
+{
+    for (int i = 0; i < preview_trace_count(); ++i) {
+        PreviewTrace t;
+        if (!preview_trace_get(i, &t))
+            continue;
+        if (t.kind == PREVIEW_TRACE_RECT && near(t.x, x) && near(t.y, y) &&
+            near(t.w, w) && near(t.h, h))
+            return 1;
+    }
+    return 0;
+}
+
 static __attribute__((unused)) int trace_has_rect_at(float x, float y, uint32_t color)
 {
     for (int i = 0; i < preview_trace_count(); ++i) {

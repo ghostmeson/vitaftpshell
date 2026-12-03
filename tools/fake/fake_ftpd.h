@@ -3,6 +3,7 @@
 #ifndef VFTP_FAKE_FTPD_H
 #define VFTP_FAKE_FTPD_H
 
+#include <pthread.h>
 #include <stddef.h>
 
 #include "core/ftp/ftp.h"
@@ -17,6 +18,9 @@ typedef struct {
     NetSocket *control;
     char pending[FTP_LINE_MAX + 1];
     size_t len;
+    /* The scripted peer is served by a test thread while the test may also
+     * call fake_peer_serve; the pending ring has one lock. */
+    pthread_mutex_t lock;
 } FakeFtpd;
 
 void fake_ftpd_init(FakeFtpd *server, NetSocket *control);

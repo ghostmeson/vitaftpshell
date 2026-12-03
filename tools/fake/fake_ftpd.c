@@ -21,6 +21,7 @@ int fake_ftpd_next_command(FakeFtpd *server, char *out, size_t cap)
     if (server == NULL || server->control == NULL || out == NULL || cap == 0)
         return 0;
 
+    pthread_mutex_lock(&server->lock);
     for (;;) {
         char *newline = strchr(server->pending, '\n');
         if (newline != NULL) {
@@ -35,13 +36,16 @@ int fake_ftpd_next_command(FakeFtpd *server, char *out, size_t cap)
             memmove(server->pending, server->pending + consumed,
                     server->len - consumed + 1);
             server->len -= consumed;
+            pthread_mutex_unlock(&server->lock);
             return 1;
         }
 
         size_t before = server->len;
         refill(server);
-        if (server->len == before)
+        if (server->len == before) {
+            pthread_mutex_unlock(&server->lock);
             return 0;
+        }
     }
 }
 
@@ -77,5 +81,6 @@ void fake_ftpd_init(FakeFtpd *server, NetSocket *control)
     if (server == NULL)
         return;
     memset(server, 0, sizeof(*server));
+    pthread_mutex_init(&server->lock, NULL);
     server->control = control;
 }

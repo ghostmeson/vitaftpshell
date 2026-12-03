@@ -13,10 +13,11 @@ read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, and the one-size PVF type pass
-are host-complete, and the earlier review fixes are applied. The console matrix
-runs once at v1 code freeze (D95), so the project is `building`, not
-`verified`.
+read-only state — the remote clipboard, the one-size PVF type pass, and the
+preview card (D116-D120) are host-complete, and the earlier review fixes are
+applied. The console matrix covers M36-M44 at the one pass that runs at v1 code
+freeze (D95); the preview ships after that pass, so the project is `building`,
+not `verified`.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
@@ -62,6 +63,10 @@ shape; the transfer dock is where work is visible.
 - Passwords are always remembered and stored unencrypted; they are never logged.
 - Multi-select and local recursive folder operations are v1; remote recursive
   transfer is built on the host; its console rows are PENDING (R22/R23, D100).
+- The preview card is D116-D120: one card over both panes, Cross is OPEN,
+  transfers are the ACTIONS rows, the decode layer, the tagged payload lane,
+  `FsPort.read_at`, and the remote spool with the 5 MB gate. It is host-complete;
+  M39-M44 are PENDING, and it ships after the v1 freeze pass.
 - The clipboard is one origin-tagged set: COPY on either pane arms it, a remote
   set pastes as a download into a local view, the remote pane refuses with
   `SAME SERVER`, a remote clip dies with its session, and the armed order is
@@ -102,9 +107,10 @@ policy. Policy is compilable and testable on the host without a Vita header.
 | Policy | `src/core/` | FTP client/server state machines, listing parsing, path and risk rules, site book, store, log events, transfer queue, file-operation policy, UI state | C standard library only |
 | Platform ports | `src/platform/*.h` | Plain-C contracts for net, filesystem, input, text entry, clock, log | no `psp2/` types |
 | Platform adapters | `src/platform/psp2_*.c` | SceNet, sceIo, SceCtrl, IME, clock, log | `psp2/` headers |
-| Renderer | `src/gfx/` | theme, font, draw primitives | `vita2d.h` only in `draw.c` |
+| Decode | `src/decode/` | image/text decoders and the libarchive reader behind plain-C contracts | codec headers only here |
+| Renderer | `src/gfx/` | theme, font, draw primitives, the one image slot | `vita2d.h` only in `draw.c` |
 | Presentation | `src/ui/` | draws `UiState` and maps input to commands | core and gfx headers only |
-| Runtime | `src/app/` | frame loop, worker thread, rings, snapshot handoff; constructs nothing | core, ports, ui, gfx headers |
+| Runtime | `src/app/` | frame loop, worker thread, rings, snapshot handoff; constructs nothing | core, ports, decode, ui, gfx headers |
 | Composition | `src/main.c` | constructs adapters, starts the runtime, owns the app lifetime | platform and ui headers |
 
 ### Allowed platform includes
@@ -119,6 +125,9 @@ Only these files may include a `psp2/` or `vita2d.h` header:
 - `src/platform/psp2_log.c` — session log writes and rotation.
 - `src/gfx/draw.c` — `vita2d` only.
 
+Only `src/decode/*.c` may include a codec header (`png.h`, `jpeglib.h`,
+`turbojpeg.h`, `webp/*`, `archive.h`).
+
 A new file that reaches for a platform header is a layering bug. Split the
 concern or extend the relevant adapter; do not widen this list without a
 decision in `docs/DECISIONS.md`.
@@ -127,8 +136,9 @@ decision in `docs/DECISIONS.md`.
 
 - `NetPort` — resolve, connect, send, receive, close, listen, accept, and
   non-blocking state. The FTP engine takes this contract, not a socket number.
-- `FsPort` — list, stat, open, read, write, close, mkdir, rmdir, rename, remove,
-  and free space.
+- `FsPort` — list, stat, open, read, read_at, write, close, mkdir, rmdir,
+  rename, remove, and free space. `read_at` takes an absolute offset and may
+  move the handle's position; never mix it with `read` on one handle.
 - `InputPort` — button edges and stick position.
 - `TextInputPort` — open the IME, return UTF-8, report cancellation.
 - `ClockPort` — monotonic milliseconds and sleep.
@@ -300,7 +310,9 @@ composition with its boot frame. D105 records the reading face and the icon
 set. D106-D112 record the remote clipboard: the origin-tagged set, COPY versus
 MOVE, the download paste, the Copy/Move lifecycle, the session-owned clip, the
 armed order, and the silent replace. D115 records the one-size PVF face; D114
-records its CJK box and kept-name gates. The PVF console rows remain PENDING.
+records its CJK box and kept-name gates. D116-D120 record the preview card, the
+decode layer, the payload lane, the random-access port member, and the remote
+preview lane. The PVF and preview console rows remain PENDING.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:
@@ -339,6 +351,8 @@ vitaFTPShell/
     core/              policy: parsers, path, store, log, queue, planner,
                        executor, input/UI state, handoff, file-icon mapping
     core/ftp/          passive FTP client and server state machines
+    decode/            the codec layer: image/text decode and the archive
+                       reader; the only files that include a codec header
     gfx/               theme, the stencil and Spleen faces, the icon masks,
                        draw primitives; draw.c owns vita2d
     ui/                the seven screens, dock, legends, shared parts, render
@@ -360,7 +374,7 @@ vitaFTPShell/
     PROJECT.md         scope, non-goals, roadmap, failure policy
     ARCHITECTURE.md    layers, ports, allowed platform files
     DESIGN.md          the settled layout, states, and input
-    DECISIONS.md       numbered decisions, D1-D112
+    DECISIONS.md       numbered decisions, D1-D120
     FIXES.md           chronological fix index with HW/HOST/PENDING status
     VERIFICATION.md    hardware matrix, build evidence, and the test record
     THIRD_PARTY.md     reused code, licenses, protocol references

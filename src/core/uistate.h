@@ -3,6 +3,7 @@
 #ifndef VFTP_CORE_UISTATE_H
 #define VFTP_CORE_UISTATE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "core/input.h"
@@ -22,9 +23,10 @@
  */
 
 #define UI_ROWS_VISIBLE 10
-/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest only the
- * remote ledger (nine rows) scrolls; while a set is armed all three do (eight
- * rows on the left local pane, nine on the right local view, ten remote). */
+/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest the right
+ * local view and the remote ledger scroll (eight and ten rows); while a set is
+ * armed all three do (nine rows on the left local pane, ten on the right local
+ * view, eleven remote). */
 #define UI_ACTIONS_VISIBLE 7
 #define UI_SITES_VISIBLE 6
 #define UI_CONFIRM_VIEW 5
@@ -299,6 +301,95 @@ typedef enum {
     UI_FOCUS_CONFIRM
 } UiFocus;
 
+/*
+ * The preview card's closed state table (R21). A card state is one row of
+ * that table and only those rows exist; the reducer routes keys by it and the
+ * renderer draws its body. UI_PREVIEW_CLOSED is the only state with no card.
+ */
+typedef enum {
+    UI_PREVIEW_CLOSED = 0,
+    UI_PREVIEW_DECODING,
+    UI_PREVIEW_READING,
+    UI_PREVIEW_QUEUED,
+    UI_PREVIEW_FETCHING_TEXT,
+    UI_PREVIEW_FETCHING_IMAGE,
+    UI_PREVIEW_TRUNCATED,
+    UI_PREVIEW_IMAGE,
+    UI_PREVIEW_TEXT,
+    UI_PREVIEW_HEX,
+    UI_PREVIEW_EMPTY,
+    UI_PREVIEW_FOLDER,
+    UI_PREVIEW_UP,
+    UI_PREVIEW_EMPTY_FOLDER,
+    UI_PREVIEW_ARCHIVE_SUB,
+    UI_PREVIEW_ARCHIVE_ROOT,
+    UI_PREVIEW_ARCHIVE_ENTRY,
+    UI_PREVIEW_ARCHIVE_EMPTY,
+    UI_PREVIEW_PACKAGE,
+    UI_PREVIEW_PACKAGE_UNLISTABLE,
+    UI_PREVIEW_REFUSED,
+    UI_PREVIEW_FAILURE
+} UiPreviewState;
+
+/*
+ * The card's drawn payload (KTD2). The renderer only reads it; the worker
+ * fills it from the preview lane and keeps the pointed-to buffers alive for
+ * the frame. For an entry listing, the row names keep the path the archive
+ * stores, so the card can derive the breadcrumb of the folder it lists; an
+ * archive entry's content payload keeps the listing's `entries` attached, so
+ * the breadcrumb and the entry's facts survive while its body draws. The
+ * other payloads carry RGBA pixels, wrapped UTF-8 text, or raw hex bytes; a
+ * body with no pixel size draws as text when its bytes are valid UTF-8 and as
+ * hex otherwise.
+ */
+typedef struct {
+    char name[PATH_NAME_MAX];
+    uint64_t size;
+    int size_known;
+    int is_dir;
+} UiPreviewEntry;
+
+typedef struct {
+    const unsigned char *data; /* RGBA pixels, wrapped text, or raw hex bytes */
+    size_t len;
+    /* 1 for a TEXT payload, 0 for HEX; the archive-entry body needs it. */
+    int is_text;
+    int width;
+    int height;
+    int scrolling;
+    int truncated;
+    const UiPreviewEntry *entries;
+    int entry_count;
+    int entry_total;
+} UiPreviewPayload;
+
+/*
+ * KTD1/KTD3: the card is workspace state, not a screen. The subject is
+ * captured once when the card binds, so the renderer never re-reads the
+ * listing arena; `folder` is the pane folder the bind happened in and decides
+ * when a path change invalidates the card. The entry cursor and scroll belong
+ * to the card body, never to the pane.
+ */
+typedef struct {
+    UiPreviewState state;
+    UiPane pane;
+    char name[PATH_NAME_MAX];
+    char path[PATH_MAX_LEN];
+    char folder[PATH_MAX_LEN];
+    uint8_t type;
+    char reason[128];
+    uint64_t size;
+    int size_known;
+    /* The archive level: 0 is the archive root, >0 a subfolder (R10). */
+    int archive_depth;
+    int entry_count;
+    int entry_selected;
+    int scroll;
+    /* 0 means the body fits; the stick is inert then (R7, R22). */
+    int scroll_max;
+    UiPreviewPayload payload;
+} UiPreview;
+
 typedef struct {
     UiScreen screen;
     UiScreen return_screen;
@@ -324,6 +415,7 @@ typedef struct {
     UiServer server;
     UiActions actions;
     UiTextEntry text;
+    UiPreview preview;
 
     /* One clipboard. The paths are frozen when COPY or MOVE is chosen; the
      * current folder becomes the destination at PASTE. The origin and the
@@ -459,6 +551,10 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
 
 void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
                        int count, int truncated);
+/* Copy the card's drawn payload. The struct is copied; its pointers stay
+ * caller-owned and must remain valid for the frame that draws them. */
+void ui_state_set_preview_payload(UiState *state,
+                                  const UiPreviewPayload *payload);
 int ui_state_mark_count(const UiState *state, UiPane pane);
 int ui_state_is_marked(const UiState *state, UiPane pane, const char *path);
 /* D106: the armed set lives on the server, so its paste is a download and its

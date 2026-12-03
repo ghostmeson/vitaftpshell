@@ -65,17 +65,18 @@ read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, and the one-size PVF type pass
-are host-complete, and the earlier review fixes are applied. The console matrix
-runs once at v1 code freeze (D95), so the project is `building`, not
-`verified`.
+read-only state — the remote clipboard, the one-size PVF type pass, and the
+preview card (D116-D120) are host-complete, and the earlier review fixes are
+applied. The console matrix covers M36-M44 at the one pass that runs at v1 code
+freeze (D95); the preview ships after that pass, so the project is `building`,
+not `verified`.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
 <!-- status:end -->
 
 Every behavior on this page is implemented and covered by the host suites or
-the build-time guards. The 38-row console matrix (31 `PENDING`, 7 `PART`,
+the build-time guards. The 44-row console matrix (37 `PENDING`, 7 `PART`,
 0 `PASS`) is the remaining evidence gate. A host pass is never reported as a
 hardware result. See [`docs/VERIFICATION.md`](docs/VERIFICATION.md) for the
 row-by-row record.

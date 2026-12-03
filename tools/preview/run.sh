@@ -19,15 +19,21 @@ mkdir -p "$OUT"
 
 CC="${CC:-cc}"
 
+# The preview renders the card's decoded payload, so it links the decode layer
+# and the same codec flags as the host suites (U5).
+source "$ROOT/tools/test/codec_flags.sh"
+
 "$CC" -std=c99 -O1 -g \
-  -Wall -Wextra \
+  -Wall -Wextra -pthread \
   -I"$ROOT/tools/preview" \
   -I"$ROOT/src" \
+  ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \
   "$ROOT/tools/preview/preview.c" \
   "$ROOT/tools/preview/vita2d_soft.c" \
   "$ROOT"/src/gfx/*.c "$ROOT"/src/ui/*.c \
   "$ROOT"/src/core/*.c "$ROOT"/src/core/ftp/*.c \
-  -lz -lm \
+  "$ROOT"/src/decode/*.c \
+  -lz -lm ${CODEC_LIBS[@]+"${CODEC_LIBS[@]}"} \
   -o "$OUT/preview"
 
 "$OUT/preview" "$OUT" "$SCALE"

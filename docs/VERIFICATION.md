@@ -1,20 +1,42 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b106.vpk (packaged 2026-12-02)
-**SHA-256:** c52abee3397d1856faa80359ec4e74207607f7602d7d59383d161f2affce9b99
-**ELF:** build/vitaftpshell, 618,112 bytes
-**Commit:** `feat/pgf-ui-type` (the PVF type pass)
+**Build:** vitaftpshell-v01.00-b110.vpk (packaged 2026-12-02)
+**SHA-256:** a8e194b28038910183d375b66fec6f06b417d151f397fcafdd13c7a85bcd2f6b
+**ELF:** build/vitaftpshell, 2,805,024 bytes
+**Commit:** `feat/file-preview-panel` (the preview card, stacked on the PVF type branch)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
-**Date:** 2026-12-02
-**Status:** b106 is the current host-tested artifact; b101 is a throwaway
+**Date:** 2026-12-03
+**Status:** b110 is the current host-tested artifact; b101 is a throwaway
 face/size specimen the operator looked at on the PCH-1000. b77 remains the
 latest product build observed on hardware (2026-11-17). The operator report
 confirms both local panes' file operations, the ACTIONS menu, the local/remote
 switch with its state preserved, the SITES connect return, and the remote client
-and server. No row is PASS: 31 are PENDING and 7 are PART (`M5`, `M10`, `M13`,
-`M14`, `M25`, `M26`, `M27`) in 38 rows. The feature rows M28-M32, the clipboard
-row M35, the PVF type rows M36-M38, and the art rows M33-M34 are PENDING until
-the v1 code-freeze pass (D95). `imc0:` stays BLOCKED on this console.
+and server. No row is PASS: 37 are PENDING and 7 are PART (`M5`, `M10`, `M13`,
+`M14`, `M25`, `M26`, `M27`) in 44 rows. The feature rows M28-M32, the clipboard
+row M35, the PVF type rows M36-M38, the preview rows M39-M44, and the art rows
+M33-M34 are PENDING until the v1 code-freeze pass (D95). `imc0:` stays BLOCKED
+on this console.
+
+## Preview card (b110, host)
+
+**Date:** 2026-12-03
+**Result:** the 33 host suites pass, including `test_previewfmt`, `test_decode`,
+`test_ports`, the expanded `test_uistate`, `test_render_screens`, and
+`test_app_thread_xfer`; `tools/test/asan.sh` reports clean; `tools/test/tsan.sh`
+is clean; the 68-state preview renders every card state plus the 47 existing
+states; the worker stack gate reports `preview_pump` in the fixed chain at
+41,020 B, all inside budget; the app links PVF and no PGF or Spleen; the VPK is
+1,451,250 bytes. The formal `ce-code-review` receipt is complete (run
+`20261203-000559-1328d147`, 26 confirmed and 1 rejected of 27 selected); the
+confirmed fixes are in b110: the preview lane's two-writer lock, the local and
+confirmed-remote image caps, package-card navigation, the refused-peek Cross,
+the session-loss confirm, the remote archive spool cleanup, the archive text
+cap, the bounded archive listing, the UTF-8 cap tail, the covered-pane skip,
+and the AGENTS/FIXES/test corrections. Every preview console row is PENDING: M39-M44 record the image, text and
+hex, folder peek, archive and package, remote gate and spool, and the card
+input and refusal. The archive path still needs the two hardware `read_at`
+probes in D119; the LZMA 7z row is unsupported on the VitaSDK build and the
+host's valid-7z test is host-only.
 
 ## PVF type pass (b106, host)
 
@@ -592,6 +614,12 @@ exists, the project stays `building`.
 | M38 | PVF type on the other surfaces | The sites list host and selected-site card name, the server client path and its ON/PORT/CLIENTS/ACCESS readouts, the actions panel path, target and destination, the dock subject and path, the confirm item names and context, the editor preview host and field values, and the font-failure state. Passes when: each surface draws its role at the one PVF 18 px size on its recorded baseline; the server state and ACTIONS count use the inversion band; no screen is half-converted; the wordmark is the only stencil outside the failure state; the failure state shows the notice and refuses every write; the server readouts meet their accepted line boxes; the 1x screenshot set is recorded | pending | pending | PENDING |
 | M33 | Launcher tile and gate thumbnail | The VPK installed, the bubble at 128 px, and the list row at 32 px. Passes when: the tile reads as stacked sheets with the cyan document on top, no red or green appears, the mark stays inside the bubble's corner cut at both sizes, and the gate thumbnail shows the mark, the wordmark, and one line with no data or state | pending | pending | PENDING |
 | M34 | LiveArea page and boot frame | The app's LiveArea page, then a launch. Passes when: the page shows the wordmark, the descriptor, two panes with the cyan cursor row, and `UX0: UR0: UMA0:` above the gate with nothing clipped; the boot frame shows the mark, the wordmark, and the descriptor on the field black, and reports no version or progress | pending | pending | PENDING |
+| M39 | Image preview | A local JPEG, PNG, BMP, and WebP and a remote 600 KB image. Passes when: the card fits the image inside the body; EXIF orientation 6 shows swapped dimensions; there is no zoom or pan; the remote image appears after the commit and the dock reads `PREVIEWED`; closing removes the spool | pending | pending | PENDING |
+| M40 | Text and hex preview | A UTF-8 text file, a 64 KiB file, a Shift-JIS file, and a remote hex file. Passes when: text wraps in the reading face; a long file says it truncated at a line boundary; invalid UTF-8 shows hex; the remote hex stops at 4096 bytes; the stick scrolls only an overflowing body | pending | pending | PENDING |
+| M41 | Folder peek | A local folder, a remote folder, `..`, a busy client, and a cursor move during a listing. Passes when: entries list under the breadcrumb with name, type, and size; `..` shows the parent; the remote listing reads `READING`; a busy lane reads `NETWORK BUSY`; a moved cursor discards the result without aborting the client | pending | pending | PENDING |
+| M42 | Archive and package | A ZIP with folders and files, a VPK, a PKG, a 7z, and an entry above 4 MiB. Passes when: the ZIP lists; Cross descends or renders; Circle ascends; the VPK lists as a ZIP; the PKG says its contents cannot be listed; the LZMA 7z reports unsupported; the over-cap entry says too large and writes nothing | pending | pending | PENDING |
+| M43 | Remote gate and spool | A 6 MB file, an unknown-size file, a transfer ahead, a short volume, and a cancel. Passes when: the confirm names the file and size with CANCEL first; CANCEL starts nothing; the unknown size truncates at 5 MB; the preview waits behind the transfer; the short volume refuses; one Circle press cancels; the spool is empty after close and after a launch | pending | pending | PENDING |
+| M44 | Card input and refusal | A file, a package, an unsafe remote name, the ALL DRIVES root, and the ACTIONS PREVIEW row. Passes when: Cross opens the file card and never transfers; a package reports the install refusal with one `CLOSE`; the unsafe name opens a metadata-only card; no card draws at ALL DRIVES; PREVIEW follows the cursor and dims on a folder, `..`, the root, and `READING`; the card legend shows only the acting keys and the dock stays visible | pending | pending | PENDING |
 
 ## Install and launch
 

@@ -45,6 +45,15 @@ FIXED_CHAIN = (
     "fsop_run_step",
     "logev_emit",
     "local_batch_emit_done",
+    # U8: the card's job is a worker path of its own. Its buffers (the 128 KiB
+    # mirror and the entry sinks) live in the heap Preview; the decode and
+    # archive entry points are measured because preview_pump calls them.
+    "preview_pump",
+    "decode_image",
+    "decode_text",
+    "archive_open",
+    "archive_list",
+    "archive_read_entry",
 )
 
 # The folder scan recurses to this depth; the product must stay small. The value
