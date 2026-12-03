@@ -33,7 +33,11 @@ typedef enum {
     UI_SCREEN_SERVER,
     UI_SCREEN_ACTIONS,
     UI_SCREEN_CONFIRM,
-    UI_SCREEN_TEXT_ENTRY
+    UI_SCREEN_TEXT_ENTRY,
+    /* U11/R25: the one-field archive read prompt. It is a screen so the
+     * system IME result routes by screen and field; the preview or the
+     * extraction stays behind it as workspace state. */
+    UI_SCREEN_PASSWORD
 } UiScreen;
 
 typedef enum {
@@ -127,6 +131,14 @@ typedef enum {
     UI_FIELD_COUNT
 } UiField;
 
+/*
+ * U11/R25: the archive password card's own field id. It sits outside
+ * UI_FIELD_COUNT on purpose: the site editor's field table and its six-row
+ * loop must not grow a seventh field, and IME routing can still tell the two
+ * masked fields apart by this id as well as by screen.
+ */
+#define UI_FIELD_ARCHIVE_PASSWORD ((UiField)100)
+
 typedef enum {
     UI_CMD_NONE = 0,
     UI_CMD_OPEN_PATH,
@@ -166,6 +178,13 @@ typedef enum {
      * index in `index`, the card level in `value`, and the pane; the worker
      * reopens the archive and extracts that entry or folder. */
     UI_CMD_ARCHIVE_EXTRACT,
+    /* U11/R25-R26: the password card's one answer. `prompt_id` echoes the
+     * request token, `text` carries the value (zeroed by the worker after it
+     * copies it), `path` names the archive, and `value` is the origin. */
+    UI_CMD_PASSWORD_SUBMIT,
+    /* U11/R25: Circle on the card. The token must match the waiting job;
+     * the job ends without a wrapper. */
+    UI_CMD_PASSWORD_CANCEL,
     UI_CMD_QUIT
 } UiCommandType;
 

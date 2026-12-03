@@ -84,6 +84,11 @@ const char *ui_command_name(UiCommandType type)
         return "preview_entry";
     case UI_CMD_ARCHIVE_EXTRACT:
         return "archive_extract";
+    case UI_CMD_PASSWORD_SUBMIT:
+        /* The command name is fixed chrome; the value is never part of it. */
+        return "password_submit";
+    case UI_CMD_PASSWORD_CANCEL:
+        return "password_cancel";
     case UI_CMD_QUIT:
         return "quit";
     case UI_CMD_NONE:

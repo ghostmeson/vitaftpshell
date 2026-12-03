@@ -101,6 +101,10 @@ static UiFocus focus_for_screen(UiScreen screen)
         return UI_FOCUS_ACTIONS;
     case UI_SCREEN_CONFIRM:
         return UI_FOCUS_CONFIRM;
+    case UI_SCREEN_PASSWORD:
+        /* The card has one field and no focus ring; the workspace behind is
+         * inert until the card returns to it. */
+        return UI_FOCUS_LIST;
     case UI_SCREEN_WORKSPACE:
     default:
         return UI_FOCUS_LIST;
@@ -240,6 +244,89 @@ static void leave_editor(UiState *state)
     state->editor_return = UI_SCREEN_WORKSPACE;
     set_focus(state, focus_for_screen(state->screen));
     state->editor.dirty = 0;
+}
+
+/* A password copy is zeroed through a volatile pointer so a later compiler
+ * cannot elide the write it can prove nobody reads. */
+static void secret_zero(void *data, size_t len)
+{
+    volatile unsigned char *p = data;
+
+    while (len > 0) {
+        *p++ = 0;
+        len--;
+    }
+}
+
+/* The footer's required/wrong wording is owned by the request, not by the
+ * IME result: an IME cancel must not turn a wrong-password retry into a first
+ * request. */
+static void password_footer(UiState *state)
+{
+    fmt_copy(state->password.error, sizeof(state->password.error),
+             state->password.wrong ? "WRONG PASSWORD" : "PASSWORD REQUIRED");
+}
+
+/* Drop the IME seed copy, which the card fills so a cancelled IME keeps the
+ * field. The value never outlives the card. */
+static void password_text_clear(UiState *state)
+{
+    secret_zero(state->text.value, sizeof(state->text.value));
+    state->text.open = 0;
+    state->text.unavailable = 0;
+}
+
+void ui_state_password_clear(UiState *state)
+{
+    if (state == NULL)
+        return;
+    if (state->password.ime_open) {
+        password_text_clear(state);
+    } else if (state->text.field == UI_FIELD_ARCHIVE_PASSWORD &&
+               state->screen == UI_SCREEN_PASSWORD) {
+        password_text_clear(state);
+    }
+    secret_zero(state->password.value, sizeof(state->password.value));
+    memset(&state->password, 0, sizeof(state->password));
+}
+
+void ui_state_password_open(UiState *state, unsigned token,
+                            UiPasswordOrigin origin, UiPane pane,
+                            const char *archive_path, const char *archive_name,
+                            int remote, int wrong)
+{
+    if (state == NULL)
+        return;
+
+    ui_state_password_clear(state);
+
+    UiPassword *password = &state->password;
+    password->origin = origin;
+    password->pane = pane;
+    password->remote = remote != 0;
+    password->token = token;
+    password->wrong = wrong != 0;
+    fmt_copy(password->archive, sizeof(password->archive),
+             archive_name != NULL ? archive_name : "");
+    fmt_copy(password->path, sizeof(password->path),
+             archive_path != NULL ? archive_path : "");
+    password_footer(state);
+
+    /* Both origins return to the workspace; the preview card is workspace
+     * state and is already behind the prompt, and an extraction has no card. */
+    state->screen = UI_SCREEN_PASSWORD;
+    state->return_screen = UI_SCREEN_WORKSPACE;
+    set_focus(state, UI_FOCUS_LIST);
+}
+
+void ui_state_password_close(UiState *state)
+{
+    if (state == NULL)
+        return;
+    ui_state_password_clear(state);
+    state->screen = UI_SCREEN_WORKSPACE;
+    state->return_screen = UI_SCREEN_WORKSPACE;
+    set_focus(state, UI_FOCUS_LIST);
 }
 
 static int join_path(UiPane pane, const UiPaneState *pane_state,
@@ -3069,12 +3156,72 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
     }
 }
 
+static void handle_password_key(UiState *state, const UiStateEvent *event,
+                                UiCommand *out, int max, int *count)
+{
+    UiPassword *password = &state->password;
+
+    switch (event->key) {
+    case UI_KEY_CROSS: {
+        /* One field: Cross is the only way into the value and there is no
+         * second field for the d-pad to reach. */
+        if (password->ime_open)
+            return;
+        if (state->text.unavailable) {
+            state->text.unavailable = 0;
+            password_footer(state);
+        }
+        UiCommand *c = emit(out, max, count, UI_CMD_OPEN_IME);
+        if (c != NULL) {
+            c->field = UI_FIELD_ARCHIVE_PASSWORD;
+            c->index = 1; /* masked */
+            c->value = UI_PASSWORD_MAX;
+            fmt_copy(c->title, sizeof(c->title), "ARCHIVE PASSWORD");
+            fmt_copy(c->text, sizeof(c->text), password->value);
+        }
+        state->text.open = 1;
+        state->text.field = UI_FIELD_ARCHIVE_PASSWORD;
+        state->text.masked = 1;
+        state->text.max = UI_PASSWORD_MAX;
+        fmt_copy(state->text.title, sizeof(state->text.title),
+                 "ARCHIVE PASSWORD");
+        fmt_copy(state->text.value, sizeof(state->text.value),
+                 password->value);
+        password->ime_open = 1;
+        return;
+    }
+    case UI_KEY_CIRCLE: {
+        /* R25: Circle cancels the read. The worker ends the paused job with
+         * no wrapper; the footer and the dock keep the required word. */
+        UiCommand *c = emit(out, max, count, UI_CMD_PASSWORD_CANCEL);
+        if (c != NULL) {
+            c->prompt_id = password->token;
+            c->value = (int)password->origin;
+            c->pane = password->pane;
+            fmt_copy(c->path, sizeof(c->path), password->path);
+        }
+        ui_state_password_close(state);
+        set_status(state, "PASSWORD REQUIRED");
+        return;
+    }
+    default:
+        /* No d-pad, no Square, no Start: nothing else starts a read. */
+        return;
+    }
+}
+
 static void handle_key(UiState *state, const UiStateEvent *event,
                        UiCommand *out, int max, int *count)
 {
     if (state->text.unavailable && event->key == UI_KEY_CIRCLE) {
+        if (state->screen != UI_SCREEN_PASSWORD) {
+            state->text.unavailable = 0;
+            return;
+        }
+        /* The password card's own Circle remains the cancel: clear the
+         * notice here and let the screen handler emit the command. */
         state->text.unavailable = 0;
-        return;
+        password_footer(state);
     }
     switch (state->screen) {
     case UI_SCREEN_WORKSPACE:
@@ -3094,6 +3241,9 @@ static void handle_key(UiState *state, const UiStateEvent *event,
         return;
     case UI_SCREEN_CONFIRM:
         handle_confirm_key(state, event, out, max, count);
+        return;
+    case UI_SCREEN_PASSWORD:
+        handle_password_key(state, event, out, max, count);
         return;
     default:
         return;
@@ -3424,6 +3574,12 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     case UI_EVT_SESSION_LOST: {
         int held_remote_clip = ui_state_clip_is_remote(state);
+        /* U11/R25: a remote preview's passphrase dies with its session; a
+         * local extraction keeps its prompt and waits for the next key. */
+        if (state->screen == UI_SCREEN_PASSWORD && state->password.remote) {
+            ui_state_password_close(state);
+            set_status(state, "CONNECTION LOST");
+        }
         /* R19: a lost session closes the card so the pane's own
          * X RECONNECT stays reachable. The session is gone, so no cancel is
          * sent; the worker dropped the transfer with the connection. */
@@ -3769,7 +3925,83 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             fmt_copy(state->confirm.context, sizeof(state->confirm.context),
                      event->text);
         break;
+    case UI_EVT_PASSWORD_REQUIRED:
+        /* U11/R25: the worker is paused; the card owns the next answer. A
+         * zero token is malformed and cannot be matched by any submit. */
+        if (event->prompt_id == 0)
+            break;
+        ui_state_password_open(
+            state, event->prompt_id,
+            event->value == UI_PASSWORD_ORIGIN_PREVIEW
+                ? UI_PASSWORD_ORIGIN_PREVIEW
+                : UI_PASSWORD_ORIGIN_EXTRACT,
+            event->pane >= 0 && event->pane < UI_PANE_COUNT
+                ? (UiPane)event->pane
+                : UI_PANE_LOCAL,
+            event->path, event->text, event->remote, !event->ok);
+        set_status(state, event->ok ? "PASSWORD REQUIRED" : "WRONG PASSWORD");
+        break;
     case UI_EVT_IME_RESULT:
+        /* A late archive-password result whose card is gone is discarded:
+         * the site editor's field switch must never see field id 100. */
+        if (state->text.field == UI_FIELD_ARCHIVE_PASSWORD &&
+            state->screen != UI_SCREEN_PASSWORD) {
+            state->text.open = 0;
+            break;
+        }
+        /* The password card routes by screen and by its own field id before
+         * any other IME field can claim the result. A stray site-editor result
+         * that lands while the card is open matches neither and is ignored. */
+        if (state->screen == UI_SCREEN_PASSWORD) {
+            UiPassword *password = &state->password;
+            if (state->text.field != UI_FIELD_ARCHIVE_PASSWORD) {
+                /* A stray result for another surface cannot write an editor
+                 * field behind the card. */
+                state->text.open = 0;
+                break;
+            }
+            state->text.open = 0;
+            password->ime_open = 0;
+            if (!event->ok) {
+                /* R25: an IME cancel keeps the field and the card. */
+                password_footer(state);
+                secret_zero(state->text.value, sizeof(state->text.value));
+                break;
+            }
+            size_t len = strlen(event->text);
+            if (len > UI_PASSWORD_MAX) {
+                fmt_copy(password->error, sizeof(password->error),
+                         "PASSWORD TOO LONG");
+                secret_zero(state->text.value, sizeof(state->text.value));
+                break;
+            }
+            if (len == 0) {
+                /* An empty value is never handed to libarchive; it means the
+                 * user cleared the field, not that there is no password. */
+                password->wrong = 0;
+                password_footer(state);
+                secret_zero(state->text.value, sizeof(state->text.value));
+                break;
+            }
+            fmt_copy(password->value, sizeof(password->value), event->text);
+            password->len = len;
+            UiCommand *submit =
+                emit(out, max, &count, UI_CMD_PASSWORD_SUBMIT);
+            if (submit != NULL) {
+                submit->prompt_id = password->token;
+                submit->value = (int)password->origin;
+                submit->pane = password->pane;
+                fmt_copy(submit->path, sizeof(submit->path), password->path);
+                fmt_copy(submit->text, sizeof(submit->text), password->value);
+                /* The title is chrome; the value never enters it. */
+                submit->title[0] = '\0';
+            }
+            /* The card closes to its origin while the worker validates; a
+             * wrong value reopens it with WRONG PASSWORD. */
+            secret_zero(state->text.value, sizeof(state->text.value));
+            ui_state_password_close(state);
+            break;
+        }
         if (state->pending_action_valid) {
             state->pending_action_valid = 0;
             if (event->ok) {
@@ -3872,6 +4104,22 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         state->editor.field = UI_FIELD_NAME;
         break;
     case UI_EVT_IME_UNAVAILABLE:
+        if (state->text.field == UI_FIELD_ARCHIVE_PASSWORD &&
+            state->screen != UI_SCREEN_PASSWORD) {
+            state->text.open = 0;
+            break;
+        }
+        if (state->screen == UI_SCREEN_PASSWORD &&
+            state->text.field == UI_FIELD_ARCHIVE_PASSWORD) {
+            /* R25: the read stays paused and no extraction starts; the card
+             * footer names the missing system surface. */
+            state->text.open = 0;
+            state->text.unavailable = 1;
+            state->password.ime_open = 0;
+            fmt_copy(state->password.error, sizeof(state->password.error),
+                     "TEXT ENTRY UNAVAILABLE");
+            break;
+        }
         state->text.open = 0;
         state->text.unavailable = 1;
         state->pending_action_valid = 0;

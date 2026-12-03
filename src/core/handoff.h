@@ -60,7 +60,13 @@ typedef enum {
     HANDOFF_EVT_BATCH_DONE,
     HANDOFF_EVT_EDIT_SITE,
     /* The current remote folder's write-capability facts (R18). */
-    HANDOFF_EVT_REMOTE_PERM
+    HANDOFF_EVT_REMOTE_PERM,
+    /* U11/R25: a paused read needs a passphrase. `token` is echoed by the
+     * answer, `again` is 1 after a wrong value, `origin` is a
+     * UiPasswordOrigin, `remote` says the key is site plus remote path, and
+     * `path`/`detail`/`pane` name the archive. The value is never in this
+     * event. */
+    HANDOFF_EVT_PASSWORD_REQUIRED
 } HandoffEventKind;
 
 typedef struct {
@@ -115,6 +121,12 @@ typedef struct {
     char address[32];
     int address_known;
     Site site;
+    /* U11/R25: the archive password request. The value deliberately rides the
+     * command lane only; no event carries a passphrase. */
+    unsigned token;
+    int again;
+    int password_origin;
+    int remote;
 } HandoffEvent;
 
 typedef struct {

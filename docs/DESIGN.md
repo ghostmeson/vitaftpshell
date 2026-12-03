@@ -330,6 +330,11 @@ plan's documentation unit.
 | Confirm title bar | 188 | 130 | 584 | 32 |
 | Confirm body | 202 | 163 | 556 | 237 |
 | Confirm shadow | 194 | 136 | 584 | 284 |
+| Password safe area | 180 | 122 | 600 | 300 |
+| Password frame | 188 | 130 | 584 | 284 |
+| Password title bar | 188 | 130 | 584 | 32 |
+| Password body | 202 | 163 | 556 | 237 |
+| Password shadow | 194 | 136 | 584 | 284 |
 
 - **Shadow:** one solid `C_FIELD` rectangle at 72 % alpha, offset 6 px right and
   6 px down from the frame, drawn behind it. The safe area is the surface rect;
@@ -345,9 +350,9 @@ plan's documentation unit.
   stops 12 px before the right keycap; a wider title ends in `..`. The hairline
   at frame `y+32` runs from frame `x+14` to frame `x+w-14`.
 - **Right keycap:** an 18 px keycap and its TEXT_SMALL label, right-aligned to
-  frame `x+w-14` and vertically centred at frame `y+7`. Only the preview
-  supplies one: the current Circle action. A label too wide for the bar
-  truncates so the run stays inside the bar; a confirm supplies none.
+  frame `x+w-14` and vertically centred at frame `y+7`. The preview and the
+  password card supply one; a confirm supplies none. A label too wide for the
+  bar truncates so the run stays inside the bar.
 - **Inset and body rows:** the frame floats 8 px inside the safe area; the body
   is inset 14 px from the frame's left, right, and bottom, and its top is frame
   `y+33`, one pixel below the title hairline. The shell draws no rows: a
@@ -411,6 +416,53 @@ keycap and label at the right.
 - **Package:** `.vpk` lists as a ZIP; `.pkg` states that its contents cannot be
   listed. The card never installs or promotes either.
 - **No card** is drawn over the ALL DRIVES root.
+
+### Password origin
+
+When the card's focused archive entry needs a passphrase, the preview stays
+bound and open behind the password card. The prompt's origin is the preview
+pane and archive path; Circle on the prompt returns to the preview card with
+`PASSWORD REQUIRED` on the card, and no entry read starts. A wrong value
+returns to the same origin and reopens the prompt with `WRONG PASSWORD`.
+
+## PASSWORD
+
+The one-field read prompt for an encrypted archive (R25-R28, D123). It uses the
+floating shell (see FLOATING CARD) at the confirm's settled card size, centred
+over the preview card or the workspace. The title bar reads `PASSWORD` at the
+left on stencil TITLE 2.0 and the current Circle keycap and label at the right;
+a confirm keeps EMPHASIS 3.0. The archive name is the band/context on PVF 18,
+and the chrome labels are stencil (D121).
+
+- **Band:** `ARCHIVE` in stencil TITLE 2.0 at body `+4`; the archive's display
+  name on PVF 18 with its baseline at body `+36.5`, fitted to the body width.
+  A rule at body `+43` closes the band.
+- **Field row:** one row at body `+56`, 34 px tall, with a 6 % white wash and a
+  2 px white bar at its left edge. The label column reads `PASSWORD` in stencil
+  TITLE at `x+14`, `+9` inside the row. The value is right-aligned at
+  `x+w-14`, `+10` inside the row: a fixed ten-dot `..........` mask on PVF 18
+  when a value is held, `NOT SET` in stencil TITLE when it is empty. The mask
+  does not reveal the value or its length. There is no second field and no
+  d-pad focus; the one row is always the focused row.
+- **Footer:** one stencil LABEL line at body `+148` for the state word. The
+  four settled words are `PASSWORD REQUIRED` in yellow, `WRONG PASSWORD` in
+  red, `ENCRYPTION UNAVAILABLE` in red, and `TEXT ENTRY UNAVAILABLE` in red.
+  `X  TYPE PASSWORD` in stencil SMALL at body `+182` is the only other body
+  hint; the Circle action is only in the title bar.
+- **Origin and return:** the prompt opens over the preview card (a preview
+  entry) or the workspace (an extraction). Circle cancels and returns to that
+  origin; the extraction keeps `PASSWORD REQUIRED` and starts no wrapper, and
+  the preview card keeps the same word. The preview card is never closed by
+  the prompt.
+- **Input:** Cross opens the system IME for the one field; the IME's masked
+  mode is used and cancellation keeps the field and the card. Circle cancels
+  the read. No d-pad, Square, Triangle, Start, or Select starts anything.
+- **Security:** the value is held for the app session, never written to disk,
+  never logged, and never part of a command title. Every copy the card, the
+  IME response, the command slot, the job, and the remembered entry hold is
+  zeroed on clear, on a wrong value, and at quit. An AES entry this build
+  cannot decrypt ends with `ENCRYPTION UNAVAILABLE` or `ENCRYPTED -
+  UNSUPPORTED` and never reopens the prompt (D123).
 
 ## SITES
 
@@ -934,6 +986,7 @@ keyboard. The three states are in
 | Port | `PORT` | No | 5 |
 | Username | `USERNAME` | No | 64 |
 | Password | `PASSWORD` | Yes | 128 |
+| Archive password | `ARCHIVE PASSWORD` | Yes | 128 |
 | New folder | `NEW FOLDER NAME` | No | 255 |
 | Rename | `RENAME` | No | 255 |
 
@@ -951,6 +1004,8 @@ allowed (D24).
 - **Unavailable:** the open fails; the card footer says
   `TEXT ENTRY UNAVAILABLE` in stencil 3.0 with `FIELD UNCHANGED` in stencil
   2.0; the previous value is kept; Circle backs out on the stencil 1.5 hint.
+  The password card draws the notice in its own footer instead, so it keeps
+  one shell and one Circle action (see PASSWORD).
 
 ## Screen inventory
 
@@ -966,6 +1021,7 @@ look and how focus moves.
 | ACTIONS | Context actions for the active pane | local, remote, multi-select, read-only, archive extract, ZIP creation |
 | CONFIRM | Destructive confirmation or batch conflict | delete, overwrite all, skip existing, items already here, cancel, archive conflict/target/password |
 | TEXT INPUT | System IME for paths, names, and fields | open, cancelled, unavailable |
+| PASSWORD | One-field archive read prompt | required, wrong, encryption unavailable, text entry unavailable |
 | ERROR / RECONNECT | Inline failure and reconnect | network lost, login failed, transfer failed, server failed |
 
 ## Launcher icon and LiveArea

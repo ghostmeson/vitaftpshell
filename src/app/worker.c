@@ -271,7 +271,8 @@ typedef enum {
     PREVIEW_STAGE_DOWNLOAD,  /* RETR is running into the spool */
     PREVIEW_STAGE_CANCEL_WAIT, /* the client is aborting; clean on terminal */
     PREVIEW_STAGE_PEEK,      /* our own remote listing is running */
-    PREVIEW_STAGE_DONE       /* the card's content is published */
+    PREVIEW_STAGE_DONE,      /* the card's content is published */
+    PREVIEW_STAGE_PASSWORD   /* U11: an encrypted entry waits for a value */
 } PreviewStage;
 
 /* Snapshot buffers published to the lane. The writer may free one only when
@@ -334,6 +335,7 @@ typedef struct {
     int archive_open;
     FsFile *archive_file;
     ArchiveReader *archive;
+    uint64_t archive_size;
     ArchiveEntry *archive_rows;
     int archive_row_count;
     char archive_dir[PATH_MAX_LEN];
@@ -341,6 +343,12 @@ typedef struct {
     UiPreviewEntry *level_rows;
     int *level_map;
     int level_count;
+    /* U11/R25: the paused encrypted entry. `password_flat` is the archive's
+     * flat row index from the level map; the token ties the answer to this
+     * request, and a wrong value re-requests under a new token. */
+    int awaiting_password;
+    unsigned password_token;
+    int password_flat;
     /* The published snapshots the writer still owns. */
     const void *snapshots[PREVIEW_SNAPSHOT_MAX];
     int snapshot_count;
@@ -548,6 +556,11 @@ struct Worker {
     CreateJob *create_job;   /* U9: the one creation job, NULL when idle */
     WorkerPassword passwords[WORKER_PASSWORD_SLOTS];
     int password_next;
+    /* U11/R25: the token source for the one-field prompt and whether an
+     * extraction is paused on it (the local lane owns a job that needs no
+     * worker step until an answer arrives). */
+    unsigned password_seq;
+    int archive_password_wait;
 
     char last_error[160];
     unsigned log_lost_seen;
@@ -596,6 +609,8 @@ static void archive_job_terminal(Worker *worker, ArchiveJob *job, int ok,
                                  OpCause cause, OpStage stage)
     __attribute__((noinline));
 static void archive_job_free(Worker *worker, ArchiveJob *job);
+static void archive_job_request_password(Worker *worker, ArchiveJob *job,
+                                         int wrong);
 /* U9: the creation job's pump and terminal. The pump runs from worker_step
  * before the queue, like the extraction pump; the terminal frees the job
  * after its one event. Both stay separate symbols for the stack gate (U12). */
@@ -695,6 +710,10 @@ int worker_local_cancel_pending(const Worker *worker)
 
 unsigned worker_local_net_wait_ms(const Worker *worker)
 {
+    /* A paused extraction is waiting for a person, not for a local slice;
+     * sleeping the normal network tick keeps the worker from spinning. */
+    if (worker != NULL && worker->archive_password_wait)
+        return (unsigned)WORKER_NET_WAIT_MS;
     return local_lane_running(worker) ? 0u : (unsigned)WORKER_NET_WAIT_MS;
 }
 
@@ -5038,7 +5057,10 @@ typedef enum {
     ARCHIVE_STAGE_PROMPT,
     ARCHIVE_STAGE_WRITE,
     ARCHIVE_STAGE_REPORT,
-    ARCHIVE_STAGE_TERMINAL
+    ARCHIVE_STAGE_TERMINAL,
+    /* U11/R25: an encrypted entry paused the scan before the wrapper exists.
+     * The answer arrives as a command carrying this job's token. */
+    ARCHIVE_STAGE_WAIT_PASSWORD
 } ArchiveStage;
 
 struct ArchiveJob {
@@ -5056,6 +5078,15 @@ struct ArchiveJob {
     char *passphrase;
     size_t passphrase_len;
     int password_checked;
+    /* U11/R25: a paused scan and the token the UI's answer must echo. A value
+     * supplied by the UI is re-requested when wrong; one supplied by the
+     * direct host hook still terminals, so the test entry point keeps its
+     * one-shot contract. */
+    int awaiting_password;
+    unsigned password_token;
+    /* The direct host hook supplies one value and expects a wrong one to
+     * terminal; a remembered value or the card's value re-requests instead. */
+    int password_direct;
 
     FsFile *src;
     uint64_t src_size;
@@ -5303,10 +5334,17 @@ static int archive_job_scan_open(Worker *worker, ArchiveJob *job,
     ArchiveResult result = archive_scan_open(
         &io, archive_job_scan_cancelled, worker, &scan, &reason);
     if (result != ARCHIVE_OK) {
-        /* R1's word for a file the reader cannot open as an archive. The
-         * library reason stays out of the dock; CORRUPT ARCHIVE is the other
-         * classification for a recognized archive with damaged bytes. */
         (void)reason;
+        /* R27/D123: an encrypted container this build cannot decrypt names
+         * that fact, never the generic corrupt-archive word. */
+        if (result == ARCHIVE_ENCRYPTION_UNSUPPORTED) {
+            fmt_copy(job->detail, sizeof(job->detail),
+                     "ENCRYPTED - UNSUPPORTED");
+            job->cause = OP_CAUSE_APP;
+            job->stage_reason = OP_STAGE_DATA;
+            return 0;
+        }
+        /* R1's word for a file the reader cannot open as an archive. */
         fmt_copy(job->detail, sizeof(job->detail),
                  result == ARCHIVE_UNSUPPORTED ? "NOT AN ARCHIVE"
                                                : "CORRUPT ARCHIVE");
@@ -5414,6 +5452,33 @@ static int archive_job_eligible(const ArchiveJob *job, const char *path,
     size_t relative_len = 0;
     archive_job_relative(job, path, len, &relative, &relative_len);
     return relative_len > 0;
+}
+
+/* R27/D123: the formats this build can recognise but never decrypt. The
+ * decode classifier refuses them at a header or body failure, but a ZIP-like
+ * encrypted 7z/RAR can present a readable header first; the name keeps the
+ * worker from prompting for a value this build could not use. */
+static int archive_job_undecryptable_name(const char *path)
+{
+    static const char *const suffixes[] = {".7z", ".rar"};
+    size_t len = path != NULL ? strlen(path) : 0;
+
+    for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); ++i) {
+        size_t n = strlen(suffixes[i]);
+        if (len <= n)
+            continue;
+        const char *tail = path + len - n;
+        int same = 1;
+        for (size_t c = 0; c < n; ++c) {
+            if (lower_char(tail[c]) != lower_char(suffixes[i][c])) {
+                same = 0;
+                break;
+            }
+        }
+        if (same)
+            return 1;
+    }
+    return 0;
 }
 
 static int archive_job_zip_name(const char *path)
@@ -5573,8 +5638,10 @@ static void archive_job_free(Worker *worker, ArchiveJob *job)
     archive_skip_list_free(&job->skips);
 
     if (worker != NULL) {
-        if (worker->archive_job == job)
+        if (worker->archive_job == job) {
             worker->archive_job = NULL;
+            worker->archive_password_wait = 0;
+        }
         if (worker->pending.valid &&
             worker->pending.kind == PENDING_ARCHIVE_CONFLICT) {
             worker->pending.valid = 0;
@@ -5737,12 +5804,32 @@ static int archive_job_validate_chunk(Worker *worker, ArchiveJob *job)
         return 0;
     }
     if (result == ARCHIVE_PASSWORD_REQUIRED) {
+        if (archive_job_undecryptable_name(job->archive)) {
+            archive_job_terminal(worker, job, 0, 0,
+                                 "ENCRYPTED - UNSUPPORTED", OP_CAUSE_APP,
+                                 OP_STAGE_DATA);
+            return 0;
+        }
+        if (!job->password_direct) {
+            archive_job_request_password(worker, job, job->passphrase != NULL);
+            return 0;
+        }
         worker_password_clear(worker, job->archive);
         archive_job_terminal(worker, job, 0, 0, "PASSWORD REQUIRED",
                              OP_CAUSE_APP, OP_STAGE_DATA);
         return 0;
     }
     if (result == ARCHIVE_PASSWORD_WRONG) {
+        if (archive_job_undecryptable_name(job->archive)) {
+            archive_job_terminal(worker, job, 0, 0,
+                                 "ENCRYPTED - UNSUPPORTED", OP_CAUSE_APP,
+                                 OP_STAGE_DATA);
+            return 0;
+        }
+        if (!job->password_direct) {
+            archive_job_request_password(worker, job, 1);
+            return 0;
+        }
         worker_password_clear(worker, job->archive);
         archive_job_terminal(worker, job, 0, 0, "WRONG PASSWORD",
                              OP_CAUSE_APP, OP_STAGE_DATA);
@@ -5762,6 +5849,8 @@ static int archive_job_validate_chunk(Worker *worker, ArchiveJob *job)
 
 static void archive_job_scan_step(Worker *worker, ArchiveJob *job)
 {
+    if (job->awaiting_password)
+        return;
     if (job->validating) {
         (void)archive_job_validate_chunk(worker, job);
         return;
@@ -5787,12 +5876,33 @@ static void archive_job_scan_step(Worker *worker, ArchiveJob *job)
                 return;
             }
             if (result == ARCHIVE_PASSWORD_REQUIRED) {
+                if (archive_job_undecryptable_name(job->archive)) {
+                    archive_job_terminal(worker, job, 0, 0,
+                                         "ENCRYPTED - UNSUPPORTED",
+                                         OP_CAUSE_APP, OP_STAGE_DATA);
+                    return;
+                }
+                if (!job->password_direct) {
+                    archive_job_request_password(worker, job,
+                                                 job->passphrase != NULL);
+                    return;
+                }
                 worker_password_clear(worker, job->archive);
                 archive_job_terminal(worker, job, 0, 0, "PASSWORD REQUIRED",
                                      OP_CAUSE_APP, OP_STAGE_DATA);
                 return;
             }
             if (result == ARCHIVE_PASSWORD_WRONG) {
+                if (archive_job_undecryptable_name(job->archive)) {
+                    archive_job_terminal(worker, job, 0, 0,
+                                         "ENCRYPTED - UNSUPPORTED",
+                                         OP_CAUSE_APP, OP_STAGE_DATA);
+                    return;
+                }
+                if (!job->password_direct) {
+                    archive_job_request_password(worker, job, 1);
+                    return;
+                }
                 worker_password_clear(worker, job->archive);
                 archive_job_terminal(worker, job, 0, 0, "WRONG PASSWORD",
                                      OP_CAUSE_APP, OP_STAGE_DATA);
@@ -5852,9 +5962,16 @@ static void archive_job_scan_step(Worker *worker, ArchiveJob *job)
 
         if (entry.encrypted && !job->password_checked) {
             if (job->passphrase == NULL) {
-                worker_password_clear(worker, job->archive);
-                archive_job_terminal(worker, job, 0, 0, "PASSWORD REQUIRED",
-                                     OP_CAUSE_APP, OP_STAGE_DATA);
+                /* R27: an encrypted 7z/RAR is refused without a prompt. R25:
+                 * a ZIP pauses instead of failing; the wrapper does not exist
+                 * yet. */
+                if (archive_job_undecryptable_name(job->archive)) {
+                    archive_job_terminal(worker, job, 0, 0,
+                                         "ENCRYPTED - UNSUPPORTED",
+                                         OP_CAUSE_APP, OP_STAGE_DATA);
+                    return;
+                }
+                archive_job_request_password(worker, job, 0);
                 return;
             }
             job->validating = 1;
@@ -6733,6 +6850,15 @@ static void archive_job_pump(Worker *worker)
         break;
     case ARCHIVE_STAGE_PROMPT:
         break;
+    case ARCHIVE_STAGE_WAIT_PASSWORD:
+        /* U11/R25: the lane stays held while the card waits. A dock cancel is
+         * still observed, so a read cannot become uncancellable. */
+        if (archive_job_cancelled(worker)) {
+            worker->archive_password_wait = 0;
+            archive_job_terminal(worker, job, 0, 1, "CANCELLED",
+                                 OP_CAUSE_USER, OP_STAGE_COMMAND);
+        }
+        break;
     case ARCHIVE_STAGE_WRITE:
         archive_job_write_step(worker, job);
         break;
@@ -6758,6 +6884,131 @@ static int archive_job_copy_password(ArchiveJob *job, const char *password,
     job->passphrase[len] = '\0';
     job->passphrase_len = len;
     return 1;
+}
+
+/* U11/R25: every copy the job owns is zeroed when a value is replaced or the
+ * prompt is cancelled. The scan's own copy is zeroed by the reader's setter. */
+static void archive_job_drop_password(ArchiveJob *job)
+{
+    if (job->passphrase != NULL) {
+        worker_zero(job->passphrase, job->passphrase_len + 1);
+        free(job->passphrase);
+        job->passphrase = NULL;
+    }
+    job->passphrase_len = 0;
+    job->password_direct = 0;
+}
+
+/* Pause before the wrapper exists and ask the UI for one value. The iterator
+ * restarts from the first header when the answer arrives, so every entry
+ * already collected is dropped here rather than duplicated by the re-scan. */
+static void archive_job_request_password(Worker *worker, ArchiveJob *job,
+                                         int wrong)
+{
+    if (worker == NULL || job == NULL || job->terminal)
+        return;
+
+    worker_password_clear(worker, job->archive);
+    archive_job_drop_password(job);
+    if (job->scan != NULL) {
+        const char *reason = NULL;
+        (void)archive_scan_set_passphrase(job->scan, "", &reason);
+    }
+    job->entry_count = 0;
+    job->scan_done = 0;
+    job->scan_partial = 0;
+    job->scan_overflow = 0;
+    job->validating = 0;
+    job->password_checked = 0;
+    job->awaiting_password = 1;
+
+    worker->password_seq++;
+    if (worker->password_seq == 0)
+        worker->password_seq++;
+    job->password_token = worker->password_seq;
+    job->stage = ARCHIVE_STAGE_WAIT_PASSWORD;
+    worker->archive_password_wait = 1;
+
+    HandoffEvent event;
+    event_init(&event, HANDOFF_EVT_PASSWORD_REQUIRED);
+    event.token = job->password_token;
+    event.again = wrong != 0;
+    event.password_origin = UI_PASSWORD_ORIGIN_EXTRACT;
+    event.remote = 0;
+    event.pane = job->pane;
+    event.value = job->whole ? 0 : job->row_index;
+    fmt_copy(event.path, sizeof(event.path), job->archive);
+    fmt_copy(event.detail, sizeof(event.detail), last_name(job->archive));
+    emit(worker, &event);
+}
+
+/* The extraction's answer. A stale token is ignored: another job may own the
+ * prompt by the time a slow command lands. */
+static void archive_job_answer_password(Worker *worker,
+                                        const UiCommand *command)
+{
+    ArchiveJob *job = worker->archive_job;
+    if (job == NULL || !job->awaiting_password ||
+        job->password_token != command->prompt_id)
+        return;
+
+    size_t len = strlen(command->text);
+    if (len > WORKER_PASSWORD_MAX) {
+        emit_error(worker, job->pane, "PASSWORD TOO LONG", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        archive_job_request_password(worker, job, 0);
+        return;
+    }
+    if (len == 0) {
+        /* An empty value is not a passphrase; ask again with the same job. */
+        archive_job_request_password(worker, job, 0);
+        return;
+    }
+    if (job->scan == NULL) {
+        archive_job_terminal(worker, job, 0, 0, "CORRUPT ARCHIVE",
+                             OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+
+    archive_job_drop_password(job);
+    if (!archive_job_copy_password(job, command->text, len)) {
+        emit_error(worker, job->pane, "OUT OF MEMORY", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        archive_job_request_password(worker, job, 0);
+        return;
+    }
+    job->awaiting_password = 0;
+    job->password_checked = 0;
+    job->validating = 0;
+    job->scan_done = 0;
+    job->scan_partial = 0;
+    job->scan_overflow = 0;
+    job->entry_count = 0;
+    worker->archive_password_wait = 0;
+
+    const char *reason = NULL;
+    if (archive_scan_set_passphrase(job->scan, job->passphrase, &reason) !=
+        ARCHIVE_OK) {
+        archive_job_terminal(worker, job, 0, 0, "CORRUPT ARCHIVE",
+                             OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+    job->stage = ARCHIVE_STAGE_SCAN;
+}
+
+static void archive_job_cancel_password(Worker *worker,
+                                        const UiCommand *command)
+{
+    ArchiveJob *job = worker->archive_job;
+    if (job == NULL || !job->awaiting_password ||
+        job->password_token != command->prompt_id)
+        return;
+    job->awaiting_password = 0;
+    worker->archive_password_wait = 0;
+    /* R25: Circle ends the read. The one terminal is this job's, with no
+     * wrapper created and the required word on the dock. */
+    archive_job_terminal(worker, job, 0, 1, "PASSWORD REQUIRED",
+                         OP_CAUSE_USER, OP_STAGE_COMMAND);
 }
 
 int worker_archive_extract_begin(Worker *worker,
@@ -6850,6 +7101,7 @@ int worker_archive_extract_begin(Worker *worker,
                        OP_STAGE_PLAN);
             return 0;
         }
+        job->password_direct = 1;
     } else {
         char remembered[WORKER_PASSWORD_MAX + 1];
         if (worker_password_lookup(worker, archive.text, remembered,
@@ -10076,6 +10328,10 @@ static void preview_reset_fields(Worker *worker)
     preview->peek_waiting = 0;
     preview->peek_count = 0;
     preview->archive_open = 0;
+    preview->archive_size = 0;
+    preview->awaiting_password = 0;
+    preview->password_token = 0;
+    preview->password_flat = 0;
     preview->archive_rows[0].name[0] = '\0';
     preview->archive_row_count = 0;
     preview->archive_dir[0] = '\0';
@@ -10394,6 +10650,7 @@ static int preview_archive_begin(Worker *worker, const char *path)
                      OP_STAGE_DATA);
         return 0;
     }
+    preview->archive_size = size;
     int archive_total = 0;
     ArchiveIo io;
     io.ctx = worker;
@@ -10483,6 +10740,232 @@ static void preview_archive_publish_level(Worker *worker)
     preview->stage = PREVIEW_STAGE_DONE;
 }
 
+/* U11/R25: the session key for a preview's passphrase. A local archive uses
+ * its path, which the worker's table canonicalizes; a remote archive uses the
+ * live site plus the remote path, stored verbatim so a case-sensitive remote
+ * namespace cannot collide with a local one. */
+static int preview_password_key(Worker *worker, char *out, size_t cap)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || out == NULL || cap == 0)
+        return 0;
+    out[0] = '\0';
+    if (!preview->remote) {
+        fmt_copy(out, cap, preview->path);
+        return out[0] != '\0';
+    }
+    if (!worker->connecting_valid)
+        return 0;
+    const char *site = worker->connecting_site.name[0] != '\0'
+                           ? worker->connecting_site.name
+                           : worker->connecting_site.host;
+    int n = snprintf(out, cap, "%s|%s", site, preview->path);
+    return n > 0 && (size_t)n < cap;
+}
+
+/* One masked request for the card. A wrong value clears the memory before the
+ * new token is issued, so a retry cannot silently reuse the rejected one. */
+static void preview_password_request(Worker *worker, int flat, int wrong)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+
+    char key[PATH_MAX_LEN];
+    if (preview_password_key(worker, key, sizeof(key)))
+        worker_password_clear(worker, key);
+    worker_zero(key, sizeof(key));
+
+    worker->password_seq++;
+    if (worker->password_seq == 0)
+        worker->password_seq++;
+    preview->password_token = worker->password_seq;
+    preview->password_flat = flat;
+    preview->awaiting_password = 1;
+    preview->stage = PREVIEW_STAGE_PASSWORD;
+    preview->reason[0] = '\0';
+
+    HandoffEvent event;
+    event_init(&event, HANDOFF_EVT_PASSWORD_REQUIRED);
+    event.token = preview->password_token;
+    event.again = wrong != 0;
+    event.password_origin = UI_PASSWORD_ORIGIN_PREVIEW;
+    event.remote = preview->remote;
+    event.pane = preview->pane;
+    fmt_copy(event.path, sizeof(event.path), preview->path);
+    fmt_copy(event.detail, sizeof(event.detail), preview->name);
+    emit(worker, &event);
+}
+
+/* The entry's bytes are already in hand: classify and publish exactly as the
+ * random-access reader path always did. */
+static void preview_archive_publish_body(Worker *worker, const char *name,
+                                         unsigned char *bytes, size_t len)
+{
+    Preview *preview = worker->preview;
+    PreviewBytes probe;
+    probe.head = bytes;
+    probe.head_len = len;
+    probe.sector = len > PREVIEW_ISO_PROBE_OFFSET
+                       ? bytes + PREVIEW_ISO_PROBE_OFFSET
+                       : NULL;
+    probe.sector_len =
+        probe.sector != NULL ? len - PREVIEW_ISO_PROBE_OFFSET : 0;
+    PreviewKind kind = preview_classify_bytes(name, &probe);
+
+    if (kind == PREVIEW_KIND_IMAGE) {
+        int max_width;
+        int max_height;
+        DecodeImage image;
+        const char *decode_reason = NULL;
+
+        preview_image_bounds(&max_width, &max_height);
+        if (decode_image(bytes, len, max_width, max_height, &image,
+                         &decode_reason) == DECODE_OK) {
+            preview_publish_pixels(worker, image.rgba, image.width,
+                                   image.height);
+            decode_image_free(&image);
+        } else {
+            preview_fail(worker,
+                         decode_reason != NULL ? decode_reason
+                                               : "IMAGE DECODE FAILED",
+                         OP_CAUSE_APP, OP_STAGE_DATA);
+        }
+    } else if (kind == PREVIEW_KIND_TEXT) {
+        DecodeText text;
+        const char *decode_reason = NULL;
+        int width = (int)preview_body_width();
+        size_t text_len = len < PREVIEW_TEXT_MAX ? len : PREVIEW_TEXT_MAX;
+        if (decode_text(bytes, text_len, preview_measure, NULL, width, &text,
+                        &decode_reason) == DECODE_OK) {
+            preview_publish_text(worker, text.text, text.len);
+            decode_text_free(&text);
+        } else if (len == 0) {
+            preview_publish_text(worker, NULL, 0);
+        } else {
+            preview_publish_hex(worker, bytes,
+                                len < PREVIEW_PROBE_BYTES ? len
+                                                          : PREVIEW_PROBE_BYTES);
+        }
+    } else {
+        preview_publish_hex(worker, bytes,
+                            len < PREVIEW_PROBE_BYTES ? len
+                                                      : PREVIEW_PROBE_BYTES);
+    }
+    preview->stage = PREVIEW_STAGE_DONE;
+}
+
+/*
+ * U11/R25: read one entry through the streaming reader so a passphrase can be
+ * supplied. The card reader has no setter; the scan does, and it restarts the
+ * iterator itself. The entry is found by its flat archive index, the same index
+ * the level map stores, so a wrong value cannot resolve to another row.
+ */
+static ArchiveResult preview_archive_scan_entry(
+    Worker *worker, int flat, const char *passphrase, unsigned char *buf,
+    size_t cap, size_t *len, int *too_large, const char **reason)
+{
+    Preview *preview = worker->preview;
+    ArchiveIo io;
+    ArchiveScan *scan = NULL;
+    ArchiveStreamEntry entry;
+    ArchiveResult result;
+    size_t total = 0;
+    size_t got = 0;
+
+    if (len != NULL)
+        *len = 0;
+    if (too_large != NULL)
+        *too_large = 0;
+    if (preview == NULL || buf == NULL || len == NULL ||
+        !preview->archive_open || preview->archive_file == NULL)
+        return ARCHIVE_FAILED;
+
+    memset(&io, 0, sizeof(io));
+    io.ctx = worker;
+    io.read_at = preview_archive_read_at;
+    io.size = preview->archive_size;
+
+    result = archive_scan_open(&io, NULL, NULL, &scan, reason);
+    if (result != ARCHIVE_OK)
+        return result;
+    if (passphrase != NULL && passphrase[0] != '\0') {
+        result = archive_scan_set_passphrase(scan, passphrase, reason);
+        if (result != ARCHIVE_OK) {
+            archive_scan_close(scan);
+            return result;
+        }
+    }
+
+    for (int i = 0; i <= flat; ++i) {
+        result = archive_scan_next(scan, &entry, reason);
+        if (result != ARCHIVE_OK) {
+            archive_scan_close(scan);
+            return result;
+        }
+    }
+    if (entry.kind != ARCHIVE_STREAM_FILE) {
+        archive_scan_close(scan);
+        return ARCHIVE_FAILED;
+    }
+
+    if (entry.size_known && entry.size > (uint64_t)cap) {
+        if (too_large != NULL)
+            *too_large = 1;
+        archive_scan_close(scan);
+        return ARCHIVE_TOO_LARGE;
+    }
+
+    for (;;) {
+        result = archive_scan_read(scan, buf + total, cap - total, &got,
+                                   reason);
+        if (result != ARCHIVE_OK) {
+            archive_scan_close(scan);
+            return result;
+        }
+        if (got == 0)
+            break;
+        total += got;
+        if (total == cap) {
+            /* One more byte decides fit versus too large without writing past
+             * the caller's buffer. */
+            unsigned char probe = 0;
+            result = archive_scan_read(scan, &probe, 1, &got, reason);
+            if (result != ARCHIVE_OK) {
+                archive_scan_close(scan);
+                return result;
+            }
+            if (got > 0) {
+                if (too_large != NULL)
+                    *too_large = 1;
+                archive_scan_close(scan);
+                return ARCHIVE_TOO_LARGE;
+            }
+            break;
+        }
+    }
+
+    *len = total;
+    archive_scan_close(scan);
+    return ARCHIVE_OK;
+}
+
+/* A failed or unavailable entry ends the card with a visible reason. The AES
+ * stop condition (D123) lands here: the prompt is never reopened. */
+static void preview_archive_entry_fail(Worker *worker, ArchiveResult result,
+                                       int too_large, const char *reason)
+{
+    if (result == ARCHIVE_ENCRYPTION_UNSUPPORTED) {
+        preview_fail(worker, "ENCRYPTION UNAVAILABLE", OP_CAUSE_APP,
+                     OP_STAGE_DATA);
+        return;
+    }
+    preview_fail(worker,
+                 too_large ? "ENTRY TOO LARGE"
+                           : (reason != NULL ? reason : "ENTRY UNREADABLE"),
+                 too_large ? OP_CAUSE_APP : OP_CAUSE_STORAGE, OP_STAGE_DATA);
+}
+
 static void preview_archive_entry(Worker *worker, int index)
 {
     Preview *preview = worker->preview;
@@ -10513,71 +10996,140 @@ static void preview_archive_entry(Worker *worker, int index)
     size_t len = 0;
     int too_large = 0;
     const char *reason = NULL;
-    ArchiveResult result = archive_read_entry(
-        preview->archive, flat, bytes, PREVIEW_ENTRY_MAX, &len, &too_large,
-        &reason);
+    char key[PATH_MAX_LEN];
+    char remembered[WORKER_PASSWORD_MAX + 1];
+    int have_remembered = 0;
+
+    if (preview_password_key(worker, key, sizeof(key)))
+        have_remembered = worker_password_lookup(worker, key, remembered,
+                                                 sizeof(remembered));
+    worker_zero(key, sizeof(key));
+
+    ArchiveResult result;
+    if (have_remembered) {
+        result = preview_archive_scan_entry(worker, flat, remembered, bytes,
+                                            PREVIEW_ENTRY_MAX, &len,
+                                            &too_large, &reason);
+        worker_zero(remembered, sizeof(remembered));
+        if (result == ARCHIVE_PASSWORD_REQUIRED ||
+            result == ARCHIVE_PASSWORD_WRONG) {
+            /* R26: a remembered value the reader rejects is cleared, then the
+             * card asks again with WRONG PASSWORD. R27: a 7z/RAR encryption
+             * this build cannot use never opens the prompt. */
+            free(bytes);
+            if (preview_password_key(worker, key, sizeof(key)))
+                worker_password_clear(worker, key);
+            worker_zero(key, sizeof(key));
+            if (archive_job_undecryptable_name(preview->path)) {
+                preview_fail(worker, "ENCRYPTED - UNSUPPORTED", OP_CAUSE_APP,
+                             OP_STAGE_DATA);
+                return;
+            }
+            preview_password_request(worker, flat,
+                                     result == ARCHIVE_PASSWORD_WRONG ? 1 : 0);
+            return;
+        }
+    } else {
+        result = archive_read_entry(preview->archive, flat, bytes,
+                                    PREVIEW_ENTRY_MAX, &len, &too_large,
+                                    &reason);
+        if (result == ARCHIVE_PASSWORD_REQUIRED) {
+            free(bytes);
+            if (archive_job_undecryptable_name(preview->path)) {
+                preview_fail(worker, "ENCRYPTED - UNSUPPORTED", OP_CAUSE_APP,
+                             OP_STAGE_DATA);
+                return;
+            }
+            preview_password_request(worker, flat, 0);
+            return;
+        }
+    }
+
     if (result != ARCHIVE_OK) {
         free(bytes);
-        preview_fail(worker, reason != NULL ? reason : "ENTRY UNREADABLE",
-                     too_large ? OP_CAUSE_APP : OP_CAUSE_STORAGE,
+        preview_archive_entry_fail(worker, result, too_large, reason);
+        return;
+    }
+
+    preview_archive_publish_body(worker, entry->name, bytes, len);
+    free(bytes);
+    preview->awaiting_password = 0;
+}
+
+/* The preview's answer to the one-field card. */
+static void preview_password_submit(Worker *worker, const UiCommand *command)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || !preview->awaiting_password ||
+        preview->password_token != command->prompt_id)
+        return;
+    if (!preview->archive_open || preview->password_flat < 0 ||
+        preview->password_flat >= preview->archive_row_count) {
+        preview_fail(worker, "ENTRY UNREADABLE", OP_CAUSE_STORAGE,
                      OP_STAGE_DATA);
         return;
     }
 
-    PreviewBytes probe;
-    probe.head = bytes;
-    probe.head_len = len;
-    probe.sector = len > PREVIEW_ISO_PROBE_OFFSET
-                       ? bytes + PREVIEW_ISO_PROBE_OFFSET
-                       : NULL;
-    probe.sector_len =
-        probe.sector != NULL ? len - PREVIEW_ISO_PROBE_OFFSET : 0;
-    PreviewKind kind = preview_classify_bytes(entry->name, &probe);
-    if (kind == PREVIEW_KIND_IMAGE) {
-        int max_width;
-        int max_height;
-        DecodeImage image;
-        const char *decode_reason = NULL;
-
-        preview_image_bounds(&max_width, &max_height);
-        if (decode_image(bytes, len, max_width, max_height, &image,
-                         &decode_reason) == DECODE_OK) {
-            preview_publish_pixels(worker, image.rgba, image.width,
-                                   image.height);
-            decode_image_free(&image);
-            preview->stage = PREVIEW_STAGE_DONE;
-        } else {
-            preview_fail(worker,
-                         decode_reason != NULL ? decode_reason
-                                               : "IMAGE DECODE FAILED",
-                         OP_CAUSE_APP, OP_STAGE_DATA);
-        }
-    } else if (kind == PREVIEW_KIND_TEXT) {
-        DecodeText text;
-        const char *decode_reason = NULL;
-        int width = (int)preview_body_width();
-        size_t text_len = len < PREVIEW_TEXT_MAX ? len : PREVIEW_TEXT_MAX;
-        if (decode_text(bytes, text_len, preview_measure, NULL, width, &text,
-                        &decode_reason) == DECODE_OK) {
-            preview_publish_text(worker, text.text, text.len);
-            decode_text_free(&text);
-            preview->stage = PREVIEW_STAGE_DONE;
-        } else if (len == 0) {
-            preview_publish_text(worker, NULL, 0);
-            preview->stage = PREVIEW_STAGE_DONE;
-        } else {
-            preview_publish_hex(worker, bytes,
-                                len < PREVIEW_PROBE_BYTES ? len
-                                                          : PREVIEW_PROBE_BYTES);
-            preview->stage = PREVIEW_STAGE_DONE;
-        }
-    } else {
-        preview_publish_hex(worker, bytes,
-                            len < PREVIEW_PROBE_BYTES ? len
-                                                      : PREVIEW_PROBE_BYTES);
-        preview->stage = PREVIEW_STAGE_DONE;
+    size_t pass_len = strlen(command->text);
+    if (pass_len > WORKER_PASSWORD_MAX) {
+        emit_error(worker, preview->pane, "PASSWORD TOO LONG", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        preview_password_request(worker, preview->password_flat, 0);
+        return;
     }
+    if (pass_len == 0) {
+        preview_password_request(worker, preview->password_flat, 0);
+        return;
+    }
+
+    ArchiveEntry *entry = &preview->archive_rows[preview->password_flat];
+    unsigned char *bytes = malloc(PREVIEW_ENTRY_MAX);
+    if (bytes == NULL) {
+        preview_fail(worker, "ENTRY TOO LARGE", OP_CAUSE_APP, OP_STAGE_DATA);
+        return;
+    }
+    size_t len = 0;
+    int too_large = 0;
+    const char *reason = NULL;
+    ArchiveResult result = preview_archive_scan_entry(
+        worker, preview->password_flat, command->text, bytes,
+        PREVIEW_ENTRY_MAX, &len, &too_large, &reason);
+    if (result == ARCHIVE_OK) {
+        char key[PATH_MAX_LEN];
+        if (preview_password_key(worker, key, sizeof(key)))
+            worker_password_remember(worker, key, command->text, pass_len);
+        worker_zero(key, sizeof(key));
+        preview_archive_publish_body(worker, entry->name, bytes, len);
+        preview->awaiting_password = 0;
+        free(bytes);
+        return;
+    }
+
     free(bytes);
+    if (result == ARCHIVE_PASSWORD_REQUIRED ||
+        result == ARCHIVE_PASSWORD_WRONG) {
+        char key[PATH_MAX_LEN];
+        if (preview_password_key(worker, key, sizeof(key)))
+            worker_password_clear(worker, key);
+        worker_zero(key, sizeof(key));
+        preview_password_request(worker, preview->password_flat,
+                                 result == ARCHIVE_PASSWORD_WRONG ? 1 : 0);
+        return;
+    }
+    preview_archive_entry_fail(worker, result, too_large, reason);
+}
+
+static void preview_password_cancel(Worker *worker,
+                                    const UiCommand *command)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || !preview->awaiting_password ||
+        preview->password_token != command->prompt_id)
+        return;
+    preview->awaiting_password = 0;
+    /* R25: the read does not start; the card behind the prompt keeps the
+     * required word and no spool is left behind. */
+    preview_fail(worker, "PASSWORD REQUIRED", OP_CAUSE_USER, OP_STAGE_DATA);
 }
 
 /* --- folders and local files ------------------------------------------- */
@@ -11417,6 +11969,7 @@ static void preview_cancel_internal(Worker *worker)
     preview_drop_spool(worker);
     preview->download_active = 0;
     preview->active = 0;
+    preview->awaiting_password = 0;
     preview->stage = PREVIEW_STAGE_IDLE;
     preview->mute = 0;
 }
@@ -11602,6 +12155,7 @@ static void preview_abort(Worker *worker)
     preview->peek_outstanding = 0;
     preview->peek_discard = 0;
     preview->peek_waiting = 0;
+    preview->awaiting_password = 0;
     preview->active = 0;
     preview->mute = 1;
     preview->stage = PREVIEW_STAGE_IDLE;
@@ -12154,6 +12708,25 @@ static void handle_command(Worker *worker, const UiCommand *command)
         (void)worker_archive_extract_begin(worker, &request);
         break;
     }
+    case UI_CMD_PASSWORD_SUBMIT:
+        /* U11: the token decides which paused read owns the value. Only one
+         * card is drawn, but an extraction and a preview can both be paused;
+         * the token picks the owner and a stale one matches neither. */
+        if (worker->archive_job != NULL &&
+            worker->archive_job->awaiting_password &&
+            worker->archive_job->password_token == command->prompt_id)
+            archive_job_answer_password(worker, command);
+        else
+            preview_password_submit(worker, command);
+        break;
+    case UI_CMD_PASSWORD_CANCEL:
+        if (worker->archive_job != NULL &&
+            worker->archive_job->awaiting_password &&
+            worker->archive_job->password_token == command->prompt_id)
+            archive_job_cancel_password(worker, command);
+        else
+            preview_password_cancel(worker, command);
+        break;
     case UI_CMD_EDIT_SITE: {
         const Site *site = site_book_at(&worker->book,
                                         (unsigned)command->index);
@@ -12762,6 +13335,9 @@ void worker_step(Worker *worker)
             break;
         log_command_received(worker, &command);
         handle_command(worker, &command);
+        /* U11/R25: the command's own stack copy is a passphrase copy too. */
+        if (command.type == UI_CMD_PASSWORD_SUBMIT)
+            worker_zero(&command, sizeof(command));
     }
 
     if (__atomic_load_n(&worker->done, __ATOMIC_ACQUIRE))

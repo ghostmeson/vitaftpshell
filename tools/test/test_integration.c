@@ -6932,6 +6932,42 @@ static void archive_cancel_lane(ArchiveHarness *harness)
     CHECK(handoff_command_push(harness->handoff, &command) == 1);
 }
 
+/* U11/R25: a paused extraction emits its request and keeps the lane; the
+ * harness pops events until it finds that request, so a terminal or a progress
+ * record cannot hide it. */
+static int archive_wait_password(ArchiveHarness *harness,
+                                 HandoffEvent *out, int max_steps)
+{
+    memset(out, 0, sizeof(*out));
+    for (int i = 0; i < max_steps; ++i) {
+        worker_step(harness->worker);
+        HandoffEvent event;
+        while (handoff_event_pop(harness->handoff, &event)) {
+            if (event.kind == HANDOFF_EVT_PASSWORD_REQUIRED) {
+                *out = event;
+                return 1;
+            }
+        }
+        if (worker_local_kind(harness->worker) == LOCAL_JOB_NONE)
+            break;
+    }
+    return 0;
+}
+
+static void archive_password_cancel(ArchiveHarness *harness,
+                                    const HandoffEvent *request)
+{
+    UiCommand command;
+    memset(&command, 0, sizeof(command));
+    command.type = UI_CMD_PASSWORD_CANCEL;
+    command.prompt_id = request->token;
+    command.value = request->password_origin;
+    command.pane = request->pane;
+    snprintf(command.path, sizeof(command.path), "%s", request->path);
+    CHECK(handoff_command_push(harness->handoff, &command) == 1);
+    worker_step(harness->worker);
+}
+
 /* AE1: one root collapses into the wrapper; the report says the extraction
  * completed, and the archive terminal stays out of the transfer metric. */
 static void test_archive_single_root_collapse(void)
@@ -7289,8 +7325,9 @@ static void test_archive_stream_output(void)
     archive_harness_free(&harness);
 }
 
-/* R25/R26: a needed or wrong passphrase leaves no wrapper or partial tree; a
- * correct one is remembered and reused without another prompt. */
+/* R25/R26: a needed password pauses the scan without a wrapper; Circle cancels
+ * with the required word; a wrong direct value still terminals, a correct one
+ * is remembered and reused without another prompt. */
 static void test_archive_password_memory(void)
 {
     ArchiveHarness harness;
@@ -7301,10 +7338,43 @@ static void test_archive_password_memory(void)
 
     CHECK(archive_begin(&harness, "ux0:data/zipcrypto.zip", 1, -1, 0, NULL) ==
           1);
-    ArchiveOutcome needed = archive_finish(&harness, 1000);
-    CHECK(needed.seen);
-    CHECK(needed.terminal.ok == 0);
-    CHECK(strstr(needed.terminal.detail, "PASSWORD REQUIRED") != NULL);
+    HandoffEvent request;
+    CHECK(archive_wait_password(&harness, &request, 1000) == 1);
+    CHECK(request.again == 0);
+    CHECK(request.password_origin == UI_PASSWORD_ORIGIN_EXTRACT);
+    CHECK(request.remote == 0);
+    CHECK(strcmp(request.path, "ux0:data/zipcrypto.zip") == 0);
+    CHECK(strcmp(request.detail, "zipcrypto.zip") == 0);
+    CHECK(!fake_fs_exists("ux0:data/zipcrypto"));
+    /* The lane stays held while the read waits, so a second extraction cannot
+     * start behind the prompt. */
+    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_EXTRACT);
+    CHECK(archive_begin(&harness, "ux0:data/zipcrypto.zip", 1, -1, 0, NULL) ==
+          0);
+    /* A value over the field bound is refused without leaving the job stuck:
+     * the card reopens under a fresh token. */
+    {
+        UiCommand oversize;
+        memset(&oversize, 0, sizeof(oversize));
+        oversize.type = UI_CMD_PASSWORD_SUBMIT;
+        oversize.prompt_id = request.token;
+        oversize.value = request.password_origin;
+        oversize.pane = request.pane;
+        memset(oversize.text, 'x', WORKER_PASSWORD_MAX + 1);
+        oversize.text[WORKER_PASSWORD_MAX + 1] = '\0';
+        CHECK(handoff_command_push(harness.handoff, &oversize) == 1);
+        worker_step(harness.worker);
+    }
+    HandoffEvent again;
+    CHECK(archive_wait_password(&harness, &again, 1000) == 1);
+    CHECK(again.token != request.token);
+    CHECK(again.again == 0);
+    CHECK(!fake_fs_exists("ux0:data/zipcrypto"));
+    archive_password_cancel(&harness, &again);
+    ArchiveOutcome cancelled = archive_finish(&harness, 1000);
+    CHECK(cancelled.seen);
+    CHECK(cancelled.terminal.ok == 0);
+    CHECK(cancelled.terminal.batch_cancelled == 1);
     CHECK(!fake_fs_exists("ux0:data/zipcrypto"));
 
     CHECK(archive_begin(&harness, "ux0:data/zipcrypto.zip", 1, -1, 0,
@@ -8425,6 +8495,352 @@ static void test_create_space(void)
     archive_harness_free(&harness);
 }
 
+/* --- U11: the password card through the real app ------------------------ */
+
+static void app_seed_archive(const char *fixture, const char *path)
+{
+    unsigned char bytes[16384];
+    size_t len = load_archive_fixture(fixture, bytes, sizeof(bytes));
+    CHECK(len > 0);
+    if (len > 0)
+        fake_fs_seed_file(path, bytes, len);
+}
+
+static void app_select_local(App *app, const char *name)
+{
+    UiPaneState *pane = &app_state(app)->panes[UI_PANE_LOCAL];
+    for (int i = 0; i < pane->row_count; ++i) {
+        if (strcmp(pane->rows[i].name, name) == 0) {
+            pane->selected = i;
+            return;
+        }
+    }
+    CHECK(0 && "row missing");
+}
+
+static int app_wait_screen(App *app, UiScreen screen, int ticks)
+{
+    for (int i = 0; i < ticks; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->screen == screen)
+            return 1;
+    }
+    return app_state(app)->screen == screen;
+}
+
+static int app_wait_password_error(App *app, const char *error, int ticks)
+{
+    for (int i = 0; i < ticks; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->screen == UI_SCREEN_PASSWORD &&
+            strcmp(app_state(app)->password.error, error) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+static void app_actions_choose(App *app, UiAction action)
+{
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->screen == UI_SCREEN_ACTIONS);
+    for (int guard = 0;
+         guard < 16 && app_state(app)->actions.selected != (int)action;
+         ++guard)
+        press(app, INPUT_BIT(INPUT_DOWN));
+    CHECK(app_state(app)->actions.selected == (int)action);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
+}
+
+static void app_begin_extract(App *app)
+{
+    app_select_local(app, "zipcrypto.zip");
+    app_actions_choose(app, UI_ACTION_EXTRACT);
+}
+
+static void app_begin_preview(App *app)
+{
+    app_select_local(app, "zipcrypto.zip");
+    app_actions_choose(app, UI_ACTION_PREVIEW);
+}
+
+static int handoff_has_text(const Handoff *handoff, const char *needle)
+{
+    for (int i = 0; i < HANDOFF_CMD_CAP; ++i) {
+        if (strstr(handoff->commands[i].command.text, needle) != NULL ||
+            strstr(handoff->commands[i].command.title, needle) != NULL)
+            return 1;
+    }
+    return 0;
+}
+
+static void remove_extracted_tree(void)
+{
+    FsPort *fs = fake_fs_port();
+    (void)fs->remove(fs->ctx, "ux0:data/zipcrypto/secret.txt");
+    (void)fs->remove(fs->ctx, "ux0:data/zipcrypto/skipped.txt");
+    (void)fs->rmdir(fs->ctx, "ux0:data/zipcrypto");
+}
+
+/* R25/R26: the extraction pauses on an encrypted entry, Circle cancels with
+ * no wrapper, a wrong value reopens WRONG PASSWORD, and a correct one is
+ * remembered and reused. The passphrase never reaches the log or a command
+ * title, and the consumed slots are zeroed. */
+static void test_password_extraction_flow(void)
+{
+    CHECK(UI_PASSWORD_MAX == WORKER_PASSWORD_MAX);
+    App *app = make_app();
+    app_seed_archive("zipcrypto.zip", "ux0:data/zipcrypto.zip");
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+
+    app_begin_extract(app);
+    CHECK(app_wait_screen(app, UI_SCREEN_PASSWORD, 300));
+    CHECK(app_state(app)->password.token != 0);
+    CHECK(app_state(app)->password.origin == UI_PASSWORD_ORIGIN_EXTRACT);
+    CHECK(app_state(app)->password.remote == 0);
+    CHECK(strcmp(app_state(app)->password.archive, "zipcrypto.zip") == 0);
+    CHECK(strcmp(app_state(app)->password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(!fake_fs_exists("ux0:data/zipcrypto"));
+    CHECK(worker_local_kind(app_worker(app)) == LOCAL_JOB_EXTRACT);
+
+    /* Circle cancels; the dock keeps the required word and no wrapper or
+     * partial tree exists. */
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
+    CHECK(strcmp(app_state(app)->status, "PASSWORD REQUIRED") == 0);
+    pump(app, NULL, 40);
+    CHECK(!fake_fs_exists("ux0:data/zipcrypto"));
+    CHECK(worker_local_kind(app_worker(app)) == LOCAL_JOB_NONE);
+
+    /* An unavailable IME leaves the card and starts nothing. */
+    app_begin_extract(app);
+    CHECK(app_wait_screen(app, UI_SCREEN_PASSWORD, 300));
+    fake_ime_queue_unavailable();
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 20);
+    CHECK(app_state(app)->screen == UI_SCREEN_PASSWORD);
+    CHECK(strcmp(app_state(app)->password.error, "TEXT ENTRY UNAVAILABLE") ==
+          0);
+    CHECK(!fake_fs_exists("ux0:data/zipcrypto"));
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    pump(app, NULL, 40);
+    CHECK(worker_local_kind(app_worker(app)) == LOCAL_JOB_NONE);
+    CHECK(!fake_fs_exists("ux0:data/zipcrypto"));
+
+    /* A wrong value clears the memory and reopens the card. */
+    app_begin_extract(app);
+    CHECK(app_wait_screen(app, UI_SCREEN_PASSWORD, 300));
+    fake_ime_queue_text("SENTINEL-WRONG-42");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_wait_password_error(app, "WRONG PASSWORD", 300));
+    CHECK(app_state(app)->password.value[0] == '\0');
+    CHECK(app_state(app)->password.len == 0);
+    CHECK(!fake_fs_exists("ux0:data/zipcrypto"));
+    CHECK(!log_has("SENTINEL-WRONG-42"));
+    CHECK(!handoff_has_text(app_handoff(app), "SENTINEL-WRONG-42"));
+    {
+        char probe[WORKER_PASSWORD_MAX + 1];
+        CHECK(worker_password_lookup(app_worker(app),
+                                     "ux0:data/zipcrypto.zip", probe,
+                                     sizeof(probe)) == 0);
+    }
+
+    /* The right value extracts, remembers, and never appears in the log. */
+    fake_ime_queue_text("vitaftpshell");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 300 && !fake_fs_exists("ux0:data/zipcrypto/secret.txt");
+         ++i)
+        (void)app_tick(app);
+    CHECK(content_is("ux0:data/zipcrypto/secret.txt",
+                     "aes secret payload\n"));
+    CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
+    CHECK(app_state(app)->password.value[0] == '\0');
+    CHECK(!log_has("vitaftpshell"));
+    CHECK(!handoff_has_text(app_handoff(app), "vitaftpshell"));
+    char remembered[WORKER_PASSWORD_MAX + 1];
+    CHECK(worker_password_lookup(app_worker(app), "ux0:data/zipcrypto.zip",
+                                 remembered, sizeof(remembered)) == 1);
+    CHECK(strcmp(remembered, "vitaftpshell") == 0);
+
+    /* The remembered value is reused: no prompt on the next read. */
+    remove_extracted_tree();
+    app_begin_extract(app);
+    int prompted = 0;
+    for (int i = 0; i < 300 && !fake_fs_exists("ux0:data/zipcrypto/secret.txt");
+         ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->screen == UI_SCREEN_PASSWORD)
+            prompted = 1;
+    }
+    CHECK(prompted == 0);
+    CHECK(content_is("ux0:data/zipcrypto/secret.txt",
+                     "aes secret payload\n"));
+
+    /* A remembered value the reader rejects is cleared and reopens the card
+     * with WRONG PASSWORD instead of failing the read silently. */
+    worker_password_remember(app_worker(app), "ux0:data/zipcrypto.zip",
+                             "bogus", 5);
+    remove_extracted_tree();
+    app_begin_extract(app);
+    CHECK(app_wait_password_error(app, "WRONG PASSWORD", 300));
+    {
+        char probe[WORKER_PASSWORD_MAX + 1];
+        CHECK(worker_password_lookup(app_worker(app),
+                                     "ux0:data/zipcrypto.zip", probe,
+                                     sizeof(probe)) == 0);
+    }
+    CHECK(!fake_fs_exists("ux0:data/zipcrypto"));
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    pump(app, NULL, 40);
+    CHECK(worker_local_kind(app_worker(app)) == LOCAL_JOB_NONE);
+
+    app_destroy(app);
+}
+
+/* R25/R27: a preview entry pauses on the same card, keeps the preview behind
+ * it, resumes on the value, and a cancel leaves the required word on the
+ * card. */
+static void test_password_preview_flow(void)
+{
+    App *app = make_app();
+    app_seed_archive("zipcrypto.zip", "ux0:data/zipcrypto.zip");
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+
+    app_begin_preview(app);
+    for (int i = 0; i < 300; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->preview.state == UI_PREVIEW_ARCHIVE_ROOT)
+            break;
+    }
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_ARCHIVE_ROOT);
+    CHECK(app_state(app)->preview.payload.entry_count >= 1);
+
+    /* Cross on the encrypted entry asks for the value while the card stays
+     * behind the prompt. */
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_wait_screen(app, UI_SCREEN_PASSWORD, 300));
+    CHECK(app_state(app)->password.origin == UI_PASSWORD_ORIGIN_PREVIEW);
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_ARCHIVE_ROOT);
+
+    /* Circle cancels; the preview card stays open with the required word. */
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
+    pump(app, NULL, 40);
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_FAILURE);
+    CHECK(strcmp(app_state(app)->preview.reason, "PASSWORD REQUIRED") == 0);
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    pump(app, NULL, 10);
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_CLOSED);
+
+    /* Wrong then right: the entry body is the decrypted text. */
+    app_begin_preview(app);
+    for (int i = 0; i < 300; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->preview.state == UI_PREVIEW_ARCHIVE_ROOT)
+            break;
+    }
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_ARCHIVE_ROOT);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_wait_screen(app, UI_SCREEN_PASSWORD, 300));
+    fake_ime_queue_text("SENTINEL-PREVIEW-WRONG");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_wait_password_error(app, "WRONG PASSWORD", 300));
+    CHECK(!log_has("SENTINEL-PREVIEW-WRONG"));
+    CHECK(!handoff_has_text(app_handoff(app), "SENTINEL-PREVIEW-WRONG"));
+
+    fake_ime_queue_text("vitaftpshell");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 300; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->preview.state == UI_PREVIEW_ARCHIVE_ENTRY)
+            break;
+    }
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_ARCHIVE_ENTRY);
+    CHECK(app_state(app)->preview.payload.data != NULL);
+    CHECK(app_state(app)->preview.payload.len > 0);
+    if (app_state(app)->preview.payload.data != NULL) {
+        char body[128];
+        size_t n = app_state(app)->preview.payload.len;
+        if (n >= sizeof(body))
+            n = sizeof(body) - 1;
+        memcpy(body, app_state(app)->preview.payload.data, n);
+        body[n] = '\0';
+        /* The decoder wraps at the card width; the wrap may drop the space
+         * between two words, so the payload's own word is the assertion. */
+        CHECK(strstr(body, "payload") != NULL);
+    }
+    CHECK(!log_has("vitaftpshell"));
+
+    app_destroy(app);
+}
+
+/* D123: an AES ZIP may decrypt on the host libarchive (CommonCrypto) even
+ * though the VitaSDK build cannot. The invariant the suite can prove on both
+ * is that the prompt opens once and the job ends visibly; it never loops the
+ * prompt. A console run is the evidence for the unsupported word. */
+static void test_password_aes_one_prompt(void)
+{
+    App *app = make_app();
+    app_seed_archive("aes256.zip", "ux0:data/aes256.zip");
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+
+    app_select_local(app, "aes256.zip");
+    app_actions_choose(app, UI_ACTION_EXTRACT);
+    CHECK(app_wait_screen(app, UI_SCREEN_PASSWORD, 300));
+    fake_ime_queue_text("vitaftpshell");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 300);
+    CHECK(app_state(app)->screen != UI_SCREEN_PASSWORD);
+    CHECK(worker_local_kind(app_worker(app)) == LOCAL_JOB_NONE);
+    if (app_state(app)->local_dock.state == UI_DOCK_FAILED) {
+        CHECK(strstr(app_state(app)->local_dock.message, "UNSUPPORTED") !=
+              NULL);
+        CHECK(!fake_fs_exists("ux0:data/aes256"));
+    } else {
+        /* Host AES round-trip: the read completed and never re-prompted. */
+        CHECK(content_is("ux0:data/aes256/secret.txt",
+                         "aes secret payload\n"));
+    }
+
+    app_destroy(app);
+}
+
+/* R27/D123: an encrypted 7z is a format this build cannot decrypt. It refuses
+ * with the visible unsupported word and never opens the password card. */
+static void test_password_7z_refused(void)
+{
+    App *app = make_app();
+    app_seed_archive("encrypted.7z", "ux0:data/encrypted.7z");
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+
+    app_select_local(app, "encrypted.7z");
+    app_actions_choose(app, UI_ACTION_EXTRACT);
+    pump(app, NULL, 300);
+    CHECK(app_state(app)->screen != UI_SCREEN_PASSWORD);
+    CHECK(app_state(app)->local_dock.state == UI_DOCK_FAILED);
+    CHECK(strstr(app_state(app)->local_dock.message, "UNSUPPORTED") != NULL);
+    CHECK(!fake_fs_exists("ux0:data/encrypted"));
+
+    /* The preview card refuses the same entry without a card. */
+    app_select_local(app, "encrypted.7z");
+    app_actions_choose(app, UI_ACTION_PREVIEW);
+    pump(app, NULL, 300);
+    if (app_state(app)->preview.state == UI_PREVIEW_ARCHIVE_ROOT) {
+        press(app, INPUT_BIT(INPUT_CROSS));
+        pump(app, NULL, 300);
+    }
+    CHECK(app_state(app)->screen != UI_SCREEN_PASSWORD);
+    CHECK(app_state(app)->preview.state == UI_PREVIEW_FAILURE);
+    /* D123 accepts either visible word: the job reader maps the unsupported
+     * encryption result to ENCRYPTION UNAVAILABLE, while a container that
+     * cannot even open names ENCRYPTED - UNSUPPORTED. */
+    CHECK(strstr(app_state(app)->preview.reason, "UNSUPPORTED") != NULL ||
+          strcmp(app_state(app)->preview.reason,
+                 "ENCRYPTION UNAVAILABLE") == 0);
+
+    app_destroy(app);
+}
+
 int main(void)
 {
     test_download_destination_failure();
@@ -8574,6 +8990,10 @@ int main(void)
     test_archive_cancel_scan();
     test_archive_stream_output();
     test_archive_password_memory();
+    test_password_extraction_flow();
+    test_password_preview_flow();
+    test_password_aes_one_prompt();
+    test_password_7z_refused();
     test_archive_destroy_mid_job();
     test_archive_space_terminals();
     test_archive_type_mismatch();

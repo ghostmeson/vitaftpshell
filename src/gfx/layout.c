@@ -68,6 +68,12 @@ static const LayoutRect PREVIEW[] = {
     {18, 76, 924, 352},
 };
 
+/* U11/R37: the password card uses the confirm's settled card size, centred on
+ * the pane region, so it floats over the preview card or the two panes. */
+static const LayoutRect PASSWORD[] = {
+    {180, 122, 600, 300},
+};
+
 LayoutRect layout_card_frame(LayoutRect safe)
 {
     LayoutRect r;
@@ -156,6 +162,10 @@ const LayoutRect *layout_regions(LayoutSurface surface, unsigned *count)
         regions = PREVIEW;
         n = sizeof(PREVIEW) / sizeof(PREVIEW[0]);
         break;
+    case LAYOUT_PASSWORD:
+        regions = PASSWORD;
+        n = sizeof(PASSWORD) / sizeof(PASSWORD[0]);
+        break;
     default:
         break;
     }
@@ -184,6 +194,8 @@ const char *layout_surface_name(LayoutSurface surface)
         return "TEXT ENTRY";
     case LAYOUT_PREVIEW:
         return "PREVIEW";
+    case LAYOUT_PASSWORD:
+        return "PASSWORD";
     default:
         return "UNKNOWN";
     }

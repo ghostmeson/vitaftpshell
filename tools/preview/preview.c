@@ -952,6 +952,64 @@ static void textentry_state(void)
     save_state("text-entry-unavailable", &state);
 }
 
+/* U11/R25-R37: the one-field archive read prompt. */
+static void pv_setup(UiState *state, UiPreviewState preview_state,
+                     const char *name, UiRowType type, uint64_t size,
+                     int size_known);
+static void pv_entry(int i, const char *name, int is_dir, uint64_t size,
+                     int size_known);
+static void pv_entries(UiState *state, int count, int total);
+
+static void password_state_base(UiState *state, int wrong, const char *error)
+{
+    base(state);
+    state->screen = UI_SCREEN_PASSWORD;
+    state->return_screen = UI_SCREEN_WORKSPACE;
+    state->password.origin = UI_PASSWORD_ORIGIN_EXTRACT;
+    state->password.pane = UI_PANE_LOCAL;
+    state->password.token = 1;
+    state->password.wrong = wrong;
+    snprintf(state->password.archive, sizeof(state->password.archive),
+             "ZIPCRYPTO.ZIP");
+    snprintf(state->password.path, sizeof(state->password.path),
+             "ux0:data/zipcrypto.zip");
+    snprintf(state->password.error, sizeof(state->password.error), "%s",
+             error);
+}
+
+static void password_states(void)
+{
+    UiState state;
+
+    password_state_base(&state, 0, "PASSWORD REQUIRED");
+    save_state("password-required", &state);
+
+    password_state_base(&state, 1, "WRONG PASSWORD");
+    save_state("password-wrong", &state);
+
+    password_state_base(&state, 0, "TEXT ENTRY UNAVAILABLE");
+    state.text.unavailable = 1;
+    save_state("password-ime-unavailable", &state);
+
+    /* The preview origin: the card stays behind the prompt. */
+    pv_setup(&state, UI_PREVIEW_ARCHIVE_ROOT, "ZIPCRYPTO.ZIP", UI_ROW_FILE,
+             217, 1);
+    state.screen = UI_SCREEN_PASSWORD;
+    state.return_screen = UI_SCREEN_WORKSPACE;
+    state.password.origin = UI_PASSWORD_ORIGIN_PREVIEW;
+    state.password.pane = UI_PANE_LOCAL;
+    state.password.token = 2;
+    snprintf(state.password.archive, sizeof(state.password.archive),
+             "ZIPCRYPTO.ZIP");
+    snprintf(state.password.path, sizeof(state.password.path),
+             "ux0:data/zipcrypto.zip");
+    snprintf(state.password.error, sizeof(state.password.error),
+             "PASSWORD REQUIRED");
+    pv_entry(0, "secret.txt", 0, 19, 1);
+    pv_entries(&state, 1, 1);
+    save_state("password-preview-required", &state);
+}
+
 /* --- Preview card (U7) ---------------------------------------------------- */
 
 static char s_pv_text[4096];
@@ -1282,6 +1340,7 @@ int main(int argc, char **argv)
     actions_states();
     confirm_states();
     textentry_state();
+    password_states();
     preview_states();
     card_shell_states();
 

@@ -218,6 +218,13 @@ int worker_folder_last_skipped(const Worker *worker);
  * there; the caller's buffer is not retained. A password over
  * WORKER_PASSWORD_MAX refuses the request rather than truncating.
  *
+ * U11/R25-R26: an encrypted entry with no remembered value pauses the scan
+ * before the wrapper exists, emits HANDOFF_EVT_PASSWORD_REQUIRED, and keeps
+ * the local lane. UI_CMD_PASSWORD_SUBMIT resumes it under the request token;
+ * UI_CMD_PASSWORD_CANCEL ends it with no tree. A value supplied directly in
+ * this request is the host hook: a wrong one still terminals rather than
+ * asking the UI, so a test caller keeps its one-shot contract.
+ *
  * `begin` claims the local lane immediately, emits the job's start event, and
  * returns 1; a busy lane, a read-only volume, a non-archive row, a remote
  * pane, or a failed allocation emits one error event and returns 0. The one

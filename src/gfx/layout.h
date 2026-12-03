@@ -79,6 +79,9 @@ typedef enum {
     LAYOUT_TEXT_ENTRY,
     /* The preview card covers the pane region; the dock and legend stay. */
     LAYOUT_PREVIEW,
+    /* U11/R37: the one-field archive read prompt, centred over the preview
+     * or the workspace. */
+    LAYOUT_PASSWORD,
     LAYOUT_SURFACE_COUNT
 } LayoutSurface;
 

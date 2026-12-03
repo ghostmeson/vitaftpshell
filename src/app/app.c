@@ -134,6 +134,18 @@ static void push_log(App *app, HandoffLogKind kind, const char *screen,
     handoff_log_push(&app->handoff, &record);
 }
 
+/* U11/R25: a passphrase copy is wiped through a volatile pointer so a later
+ * compiler cannot elide the write. */
+static void secret_zero(void *data, size_t len)
+{
+    volatile unsigned char *p = data;
+
+    while (len > 0) {
+        *p++ = 0;
+        len--;
+    }
+}
+
 /* One session-log line for a renderer-side preview failure the worker cannot
  * see (a texture upload); the worker owns every other preview cause. */
 static void preview_log_line(App *app, const char *text)
@@ -229,6 +241,10 @@ static void feed(App *app, const UiStateEvent *event)
     for (int i = 0; i < count; ++i) {
         log_command(app, &app->commands[i]);
         app_command(app, &app->commands[i]);
+        /* U11/R25: the command slot may have carried a passphrase to the IME
+         * or the worker. The worker owns its copy after the push; this slot
+         * is zeroed before the next event can reuse it. */
+        secret_zero(&app->commands[i], sizeof(app->commands[i]));
     }
 }
 
@@ -261,6 +277,10 @@ static void drain_ime(App *app)
                  : (result == IME_POLL_CANCELLED ? "cancelled" : "error"),
              0, app->state.text.masked, code, code != 0);
     feed(app, &event);
+    /* U11/R25: the IME response is a password copy too. The reducer copied what
+     * it needed before this line. */
+    secret_zero(response.text, sizeof(response.text));
+    secret_zero(event.text, sizeof(event.text));
 }
 
 static UiPane pane_for_direction(XferDirection direction)
@@ -515,6 +535,19 @@ static void drain_events(App *app)
             ui.edit_site = event.site;
             feed(app, &ui);
             break;
+        case HANDOFF_EVT_PASSWORD_REQUIRED:
+            /* U11/R25: the paused read asks for one masked value. The event
+             * carries no passphrase, only the request's identity. */
+            ui.kind = UI_EVT_PASSWORD_REQUIRED;
+            ui.prompt_id = event.token;
+            ui.ok = event.again ? 0 : 1;
+            ui.value = event.password_origin;
+            ui.pane = event.pane;
+            ui.remote = event.remote;
+            fmt_copy(ui.path, sizeof(ui.path), event.path);
+            fmt_copy(ui.text, sizeof(ui.text), event.detail);
+            feed(app, &ui);
+            break;
         case HANDOFF_EVT_ERROR:
             ui.kind = UI_EVT_ERROR;
             ui.pane = event.pane;
@@ -532,7 +565,8 @@ static void drain_events(App *app)
      * worker keeps pending.valid set, which froze every later action.
      */
     HandoffConfirm confirm;
-    if (app->state.screen != UI_SCREEN_CONFIRM && !app->ime_active &&
+    if (app->state.screen != UI_SCREEN_CONFIRM &&
+        app->state.screen != UI_SCREEN_PASSWORD && !app->ime_active &&
         handoff_confirm_take(&app->handoff, &confirm)) {
         app->confirm = confirm;
         for (int i = 0; i < confirm.item_count &&
@@ -1028,6 +1062,7 @@ void app_destroy(App *app)
     /* The worker is stopped, so no writer can touch the lane while the app
      * drops its last claim and the records' snapshots. */
     preview_lane_invalidate(app);
+    ui_state_password_clear(&app->state);
     worker_destroy(app->worker);
     free(app);
 }

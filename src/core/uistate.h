@@ -33,6 +33,15 @@
 #define UI_CONFIRM_MAX 64
 #define UI_CLIP_MAX 64
 
+/*
+ * U11/R25: the password card's value. This is the same bound as the worker's
+ * WORKER_PASSWORD_MAX; the policy layer may not include app/worker.h, so the
+ * two constants are kept equal by this comment and the integration suite.
+ */
+#define UI_PASSWORD_MAX 128
+/* The card's footer error text, long enough for every settled word. */
+#define UI_PASSWORD_ERROR_MAX 32
+
 typedef enum {
     UI_CLIP_NONE = 0,
     UI_CLIP_COPY,
@@ -304,6 +313,34 @@ typedef struct {
     int unavailable;
 } UiTextEntry;
 
+/* U11/R25: where the reading prompt returns. The preview card is workspace
+ * state, so both origins land on the workspace; the flag only decides whether
+ * the preview card is expected to be behind the prompt. */
+typedef enum {
+    UI_PASSWORD_ORIGIN_EXTRACT = 0,
+    UI_PASSWORD_ORIGIN_PREVIEW
+} UiPasswordOrigin;
+
+/*
+ * U11: one masked field for an encrypted archive. The value is the only
+ * password copy the reducer owns; every clear zeroes it, the archive name,
+ * the path, the token, and the footer. `wrong` keeps the footer's required
+ * versus wrong wording across an IME cancel or retry.
+ */
+typedef struct {
+    char value[UI_PASSWORD_MAX + 1];
+    size_t len;
+    char archive[PATH_NAME_MAX];
+    char path[PATH_MAX_LEN];
+    UiPane pane;
+    int remote;
+    UiPasswordOrigin origin;
+    unsigned token;
+    int wrong;
+    char error[UI_PASSWORD_ERROR_MAX];
+    int ime_open;
+} UiPassword;
+
 typedef enum {
     UI_FOCUS_LIST = 0,
     UI_FOCUS_DOCK,
@@ -432,6 +469,7 @@ typedef struct {
     UiServer server;
     UiActions actions;
     UiTextEntry text;
+    UiPassword password;
     UiPreview preview;
 
     /* One clipboard. The paths are frozen when COPY or MOVE is chosen; the
@@ -491,7 +529,12 @@ typedef enum {
     UI_EVT_PANE_INFO,
     UI_EVT_EDIT_SITE,
     /* The current remote folder's write-capability facts (R18). */
-    UI_EVT_REMOTE_PERM
+    UI_EVT_REMOTE_PERM,
+    /* U11/R25: the worker paused a read and needs a passphrase. `prompt_id`
+     * is the request token, `value` is the UiPasswordOrigin, `path`/`text`
+     * name the archive, `ok` is 0 for a wrong-password re-request, and
+     * `remote` says the key is site plus remote path. */
+    UI_EVT_PASSWORD_REQUIRED
 } UiStateEventKind;
 
 typedef struct {
@@ -535,6 +578,8 @@ typedef struct {
     int perm_mask;
     int direction;
     int direction_known;
+    /* U11/R25: UI_EVT_PASSWORD_REQUIRED's key kind. */
+    int remote;
     /* KTD5: the folder job's phase and move flag (see HandoffEvent). */
     int phase;
     int phase_known;
@@ -583,5 +628,19 @@ const UiRow *ui_state_selected_row(const UiState *state, UiPane pane);
  * disabled. The reducer calls this when ACTIONS opens; tests may call it
  * directly against a constructed state. */
 void ui_actions_prepare(UiState *state);
+
+/*
+ * U11/R25: the password card's one writer. `open` replaces any previous card
+ * and zeroes it first; `clear` zeroes every copy the reducer owns and leaves
+ * the screen for the workspace; `close` does the same after a submit so the
+ * origin is visible while the worker validates. The value never enters a
+ * command title and is never logged.
+ */
+void ui_state_password_clear(UiState *state);
+void ui_state_password_open(UiState *state, unsigned token,
+                            UiPasswordOrigin origin, UiPane pane,
+                            const char *archive_path, const char *archive_name,
+                            int remote, int wrong);
+void ui_state_password_close(UiState *state);
 
 #endif

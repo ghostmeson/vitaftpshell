@@ -1656,6 +1656,157 @@ static void test_card_shell(void)
     CHECK(!trace_has_text("CLOSE"));
 }
 
+/* U11/R25-R37: the one-field read card at its settled rect, one masked value,
+ * the four footer words, and a preview behind it. */
+static void test_password_card(void)
+{
+    unsigned n = 0;
+    const LayoutRect *r;
+    LayoutRect frame;
+    LayoutRect body_l;
+    Rect body;
+    float field_y;
+    float value_x;
+
+    r = layout_regions(LAYOUT_PASSWORD, &n);
+    CHECK(r != NULL && n == 1);
+    CHECK(strcmp(layout_surface_name(LAYOUT_PASSWORD), "PASSWORD") == 0);
+    if (r == NULL || n < 1)
+        return;
+    CHECK(r[0].x == 180 && r[0].y == 122 && r[0].w == 600 && r[0].h == 300);
+    frame = layout_card_frame(r[0]);
+    body_l = layout_card_body(r[0]);
+    body.x = (float)body_l.x;
+    body.y = (float)body_l.y;
+    body.w = (float)body_l.w;
+    body.h = (float)body_l.h;
+    field_y = body.y + 56.0f;
+
+    setup();
+    s_state.screen = UI_SCREEN_PASSWORD;
+    s_state.return_screen = UI_SCREEN_WORKSPACE;
+    s_state.password.origin = UI_PASSWORD_ORIGIN_EXTRACT;
+    s_state.password.token = 5;
+    s_state.password.wrong = 0;
+    snprintf(s_state.password.archive, sizeof(s_state.password.archive),
+             "ZIPCRYPTO.ZIP");
+    snprintf(s_state.password.path, sizeof(s_state.password.path),
+             "ux0:data/zipcrypto.zip");
+    snprintf(s_state.password.value, sizeof(s_state.password.value),
+             "vitaftpshell");
+    s_state.password.len = strlen("vitaftpshell");
+    snprintf(s_state.password.error, sizeof(s_state.password.error),
+             "PASSWORD REQUIRED");
+    render();
+
+    CHECK(trace_has_rect((float)frame.x + CARD_SHADOW_DX,
+                         (float)frame.y + CARD_SHADOW_DY, (float)frame.w,
+                         (float)frame.h,
+                         (CARD_SHADOW_COLOR & 0x00FFFFFFu) |
+                             ((uint32_t)(CARD_SHADOW_ALPHA * 255.0f + 0.5f)
+                              << 24)));
+    CHECK(trace_has_rect((float)frame.x, (float)frame.y, (float)frame.w,
+                         (float)frame.h, C_PANEL));
+
+    /* Title: PASSWORD on stencil TITLE 2.0, Circle CANCEL at the right. */
+    CHECK(trace_text_at_role("PASSWORD", (float)frame.x + 14.0f,
+                             (float)frame.y + 24.0f -
+                                 font_ascent_role(TEXT_TITLE),
+                             TEXT_TITLE));
+    CHECK(trace_text_at_color("PASSWORD", (float)frame.x + 14.0f,
+                              (float)frame.y + 24.0f -
+                                  font_ascent_role(TEXT_TITLE),
+                              C_YELLOW));
+    CHECK(trace_has_text_face_px("PASSWORD", FONT_STENCIL, 2.0f));
+    CHECK(trace_text_right("CANCEL", (float)frame.x + (float)frame.w - 14.0f,
+                           (float)frame.y + (float)LAYOUT_CARD_KEYCAP_Y + 2.0f,
+                           TEXT_SMALL, C_DIM));
+    CHECK(trace_has_text_role("O", TEXT_SMALL));
+
+    /* Band: a stencil context label and the archive name on PVF 18. */
+    CHECK(trace_text_at_role("ARCHIVE", body.x, body.y + 4.0f, TEXT_TITLE));
+    CHECK(trace_text_at_role("ZIPCRYPTO.ZIP", body.x,
+                             body.y + 36.5f -
+                                 font_ascent_role(TEXT_READING),
+                             TEXT_READING));
+    CHECK(trace_has_rect(body.x, body.y + 43.0f, body.w, 1.0f, C_HAIR));
+
+    /* One focused field: label column, ten-dot value right-aligned. */
+    CHECK(trace_has_rect(body.x, field_y, body.w, 34.0f,
+                         (uint32_t)(0.06f * 255.0f + 0.5f) << 24 |
+                             0x00FFFFFFu));
+    CHECK(trace_has_rect(body.x, field_y, 2.0f, 34.0f, C_WHITE));
+    CHECK(trace_text_at_role("PASSWORD", body.x + 14.0f, field_y + 9.0f,
+                             TEXT_TITLE));
+    value_x = body.x + body.w - 14.0f;
+    CHECK(trace_text_right("..........", value_x, field_y + 10.0f,
+                           TEXT_READING, C_WHITE));
+    CHECK(trace_count_text_color("..........", C_WHITE) == 1);
+    CHECK(!trace_has_text("vitaftpshell"));
+
+    /* Footer: the required word in yellow, then the type hint. */
+    CHECK(trace_text_at_role("PASSWORD REQUIRED", body.x, body.y + 148.0f,
+                             TEXT_LABEL));
+    CHECK(trace_text_at_color("PASSWORD REQUIRED", body.x, body.y + 148.0f,
+                              C_YELLOW));
+    CHECK(trace_text_at_role("X  TYPE PASSWORD", body.x, body.y + 182.0f,
+                             TEXT_SMALL));
+
+    /* An empty field says NOT SET and draws no mask. */
+    s_state.password.value[0] = '\0';
+    s_state.password.len = 0;
+    render();
+    CHECK(trace_text_right("NOT SET", value_x, field_y + 10.0f, TEXT_TITLE,
+                           C_DIM));
+    CHECK(!trace_has_text(".........."));
+
+    /* The wrong and unsupported footers are red; the IME notice too. */
+    s_state.password.len = 3;
+    snprintf(s_state.password.value, sizeof(s_state.password.value), "bad");
+    snprintf(s_state.password.error, sizeof(s_state.password.error),
+             "WRONG PASSWORD");
+    render();
+    CHECK(trace_text_at_color("WRONG PASSWORD", body.x, body.y + 148.0f,
+                              C_RED));
+
+    snprintf(s_state.password.error, sizeof(s_state.password.error),
+             "ENCRYPTION UNAVAILABLE");
+    render();
+    CHECK(trace_text_at_color("ENCRYPTION UNAVAILABLE", body.x,
+                              body.y + 148.0f, C_RED));
+
+    snprintf(s_state.password.error, sizeof(s_state.password.error),
+             "TEXT ENTRY UNAVAILABLE");
+    s_state.text.unavailable = 1;
+    render();
+    CHECK(trace_text_at_color("TEXT ENTRY UNAVAILABLE", body.x,
+                              body.y + 148.0f, C_RED));
+    /* The card footer owns the notice; no second dimmed panel is drawn. */
+    CHECK(!trace_has_text("FIELD UNCHANGED"));
+    CHECK(!trace_has_text("CIRCLE TO RETURN"));
+
+    /* A preview origin keeps the card behind the prompt. */
+    s_state.preview.state = UI_PREVIEW_ARCHIVE_ROOT;
+    s_state.preview.pane = UI_PANE_LOCAL;
+    snprintf(s_state.preview.name, sizeof(s_state.preview.name), "GAME.VPK");
+    snprintf(s_state.preview.path, sizeof(s_state.preview.path),
+             "ux0:data/GAME.VPK");
+    snprintf(s_state.preview.folder, sizeof(s_state.preview.folder),
+             "ux0:data");
+    s_state.password.origin = UI_PASSWORD_ORIGIN_PREVIEW;
+    s_state.password.remote = 0;
+    s_state.text.unavailable = 0;
+    snprintf(s_state.password.error, sizeof(s_state.password.error),
+             "PASSWORD REQUIRED");
+    render();
+    CHECK(trace_has_text("PREVIEW"));
+    CHECK(trace_has_text("PASSWORD"));
+    CHECK(trace_text_at_role("PASSWORD", (float)frame.x + 14.0f,
+                             (float)frame.y + 24.0f -
+                                 font_ascent_role(TEXT_TITLE),
+                             TEXT_TITLE));
+}
+
 static void test_textentry(void)
 {
     setup();
@@ -2320,6 +2471,7 @@ int main(void)
     test_archive_confirms();
     test_card_shell();
     test_textentry();
+    test_password_card();
     test_preview();
     test_archive_dock();
     test_font_failure_render();

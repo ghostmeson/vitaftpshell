@@ -9,6 +9,7 @@
 #include "ui/confirm.h"
 #include "ui/editor.h"
 #include "ui/header.h"
+#include "ui/password.h"
 #include "ui/server.h"
 #include "ui/sites.h"
 #include "ui/textentry.h"
@@ -31,6 +32,8 @@ const char *ui_screen_name(UiScreen screen)
         return "CONFIRM";
     case UI_SCREEN_TEXT_ENTRY:
         return "TEXT ENTRY";
+    case UI_SCREEN_PASSWORD:
+        return "PASSWORD";
     default:
         return "WORKSPACE";
     }
@@ -58,6 +61,12 @@ static void draw_screen(const UiState *state, UiScreen screen)
         draw_screen(state, state->editor_return);
         textentry_draw(state);
         break;
+    case UI_SCREEN_PASSWORD:
+        /* The preview card (or the workspace) stays behind the prompt; the
+         * card's own footer owns the IME-unavailable notice. */
+        workspace_draw(state);
+        password_draw(state);
+        break;
     case UI_SCREEN_WORKSPACE:
     default:
         workspace_draw(state);
@@ -75,7 +84,10 @@ void ui_render(const UiState *state)
     draw_screen(state, state->screen);
 
     /* The IME is a system surface. When it cannot open, the calling screen
-     * stays behind and this notice names the unchanged field. */
-    if (state->text.unavailable && state->screen != UI_SCREEN_CONFIRM)
+     * stays behind and this notice names the unchanged field. The password
+     * card draws the same notice in its own footer, so it does not get a
+     * second panel over the shell. */
+    if (state->text.unavailable && state->screen != UI_SCREEN_CONFIRM &&
+        state->screen != UI_SCREEN_PASSWORD)
         textentry_draw(state);
 }

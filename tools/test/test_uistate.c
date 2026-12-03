@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/fmt.h"
 #include "core/listing.h"
 #include "core/uistate.h"
 
@@ -5138,6 +5139,213 @@ static void test_preview_folder_begin_kind(void)
     CHECK(strcmp(s_commands[1].path, "ux0:data/folder") == 0);
 }
 
+/* U11/R25-R28: the one-field read prompt. The card opens on the worker's
+ * request, Cross is the only way into the value, Circle is the only start
+ * refusal, and every clear zeroes the value. */
+static void password_request(unsigned token, UiPasswordOrigin origin,
+                             const char *path, const char *name, int remote,
+                             int wrong)
+{
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_PASSWORD_REQUIRED;
+    event.prompt_id = token;
+    event.value = (int)origin;
+    event.pane = remote ? UI_PANE_REMOTE : UI_PANE_LOCAL;
+    event.remote = remote;
+    event.ok = wrong ? 0 : 1;
+    snprintf(event.path, sizeof(event.path), "%s", path);
+    snprintf(event.text, sizeof(event.text), "%s", name);
+    (void)send_event(&event);
+}
+
+static void send_ime_result(int ok, const char *text)
+{
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_IME_RESULT;
+    event.ok = ok;
+    if (text != NULL)
+        snprintf(event.text, sizeof(event.text), "%s", text);
+    (void)send_event(&event);
+}
+
+static void test_password_screen(void)
+{
+    reset();
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    password_request(7, UI_PASSWORD_ORIGIN_EXTRACT, "ux0:data/zipcrypto.zip",
+                     "ZIPCRYPTO.ZIP", 0, 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(s_state.password.token == 7);
+    CHECK(s_state.password.origin == UI_PASSWORD_ORIGIN_EXTRACT);
+    CHECK(s_state.password.remote == 0);
+    CHECK(strcmp(s_state.password.path, "ux0:data/zipcrypto.zip") == 0);
+    CHECK(strcmp(s_state.password.archive, "ZIPCRYPTO.ZIP") == 0);
+    CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.password.len == 0);
+    CHECK(s_state.password.value[0] == '\0');
+    CHECK(s_command_count == 0);
+
+    /* One field: the d-pad and every non-committing key are inert. */
+    CHECK(send_key(UI_KEY_UP) == 0);
+    CHECK(send_key(UI_KEY_DOWN) == 0);
+    CHECK(send_key(UI_KEY_LEFT) == 0);
+    CHECK(send_key(UI_KEY_RIGHT) == 0);
+    CHECK(send_key(UI_KEY_SQUARE) == 0);
+    CHECK(send_key(UI_KEY_TRIANGLE) == 0);
+    CHECK(send_key(UI_KEY_START) == 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(s_state.password.token == 7);
+
+    /* Cross opens the IME for the one masked field. */
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    UiCommand *c = command(UI_CMD_OPEN_IME);
+    CHECK(c != NULL);
+    if (c != NULL) {
+        CHECK(c->field == UI_FIELD_ARCHIVE_PASSWORD);
+        CHECK(c->index == 1); /* masked */
+        CHECK(c->value == UI_PASSWORD_MAX);
+        CHECK(strcmp(c->title, "ARCHIVE PASSWORD") == 0);
+        CHECK(c->text[0] == '\0');
+    }
+    CHECK(s_state.text.open == 1);
+    CHECK(s_state.text.masked == 1);
+    CHECK(s_state.text.field == UI_FIELD_ARCHIVE_PASSWORD);
+    CHECK(s_state.password.ime_open == 1);
+
+    /* An empty value is not a passphrase and does not start a read. */
+    send_ime_result(1, "");
+    CHECK(s_command_count == 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.password.len == 0);
+    CHECK(s_state.text.open == 0);
+
+    /* A value goes to the worker and closes the card. The value is not in the
+     * command title and the card's own copy is gone. */
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    send_ime_result(1, "vitaftpshell");
+    CHECK(s_command_count == 1);
+    c = command(UI_CMD_PASSWORD_SUBMIT);
+    CHECK(c != NULL);
+    if (c != NULL) {
+        CHECK(c->prompt_id == 7);
+        CHECK(c->value == (int)UI_PASSWORD_ORIGIN_EXTRACT);
+        CHECK(strcmp(c->path, "ux0:data/zipcrypto.zip") == 0);
+        CHECK(strcmp(c->text, "vitaftpshell") == 0);
+        CHECK(c->title[0] == '\0');
+    }
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.password.token == 0);
+    CHECK(s_state.password.len == 0);
+    CHECK(s_state.password.value[0] == '\0');
+    CHECK(s_state.text.value[0] == '\0');
+
+    /* A wrong-password request reopens empty with its own footer. */
+    reset();
+    password_request(9, UI_PASSWORD_ORIGIN_PREVIEW, "/pub/game.zip",
+                     "GAME.ZIP", 1, 1);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(s_state.password.origin == UI_PASSWORD_ORIGIN_PREVIEW);
+    CHECK(s_state.password.remote == 1);
+    CHECK(strcmp(s_state.password.error, "WRONG PASSWORD") == 0);
+    CHECK(s_state.password.len == 0);
+
+    /* An IME cancel keeps the card and the wrong footer. */
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    send_ime_result(0, NULL);
+    CHECK(s_command_count == 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(strcmp(s_state.password.error, "WRONG PASSWORD") == 0);
+    CHECK(s_state.password.ime_open == 0);
+
+    /* Circle is the cancel: the command carries the token and the origin,
+     * and the preview behind the card is untouched. */
+    s_state.preview.state = UI_PREVIEW_ARCHIVE_ROOT;
+    CHECK(send_key(UI_KEY_CIRCLE) == 1);
+    CHECK(s_command_count == 1);
+    c = command(UI_CMD_PASSWORD_CANCEL);
+    CHECK(c != NULL);
+    if (c != NULL) {
+        CHECK(c->prompt_id == 9);
+        CHECK(c->value == (int)UI_PASSWORD_ORIGIN_PREVIEW);
+        CHECK(c->pane == UI_PANE_REMOTE);
+        CHECK(strcmp(c->path, "/pub/game.zip") == 0);
+    }
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(strcmp(s_state.status, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.preview.state == UI_PREVIEW_ARCHIVE_ROOT);
+    CHECK(s_state.password.token == 0);
+    CHECK(s_state.password.value[0] == '\0');
+    CHECK(s_state.password.path[0] == '\0');
+
+    /* The IME-unavailable path keeps the card and starts nothing. */
+    reset();
+    password_request(11, UI_PASSWORD_ORIGIN_EXTRACT, "ux0:data/a.zip", "A.ZIP",
+                     0, 0);
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    UiStateEvent unavailable;
+    memset(&unavailable, 0, sizeof(unavailable));
+    unavailable.kind = UI_EVT_IME_UNAVAILABLE;
+    (void)send_event(&unavailable);
+    CHECK(s_command_count == 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(strcmp(s_state.password.error, "TEXT ENTRY UNAVAILABLE") == 0);
+    CHECK(s_state.text.unavailable == 1);
+    /* Circle still cancels rather than only dismissing the notice. */
+    CHECK(send_key(UI_KEY_CIRCLE) == 1);
+    CHECK(command(UI_CMD_PASSWORD_CANCEL) != NULL);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.password.value[0] == '\0');
+
+    /* A retry after the notice restores the required footer. */
+    password_request(12, UI_PASSWORD_ORIGIN_EXTRACT, "ux0:data/a.zip", "A.ZIP",
+                     0, 0);
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    (void)send_event(&unavailable);
+    CHECK(strcmp(s_state.password.error, "TEXT ENTRY UNAVAILABLE") == 0);
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.text.unavailable == 0);
+
+    /* A value over the field bound is refused, not truncated or submitted. */
+    {
+        char long_value[UI_PASSWORD_MAX + 2];
+        memset(long_value, 'a', sizeof(long_value));
+        long_value[sizeof(long_value) - 1] = '\0';
+        send_ime_result(1, long_value);
+    }
+    CHECK(s_command_count == 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(strcmp(s_state.password.error, "PASSWORD TOO LONG") == 0);
+    CHECK(s_state.password.len == 0);
+
+    /* A new request replaces the old card and zeroes its token/value. */
+    fmt_copy(s_state.password.value, sizeof(s_state.password.value),
+             "old-value");
+    s_state.password.len = 9;
+    CHECK(send_key(UI_KEY_CIRCLE) == 1);
+    password_request(13, UI_PASSWORD_ORIGIN_PREVIEW, "/x.zip", "X.ZIP", 1, 0);
+    CHECK(s_state.password.token == 13);
+    CHECK(s_state.password.len == 0);
+    CHECK(s_state.password.value[0] == '\0');
+    CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+
+    /* The clear helper zeroes every reducer copy. */
+    fmt_copy(s_state.password.value, sizeof(s_state.password.value),
+             "vitaftpshell");
+    s_state.password.len = 12;
+    ui_state_password_clear(&s_state);
+    CHECK(s_state.password.value[0] == '\0');
+    CHECK(s_state.password.len == 0);
+    CHECK(s_state.password.path[0] == '\0');
+    CHECK(s_state.password.archive[0] == '\0');
+    CHECK(s_state.password.token == 0);
+    CHECK(s_state.password.error[0] == '\0');
+    CHECK(s_state.password.ime_open == 0);
+}
+
 int main(void)
 {
     test_workspace_nav();
@@ -5235,6 +5443,7 @@ int main(void)
     test_connect_failure_after_leaving_sites();
     test_pane_reconnect_not_from_sites();
     test_screen_keys_on_lost_view();
+    test_password_screen();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_uistate: %d failure(s)\n", s_failures);

@@ -204,6 +204,14 @@ src/ui/parts.c	role	role	s	1
 src/ui/parts.c	role	role	s	2
 src/ui/parts.c	role	role	text	1
 src/ui/parts.c	role	role	text	2
+src/ui/password.c	role	TEXT_LABEL	password->error	1
+src/ui/password.c	role	TEXT_READING	PASSWORD_MASK	1
+src/ui/password.c	role	TEXT_READING	fitted	1
+src/ui/password.c	role	TEXT_READING	password->archive	1
+src/ui/password.c	role	TEXT_SMALL	"X  TYPE PASSWORD"	1
+src/ui/password.c	role	TEXT_TITLE	"ARCHIVE"	1
+src/ui/password.c	role	TEXT_TITLE	"NOT SET"	1
+src/ui/password.c	role	TEXT_TITLE	"PASSWORD"	1
 src/ui/preview.c	role	TEXT_LABEL	facts	1
 src/ui/preview.c	role	TEXT_LABEL	facts	2
 src/ui/preview.c	role	TEXT_LABEL	position	1

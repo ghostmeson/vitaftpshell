@@ -160,8 +160,12 @@ int handoff_command_pop(Handoff *handoff, UiCommand *out)
     if (head == tail)
         return 0;
 
+    HandoffCommand *record = &handoff->commands[tail % HANDOFF_CMD_CAP];
     if (out != NULL)
-        *out = handoff->commands[tail % HANDOFF_CMD_CAP].command;
+        *out = record->command;
+    /* U11/R25: a consumed slot never keeps a passphrase. The producer cannot
+     * reach this index until the ring wraps a full capacity later. */
+    memset(record, 0, sizeof(*record));
     STORE_REL(&handoff->cmd_tail, tail + 1);
     return 1;
 }
