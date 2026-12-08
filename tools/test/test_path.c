@@ -258,6 +258,50 @@ static void test_shared_helpers(void)
     path_set_install_alias("ux0:app/VFTPSHELL");
 }
 
+static void test_install_denial(void)
+{
+    PathRisk risk = PATH_RISK_NORMAL;
+
+    path_clear_install_target();
+
+    /* The staging leaf is private to the server at every depth and spelling. */
+    CHECK(path_check_read(PATH_INSTALL_DIR, 1, &risk) == PATH_DENIED);
+    CHECK(path_check_write("ux0:data/vitaFTPShell/install/sce_sys/x", 1,
+                           &risk) == PATH_DENIED);
+    CHECK(path_check_delete("ux0:data/vitaFTPShell/INSTALL", 1, &risk) ==
+          PATH_DENIED);
+    CHECK(path_check_rename("ux0:data/vitaFTPShell/install",
+                            "ux0:data/other", 1, &risk) == PATH_DENIED);
+    CHECK(path_check_rename("ux0:data/other",
+                            "ux0:data/vitaFTPShell/install/x", 1,
+                            &risk) == PATH_DENIED);
+    /* The local manager keeps full access to its own tree. */
+    CHECK(path_check_read(PATH_INSTALL_DIR, 0, &risk) == PATH_OK);
+    CHECK(path_check_write(PATH_INSTALL_DIR, 0, &risk) == PATH_OK);
+    CHECK(path_check_delete(PATH_INSTALL_DIR, 0, &risk) == PATH_OK);
+
+    /* The target app folder is private only for the job's lifetime. */
+    path_set_install_target("ux0:app/TESTTITLE");
+    CHECK(path_check_read("ux0:app/TESTTITLE/eboot.bin", 1, &risk) ==
+          PATH_DENIED);
+    CHECK(path_check_write("ux0:app/TESTTITLE/eboot.bin", 1, &risk) ==
+          PATH_DENIED);
+    CHECK(path_check_read("ux0:app/OTHER/eboot.bin", 1, &risk) == PATH_OK);
+    CHECK(path_check_read("ux0:app/TESTTITLE/eboot.bin", 0, &risk) == PATH_OK);
+
+    /* While the job runs the server cannot rename or delete its data root. */
+    CHECK(path_check_delete(PATH_APP_DATA_DIR, 1, &risk) == PATH_DENIED);
+    CHECK(path_check_rename(PATH_APP_DATA_DIR, "ux0:data/other", 1, &risk) ==
+          PATH_DENIED);
+    CHECK(path_check_rename("ux0:data/other", PATH_APP_DATA_DIR, 1, &risk) ==
+          PATH_DENIED);
+    CHECK(path_check_delete(PATH_APP_DATA_DIR, 0, &risk) == PATH_OK);
+
+    path_clear_install_target();
+    CHECK(path_check_read("ux0:app/TESTTITLE/eboot.bin", 1, &risk) == PATH_OK);
+    CHECK(path_check_delete(PATH_APP_DATA_DIR, 1, &risk) == PATH_OK);
+}
+
 int main(void)
 {
     /* The adapter supplies this on hardware; the host suite pins the value
@@ -271,6 +315,7 @@ int main(void)
     test_denials_and_risk();
     test_sidecar_names();
     test_shared_helpers();
+    test_install_denial();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_path: %d failure(s)\n", s_failures);

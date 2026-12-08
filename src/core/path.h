@@ -20,6 +20,14 @@
 #define PATH_MAX_LEN 1024
 #define PATH_NAME_MAX 256
 
+/*
+ * The app's private data root and the installer's staging leaf (KTD5). They
+ * live here, with the other path facts, so the server denial and the store
+ * share one spelling; `STORE_DIR` and `STORE_INSTALL_DIR` alias them.
+ */
+#define PATH_APP_DATA_DIR "ux0:data/vitaFTPShell"
+#define PATH_INSTALL_DIR PATH_APP_DATA_DIR "/install"
+
 typedef enum {
     VOLUME_UX0 = 0,
     VOLUME_UR0,
@@ -73,6 +81,16 @@ PathResult path_check_rename(const char *from, const char *to, int server_role,
 
 int path_is_protected(const char *path);
 int path_is_high_risk(const char *path);
+
+/*
+ * KTD5/U4: the install job's server denial. The staging leaf is denied to the
+ * server for every role and every state; the target app folder is denied for
+ * the job's lifetime. The worker is the single writer: it sets the target when
+ * an install starts and clears it when the job ends, both on the worker
+ * thread. Local callers are unaffected.
+ */
+void path_set_install_target(const char *target_app);
+void path_clear_install_target(void);
 
 /* ASCII case-insensitive equality and proper ancestry, shared by every path
  * consumer. `a` is a proper ancestor of `b`; a volume root qualifies without a

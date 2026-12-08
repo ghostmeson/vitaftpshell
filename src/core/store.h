@@ -3,6 +3,7 @@
 #ifndef VFTP_CORE_STORE_H
 #define VFTP_CORE_STORE_H
 
+#include "core/path.h"
 #include "core/settings.h"
 #include "core/site.h"
 #include "platform/fs.h"
@@ -14,7 +15,9 @@
  * leaves the previous file byte-identical.
  */
 
-#define STORE_DIR "ux0:data/vitaFTPShell"
+#define STORE_DIR PATH_APP_DATA_DIR
+/* U4/KTD5: the installer's private tree. The FTP server never reaches it. */
+#define STORE_INSTALL_DIR PATH_INSTALL_DIR
 #define STORE_SITES_NAME "sites.cfg"
 #define STORE_SETTINGS_NAME "settings.cfg"
 /*
@@ -42,5 +45,13 @@ StoreResult store_load_settings(FsPort *fs, const char *dir,
                                 Settings *settings);
 StoreResult store_save_settings(FsPort *fs, const char *dir,
                                 const Settings *settings);
+
+/*
+ * U4: remove `path` and everything below it. A missing path is success, so a
+ * stale staging tree is cleared before the first package and after the last.
+ * A failed listing or remove returns STORE_IO and stops; the caller reports it
+ * rather than pretending the tree is gone.
+ */
+StoreResult store_remove_tree(FsPort *fs, const char *path);
 
 #endif

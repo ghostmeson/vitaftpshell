@@ -938,6 +938,16 @@ static int server_next_listing_line(FtpServer *server, char *out, size_t cap)
             return -1;
         if (path_sidecar_kind(entry.name) == PATH_SIDECAR_PART)
             continue;
+        /* U4/R31: the installer's staging leaf is absent from a server
+         * listing, even when its parent is served. The other entries in the
+         * app data folder stay visible. */
+        if (server->active_local[0] != '\0') {
+            Path child;
+            if (path_join(server->active_local, entry.name, &child) ==
+                    PATH_OK &&
+                path_ci_equal(child.text, PATH_INSTALL_DIR))
+                continue;
+        }
         return format_listing_line(server->data_kind, &entry, entry.name, out,
                                    cap)
                    ? 1

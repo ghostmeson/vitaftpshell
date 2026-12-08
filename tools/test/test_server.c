@@ -2024,6 +2024,82 @@ static void test_rearm_drains_stale_peer(void)
     ftp_server_destroy(server);
 }
 
+static void test_install_staging_denied(void)
+{
+    setup();
+    fake_fs_add_dir("ux0:data/vitaFTPShell");
+    fake_fs_add_dir("ux0:data/vitaFTPShell/install");
+    fake_fs_add_dir("ux0:data/vitaFTPShell/install/sce_sys");
+    fake_fs_add_file("ux0:data/vitaFTPShell/install/sce_sys/param.sfo", 16);
+    fake_fs_add_dir("ux0:data/vitaFTPShell/keep");
+    fake_fs_add_file("ux0:data/vitaFTPShell/keep/note.txt", 4);
+    fake_fs_add_dir("ux0:app");
+    fake_fs_add_dir("ux0:app/TESTTITLE");
+    fake_fs_add_file("ux0:app/TESTTITLE/eboot.bin", 4);
+    fake_fs_add_dir("ux0:app/OTHER");
+    fake_fs_add_file("ux0:app/OTHER/eboot.bin", 4);
+
+    SCapture cap;
+    memset(&cap, 0, sizeof(cap));
+    FtpServer *server = start_server(&cap);
+    FakeFtpClient client;
+    connect_session(server, &client);
+
+    /* The app data folder is still served, but its install leaf is absent
+     * from every listing format. */
+    pasv(server, &client);
+    queue_data_peer();
+    NetSocket *data = data_command(
+        server, &client, "LIST /UX0:/DATA/VITAFTPSHELL", 150);
+    CHECK(data != NULL);
+    finish_data(server, &client, 226);
+    char tx[4096];
+    size_t n = fake_net_read_tx(data, tx, sizeof(tx) - 1);
+    tx[n] = '\0';
+    CHECK(strstr(tx, "keep") != NULL);
+    CHECK(strstr(tx, "install") == NULL);
+
+    pasv(server, &client);
+    queue_data_peer();
+    data = data_command(server, &client, "NLST /UX0:/DATA/VITAFTPSHELL", 150);
+    CHECK(data != NULL);
+    finish_data(server, &client, 226);
+    n = fake_net_read_tx(data, tx, sizeof(tx) - 1);
+    tx[n] = '\0';
+    CHECK(strstr(tx, "keep") != NULL);
+    CHECK(strstr(tx, "install") == NULL);
+
+    /* Path mapping refuses the leaf itself and the target app folder while a
+     * job is active; other app folders stay served. */
+    command(server, &client, "CWD /UX0:/DATA/VITAFTPSHELL/INSTALL", 550);
+    pasv(server, &client);
+    data = data_command(
+        server, &client,
+        "RETR /UX0:/DATA/VITAFTPSHELL/install/sce_sys/param.sfo", 550);
+    CHECK(data == NULL);
+    pasv(server, &client);
+    data = data_command(server, &client,
+                        "STOR /UX0:/DATA/VITAFTPSHELL/install/new.bin", 550);
+    CHECK(data == NULL);
+
+    path_set_install_target("ux0:app/TESTTITLE");
+    command(server, &client, "CWD /UX0:/APP/TESTTITLE", 550);
+    pasv(server, &client);
+    data = data_command(server, &client, "RETR /UX0:/APP/TESTTITLE/eboot.bin",
+                        550);
+    CHECK(data == NULL);
+    path_clear_install_target();
+
+    pasv(server, &client);
+    queue_data_peer();
+    data = data_command(server, &client, "RETR /UX0:/APP/OTHER/eboot.bin",
+                        150);
+    CHECK(data != NULL);
+    finish_data(server, &client, 226);
+
+    ftp_server_destroy(server);
+}
+
 int main(void)
 {
     test_start_and_bind();
@@ -2053,6 +2129,7 @@ int main(void)
     test_held_path();
     test_held_rename();
     test_denials();
+    test_install_staging_denied();
     test_cwd();
     test_file_ops();
     test_mlst_mtime();

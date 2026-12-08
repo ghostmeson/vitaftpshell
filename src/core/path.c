@@ -44,6 +44,25 @@ static int ci_prefix(const char *text, const char *prefix)
 #define PATH_APP0_TOKEN_LEN (sizeof(PATH_APP0_TOKEN) - 1)
 
 static char s_install_alias[PATH_MAX_LEN];
+/* U4/KTD5: the app folder an install is promoting into, or empty. The worker
+ * is the single writer; the FTP server's path checks are the readers. */
+static char s_install_target[PATH_MAX_LEN];
+
+void path_set_install_target(const char *target_app)
+{
+    Path canonical;
+    if (target_app == NULL || target_app[0] == '\0' ||
+        path_canonicalize(target_app, &canonical) != PATH_OK) {
+        s_install_target[0] = '\0';
+        return;
+    }
+    snprintf(s_install_target, sizeof(s_install_target), "%s", canonical.text);
+}
+
+void path_clear_install_target(void)
+{
+    s_install_target[0] = '\0';
+}
 
 void path_set_install_alias(const char *target)
 {
@@ -388,6 +407,19 @@ int path_is_high_risk(const char *path)
     return ends_with_ci(name, ".skprx") || ends_with_ci(name, ".suprx");
 }
 
+/* U4/KTD5: the server's install denial. The staging leaf is private for every
+ * server state; the target app folder is private for the job's lifetime, so a
+ * LAN client cannot read a half-promoted tree or write into it. `is_under`
+ * counts the directory itself, and its prefix compare is case-insensitive. */
+static int server_install_denied(const char *canonical)
+{
+    if (is_under(canonical, PATH_INSTALL_DIR))
+        return 1;
+    if (s_install_target[0] != '\0' && is_under(canonical, s_install_target))
+        return 1;
+    return 0;
+}
+
 static PathResult check_path(const char *path, int server_role, PathRisk *risk)
 {
     /* The server_role no longer selects a write denial; boot_config below is
@@ -399,6 +431,9 @@ static PathResult check_path(const char *path, int server_role, PathRisk *risk)
         return result;
 
     const char *p = canonical.text;
+
+    if (server_role && server_install_denied(p))
+        return PATH_DENIED;
 
     if (ci_equal(p, "ur0:tai/boot_config.txt"))
         return PATH_DENIED;
@@ -423,6 +458,8 @@ PathResult path_check_read(const char *path, int server_role, PathRisk *risk)
         return result;
 
     const char *p = canonical.text;
+    if (server_role && server_install_denied(p))
+        return PATH_DENIED;
     if (server_role && ci_equal(p, "ur0:tai/boot_config.txt"))
         return PATH_DENIED;
 
@@ -484,7 +521,16 @@ PathResult path_check_write(const char *path, int server_role, PathRisk *risk)
 
 PathResult path_check_delete(const char *path, int server_role, PathRisk *risk)
 {
-    return check_path(path, server_role, risk);
+    PathResult result = check_path(path, server_role, risk);
+    if (result != PATH_OK || !server_role || s_install_target[0] == '\0')
+        return result;
+
+    Path canonical;
+    if (path_canonicalize(path, &canonical) != PATH_OK)
+        return PATH_DENIED;
+    if (ci_equal(canonical.text, PATH_APP_DATA_DIR))
+        return PATH_DENIED;
+    return result;
 }
 
 PathResult path_check_rename(const char *from, const char *to, int server_role,
@@ -499,6 +545,18 @@ PathResult path_check_rename(const char *from, const char *to, int server_role,
     PathResult b = check_path(to, server_role, &to_risk);
     if (b != PATH_OK)
         return b;
+    /* U4/R31: while an install runs, the server cannot rename the app data
+     * folder out from under the staging tree. Its children are already
+     * covered by the install predicate; the parent needs this explicit rule. */
+    if (server_role && s_install_target[0] != '\0') {
+        Path from_path;
+        Path to_path;
+        if (path_canonicalize(from, &from_path) == PATH_OK &&
+            path_canonicalize(to, &to_path) == PATH_OK &&
+            (ci_equal(from_path.text, PATH_APP_DATA_DIR) ||
+             ci_equal(to_path.text, PATH_APP_DATA_DIR)))
+            return PATH_DENIED;
+    }
     /* A rename may not create a sidecar, and it may not steal a live temp.
      * The aside stays a legal source so a leftover can be repaired. */
     if (path_is_sidecar(to) || path_sidecar_kind(from) == PATH_SIDECAR_PART)
