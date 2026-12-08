@@ -41,6 +41,7 @@ struct ArchiveWriter {
     int entry_open;
     int entry_is_dir;
     int sink_closed;
+    int sink_close_failed;
     int sink_failed;
     int size_known;
     uint64_t declared;
@@ -79,18 +80,29 @@ static void free_passphrase(char *text, size_t len)
 
 /* Call the sink's close at most once, even when libarchive skips its close
  * after a fatal write error. Returns the sink's result, 0 when it was already
- * closed or has no close callback. */
+ * closed successfully or has no close callback.
+ *
+ * A failure is remembered: libarchive may call the client close itself and
+ * still return OK (Ubuntu's libarchive does), so forgetting the callback's
+ * result here would let archive_writer_close report success on a failed
+ * sink and commit an invalid archive. */
 static int close_sink(ArchiveWriter *writer)
 {
     int rc;
 
-    if (writer == NULL || writer->sink_closed)
+    if (writer == NULL)
         return 0;
+    if (writer->sink_closed)
+        return writer->sink_close_failed ? -1 : 0;
     writer->sink_closed = 1;
     if (writer->sink.close == NULL)
         return 0;
     rc = writer->sink.close(writer->sink.ctx);
-    return rc == 0 ? 0 : -1;
+    if (rc != 0) {
+        writer->sink_close_failed = 1;
+        return -1;
+    }
+    return 0;
 }
 
 static la_ssize_t sink_write(struct archive *a, void *data,
