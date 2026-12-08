@@ -47,6 +47,8 @@ struct App {
 
     int worker_thread;
     int thread_started;
+    int power_tick_valid;
+    uint64_t power_tick_last;
     pthread_t thread;
     int stop;
 
@@ -1031,6 +1033,21 @@ int app_tick(App *app)
 
     if (!app->worker_thread)
         worker_step(app->worker);
+
+    /* U11/KTD7: renew the one-shot auto-suspend tick while any operation
+     * holds the console. The worker owns the busy predicate; the app only
+     * drives the cadence. */
+    uint64_t now = app->ports.clock->now_ms(app->ports.clock->ctx);
+    if (worker_power_held(app->worker)) {
+        if (!app->power_tick_valid ||
+            now - app->power_tick_last >= APP_POWER_TICK_MS) {
+            app->ports.power->tick(app->ports.power->ctx);
+            app->power_tick_last = now;
+            app->power_tick_valid = 1;
+        }
+    } else {
+        app->power_tick_valid = 0;
+    }
 
     if (app->pending_event_valid) {
         app->pending_event_valid = 0;

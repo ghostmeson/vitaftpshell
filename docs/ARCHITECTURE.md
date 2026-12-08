@@ -32,7 +32,7 @@ place.
 | Decode | `src/decode/` | Image/text decoders behind a plain-C contract, the libarchive streaming reader and ZIP writer over caller byte callbacks, and the decode caps | no | the codec headers: `png.h`, `jpeglib.h`, `turbojpeg.h`, `webp/*`, `archive.h` |
 | Renderer | `src/gfx/` | Theme, the D121 two-zone role table (stencil chrome and PVF reading), the 5x7 wordmark/fallback stencil, 16x16 1-bit icon masks, rectangles, lines, clipping, the one image slot; `vita2d` only in `draw.c` | no | `vita2d.h` in `draw.c` only |
 | Presentation | `src/ui/` | Draws `UiState` and maps input to commands; returns nothing | no | core, gfx |
-| Runtime | `src/app/` | Frame loop, worker thread, command and event rings, snapshot handoff, the heap archive extraction/creation jobs, and the local-lane arbiter | no | core, ports, decode, ui, gfx |
+| Runtime | `src/app/` | Frame loop, worker thread, command and event rings, snapshot handoff, the heap archive extraction/creation/install jobs, the power predicate, and the local-lane arbiter | no | core, ports, decode, ui, gfx |
 | Composition | `src/main.c` | Constructs the adapters, starts the runtime, owns shutdown | yes | everything below |
 
 `main()` is the only composition root. `src/app/` runs what `main()` built and
@@ -63,6 +63,12 @@ handle crosses inward.
   poll; policy never interprets it and the app writes it to the session log.
 - **`ClockPort`** — monotonic milliseconds and a sleep.
 - **`LogPort`** — append one bounded record.
+- **`PowerPort`** — take or release the process-wide console hold and renew the
+  one-shot auto-suspend tick. The adapter owns the PS-button lock; the OLED-off
+  and dimming timers stay untouched.
+- **`PromoterPort`** — start the Vita package utility asynchronously and report
+  its state and result. The installed SFO read through `FsPort` is the single
+  install/update signal.
 
 Adapters return a plain error; the core maps it to a user-facing reason and a
 failure class. A platform value that cannot be read renders `--`.
@@ -246,11 +252,16 @@ Two threads (D38).
 
 | Thread | Owns | Never does |
 |---|---|---|
-| Main | `UiState`, input, drawing | Open a socket, touch a file, wait on the worker |
-| Worker | Client session, server state and slot, transfer queue, local batch, all file and network I/O | Draw, read UI state |
+| Main | `UiState`, input, drawing, the ten-second auto-suspend tick | Open a socket, touch a file, wait on the worker |
+| Worker | Client session, server state and slot, transfer queue, local batch, the install job, the power predicate, all file and network I/O | Draw, read UI state |
 
 The worker is created with a 192 KiB stack (D77; D57 recorded the earlier
-128 KiB). `fsop_run` keeps its 8 KiB
+128 KiB). The worker computes one busy predicate over the server, the transfer
+queue, the folder job, the local lane, the preview, and the archive, creation,
+and install jobs; it sets or releases the power hold on a change. The main loop
+renews `sceKernelPowerTick(DISABLE_AUTO_SUSPEND)` every ten seconds while the
+hold is active, so an asynchronous promote or transfer keeps running. No third
+thread exists. `fsop_run` keeps its 8 KiB
 copy buffer in a separate `noinline` function so a rename does not reserve it;
 a local-action frame is budgeted against that stack.
 
@@ -660,6 +671,13 @@ depends on it, naming the claim and the reason. The open ones:
   (D56).
 - [C] `pthread_attr_setstacksize` accepts a 192 KiB worker stack on the Vita
   (D57); the app falls back to the pthread default if it does not.
+- [C] `sceShellUtilLock(PS_BTN)` plus a renewed
+  `sceKernelPowerTick(DISABLE_AUTO_SUSPEND)` prevents auto-suspend and the short
+  power press while leaving OLED-off enabled, as VitaShell's `utils.c` does; the
+  console screen-off rows settle it.
+- [C] `scePromoterUtilityPromotePkgWithRif(dir, 0)` runs asynchronously from
+  this app, and the Paf/promoter module load sequence is accepted; the console
+  install rows settle both.
 
 ## GPLv3 boundary
 

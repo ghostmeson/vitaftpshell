@@ -14567,6 +14567,11 @@ const PromoterPort *worker_promoter_port(const Worker *worker)
     return worker != NULL ? worker->ports.promoter : NULL;
 }
 
+int worker_power_held(const Worker *worker)
+{
+    return worker != NULL && worker->power_held;
+}
+
 Worker *worker_create(const WorkerPorts *ports, Handoff *handoff)
 {
     if (ports == NULL || ports->fs == NULL || ports->net == NULL ||

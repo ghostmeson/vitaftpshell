@@ -28,6 +28,9 @@
 
 /* One frame: input, reducer, worker drain, draw. */
 #define APP_FRAME_MS 16
+/* U11/KTD7: the auto-suspend tick is one-shot; the main loop renews it while
+ * the worker holds the console. */
+#define APP_POWER_TICK_MS 10000
 
 typedef struct {
     NetPort *net;

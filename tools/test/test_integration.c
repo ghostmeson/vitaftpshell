@@ -9057,6 +9057,142 @@ static void test_password_7z_refused(void)
     app_destroy(app);
 }
 
+/* U11/R45-R48: the server is a holder too, and its stop keeps the hold until
+ * the machine reports OFF. */
+static void test_power_hold_server(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+
+    UiCommand command;
+    memset(&command, 0, sizeof(command));
+    command.type = UI_CMD_START_SERVER;
+    CHECK(handoff_command_push(app_handoff(app), &command));
+
+    for (int i = 0; i < 100 && !fake_power_held(); ++i)
+        (void)app_tick(app);
+    CHECK(fake_power_held());
+
+    memset(&command, 0, sizeof(command));
+    command.type = UI_CMD_STOP_SERVER;
+    CHECK(handoff_command_push(app_handoff(app), &command));
+    for (int i = 0; i < 100 && fake_power_held(); ++i)
+        (void)app_tick(app);
+    CHECK(!fake_power_held());
+
+    app_destroy(app);
+}
+
+/* U11/R46: the install terminal does not release while the server still
+ * holds; the server stop is the last release. */
+static void test_power_hold_shared(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+
+    UiCommand command;
+    memset(&command, 0, sizeof(command));
+    command.type = UI_CMD_START_SERVER;
+    CHECK(handoff_command_push(app_handoff(app), &command));
+    for (int i = 0; i < 100 && !fake_power_held(); ++i)
+        (void)app_tick(app);
+    CHECK(fake_power_held());
+
+    unsigned char vpk[256 * 1024];
+    size_t vpk_len = load_archive_fixture("install/sample.vpk", vpk,
+                                          sizeof(vpk));
+    CHECK(vpk_len > 0);
+    fake_fs_seed_file("ux0:data/sample.vpk", vpk, vpk_len);
+    InstallInfo info;
+    char reason[160];
+    reason[0] = '\0';
+    CHECK(worker_install_preflight(app_worker(app), "ux0:data/sample.vpk",
+                                   &info, reason, sizeof(reason)) == 1);
+    const char *paths[1] = {"ux0:data/sample.vpk"};
+    WorkerInstallRequest request;
+    memset(&request, 0, sizeof(request));
+    request.pane = UI_PANE_LOCAL;
+    request.count = 1;
+    request.paths = paths;
+    request.confirmed = &info;
+    CHECK(worker_install_begin(app_worker(app), &request) == 1);
+
+    for (int i = 0; i < 400 && worker_install_active(app_worker(app)); ++i) {
+        PromoterPort *promoter = fake_promoter_port();
+        if (promoter->state(promoter->ctx) == PROMOTER_RUNNING)
+            fake_promoter_finish(0);
+        (void)app_tick(app);
+    }
+    CHECK(!worker_install_active(app_worker(app)));
+    CHECK(fake_power_held());
+
+    memset(&command, 0, sizeof(command));
+    command.type = UI_CMD_STOP_SERVER;
+    CHECK(handoff_command_push(app_handoff(app), &command));
+    for (int i = 0; i < 100 && fake_power_held(); ++i)
+        (void)app_tick(app);
+    CHECK(!fake_power_held());
+
+    app_destroy(app);
+}
+
+/* U11/R45-R51: one hold covers the install and the server, the main loop
+ * renews the tick, and the last holder releases. */
+static void test_power_hold_install(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+
+    unsigned char vpk[256 * 1024];
+    size_t vpk_len = load_archive_fixture("install/sample.vpk", vpk,
+                                          sizeof(vpk));
+    CHECK(vpk_len > 0);
+    fake_fs_seed_file("ux0:data/sample.vpk", vpk, vpk_len);
+
+    InstallInfo info;
+    char reason[160];
+    reason[0] = '\0';
+    CHECK(worker_install_preflight(app_worker(app), "ux0:data/sample.vpk",
+                                   &info, reason, sizeof(reason)) == 1);
+
+    const char *paths[1] = {"ux0:data/sample.vpk"};
+    WorkerInstallRequest request;
+    memset(&request, 0, sizeof(request));
+    request.pane = UI_PANE_LOCAL;
+    request.count = 1;
+    request.paths = paths;
+    request.confirmed = &info;
+    CHECK(worker_install_begin(app_worker(app), &request) == 1);
+
+    (void)app_tick(app);
+    CHECK(fake_power_held());
+    unsigned ticks = fake_power_ticks();
+    fake_clock_advance(APP_POWER_TICK_MS);
+    (void)app_tick(app);
+    CHECK(fake_power_ticks() == ticks + 1);
+    fake_clock_advance(APP_POWER_TICK_MS / 2);
+    (void)app_tick(app);
+    CHECK(fake_power_ticks() == ticks + 1);
+    fake_clock_advance(APP_POWER_TICK_MS / 2);
+    (void)app_tick(app);
+    CHECK(fake_power_ticks() == ticks + 2);
+
+    /* Finish the promote, then let the terminal land. */
+    for (int i = 0; i < 400 && worker_install_active(app_worker(app)); ++i) {
+        PromoterPort *promoter = fake_promoter_port();
+        if (promoter->state(promoter->ctx) == PROMOTER_RUNNING)
+            fake_promoter_finish(0);
+        (void)app_tick(app);
+    }
+    CHECK(!worker_install_active(app_worker(app)));
+    CHECK(!fake_power_held());
+
+    app_destroy(app);
+}
+
 int main(void)
 {
     test_download_destination_failure();
@@ -9075,6 +9211,9 @@ int main(void)
     test_app_listing_slot_held();
     test_third_local_view_at_start();
     test_full_drive_list();
+    test_power_hold_server();
+    test_power_hold_shared();
+    test_power_hold_install();
     test_pch1000_drive_list();
     test_right_local_listing_keeps_left();
     test_right_local_error_on_right();

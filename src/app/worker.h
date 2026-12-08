@@ -110,6 +110,8 @@ int worker_quit(const Worker *worker);
 
 /* U3: the ports the worker was constructed with, for the composition test. */
 const PowerPort *worker_power_port(const Worker *worker);
+/* U11: the combined hold, for the main loop's ten-second tick. */
+int worker_power_held(const Worker *worker);
 const PromoterPort *worker_promoter_port(const Worker *worker);
 
 /*
