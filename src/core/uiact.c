@@ -91,6 +91,8 @@ const char *ui_command_name(UiCommandType type)
         return "install_preflight";
     case UI_CMD_INSTALL:
         return "install";
+    case UI_CMD_INSTALL_CANCEL:
+        return "install_cancel";
     case UI_CMD_PASSWORD_SUBMIT:
         /* The command name is fixed chrome; the value is never part of it. */
         return "password_submit";

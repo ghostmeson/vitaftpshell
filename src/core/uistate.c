@@ -1971,6 +1971,29 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
         /* R1: Cross on a local `.vpk` asks the worker for the package
          * snapshot; the card opens when it lands. `.pkg` keeps the narrower
          * refusal and no read starts. */
+        if (!local_pane && row->type == UI_ROW_FILE &&
+            name_is_vpk(row->name)) {
+            /* U8/R10: Cross is the second remote install entry. It downloads
+             * to the default local folder, then the worker preflights the
+             * completed file and asks for the card. */
+            if (install_busy(state)) {
+                set_status(state, "INSTALL IN PROGRESS");
+                return;
+            }
+            state->batch_seq++;
+            UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
+            if (c != NULL) {
+                stamp_batch(state, c, 0, 1);
+                c->action = UI_ACTION_DOWNLOAD;
+                c->install_intent = 1;
+                c->pane = state->active_pane;
+                c->source_type = UI_ROW_FILE;
+                c->total = row->size;
+                c->total_known = row->size_known;
+                fmt_copy(c->path, sizeof(c->path), full);
+            }
+            return;
+        }
         if (local_pane && row->type == UI_ROW_FILE &&
             name_is_vpk(row->name)) {
             if (install_busy(state)) {
@@ -2574,11 +2597,32 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
         /* U6/R1-R2: INSTALL preflights the cursor VPK; INSTALL ALL stamps
          * one preflight per marked VPK and never includes the cursor. */
         if (action == UI_ACTION_INSTALL) {
+            const UiRow *row = selected_row(state, state->active_pane);
             if (!local_pane) {
-                set_status(state, "DOWNLOAD FIRST");
+                /* U8/R10: the remote row downloads to the active local
+                 * destination and only then asks for the install card. */
+                if (row == NULL || row->type != UI_ROW_FILE ||
+                    !name_is_vpk(row->name)) {
+                    set_status(state, "NOT A VPK");
+                    return;
+                }
+                state->batch_seq++;
+                UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
+                if (c != NULL) {
+                    stamp_batch(state, c, 0, 1);
+                    c->action = UI_ACTION_DOWNLOAD;
+                    c->install_intent = 1;
+                    c->pane = state->active_pane;
+                    c->source_type = UI_ROW_FILE;
+                    c->total = row->size;
+                    c->total_known = row->size_known;
+                    fmt_copy(c->path, sizeof(c->path), state->actions.path);
+                    fmt_copy(c->path2, sizeof(c->path2),
+                             state->actions.other);
+                }
+                leave_screen(state);
                 return;
             }
-            const UiRow *row = selected_row(state, state->active_pane);
             if (row == NULL || row->type != UI_ROW_FILE ||
                 !name_is_vpk(row->name)) {
                 set_status(state, "NOT A VPK");
@@ -3178,6 +3222,8 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
             return;
         }
         if (c->kind == UI_CONFIRM_INSTALL) {
+            if (choice == UI_CHOICE_CANCEL)
+                (void)emit(out, max, count, UI_CMD_INSTALL_CANCEL);
             if (choice != UI_CHOICE_CANCEL && state->install.valid &&
                 state->install.count > 0) {
                 state->batch_seq++;
@@ -3293,8 +3339,12 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
         return;
     }
     case UI_KEY_CIRCLE: {
-        if (c->kind == UI_CONFIRM_INSTALL ||
-            c->kind == UI_CONFIRM_INSTALL_REFUSAL) {
+        if (c->kind == UI_CONFIRM_INSTALL) {
+            (void)emit(out, max, count, UI_CMD_INSTALL_CANCEL);
+            close_confirm(state, 0);
+            return;
+        }
+        if (c->kind == UI_CONFIRM_INSTALL_REFUSAL) {
             close_confirm(state, 0);
             return;
         }
@@ -3624,6 +3674,9 @@ static void install_open_card(UiState *state)
     UiConfirm *c = &state->confirm;
     c->choices[0] = UI_CHOICE_CANCEL;
     c->choice_focus = 0;
+    c->install_items = state->install.items;
+    c->install_count = state->install.count;
+    c->install_batch = state->install.batch;
     if (state->install.batch || state->install.count > 1) {
         c->choices[1] = UI_CHOICE_INSTALL_ALL;
         c->choice_count = 2;
@@ -3631,6 +3684,26 @@ static void install_open_card(UiState *state)
                  state->install.count);
         snprintf(c->context, sizeof(c->context), "%d MARKED PACKAGES",
                  state->install.count);
+        /* R38: the card lists up to sixteen names and marks each FULL
+         * package in the value column; the true count stays in item_total. */
+        int shown = state->install.count > 16 ? 16 : state->install.count;
+        int full = 0;
+        for (int i = 0; i < state->install.count; ++i) {
+            if (state->install.items[i].permission == INSTALL_PERM_FULL)
+                full++;
+        }
+        for (int i = 0; i < shown; ++i) {
+            fmt_copy(c->local_names[i], sizeof(c->local_names[i]),
+                     state->install.items[i].title);
+            c->local_items[i].name = c->local_names[i];
+            c->local_items[i].full =
+                state->install.items[i].permission == INSTALL_PERM_FULL;
+            c->local_items[i].size_known = 0;
+        }
+        c->items = c->local_items;
+        c->item_count = shown;
+        c->item_total = state->install.count;
+        c->install_full_count = full;
     } else if (state->install.items[0].state == INSTALL_STATE_UPDATE) {
         c->choices[1] = UI_CHOICE_UPDATE;
         c->choice_count = 2;

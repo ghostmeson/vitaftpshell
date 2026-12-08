@@ -317,6 +317,14 @@ int worker_install_preflight(Worker *worker, const char *path,
                              InstallInfo *out, char *reason, size_t cap);
 
 /*
+ * U8/R10: a completed install-intent download. The worker preflights the
+ * local file and publishes the card snapshot; a second request while a card
+ * is pending is refused with INSTALL IN PROGRESS. Exposed for the host test
+ * that cannot stand up the fake peer's VPK stream.
+ */
+int worker_install_prompt_file(Worker *worker, const char *local_path);
+
+/*
  * U8/R25-R28: the worker's session password memory. A local archive is keyed
  * by its canonical path (case-folded like the console); a remote preview may
  * pass its own site-plus-path key, which is stored verbatim. `lookup` copies

@@ -167,6 +167,8 @@ typedef struct {
     /* Named in a mixed conflict but already in the destination, so it stays
      * (R19). */
     int stays;
+    /* U7/R38: a batch package whose eboot names full permissions. */
+    int full;
 } UiConfirmItem;
 
 typedef struct {
@@ -194,6 +196,12 @@ typedef struct {
     UiConfirmItem local_items[UI_CONFIRM_MAX];
     char local_names[UI_CONFIRM_MAX][PATH_NAME_MAX];
     char local_paths[UI_CONFIRM_MAX][PATH_MAX_LEN];
+    /* U7: the install snapshot the dedicated body reads. The caller owns the
+     * pointed-to array; it lives in UiState.install. */
+    const InstallInfo *install_items;
+    int install_count;
+    int install_batch;
+    int install_full_count;
 } UiConfirm;
 
 #define UI_SITES_MAX SITE_BOOK_MAX

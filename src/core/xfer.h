@@ -76,6 +76,8 @@ typedef struct {
     Path destination;
     uint64_t total;
     int total_known;
+    /* U8: a single remote install downloads first and prompts afterwards. */
+    int install_intent;
     XferItemState state;
 } XferItem;
 

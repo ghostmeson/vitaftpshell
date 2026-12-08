@@ -192,6 +192,7 @@ typedef enum {
      * stamp a marked set; the worker accumulates until batch_last. */
     UI_CMD_INSTALL_PREFLIGHT,
     UI_CMD_INSTALL,
+    UI_CMD_INSTALL_CANCEL,
     /* U11/R25-R26: the password card's one answer. `prompt_id` echoes the
      * request token, `text` carries the value (zeroed by the worker after it
      * copies it), `path` names the archive, and `value` is the origin. */
@@ -224,6 +225,8 @@ typedef struct {
      * (R12). The action stays DOWNLOAD so a plain download and a move share
      * one transfer path; this flag is the only difference. */
     int move;
+    /* U8/R10: a remote INSTALL is a download that prompts after success. */
+    int install_intent;
     char path[PATH_MAX_LEN];
     char path2[PATH_MAX_LEN];
     char text[256];

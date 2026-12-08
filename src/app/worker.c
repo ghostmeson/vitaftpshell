@@ -8988,9 +8988,14 @@ static void install_job_emit_progress(Worker *worker, InstallJob *job)
     event.elapsed_ms = elapsed;
     event.elapsed_known = elapsed > 0;
     fmt_copy(event.path, sizeof(event.path), job->paths[job->index]);
-    /* The promote has no byte denominator; the dock hides the bar for it. */
-    if (job->stage == INSTALL_STAGE_PROMOTE)
+    /* The promote has no byte denominator; the dock hides the bar for it.
+     * VERIFY is the indeterminate phase word; the install direction maps it
+     * to PROMOTING, and the terminal clears it. */
+    if (job->stage == INSTALL_STAGE_PROMOTE) {
         event.total_known = 0;
+        event.phase = XFER_PHASE_VERIFY;
+        event.phase_known = 1;
+    }
     emit(worker, &event);
 }
 
@@ -10226,6 +10231,7 @@ static void handle_install(Worker *worker, const UiCommand *command)
     request.confirmed = worker->install_confirm;
     (void)worker_install_begin(worker, &request);
     worker->install_confirm_count = 0;
+    worker->install_card_count = 0;
 }
 
 static void handle_archive_compress(Worker *worker, const UiCommand *command)
@@ -11233,6 +11239,7 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
                  dest.text);
         item.total = command->total;
         item.total_known = command->total_known;
+        item.install_intent = command->install_intent ? 1 : 0;
     }
 
     if (!xfer_enqueue(&worker->queue, &item)) {
@@ -11244,6 +11251,55 @@ static void enqueue_transfer(Worker *worker, const UiCommand *command)
     log_event(worker, LOGEV_QUEUE, NULL, NULL, item.source.text, "enqueue",
               "app", (uint64_t)xfer_depth(&worker->queue), 0);
     pump_queue(worker);
+}
+
+/* U8/R10: a completed install-intent download is the only remote path into
+ * the card. The file is local now, so the same preflight reads it; a failed
+ * or cancelled download never reaches here. */
+int worker_install_prompt_file(Worker *worker, const char *local_path)
+{
+    if (worker == NULL || local_path == NULL)
+        return 0;
+    if (worker->install_job != NULL || worker->install_card_count > 0) {
+        emit_error(worker, UI_PANE_REMOTE, "INSTALL IN PROGRESS",
+                   OP_CAUSE_APP, OP_STAGE_COMMAND);
+        return 0;
+    }
+
+    InstallInfo info;
+    char reason[160];
+    reason[0] = '\0';
+    if (!worker_install_preflight(worker, local_path, &info, reason,
+                                  sizeof(reason))) {
+        handoff_install_publish_error(worker->handoff, reason);
+        HandoffEvent event;
+        event_init(&event, HANDOFF_EVT_INSTALL_INFO);
+        event.ok = 0;
+        fmt_copy(event.detail, sizeof(event.detail), reason);
+        fmt_copy(event.path, sizeof(event.path), local_path);
+        emit(worker, &event);
+        return 0;
+    }
+
+    worker->install_card[0] = info;
+    worker->install_card_count = 1;
+    worker->install_card_batch = 0;
+    handoff_install_publish(worker->handoff, 0, worker->install_card, 1);
+    HandoffEvent event;
+    event_init(&event, HANDOFF_EVT_INSTALL_INFO);
+    event.ok = 1;
+    event.item_total = 1;
+    event.value = 1; /* the post-download origin */
+    fmt_copy(event.path, sizeof(event.path), local_path);
+    emit(worker, &event);
+    return 1;
+}
+
+static void remote_install_prompt(Worker *worker, const XferItem *item)
+{
+    if (item == NULL || !item->install_intent)
+        return;
+    (void)worker_install_prompt_file(worker, item->destination.text);
 }
 
 static void client_listing_end(Worker *worker, const FtpClientEvent *event)
@@ -11367,10 +11423,12 @@ static void client_operation_done(Worker *worker, const FtpClientEvent *event)
                   worker->connecting_valid ? worker->connecting_site.host : NULL,
                   finished.source.text, "done", "app", event->bytes,
                   event->total);
-        if (finished.direction == XFER_DIR_DOWNLOAD)
+        if (finished.direction == XFER_DIR_DOWNLOAD) {
             refresh_local_after_download(worker, &finished);
-        else
+            remote_install_prompt(worker, &finished);
+        } else {
             worker->refresh_remote = 1;
+        }
     } else {
         emit_transfer_done(worker, finished.direction, finished.source.text, 0,
                            event->file_kept, event->bytes, event->total, event->total_known,
@@ -14122,6 +14180,11 @@ static void handle_command(Worker *worker, const UiCommand *command)
         break;
     case UI_CMD_INSTALL:
         handle_install(worker, command);
+        break;
+    case UI_CMD_INSTALL_CANCEL:
+        worker->install_card_count = 0;
+        worker->install_card_batch = 0;
+        worker->install_confirm_count = 0;
         break;
     case UI_CMD_ARCHIVE_EXTRACT: {
         /* KTD8/R11: the card closed before this command; the worker reopens

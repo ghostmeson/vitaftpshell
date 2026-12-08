@@ -213,6 +213,8 @@ static const char *direction_word(XferDirection direction)
         return "EXTRACT";
     case XFER_DIR_LOCAL_COMPRESS:
         return "COMPRESS";
+    case XFER_DIR_LOCAL_INSTALL:
+        return "INSTALL";
     case XFER_DIR_SERVER_DOWNLOAD:
         return "DOWNLOAD";
     case XFER_DIR_SERVER_UPLOAD:
@@ -224,7 +226,8 @@ static const char *direction_word(XferDirection direction)
     }
 }
 
-static const char *direction_done_word(XferDirection direction)
+static const char *direction_done_word(XferDirection direction,
+                                       const char *message)
 {
     switch (direction) {
     case XFER_DIR_UPLOAD:
@@ -247,6 +250,12 @@ static const char *direction_done_word(XferDirection direction)
         return "EXTRACTED";
     case XFER_DIR_LOCAL_COMPRESS:
         return "COMPRESSED";
+    case XFER_DIR_LOCAL_INSTALL:
+        /* R15: the package's own installed SFO decided UPDATE before the job
+         * started, and the terminal detail carries that word. */
+        return message != NULL && strcmp(message, "UPDATED") == 0
+                   ? "UPDATED"
+                   : "INSTALLED";
     case XFER_DIR_PREVIEW:
         return "PREVIEWED";
     default:
@@ -258,6 +267,9 @@ static const char *phase_word(const UiDock *dock)
 {
     if (!dock->phase_known)
         return direction_word(dock->direction);
+    if (dock->direction == XFER_DIR_LOCAL_INSTALL &&
+        (XferPhase)dock->phase == XFER_PHASE_VERIFY)
+        return "PROMOTING";
     switch ((XferPhase)dock->phase) {
     case XFER_PHASE_SCAN:
         return "SCANNING";
@@ -381,6 +393,19 @@ static void active_dock(const UiDock *d, DockPanel *p)
     p->subject = d->name;
     p->subject_is_name = 1;
     p->path = NULL;
+
+    /* U7/R17: the promoter has no byte denominator. The word and the subject
+     * are the whole readout; the bar, bytes, percent, and rate are hidden. */
+    if (d->direction == XFER_DIR_LOCAL_INSTALL && d->phase_known &&
+        (XferPhase)d->phase == XFER_PHASE_VERIFY) {
+        p->progress_valid = 0;
+        p->left = NULL;
+        p->left2 = NULL;
+        p->right_text = NULL;
+        p->right_a = NULL;
+        p->right_b = NULL;
+        return;
+    }
     /* KTD5: the bar hides during a phase; the phase word is the progress. */
     p->progress_valid = d->total_known && d->total > 0 &&
                         (!d->phase_known ||
@@ -437,6 +462,7 @@ static void done_dock(const UiDock *d, DockPanel *p)
 
     int archive = d->direction == XFER_DIR_LOCAL_EXTRACT ||
                   d->direction == XFER_DIR_LOCAL_COMPRESS;
+    int install = d->direction == XFER_DIR_LOCAL_INSTALL;
     int batch = d->item_total > 1;
     int done = d->item_index;
     int failed = d->failed;
@@ -462,7 +488,7 @@ static void done_dock(const UiDock *d, DockPanel *p)
         else
             p->word_color = C_GREEN;
     } else {
-        p->word = direction_done_word(d->direction);
+        p->word = direction_done_word(d->direction, d->message);
         if (failed > 0 || skipped > 0)
             p->word_color = C_YELLOW;
         else
@@ -509,7 +535,13 @@ static void done_dock(const UiDock *d, DockPanel *p)
 
     char size[32];
     fmt_size(size, sizeof(size), d->total_known ? d->total : d->done, 1);
-    if ((failed > 0 || d->notice) && d->message[0] != '\0') {
+    if (install && d->notice) {
+        /* R28/R42: the one restart notice follows a self-update batch. */
+        snprintf(line, sizeof(line), "RESTART THE APP");
+    } else if (install && batch && d->message[0] != '\0') {
+        /* R40/R43: the counts are the terminal's subject. */
+        snprintf(line, sizeof(line), "%s", d->message);
+    } else if ((failed > 0 || d->notice) && d->message[0] != '\0') {
         snprintf(line, sizeof(line), "%s", d->message);
     } else if (d->elapsed_known) {
         unsigned seconds = (unsigned)(d->elapsed_ms / 1000u);
@@ -549,7 +581,9 @@ static void failed_dock(const UiDock *d, DockPanel *p)
     int kept = folder_partial || extract_partial ||
                (d->file_kept && (d->direction == XFER_DIR_DOWNLOAD ||
                                  d->direction == XFER_DIR_SERVER_DOWNLOAD));
-    p->word = kept ? (d->move ? "MOVED" : direction_done_word(d->direction))
+    p->word = kept
+                   ? (d->move ? "MOVED"
+                              : direction_done_word(d->direction, d->message))
                    : "FAILED";
     p->word_color = kept ? C_YELLOW : C_RED;
     p->subject = d->name;

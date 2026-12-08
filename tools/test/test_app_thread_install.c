@@ -478,6 +478,51 @@ static void test_read_only_source(void)
     worker_destroy(worker);
 }
 
+static void test_remote_prompt_file(void)
+{
+    Worker *worker = make_worker();
+    if (worker == NULL)
+        return;
+
+    seed_fixture("ux0:data/sample.vpk", "sample.vpk");
+    CHECK(worker_install_prompt_file(worker, "ux0:data/sample.vpk") == 1);
+
+    int batch = 0;
+    int valid = 0;
+    int count = 0;
+    char detail[160];
+    InstallInfo items[INSTALL_BATCH_MAX];
+    detail[0] = '\0';
+    CHECK(handoff_install_copy(&s_handoff, &batch, &valid, items, &count,
+                               detail, sizeof(detail)) == 1);
+    CHECK(valid == 1);
+    CHECK(batch == 0);
+    CHECK(count == 1);
+    CHECK(strcmp(items[0].title_id, "HOMEBREW1") == 0);
+    CHECK(strcmp(items[0].source, "ux0:data/sample.vpk") == 0);
+
+    /* A second request while the card is pending is refused. */
+    CHECK(worker_install_prompt_file(worker, "ux0:data/sample.vpk") == 0);
+    HandoffEvent event;
+    int saw_busy = 0;
+    while (handoff_event_pop(&s_handoff, &event)) {
+        if (event.kind == HANDOFF_EVT_ERROR &&
+            strcmp(event.detail, "INSTALL IN PROGRESS") == 0)
+            saw_busy = 1;
+    }
+    CHECK(saw_busy);
+
+    /* Cancelling the card clears the pending snapshot. */
+    UiCommand cancel;
+    memset(&cancel, 0, sizeof(cancel));
+    cancel.type = UI_CMD_INSTALL_CANCEL;
+    CHECK(handoff_command_push(&s_handoff, &cancel));
+    worker_step(worker);
+    CHECK(worker_install_prompt_file(worker, "ux0:data/sample.vpk") == 1);
+
+    worker_destroy(worker);
+}
+
 int main(void)
 {
     test_single_install();
@@ -490,6 +535,7 @@ int main(void)
     test_free_space();
     test_encrypted_refused();
     test_read_only_source();
+    test_remote_prompt_file();
     test_second_install_refused();
 
     if (s_failures != 0) {

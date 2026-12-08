@@ -810,6 +810,86 @@ static void mark_vpk(int index, const char *path)
     s_local_marks[index].size_known = 1;
 }
 
+static void test_remote_install_intent(void)
+{
+    /* R10: Cross on a remote VPK is a download with the install flag. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 1; /* GAME.VPK */
+    send_key(UI_KEY_CROSS);
+    UiCommand *run = command(UI_CMD_RUN_ACTION);
+    CHECK(run != NULL);
+    if (run != NULL) {
+        CHECK(run->action == UI_ACTION_DOWNLOAD);
+        CHECK(run->install_intent == 1);
+        CHECK(strcmp(run->path, "/GAME.VPK") == 0);
+    }
+
+    /* The ACTIONS INSTALL row carries the same intent. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 1;
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_INSTALL;
+    send_key(UI_KEY_CROSS);
+    run = command(UI_CMD_RUN_ACTION);
+    CHECK(run != NULL);
+    if (run != NULL) {
+        CHECK(run->action == UI_ACTION_DOWNLOAD);
+        CHECK(run->install_intent == 1);
+    }
+
+    /* A plain DOWNLOAD sets no intent. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 1;
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_DOWNLOAD;
+    send_key(UI_KEY_CROSS);
+    run = command(UI_CMD_RUN_ACTION);
+    CHECK(run != NULL);
+    if (run != NULL) {
+        CHECK(run->action == UI_ACTION_DOWNLOAD);
+        CHECK(run->install_intent == 0);
+    }
+
+    /* A marked remote set never offers INSTALL ALL (R44). */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].mark_count = 2;
+    s_state.panes[UI_PANE_REMOTE].marks[0].type = UI_ROW_FILE;
+    snprintf(s_state.panes[UI_PANE_REMOTE].marks[0].path.text,
+             sizeof(s_state.panes[UI_PANE_REMOTE].marks[0].path.text),
+             "/GAME.VPK");
+    s_state.panes[UI_PANE_REMOTE].marks[1].type = UI_ROW_FILE;
+    snprintf(s_state.panes[UI_PANE_REMOTE].marks[1].path.text,
+             sizeof(s_state.panes[UI_PANE_REMOTE].marks[1].path.text),
+             "/OTHER.VPK");
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(!visible_has(UI_ACTION_INSTALL_ALL));
+
+    /* Circle on the card cancels the pending snapshot. */
+    reset();
+    InstallInfo item;
+    memset(&item, 0, sizeof(item));
+    snprintf(item.source, sizeof(item.source), "ux0:data/GAME.VPK");
+    item.state = INSTALL_STATE_NEW;
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_INSTALL_INFO;
+    event.install_ok = 1;
+    event.install_count = 1;
+    event.install_items = &item;
+    send_event(&event);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_INSTALL);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(command(UI_CMD_INSTALL_CANCEL) != NULL);
+}
+
 static void test_install_action_rows(void)
 {
     reset();
@@ -5537,6 +5617,7 @@ int main(void)
     test_install_cross();
     test_install_action_rows();
     test_install_card();
+    test_remote_install_intent();
     test_preview_unsafe_remote();
     test_preview_follow_cursor();
     test_preview_archive_circle();

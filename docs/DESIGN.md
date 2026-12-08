@@ -985,7 +985,8 @@ archive kinds) are described below.
   through the aside rule, so the old archive survives a failed or cancelled
   job; a target that is a directory is refused before this panel (R16).
 - **Install:** `INSTALL PACKAGE` or `UPDATE PACKAGE`; the package title in the
-  context line; one dedicated body of eight label/value rows — app name, title
+  context line; a remote `.vpk` downloads to the active local destination
+  first, and the card opens only from the completed local file (R10-R13); one dedicated body of eight label/value rows — app name, title
   ID, version (installed to package for an update), category, unpacked size,
   permissions, state, and source path. `FULL` draws the pane's red diamond
   before a red `FULL`; `STANDARD` does not. CANCEL is focused first and the
