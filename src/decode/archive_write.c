@@ -257,11 +257,12 @@ ArchiveWriteResult archive_writer_entry_begin(ArchiveWriter *writer,
 
     /*
      * Store the caller's UTF-8 bytes as given, without hdrcharset. That
-     * option makes libarchive treat the pathname as locale-encoded: under
-     * the Vita's "C" locale it replaces non-ASCII bytes, and the ZIP UTF-8
-     * flag it sets makes the committed reader return an empty path because
-     * it converts the name before returning it. Raw bytes round-trip
-     * unchanged through that reader (host probe, U5).
+     * option makes libarchive treat the pathname as locale-encoded. [C] The
+     * Vita's "C" locale is assumed to replace non-ASCII bytes there; that is
+     * not yet observed on hardware. The ZIP UTF-8 flag it sets makes the
+     * committed reader return an empty path because it converts the name
+     * before returning it (host probe, U5). Raw bytes round-trip unchanged
+     * through that reader.
      */
     archive_entry_set_pathname(entry, path);
     if (is_dir) {

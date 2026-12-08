@@ -146,6 +146,11 @@ typedef struct {
     /* Unique per request; the answer must echo it. */
     unsigned id;
     int item_count;
+    /* The true count the capped item list stands for (an archive with more
+     * replacements than the 16-row list holds). Never smaller than
+     * `item_count`; `handoff_confirm_request` repairs a zero from older
+     * callers. */
+    int item_total;
     int existing_count;
     char context[128];
     HandoffConfirmItem items[HANDOFF_CONFIRM_ITEMS];

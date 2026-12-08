@@ -3,7 +3,8 @@
 **Build:** vitaftpshell-v01.00-b114.vpk (packaged 2026-12-03)
 **SHA-256:** 50387111f1703c488ae20bcc1fd1efcd7c09b600cae703628f593d20dee28610
 **ELF:** build/vitaftpshell, 3,106,460 bytes
-**Commit:** `14a7a44` on `feat/archive-extract-zip-create`
+**Commit:** `fd15e4c` on `feat/archive-extract-zip-create` (b114 source;
+`14a7a44` plus the worker warning-bound edit)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-03
 **Status:** b114 is the current host-tested artifact; b112 is the previous
@@ -671,7 +672,7 @@ exists, the project stays `building`.
 | M46 | AES write refusal | A local selection and `COMPRESS TO ZIP`. Passes when: the password question offers `NO PASSWORD` first; `SET PASSWORD` reports `ENCRYPTION UNAVAILABLE` and creates no archive; `NO PASSWORD` writes a readable unprotected ZIP; no ZipCrypto fallback and no crash | pending | pending | PENDING |
 | M47 | AES read refusal | An AES-256 ZIP and a ZipCrypto ZIP on `ux0:`. Passes when: both list their names without a password; opening the AES entry shows `ENCRYPTION UNAVAILABLE`/`ENCRYPTED - UNSUPPORTED` and never loops the prompt; the ZipCrypto entry reaches the one-field prompt; no crash and no password in the log | pending | pending | PENDING |
 | M48 | Password read prompt and IME mask | A ZipCrypto ZIP with no remembered password. Passes when: the one-field card opens with `PASSWORD REQUIRED`; the field shows a ten-dot mask; Cross opens the system IME masked; a wrong password reopens `WRONG PASSWORD` with an empty field and clears the memory; the correct password extracts and is reused on the next read; Circle cancels with no wrapper or partial tree; the password never appears in the log or a command title | pending | pending | PENDING |
-| M49 | 1,000-entry extraction | A generated ZIP with 1,000 entries and a single root. Passes when: extraction writes the wrapper and collapses the root; the dock reports `EXTRACTED n OF m`; `skipped.txt` is absent when nothing was skipped; a 1,001st unsafe entry is named in the bounded report; cancel keeps completed entries; the wrapper and source reservations release | pending | pending | PENDING |
+| M49 | 1,000-entry extraction | A generated ZIP with 1,000 entries and a single root. Passes when: extraction writes the wrapper and collapses the root; the dock reports `EXTRACTED n OF m`; the report records zero skipped entries; a 1,001st unsafe entry is named in the bounded report; cancel keeps completed entries; the wrapper and source reservations release | pending | pending | PENDING |
 | M50 | 200 MB ZIP creation | A 200 MB source file on `ux0:`. Passes when: the derived target appears beside the source; the dock reports `COMPRESSED n OF m` and bytes; free space is checked before the temp; a cancel removes the temp and leaves an existing target untouched; the ZIP opens with a PC tool and its CRC matches | pending | pending | PENDING |
 | M51 | ZIP64 entry | A generated single entry above 4 GiB (or a sparse upload when no such file exists). Passes when: the writer emits the ZIP64 fields, the archive closes, and a PC tool reads the entry size; a size change during the read fails the job and removes the temp | pending | pending | PENDING |
 | M52 | Case collision and type mismatch | An archive holding two names that fold together and a file where a directory should be. Passes when: the case pair is named in the report and never silently overwrites; the file/directory mismatch is skipped and reported; the first entry stays; a case-only local collision follows the console's folded name rule | pending | pending | PENDING |

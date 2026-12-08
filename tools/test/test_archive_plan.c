@@ -260,17 +260,6 @@ static void test_creation(void)
           ARCHIVE_CREATE_DENIED);
 }
 
-static void test_slots(void)
-{
-    CHECK(archive_wrapper_slot(0, 0) == ARCHIVE_SLOT_FREE);
-    CHECK(archive_wrapper_slot(1, 1) == ARCHIVE_SLOT_MERGE);
-    CHECK(archive_wrapper_slot(1, 0) == ARCHIVE_SLOT_NAME_IN_USE);
-
-    CHECK(archive_creation_slot(0, 0) == ARCHIVE_SLOT_FREE);
-    CHECK(archive_creation_slot(1, 0) == ARCHIVE_SLOT_ASK_REPLACE);
-    CHECK(archive_creation_slot(1, 1) == ARCHIVE_SLOT_NAME_IN_USE);
-}
-
 static void test_summary(void)
 {
     ArchiveScanSummary summary;
@@ -394,7 +383,6 @@ int main(void)
     test_path_target();
     test_stem();
     test_creation();
-    test_slots();
     test_summary();
     test_collision();
     test_skips();

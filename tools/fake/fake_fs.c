@@ -3,14 +3,19 @@
 #include "fake_fs.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* Enough nodes for the 2000-row listing-cap test plus the fixture tree. */
 #define FAKE_FS_NODES 2200
 #define FAKE_FS_PATH_MAX 1024
 /* Large enough for a transfer to stay ACTIVE across a tick when the data
- * socket is not drained; 8 KiB completed inside the first pump. */
-#define FAKE_FS_CONTENT_MAX 16384
+ * socket is not drained (8 KiB completed inside the first pump), and large
+ * enough to hold the cancel fixture's 100 KiB entry across two archive steps.
+ * The NO SPACE fixture writes past this ceiling on purpose. Node bytes are
+ * allocated on demand: a 2,200-node table with an inline buffer of this size
+ * would be hundreds of megabytes that every reset has to clear. */
+#define FAKE_FS_CONTENT_MAX (256u * 1024u)
 #define FAKE_FS_HANDLES 16
 #define FAKE_FS_VOLUMES 3
 
@@ -23,7 +28,10 @@ typedef struct {
     uint64_t size;
     uint32_t mtime;
     int mtime_known;
-    unsigned char content[FAKE_FS_CONTENT_MAX];
+    /* Allocated only when a write or seed needs the bytes; a NULL buffer
+     * reads as zeros, which is what the inline array used to hold. */
+    unsigned char *content;
+    size_t content_cap;
 } FakeNode;
 
 struct FsDir {
@@ -197,6 +205,57 @@ static void fill_entry(const FakeNode *node, FsEntry *out)
     out->mtime_known = node->mtime_known;
 }
 
+/* Grow a node's bytes to `need`, zeroing the new tail. The ceiling is checked
+ * by the writer before this call. */
+static unsigned char *node_bytes(FakeNode *node, size_t need)
+{
+    if (need > FAKE_FS_CONTENT_MAX)
+        return NULL;
+    if (need <= node->content_cap)
+        return node->content;
+
+    size_t cap = node->content_cap > 0 ? node->content_cap : 256;
+    while (cap < need)
+        cap *= 2;
+    if (cap > FAKE_FS_CONTENT_MAX)
+        cap = FAKE_FS_CONTENT_MAX;
+
+    unsigned char *grown = realloc(node->content, cap);
+    if (grown == NULL)
+        return NULL;
+    memset(grown + node->content_cap, 0, cap - node->content_cap);
+    node->content = grown;
+    node->content_cap = cap;
+    return grown;
+}
+
+static void node_release(FakeNode *node)
+{
+    free(node->content);
+    node->content = NULL;
+    node->content_cap = 0;
+}
+
+/* Bytes past the allocated buffer are zeros, matching a grown file and the
+ * old inline array. */
+static void node_read(const FakeNode *node, size_t offset, void *buf,
+                      size_t len)
+{
+    if (len == 0)
+        return;
+    unsigned char *out = buf;
+    if (node->content == NULL || offset >= node->content_cap) {
+        memset(out, 0, len);
+        return;
+    }
+    size_t have = node->content_cap - offset;
+    if (have > len)
+        have = len;
+    memcpy(out, node->content + offset, have);
+    if (have < len)
+        memset(out + have, 0, len - have);
+}
+
 static FsResult fs_list_open(void *ctx, const char *path, FsDir **out)
 {
     (void)ctx;
@@ -321,7 +380,7 @@ static FsResult fs_read(void *ctx, FsFile *file, void *buf, size_t cap,
     size_t n = (size_t)(node->size - file->offset);
     if (n > cap)
         n = cap;
-    memcpy(buf, node->content + file->offset, n);
+    node_read(node, file->offset, buf, n);
     file->offset += n;
     *got = n;
     return FS_OK;
@@ -357,7 +416,7 @@ static FsResult fs_read_at(void *ctx, FsFile *file, uint64_t offset, void *buf,
     n = (size_t)(node->size - offset);
     if (n > cap)
         n = cap;
-    memcpy(buf, node->content + at, n);
+    node_read(node, at, buf, n);
     *got = n;
     return FS_OK;
 }
@@ -373,10 +432,17 @@ static FsResult fs_write(void *ctx, FsFile *file, const void *buf, size_t len,
         return FS_INVALID;
 
     FakeNode *node = &s_nodes[file->node];
+    if (len == 0) {
+        *written = 0;
+        return FS_OK;
+    }
     if (file->offset + len > FAKE_FS_CONTENT_MAX)
         return FS_NO_SPACE;
 
-    memcpy(node->content + file->offset, buf, len);
+    unsigned char *bytes = node_bytes(node, file->offset + len);
+    if (bytes == NULL)
+        return FS_NO_SPACE;
+    memcpy(bytes + file->offset, buf, len);
     file->offset += len;
     if (file->offset > node->size)
         node->size = file->offset;
@@ -437,6 +503,7 @@ static FsResult fs_rmdir(void *ctx, const char *path)
         return FS_INVALID;
     if (has_children(path))
         return FS_NOT_EMPTY;
+    node_release(node);
     node->used = 0;
     return FS_OK;
 }
@@ -466,6 +533,7 @@ static FsResult fs_rename(void *ctx, const char *from, const char *to)
     if (dst != NULL) {
         if (!s_rename_replaces)
             return FS_EXISTS;
+        node_release(dst);
         dst->used = 0;
     }
 
@@ -517,6 +585,7 @@ static FsResult fs_remove(void *ctx, const char *path)
         return FS_NOT_FOUND;
     if (node->type == FS_ENTRY_DIR)
         return FS_INVALID;
+    node_release(node);
     node->used = 0;
     return FS_OK;
 }
@@ -552,6 +621,8 @@ static int fs_rename_replaces(void *ctx)
 
 void fake_fs_reset(void)
 {
+    for (int i = 0; i < FAKE_FS_NODES; ++i)
+        node_release(&s_nodes[i]);
     memset(s_nodes, 0, sizeof(s_nodes));
     memset(s_dirs, 0, sizeof(s_dirs));
     memset(s_files, 0, sizeof(s_files));
@@ -610,7 +681,12 @@ void fake_fs_seed_file(const char *path, const void *data, size_t len)
         return;
     if (len > FAKE_FS_CONTENT_MAX)
         len = FAKE_FS_CONTENT_MAX;
-    memcpy(node->content, data, len);
+    if (len > 0) {
+        unsigned char *bytes = node_bytes(node, len);
+        if (bytes == NULL)
+            return;
+        memcpy(bytes, data, len);
+    }
     node->size = len;
 }
 
@@ -620,7 +696,7 @@ size_t fake_fs_read_file(const char *path, void *buf, size_t cap)
     if (node == NULL || node->type != FS_ENTRY_FILE)
         return 0;
     size_t n = node->size < cap ? (size_t)node->size : cap;
-    memcpy(buf, node->content, n);
+    node_read(node, 0, buf, n);
     return n;
 }
 

@@ -206,6 +206,53 @@ const char *archive_stem_reason(ArchiveStemResult result)
     return "INVALID NAME";
 }
 
+static int name_ends_with(const char *name, const char *suffix)
+{
+    size_t n = strlen(name);
+    size_t s = strlen(suffix);
+    /* `len <= suffix_len` keeps a file literally named `.zip` out of the ZIP
+     * family: the dot is part of the suffix, not the whole name. */
+    if (n <= s)
+        return 0;
+    return ci_equal_n(name + n - s, suffix, s);
+}
+
+ArchiveNameKind archive_name_classify(const char *path)
+{
+    if (path == NULL)
+        return ARCHIVE_NAME_OTHER;
+    const char *name = last_segment(path);
+
+    static const char *const tars[] = {".tar.gz", ".tgz", ".tar.bz2",
+                                       ".tar.zst"};
+    static const char *const undecryptable[] = {".7z", ".rar"};
+    static const char *const zips[] = {".zip",  ".zipx", ".vpk",
+                                       ".jar",  ".cbz",  ".epub"};
+    static const char *const streams[] = {".gz", ".bz2", ".zst"};
+
+    /* The compound suffixes come first: `.tar.gz` also ends in `.gz`, and a
+     * compressed tar is the family that cannot resynchronise after a
+     * failure. */
+    for (size_t i = 0; i < sizeof(tars) / sizeof(tars[0]); ++i) {
+        if (name_ends_with(name, tars[i]))
+            return ARCHIVE_NAME_COMPRESSED_TAR;
+    }
+    for (size_t i = 0;
+         i < sizeof(undecryptable) / sizeof(undecryptable[0]); ++i) {
+        if (name_ends_with(name, undecryptable[i]))
+            return ARCHIVE_NAME_UNDECRYPTABLE;
+    }
+    for (size_t i = 0; i < sizeof(zips) / sizeof(zips[0]); ++i) {
+        if (name_ends_with(name, zips[i]))
+            return ARCHIVE_NAME_ZIP;
+    }
+    for (size_t i = 0; i < sizeof(streams) / sizeof(streams[0]); ++i) {
+        if (name_ends_with(name, streams[i]))
+            return ARCHIVE_NAME_STREAM;
+    }
+    return ARCHIVE_NAME_OTHER;
+}
+
 static int strip_last_extension(char *name)
 {
     char *dot = strrchr(name, '.');
@@ -505,20 +552,6 @@ ArchiveCreateResult archive_creation_target(const char *pane_folder,
 {
     char name[PATH_NAME_MAX];
     return creation_build(pane_folder, items, count, name, sizeof(name), out);
-}
-
-ArchiveSlotDecision archive_wrapper_slot(int exists, int is_dir)
-{
-    if (!exists)
-        return ARCHIVE_SLOT_FREE;
-    return is_dir ? ARCHIVE_SLOT_MERGE : ARCHIVE_SLOT_NAME_IN_USE;
-}
-
-ArchiveSlotDecision archive_creation_slot(int exists, int is_dir)
-{
-    if (!exists)
-        return ARCHIVE_SLOT_FREE;
-    return is_dir ? ARCHIVE_SLOT_NAME_IN_USE : ARCHIVE_SLOT_ASK_REPLACE;
 }
 
 /* --- scan summary ------------------------------------------------------- */

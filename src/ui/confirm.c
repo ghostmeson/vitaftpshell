@@ -117,10 +117,21 @@ static void items_draw(const UiConfirm *confirm, Rect body)
         char line[64];
         if (confirm->kind == UI_CONFIRM_ARCHIVE_CONFLICT) {
             /* R5: the count names the replacements, never every scanned
-             * entry; the list above names each one. */
-            snprintf(line, sizeof(line), "%d FILE%s WOULD BE REPLACED.",
-                     confirm->item_count,
-                     confirm->item_count == 1 ? "" : "S");
+             * entry; the list above names each one. A capped list says how
+             * many of the true total it is showing, so a 16-row view never
+             * claims the overwrite is only 16 files (R19). */
+            int replace_total = confirm->item_total > confirm->item_count
+                                    ? confirm->item_total
+                                    : confirm->item_count;
+            if (replace_total > confirm->item_count) {
+                snprintf(line, sizeof(line),
+                         "%d OF %d FILES WOULD BE REPLACED",
+                         confirm->item_count, replace_total);
+            } else {
+                snprintf(line, sizeof(line), "%d FILE%s WOULD BE REPLACED.",
+                         confirm->item_count,
+                         confirm->item_count == 1 ? "" : "S");
+            }
         } else if (known) {
             char size[32];
             fmt_size(size, sizeof(size), total, 1);
@@ -210,10 +221,18 @@ static void body_draw(const UiConfirm *confirm, Rect body)
         font_text_role(TEXT_TITLE, "THE COPY IS CHECKED BEFORE ANY SOURCE IS DELETED.", x, y, C_WHITE, TEXT_TRACK_NONE);
         font_text_role(TEXT_TITLE, "A SKIP OR AN UNVERIFIED ENTRY KEEPS EVERY SOURCE.", x, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
         break;
-    case UI_CONFIRM_ARCHIVE_CONFLICT:
+    case UI_CONFIRM_ARCHIVE_CONFLICT: {
         /* R5: the list names only the replacements; this fallback still says
-         * what the two whole-set answers do. */
-        if (confirm->item_count > 0) {
+         * what the two whole-set answers do. A capped list names its window
+         * and the true total rather than passing the window off as all of
+         * them (R19). */
+        int replace_total = confirm->item_total > confirm->item_count
+                                ? confirm->item_total
+                                : confirm->item_count;
+        if (replace_total > confirm->item_count) {
+            snprintf(line, sizeof(line), "%d OF %d FILES WOULD BE REPLACED",
+                     confirm->item_count, replace_total);
+        } else if (confirm->item_count > 0) {
             snprintf(line, sizeof(line), "%d FILE%s WOULD BE REPLACED.",
                      confirm->item_count,
                      confirm->item_count == 1 ? "" : "S");
@@ -224,6 +243,7 @@ static void body_draw(const UiConfirm *confirm, Rect body)
         font_text_role(TEXT_TITLE, "SKIP ALL KEEPS THEM.", x, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
         font_text_role(TEXT_TITLE, "OVERWRITE ALL REPLACES THEM.", x, y + 48.0f, C_DIM, TEXT_TRACK_NONE);
         break;
+    }
     case UI_CONFIRM_ARCHIVE_TARGET:
         /* R16: REPLACE never touches the old archive before the commit, so a
          * failed or cancelled job leaves it in place. */

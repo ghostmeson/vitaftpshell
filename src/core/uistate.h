@@ -174,6 +174,9 @@ typedef struct {
     unsigned prompt_id;
     const UiConfirmItem *items;
     int item_count;
+    /* The true count the visible list stands for; greater than item_count
+     * when the 16-row list is capped (the archive replacement prompt). */
+    int item_total;
     int item_scroll;
     UiChoice choices[3];
     int choice_count;
@@ -321,11 +324,22 @@ typedef enum {
     UI_PASSWORD_ORIGIN_PREVIEW
 } UiPasswordOrigin;
 
+/* The footer's reason as a state, so the renderer's color does not depend on
+ * the wording it draws. NONE is the clear value; memset leaves it. */
+typedef enum {
+    UI_PASSWORD_ERROR_NONE = 0,
+    UI_PASSWORD_ERROR_REQUIRED,
+    UI_PASSWORD_ERROR_WRONG,
+    UI_PASSWORD_ERROR_TOO_LONG,
+    UI_PASSWORD_ERROR_IME_UNAVAILABLE
+} UiPasswordError;
+
 /*
  * U11: one masked field for an encrypted archive. The value is the only
  * password copy the reducer owns; every clear zeroes it, the archive name,
  * the path, the token, and the footer. `wrong` keeps the footer's required
- * versus wrong wording across an IME cancel or retry.
+ * versus wrong wording across an IME cancel or retry. `error_kind` names the
+ * footer's color state and `error` carries the drawn words.
  */
 typedef struct {
     char value[UI_PASSWORD_MAX + 1];
@@ -337,6 +351,7 @@ typedef struct {
     UiPasswordOrigin origin;
     unsigned token;
     int wrong;
+    UiPasswordError error_kind;
     char error[UI_PASSWORD_ERROR_MAX];
     int ime_open;
 } UiPassword;
@@ -567,6 +582,8 @@ typedef struct {
     int address_known;
     char op[32];
     int item_index;
+    /* The dock's item count, or a confirm request's true item count when its
+     * visible list is capped. */
     int item_total;
     uint64_t elapsed_ms;
     int elapsed_known;

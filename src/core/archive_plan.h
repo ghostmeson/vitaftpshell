@@ -82,6 +82,24 @@ typedef struct {
     ArchiveContainerKind kind;
 } ArchiveStem;
 
+/*
+ * The name families the worker must tell apart after a scan fails or falls
+ * back to the raw format: a ZIP that can resynchronise, a stream-compressed
+ * tar that cannot, a 7z/RAR this build can recognise but never decrypt, and
+ * a lone compression suffix that is a single-file stream (R4, R25-R27).
+ * `ARCHIVE_NAME_OTHER` covers every name, a plain file, and `.zip` itself:
+ * a suffix is only a type when something precedes it.
+ */
+typedef enum {
+    ARCHIVE_NAME_OTHER = 0,
+    ARCHIVE_NAME_ZIP,
+    ARCHIVE_NAME_COMPRESSED_TAR,
+    ARCHIVE_NAME_UNDECRYPTABLE,
+    ARCHIVE_NAME_STREAM
+} ArchiveNameKind;
+
+ArchiveNameKind archive_name_classify(const char *path);
+
 typedef enum {
     ARCHIVE_STEM_OK = 0,
     ARCHIVE_STEM_NO_NAME,
@@ -141,17 +159,6 @@ ArchiveCreateResult archive_creation_name(const char *pane_folder,
 ArchiveCreateResult archive_creation_target(const char *pane_folder,
                                             const ArchiveSelectionItem *items,
                                             int count, Path *out);
-
-typedef enum {
-    ARCHIVE_SLOT_FREE = 0,
-    ARCHIVE_SLOT_MERGE,
-    ARCHIVE_SLOT_ASK_REPLACE,
-    ARCHIVE_SLOT_NAME_IN_USE
-} ArchiveSlotDecision;
-
-/* The caller supplies stat's answer; policy decides what it means (R5, R16). */
-ArchiveSlotDecision archive_wrapper_slot(int exists, int is_dir);
-ArchiveSlotDecision archive_creation_slot(int exists, int is_dir);
 
 /* --- scan summary ------------------------------------------------------- */
 

@@ -2,8 +2,6 @@
 
 #include "ui/password.h"
 
-#include <string.h>
-
 #include "gfx/font.h"
 #include "gfx/layout.h"
 #include "gfx/theme.h"
@@ -40,13 +38,19 @@
 /* R25: one fixed ten-dot mask. The dots do not leak the value's length. */
 #define PASSWORD_MASK ".........."
 
-static uint32_t footer_color(const char *error)
+static uint32_t footer_color(UiPasswordError error)
 {
-    if (error[0] == '\0')
+    switch (error) {
+    case UI_PASSWORD_ERROR_NONE:
         return C_DIM;
-    if (strcmp(error, "PASSWORD REQUIRED") == 0)
+    case UI_PASSWORD_ERROR_REQUIRED:
         return C_YELLOW;
-    return C_RED;
+    case UI_PASSWORD_ERROR_WRONG:
+    case UI_PASSWORD_ERROR_TOO_LONG:
+    case UI_PASSWORD_ERROR_IME_UNAVAILABLE:
+    default:
+        return C_RED;
+    }
 }
 
 void password_draw(const UiState *state)
@@ -112,7 +116,7 @@ void password_draw(const UiState *state)
     if (password->error[0] != '\0') {
         font_text_role(TEXT_LABEL, password->error, left,
                        body.y + PASSWORD_FOOTER_DROP,
-                       footer_color(password->error), TEXT_TRACK_NONE);
+                       footer_color(password->error_kind), TEXT_TRACK_NONE);
     }
     font_text_role(TEXT_SMALL, "X  TYPE PASSWORD", left,
                    body.y + PASSWORD_HINT_DROP, C_DIM, TEXT_TRACK_NONE);

@@ -560,8 +560,9 @@ here so they do not live only in a review report.
 - **Remaining `[C]` claims:** `select` over SceNet, IME masked text, the
   128 KiB pthread stack acceptance, `ur0:`/`uma0:` free space (now reported
   unknown), the per-session data ports (D92), the reply-line cap, the ZipCrypto
-  read path and the AES refusal on the console (D123), and the archive large-job
-  rows (M45-M56).
+  read path and the AES refusal on the console (D123), the Vita `"C"` locale
+  replacing non-ASCII bytes in ZIP names, and the archive large-job rows
+  (M45-M56).
 
 ## Method for the next session
 

@@ -263,6 +263,9 @@ static void secret_zero(void *data, size_t len)
  * request. */
 static void password_footer(UiState *state)
 {
+    state->password.error_kind = state->password.wrong
+                                     ? UI_PASSWORD_ERROR_WRONG
+                                     : UI_PASSWORD_ERROR_REQUIRED;
     fmt_copy(state->password.error, sizeof(state->password.error),
              state->password.wrong ? "WRONG PASSWORD" : "PASSWORD REQUIRED");
 }
@@ -809,14 +812,15 @@ static UiPreviewState preview_state_for(const UiRow *row)
 }
 
 /* R1: EXTRACT is offered for a row the reader treats as an archive. A VPK is
- * a ZIP; a PKG is not an archive and never extracts (R12). The worker still
- * opens the file, so a mislabeled name is refused there. */
+ * a ZIP; a PKG is not an archive and never extracts (R12), and a disc image
+ * is one because the card lists its ISO tree (M55). The worker still opens
+ * the file, so a mislabeled name is refused there. */
 static int row_is_archive(const UiRow *row)
 {
     if (row == NULL || row->type != UI_ROW_FILE)
         return 0;
     FileIcon icon = file_icon_for(row->name, UI_ROW_FILE, row->debris);
-    if (icon == FILE_ICON_ARCHIVE)
+    if (icon == FILE_ICON_ARCHIVE || icon == FILE_ICON_DISC)
         return 1;
     return icon == FILE_ICON_PACKAGE && !name_extension_is(row->name, "pkg");
 }
@@ -3918,6 +3922,11 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         state->confirm.prompt_id = event->prompt_id;
         state->confirm.items = event->items;
         state->confirm.item_count = event->item_count;
+        /* A request that names every item leaves the true total zero; the
+         * archive conflict is the one kind whose list can be capped. */
+        state->confirm.item_total = event->item_total > event->item_count
+                                        ? event->item_total
+                                        : event->item_count;
         state->confirm.existing_count = event->existing_count;
         /* The request's own context line, e.g. the folder a duplicate paste
          * would fill (R16). A kind without one keeps the empty fallback. */
@@ -3970,6 +3979,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             }
             size_t len = strlen(event->text);
             if (len > UI_PASSWORD_MAX) {
+                password->error_kind = UI_PASSWORD_ERROR_TOO_LONG;
                 fmt_copy(password->error, sizeof(password->error),
                          "PASSWORD TOO LONG");
                 secret_zero(state->text.value, sizeof(state->text.value));
@@ -4116,6 +4126,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             state->text.open = 0;
             state->text.unavailable = 1;
             state->password.ime_open = 0;
+            state->password.error_kind = UI_PASSWORD_ERROR_IME_UNAVAILABLE;
             fmt_copy(state->password.error, sizeof(state->password.error),
                      "TEXT ENTRY UNAVAILABLE");
             break;

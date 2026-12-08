@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "app/app.h"
+#include "core/archive_plan.h"
 #include "core/handoff.h"
 #include "core/listing.h"
 #include "core/xfer_plan.h"
@@ -7267,10 +7268,8 @@ static void test_archive_cancel_scan(void)
 }
 
 /* R4: the worker writes a single-file stream to the archive's stem with no
- * report. U4's committed reader enables `archive_read_support_format_all`,
- * which excludes libarchive's raw stream format, so the fixture is refused
- * before the job starts; the test documents that dependency and will assert
- * the output once the decode unit adds raw support. */
+ * report. The scan's raw stream format is enabled, so both the gzip and bzip2
+ * legs extract the payload unconditionally. */
 static void test_archive_stream_output(void)
 {
     ArchiveHarness harness;
@@ -7283,15 +7282,6 @@ static void test_archive_stream_output(void)
           1);
     ArchiveOutcome outcome = archive_finish(&harness, 2000);
     CHECK(outcome.seen);
-    if (!outcome.terminal.ok &&
-        strstr(outcome.terminal.detail, "NOT AN ARCHIVE") != NULL) {
-        fprintf(stderr,
-                "test_archive_stream_output: SKIP - the decode reader has no "
-                "raw stream format yet (U4)\n");
-        CHECK(!fake_fs_exists("ux0:data/notes"));
-        archive_harness_free(&harness);
-        return;
-    }
     CHECK(outcome.terminal.ok == 1);
     CHECK(outcome.terminal.item_index == 1);
     CHECK(outcome.terminal.item_total == 1);
@@ -7309,17 +7299,32 @@ static void test_archive_stream_output(void)
           1);
     ArchiveOutcome bzip = archive_finish(&harness, 2000);
     CHECK(bzip.seen);
-    if (!bzip.terminal.ok &&
-        strstr(bzip.terminal.detail, "NOT AN ARCHIVE") != NULL) {
-        fprintf(stderr,
-                "test_archive_stream_output: SKIP - bzip2 raw stream is also "
-                "pending the decode reader (U4)\n");
-        CHECK(!fake_fs_exists("ux0:data/notes"));
-        archive_harness_free(&harness);
-        return;
-    }
     CHECK(bzip.terminal.ok == 1);
     CHECK(content_is("ux0:data/notes", "stream payload\n"));
+    CHECK(!fake_fs_exists("ux0:data/skipped.txt"));
+
+    archive_harness_free(&harness);
+}
+
+/* #8/R4: a ZIP renamed to a stream suffix still lists its own entries. The
+ * filename-only stream mode must refuse it instead of extracting the first
+ * entry to the stem and calling that success. */
+static void test_archive_stream_name_must_be_raw(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!archive_harness_start(&harness, "multi-entry.gz",
+                               "ux0:data/multi-entry.gz"))
+        return;
+
+    CHECK(archive_begin(&harness, "ux0:data/multi-entry.gz", 1, -1, 0, NULL) ==
+          1);
+    ArchiveOutcome outcome = archive_finish(&harness, 1000);
+    CHECK(outcome.seen);
+    CHECK(outcome.terminal.ok == 0);
+    CHECK(strstr(outcome.terminal.detail, "NOT AN ARCHIVE") != NULL);
+    CHECK(!fake_fs_exists("ux0:data/multi-entry"));
+    CHECK(!fake_fs_exists("ux0:data/multi-entry.vftp.part"));
     CHECK(!fake_fs_exists("ux0:data/skipped.txt"));
 
     archive_harness_free(&harness);
@@ -7571,6 +7576,80 @@ static void test_archive_case_collision(void)
     archive_harness_free(&harness);
 }
 
+/* #9/#10: a wrapper that is already a directory probes every child, but the
+ * prompt keeps only its 16-row list. The true replacement total and the
+ * replaced-byte sum stay uncapped, so the free-space preflight includes the
+ * four names the list cannot show. */
+static void test_archive_many_collisions(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!archive_harness_start(&harness, "many-collisions.zip",
+                               "ux0:data/many.zip"))
+        return;
+
+    fake_fs_add_dir("ux0:data/many");
+    for (int i = 1; i <= 20; ++i) {
+        char path[64];
+        snprintf(path, sizeof(path), "ux0:data/many/c%02d.txt", i);
+        fake_fs_add_file(path, 4096);
+    }
+    /* The declared 20 bytes, the 256 KiB margin, and the 16 listed names'
+     * 64 KiB all fit; the true 20 names' 80 KiB does not. A preflight that
+     * summed only the list would let the job start and overwrite 20 files. */
+    fake_fs_set_free("ux0:", (256u * 1024u) + 20u + (16u * 4096u) + 1u, 1);
+
+    CHECK(archive_begin(&harness, "ux0:data/many.zip", 1, -1, 0, NULL) == 1);
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 1000) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_CONFLICT);
+    CHECK(confirm.item_count == 16);
+    CHECK(confirm.item_total == 20);
+    archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
+
+    ArchiveOutcome outcome = archive_finish(&harness, 2000);
+    CHECK(outcome.seen);
+    CHECK(outcome.terminal.ok == 0);
+    CHECK(strstr(outcome.terminal.detail, "NOT ENOUGH SPACE") != NULL);
+    CHECK(!fake_fs_exists("ux0:data/many/c01.txt.vftp.part"));
+    CHECK(!fake_fs_exists("ux0:data/many/c20.txt.vftp.part"));
+
+    archive_harness_free(&harness);
+}
+
+/* #7: one name classifier owns the suffix table. The suffix is case-folded,
+ * and a file named exactly `.zip` has no name before the dot to classify. */
+static void test_archive_name_classifier(void)
+{
+    CHECK(archive_name_classify("ux0:data/GAME.ZIP") == ARCHIVE_NAME_ZIP);
+    CHECK(archive_name_classify("ux0:data/game.ZipX") == ARCHIVE_NAME_ZIP);
+    CHECK(archive_name_classify("ux0:data/game.VPK") == ARCHIVE_NAME_ZIP);
+    CHECK(archive_name_classify("ux0:data/game.JAR") == ARCHIVE_NAME_ZIP);
+    CHECK(archive_name_classify("ux0:data/game.CBZ") == ARCHIVE_NAME_ZIP);
+    CHECK(archive_name_classify("ux0:data/game.EPUB") == ARCHIVE_NAME_ZIP);
+    CHECK(archive_name_classify("ux0:data/game.TAR.GZ") ==
+          ARCHIVE_NAME_COMPRESSED_TAR);
+    CHECK(archive_name_classify("ux0:data/game.TGZ") ==
+          ARCHIVE_NAME_COMPRESSED_TAR);
+    CHECK(archive_name_classify("ux0:data/game.TAR.BZ2") ==
+          ARCHIVE_NAME_COMPRESSED_TAR);
+    CHECK(archive_name_classify("ux0:data/game.TAR.ZST") ==
+          ARCHIVE_NAME_COMPRESSED_TAR);
+    CHECK(archive_name_classify("ux0:data/game.7Z") ==
+          ARCHIVE_NAME_UNDECRYPTABLE);
+    CHECK(archive_name_classify("ux0:data/game.RAR") ==
+          ARCHIVE_NAME_UNDECRYPTABLE);
+    CHECK(archive_name_classify("ux0:data/notes.TXT.GZ") ==
+          ARCHIVE_NAME_STREAM);
+    CHECK(archive_name_classify("ux0:data/notes.BZ2") == ARCHIVE_NAME_STREAM);
+    CHECK(archive_name_classify("ux0:data/notes.ZST") == ARCHIVE_NAME_STREAM);
+    CHECK(archive_name_classify("ux0:data/.ZIP") == ARCHIVE_NAME_OTHER);
+    CHECK(archive_name_classify("ux0:data/.gz") == ARCHIVE_NAME_OTHER);
+    CHECK(archive_name_classify("ux0:data/game.tar") == ARCHIVE_NAME_OTHER);
+    CHECK(archive_name_classify(NULL) == ARCHIVE_NAME_OTHER);
+}
+
 /* R1: the worker backstops the pane's refusals: a remote card, a non-archive,
  * and a read-only volume never take the lane. */
 static void test_archive_begin_refusals(void)
@@ -7782,8 +7861,8 @@ static CreateOutcome create_finish(ArchiveHarness *harness, int max_steps)
     return outcome;
 }
 
-/* The fake filesystem caps a file at 16 KiB, so the archive inspection stays
- * inside that ceiling. The first local header is at offset 0. */
+/* The archive inspection stays inside its 16 KiB read buffer. The first local
+ * header is at offset 0. */
 static unsigned create_le16(const unsigned char *p)
 {
     return (unsigned)p[0] | ((unsigned)p[1] << 8);
@@ -8089,6 +8168,40 @@ static void test_create_target_conflict(void)
     CHECK(both.terminal.ok == 1);
     CHECK(fake_fs_exists("ux0:data/readme copy.zip"));
     CHECK(create_same_file("ux0:data/readme.zip", kept, kept_len));
+
+    archive_harness_free(&harness);
+}
+
+/* #13/R16: a lone `.vftp.old` beside a missing target is what the temp-open
+ * recovery would restore; the commit would then replace it without a question.
+ * The creation preflight treats it as an existing target, and CANCEL leaves it
+ * byte for byte. */
+static void test_create_stale_aside_prompts(void)
+{
+    ArchiveHarness harness;
+    memset(&harness, 0, sizeof(harness));
+    if (!create_harness_start(&harness))
+        return;
+
+    fake_fs_seed_file("ux0:data/readme.txt", "R", 1);
+    fake_fs_seed_file("ux0:data/readme.zip.vftp.old", "OLD ASIDE", 9);
+
+    const char *sources[] = {"ux0:data/readme.txt"};
+    CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
+    HandoffConfirm confirm;
+    memset(&confirm, 0, sizeof(confirm));
+    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
+    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
+    archive_answer(&harness, &confirm, UI_CHOICE_CANCEL);
+
+    CreateOutcome outcome = create_finish(&harness, 2000);
+    CHECK(outcome.terminal_seen);
+    CHECK(outcome.terminal.kind == HANDOFF_EVT_TRANSFER_CANCELLED);
+    CHECK(outcome.terminal.ok == 0);
+    CHECK(outcome.terminal.batch_cancelled == 1);
+    CHECK(!fake_fs_exists("ux0:data/readme.zip"));
+    CHECK(content_is("ux0:data/readme.zip.vftp.old", "OLD ASIDE"));
+    CHECK(!fake_fs_exists("ux0:data/readme.zip.vftp.part"));
 
     archive_harness_free(&harness);
 }
@@ -8989,6 +9102,7 @@ int main(void)
     test_archive_cancel_before_first();
     test_archive_cancel_scan();
     test_archive_stream_output();
+    test_archive_stream_name_must_be_raw();
     test_archive_password_memory();
     test_password_extraction_flow();
     test_password_preview_flow();
@@ -8998,6 +9112,8 @@ int main(void)
     test_archive_space_terminals();
     test_archive_type_mismatch();
     test_archive_case_collision();
+    test_archive_many_collisions();
+    test_archive_name_classifier();
     test_archive_begin_refusals();
     test_archive_card_selection();
     test_archive_name_in_use();
@@ -9007,6 +9123,7 @@ int main(void)
     test_create_marks_name();
     test_create_volume_root_and_source_collision();
     test_create_target_conflict();
+    test_create_stale_aside_prompts();
     test_create_refusals();
     test_create_unreadable_entry();
     test_create_size_change();

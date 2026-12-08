@@ -1214,9 +1214,11 @@ static void prompt_item_add(Worker *worker, const char *path, uint64_t size,
 /* One request builder for both local questions, so the duplicate and the
  * mixed conflict carry the same item record (KTD6). A prompt never names more
  * items than its view holds: a 64-item paste must not claim 64 in a 16-item
- * list (R16, R19). */
+ * list (R16, R19). `total` is the true count the capped list stands for; it is
+ * never smaller than the number of names. */
 static void request_prompt(Worker *worker, UiConfirmKind kind, UiPane pane,
-                           const char *context, int count, int existing_count)
+                           const char *context, int count, int total,
+                           int existing_count)
 {
     HandoffConfirm request;
     memset(&request, 0, sizeof(request));
@@ -1227,9 +1229,12 @@ static void request_prompt(Worker *worker, UiConfirmKind kind, UiPane pane,
              context != NULL ? context : "");
     if (count > WORKER_CONFIRM_ITEMS)
         count = WORKER_CONFIRM_ITEMS;
+    if (total < count)
+        total = count;
     if (existing_count > count)
         existing_count = count;
     request.item_count = count;
+    request.item_total = total;
     request.existing_count = existing_count;
     for (int i = 0; i < count; ++i) {
         request.items[i].size = worker->prompt_items[i].size;
@@ -1343,7 +1348,7 @@ static void local_batch_preflight(Worker *worker)
         }
         if (worker->prompt_count > 0) {
             request_prompt(worker, UI_CONFIRM_DUPLICATE, pane, destination,
-                           worker->prompt_count, 0);
+                           worker->prompt_count, worker->prompt_count, 0);
             worker->pending.valid = 1;
             worker->pending.kind = PENDING_BATCH_CONFLICT;
             worker->pending.conflict = FSOP_CONFLICT_DUPLICATE;
@@ -1371,7 +1376,8 @@ static void local_batch_preflight(Worker *worker)
 
     request_prompt(worker, UI_CONFIRM_CONFLICT, pane,
                    ui_action_context(worker->batch_preflight[0].action),
-                   worker->prompt_count, existing_count);
+                   worker->prompt_count, worker->prompt_count,
+                   existing_count);
 
     worker->pending.valid = 1;
     worker->pending.kind = PENDING_BATCH_CONFLICT;
@@ -2563,7 +2569,7 @@ static void folder_job_request_conflict(Worker *worker)
     char context[128];
     snprintf(context, sizeof(context), "%d EXISTING", plan->conflicts.count);
     request_prompt(worker, UI_CONFIRM_CONFLICT, job->origin, context, named,
-                   named);
+                   named, named);
     job->conflict_asked = 1;
     job->stage = FOLDER_STAGE_CONFLICT;
     worker->pending.valid = 1;
@@ -2584,7 +2590,8 @@ static void folder_job_request_move(Worker *worker)
     }
     char context[128];
     snprintf(context, sizeof(context), "%d ENTRIES", job->entry_total);
-    request_prompt(worker, UI_CONFIRM_MOVE, job->origin, context, named, 0);
+    request_prompt(worker, UI_CONFIRM_MOVE, job->origin, context, named, named,
+                   0);
     job->move_asked = 1;
     job->stage = FOLDER_STAGE_MOVE_CONFIRM;
     worker->pending.valid = 1;
@@ -2681,7 +2688,7 @@ static int folder_job_reserve_pump(Worker *worker)
                         ? ui_pane_remote_view()
                         : job->origin;
                 request_prompt(worker, UI_CONFIRM_PATH_BUSY, prompt_pane,
-                               blocker, 0, 0);
+                               blocker, 0, 0, 0);
                 worker->pending.valid = 1;
                 worker->pending.kind = PENDING_FOLDER_BUSY;
                 job->busy_prompt = 1;
@@ -4541,7 +4548,7 @@ static void request_local_conflict(Worker *worker, const UiCommand *command,
     /* The count is the number of names the prompt can show, so a folder full
      * of collisions never claims more than its 16-item view (R19, KTD6). */
     request_prompt(worker, UI_CONFIRM_CONFLICT, local_view(command),
-                   ui_action_context(command->action), named, named);
+                   ui_action_context(command->action), named, named, named);
 
     worker->pending.valid = 1;
     worker->pending.kind = PENDING_LOCAL_CONFLICT;
@@ -5038,15 +5045,17 @@ static void local_run_pump(Worker *worker)
 /*
  * KTD2: one heap-owned streaming job. The scan index is bounded (KTD11); a
  * header past the index is skipped and reported as INDEX FULL rather than
- * written without duplicate and collision knowledge. The chunk is the unit of
- * cancel latency: the dock cancel is observed between chunks, and the fake
- * filesystem's 16 KiB file ceiling lets a host test cancel inside a long
- * entry across two worker steps.
+ * written without duplicate and collision knowledge. The 8 KiB chunk is the
+ * unit of cancel latency: the dock cancel is observed between chunks, and the
+ * 64 KiB step budget matches creation, so a long entry cannot spend the whole
+ * frame in one pass while a queued cancel waits. The fake filesystem's 256 KiB
+ * file ceiling lets a host test cancel inside a long entry across two worker
+ * steps.
  */
 #define WORKER_ARCHIVE_ENTRIES_MAX 4096
 #define WORKER_ARCHIVE_SCAN_PER_STEP 64
 #define WORKER_ARCHIVE_CHUNK_BYTES (8u * 1024u)
-#define WORKER_ARCHIVE_BYTES_PER_STEP (8u * 1024u)
+#define WORKER_ARCHIVE_BYTES_PER_STEP (64u * 1024u)
 #define WORKER_ARCHIVE_SPACE_CHECK_BYTES (256u * 1024u)
 #define WORKER_ARCHIVE_SPACE_MARGIN (256u * 1024u)
 #define WORKER_ARCHIVE_REPORT_MAX (PATH_MAX_LEN * 2 + 8)
@@ -5116,7 +5125,11 @@ struct ArchiveJob {
     uint64_t bytes_total;
     int bytes_known;
 
+    /* The true replacement total and the stat'd bytes it replaces, uncapped;
+     * the prompt's 16-row list stores only the first WORKER_CONFIRM_ITEMS
+     * names (R5). */
     int replace_count;
+    uint64_t replace_bytes;
     int skip_all;
     int overwrite_all;
     int wrapper_created;
@@ -5454,82 +5467,6 @@ static int archive_job_eligible(const ArchiveJob *job, const char *path,
     return relative_len > 0;
 }
 
-/* R27/D123: the formats this build can recognise but never decrypt. The
- * decode classifier refuses them at a header or body failure, but a ZIP-like
- * encrypted 7z/RAR can present a readable header first; the name keeps the
- * worker from prompting for a value this build could not use. */
-static int archive_job_undecryptable_name(const char *path)
-{
-    static const char *const suffixes[] = {".7z", ".rar"};
-    size_t len = path != NULL ? strlen(path) : 0;
-
-    for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); ++i) {
-        size_t n = strlen(suffixes[i]);
-        if (len <= n)
-            continue;
-        const char *tail = path + len - n;
-        int same = 1;
-        for (size_t c = 0; c < n; ++c) {
-            if (lower_char(tail[c]) != lower_char(suffixes[i][c])) {
-                same = 0;
-                break;
-            }
-        }
-        if (same)
-            return 1;
-    }
-    return 0;
-}
-
-static int archive_job_zip_name(const char *path)
-{
-    static const char *const extensions[] = {".zip",  ".zipx", ".vpk",
-                                             ".jar",  ".cbz",  ".epub"};
-    size_t len = strlen(path);
-    for (size_t i = 0; i < sizeof(extensions) / sizeof(extensions[0]); ++i) {
-        size_t ext_len = strlen(extensions[i]);
-        if (len <= ext_len)
-            continue;
-        const char *tail = path + len - ext_len;
-        int same = 1;
-        for (size_t c = 0; c < ext_len; ++c) {
-            if (lower_char(tail[c]) != lower_char(extensions[i][c])) {
-                same = 0;
-                break;
-            }
-        }
-        if (same)
-            return 1;
-    }
-    return 0;
-}
-
-/* A compressed tar that libarchive could not recognise falls back to the raw
- * format, exactly like a lone .gz stream; the name distinguishes the corrupt
- * tar from the single-file case R4 accepts. */
-static int archive_job_tar_name(const char *path)
-{
-    static const char *const extensions[] = {".tar.gz", ".tgz", ".tar.bz2",
-                                             ".tar.zst"};
-    size_t len = strlen(path);
-    for (size_t i = 0; i < sizeof(extensions) / sizeof(extensions[0]); ++i) {
-        size_t ext_len = strlen(extensions[i]);
-        if (len <= ext_len)
-            continue;
-        const char *tail = path + len - ext_len;
-        int same = 1;
-        for (size_t c = 0; c < ext_len; ++c) {
-            if (lower_char(tail[c]) != lower_char(extensions[i][c])) {
-                same = 0;
-                break;
-            }
-        }
-        if (same)
-            return 1;
-    }
-    return 0;
-}
-
 static int archive_job_free_bytes(Worker *worker, const char *path,
                                   uint64_t *out)
 {
@@ -5780,6 +5717,53 @@ static void archive_job_open_step(Worker *worker, ArchiveJob *job)
     job->stage = ARCHIVE_STAGE_SCAN;
 }
 
+/* The one mapping from the reader's password results. A scan or validation
+ * may ask again while the UI owns the value; the write pass and the direct
+ * host hook only terminal, so a value accepted by the scan is never silently
+ * re-requested mid-tree (R25-R27). The terminal detail is left in the job for
+ * the caller's own terminal, which keeps the scan and write tails distinct. */
+typedef enum {
+    ARCHIVE_PASSWORD_OTHER = 0,
+    ARCHIVE_PASSWORD_ASKED,
+    ARCHIVE_PASSWORD_TERMINAL
+} ArchivePasswordOutcome;
+
+static ArchivePasswordOutcome archive_job_password_outcome(
+    Worker *worker, ArchiveJob *job, ArchiveResult result, int may_ask)
+{
+    int wrong = result == ARCHIVE_PASSWORD_WRONG;
+    if (result == ARCHIVE_PASSWORD_REQUIRED || wrong) {
+        if (archive_name_classify(job->archive) ==
+            ARCHIVE_NAME_UNDECRYPTABLE) {
+            fmt_copy(job->detail, sizeof(job->detail),
+                     "ENCRYPTED - UNSUPPORTED");
+            job->cause = OP_CAUSE_APP;
+            job->stage_reason = OP_STAGE_DATA;
+            return ARCHIVE_PASSWORD_TERMINAL;
+        }
+        if (may_ask) {
+            /* A remembered value that the reader still calls required is as
+             * wrong as an explicit rejection; the card says so either way. */
+            archive_job_request_password(worker, job,
+                                         wrong || job->passphrase != NULL);
+            return ARCHIVE_PASSWORD_ASKED;
+        }
+        worker_password_clear(worker, job->archive);
+        fmt_copy(job->detail, sizeof(job->detail),
+                 wrong ? "WRONG PASSWORD" : "PASSWORD REQUIRED");
+        job->cause = OP_CAUSE_APP;
+        job->stage_reason = OP_STAGE_DATA;
+        return ARCHIVE_PASSWORD_TERMINAL;
+    }
+    if (result == ARCHIVE_ENCRYPTION_UNSUPPORTED) {
+        fmt_copy(job->detail, sizeof(job->detail), "ENCRYPTED - UNSUPPORTED");
+        job->cause = OP_CAUSE_APP;
+        job->stage_reason = OP_STAGE_DATA;
+        return ARCHIVE_PASSWORD_TERMINAL;
+    }
+    return ARCHIVE_PASSWORD_OTHER;
+}
+
 /* One encrypted entry is read to the discard buffer before the wrapper exists
  * (R26). A wrong or missing passphrase therefore leaves no tree. */
 static int archive_job_validate_chunk(Worker *worker, ArchiveJob *job)
@@ -5803,48 +5787,94 @@ static int archive_job_validate_chunk(Worker *worker, ArchiveJob *job)
                              OP_STAGE_COMMAND);
         return 0;
     }
-    if (result == ARCHIVE_PASSWORD_REQUIRED) {
-        if (archive_job_undecryptable_name(job->archive)) {
-            archive_job_terminal(worker, job, 0, 0,
-                                 "ENCRYPTED - UNSUPPORTED", OP_CAUSE_APP,
-                                 OP_STAGE_DATA);
-            return 0;
-        }
-        if (!job->password_direct) {
-            archive_job_request_password(worker, job, job->passphrase != NULL);
-            return 0;
-        }
-        worker_password_clear(worker, job->archive);
-        archive_job_terminal(worker, job, 0, 0, "PASSWORD REQUIRED",
-                             OP_CAUSE_APP, OP_STAGE_DATA);
+    ArchivePasswordOutcome password = archive_job_password_outcome(
+        worker, job, result, !job->password_direct);
+    if (password == ARCHIVE_PASSWORD_TERMINAL) {
+        archive_job_terminal(worker, job, 0, 0, job->detail, job->cause,
+                             job->stage_reason);
         return 0;
     }
-    if (result == ARCHIVE_PASSWORD_WRONG) {
-        if (archive_job_undecryptable_name(job->archive)) {
-            archive_job_terminal(worker, job, 0, 0,
-                                 "ENCRYPTED - UNSUPPORTED", OP_CAUSE_APP,
-                                 OP_STAGE_DATA);
-            return 0;
-        }
-        if (!job->password_direct) {
-            archive_job_request_password(worker, job, 1);
-            return 0;
-        }
-        worker_password_clear(worker, job->archive);
-        archive_job_terminal(worker, job, 0, 0, "WRONG PASSWORD",
-                             OP_CAUSE_APP, OP_STAGE_DATA);
+    if (password == ARCHIVE_PASSWORD_ASKED)
         return 0;
-    }
-    if (result == ARCHIVE_ENCRYPTION_UNSUPPORTED) {
-        archive_job_terminal(worker, job, 0, 0, "ENCRYPTED - UNSUPPORTED",
-                             OP_CAUSE_APP, OP_STAGE_DATA);
-        return 0;
-    }
     /* A corrupt encrypted body cannot prove the password; the write pass will
      * report the entry. Do not remember a value that was never accepted. */
     job->password_checked = 1;
     job->scan_partial = 1;
     return 1;
+}
+
+/* Resolve a file entry to the target the write pass would use, or 0 when the
+ * entry is not one the collision probe considers. */
+static int archive_job_collision_target(ArchiveJob *job, int index, Path *out)
+{
+    const ArchiveScanEntry *entry = &job->entries[index];
+    if (entry->kind != ARCHIVE_ENTRY_FILE)
+        return 0;
+    if (archive_path_screen(entry->path, entry->path_len) != ARCHIVE_PATH_OK)
+        return 0;
+
+    const char *relative = NULL;
+    size_t relative_len = 0;
+    archive_job_relative(job, entry->path, entry->path_len, &relative,
+                         &relative_len);
+    if (relative_len == 0)
+        return 0;
+    return archive_path_target(job->wrapper, relative, relative_len, out) ==
+           ARCHIVE_PATH_OK;
+}
+
+/* The first file header for a stored path owns its target. A duplicate mark
+ * can also follow a directory header of the same name, which never owns a
+ * file target; that file still needs its own look at the disk. */
+static int archive_job_earlier_file_copy(const ArchiveJob *job, int index)
+{
+    for (int j = 0; j < index; ++j) {
+        if (job->entries[j].kind != ARCHIVE_ENTRY_FILE)
+            continue;
+        if (archive_collision_same(job->entries[j].path,
+                                   job->entries[j].path_len,
+                                   job->entries[index].path,
+                                   job->entries[index].path_len))
+            return 1;
+    }
+    return 0;
+}
+
+/* A later file header for the same stored path replaces the first copy with
+ * its own bytes even when nothing exists on disk yet. */
+static int archive_job_later_file_copy(const ArchiveJob *job, int index)
+{
+    for (int j = index + 1; j < job->entry_count; ++j) {
+        if (job->duplicate == NULL || !job->duplicate[j] ||
+            job->entries[j].kind != ARCHIVE_ENTRY_FILE)
+            continue;
+        if (archive_collision_same(job->entries[index].path,
+                                   job->entries[index].path_len,
+                                   job->entries[j].path,
+                                   job->entries[j].path_len))
+            return 1;
+    }
+    return 0;
+}
+
+/* Count one unique replacement while storing at most the prompt's 16 names. */
+static void archive_job_note_replacement(Worker *worker, ArchiveJob *job,
+                                         const Path *target, uint64_t size,
+                                         int size_known)
+{
+    for (int i = 0; i < worker->prompt_count; ++i) {
+        if (path_ci_equal(worker->prompt_items[i].path.text, target->text))
+            return;
+    }
+    job->replace_count++;
+    if (size_known) {
+        if (UINT64_MAX - job->replace_bytes < size)
+            job->replace_bytes = UINT64_MAX;
+        else
+            job->replace_bytes += size;
+    }
+    if (job->replace_count <= WORKER_CONFIRM_ITEMS)
+        prompt_item_add(worker, target->text, size, size_known, 0);
 }
 
 static void archive_job_scan_step(Worker *worker, ArchiveJob *job)
@@ -5875,45 +5905,15 @@ static void archive_job_scan_step(Worker *worker, ArchiveJob *job)
                                      OP_CAUSE_USER, OP_STAGE_COMMAND);
                 return;
             }
-            if (result == ARCHIVE_PASSWORD_REQUIRED) {
-                if (archive_job_undecryptable_name(job->archive)) {
-                    archive_job_terminal(worker, job, 0, 0,
-                                         "ENCRYPTED - UNSUPPORTED",
-                                         OP_CAUSE_APP, OP_STAGE_DATA);
-                    return;
-                }
-                if (!job->password_direct) {
-                    archive_job_request_password(worker, job,
-                                                 job->passphrase != NULL);
-                    return;
-                }
-                worker_password_clear(worker, job->archive);
-                archive_job_terminal(worker, job, 0, 0, "PASSWORD REQUIRED",
-                                     OP_CAUSE_APP, OP_STAGE_DATA);
+            ArchivePasswordOutcome password = archive_job_password_outcome(
+                worker, job, result, !job->password_direct);
+            if (password == ARCHIVE_PASSWORD_TERMINAL) {
+                archive_job_terminal(worker, job, 0, 0, job->detail,
+                                     job->cause, job->stage_reason);
                 return;
             }
-            if (result == ARCHIVE_PASSWORD_WRONG) {
-                if (archive_job_undecryptable_name(job->archive)) {
-                    archive_job_terminal(worker, job, 0, 0,
-                                         "ENCRYPTED - UNSUPPORTED",
-                                         OP_CAUSE_APP, OP_STAGE_DATA);
-                    return;
-                }
-                if (!job->password_direct) {
-                    archive_job_request_password(worker, job, 1);
-                    return;
-                }
-                worker_password_clear(worker, job->archive);
-                archive_job_terminal(worker, job, 0, 0, "WRONG PASSWORD",
-                                     OP_CAUSE_APP, OP_STAGE_DATA);
+            if (password == ARCHIVE_PASSWORD_ASKED)
                 return;
-            }
-            if (result == ARCHIVE_ENCRYPTION_UNSUPPORTED) {
-                archive_job_terminal(worker, job, 0, 0,
-                                     "ENCRYPTED - UNSUPPORTED", OP_CAUSE_APP,
-                                     OP_STAGE_DATA);
-                return;
-            }
             if (result == ARCHIVE_UNSUPPORTED) {
                 archive_job_terminal(worker, job, 0, 0,
                                      "UNSUPPORTED COMPRESSION", OP_CAUSE_APP,
@@ -5965,7 +5965,8 @@ static void archive_job_scan_step(Worker *worker, ArchiveJob *job)
                 /* R27: an encrypted 7z/RAR is refused without a prompt. R25:
                  * a ZIP pauses instead of failing; the wrapper does not exist
                  * yet. */
-                if (archive_job_undecryptable_name(job->archive)) {
+                if (archive_name_classify(job->archive) ==
+                    ARCHIVE_NAME_UNDECRYPTABLE) {
                     archive_job_terminal(worker, job, 0, 0,
                                          "ENCRYPTED - UNSUPPORTED",
                                          OP_CAUSE_APP, OP_STAGE_DATA);
@@ -6016,16 +6017,31 @@ static void archive_job_scan_step(Worker *worker, ArchiveJob *job)
     job->stream = container == ARCHIVE_CONTAINER_STREAM;
     fmt_copy(job->wrapper, sizeof(job->wrapper), destination.text);
 
-    /* The scan enables libarchive's raw format, so a plain file arrives as a
-     * lone `data` entry with no declared size. A stream archive is accepted;
-     * a plain file is not an archive, and a compressed tar that fell back to
-     * raw is corrupt. A recognised container's own `data` entry is untouched. */
-    if (!job->stream && job->entry_count == 1 &&
-        job->entries[0].path_len == 4 &&
-        memcmp(job->entries[0].path, "data", 4) == 0 &&
-        !job->entries[0].size_known) {
+    /* The scan enables libarchive's raw format, so a single-file compressor
+     * arrives as a lone `data` entry with no declared size. The suffix alone
+     * is not proof: a ZIP renamed `.gz` lists its own entries, and accepting
+     * the first one as the stream output would extract one entry and call it
+     * success (R4). A plain file is not an archive, and a compressed tar that
+     * fell back to raw is corrupt. A recognised container's own `data` entry
+     * is untouched. */
+    int raw_data_entry = job->entry_count == 1 &&
+                         job->entries[0].kind == ARCHIVE_ENTRY_FILE &&
+                         job->entries[0].path_len == 4 &&
+                         memcmp(job->entries[0].path, "data", 4) == 0 &&
+                         !job->entries[0].size_known;
+    if (job->stream && !raw_data_entry) {
+        int tar =
+            archive_name_classify(job->archive) == ARCHIVE_NAME_COMPRESSED_TAR;
+        archive_job_terminal(worker, job, 0, 0,
+                             tar ? "CORRUPT ARCHIVE" : "NOT AN ARCHIVE",
+                             tar ? OP_CAUSE_STORAGE : OP_CAUSE_APP,
+                             tar ? OP_STAGE_DATA : OP_STAGE_PLAN);
+        return;
+    }
+    if (!job->stream && raw_data_entry) {
         FileIcon icon = file_icon_for(last_name(job->archive), UI_ROW_FILE, 0);
-        if (archive_job_tar_name(job->archive)) {
+        if (archive_name_classify(job->archive) ==
+            ARCHIVE_NAME_COMPRESSED_TAR) {
             archive_job_terminal(worker, job, 0, 0, "CORRUPT ARCHIVE",
                                  OP_CAUSE_STORAGE, OP_STAGE_DATA);
             return;
@@ -6087,16 +6103,21 @@ static void archive_job_scan_step(Worker *worker, ArchiveJob *job)
     job->single_root = !job->stream &&
                        job->summary.layout == ARCHIVE_LAYOUT_SINGLE_ROOT;
 
-    if (!job->stream) {
-        FsEntry entry;
-        memset(&entry, 0, sizeof(entry));
-        FsResult found = worker->ports.fs->stat(worker->ports.fs->ctx,
-                                                job->wrapper, &entry);
-        if (found == FS_OK && entry.type != FS_ENTRY_DIR) {
-            archive_job_terminal(worker, job, 0, 0, "NAME IN USE",
-                                 OP_CAUSE_APP, OP_STAGE_PLAN);
-            return;
-        }
+    /* This one stat is also the collision preflight's first answer. When the
+     * wrapper is not an existing directory no child target can exist, so the
+     * per-entry probe below is skipped entirely (a fresh extraction asks no
+     * question it already knows the answer to). */
+    FsEntry wrapper_entry;
+    memset(&wrapper_entry, 0, sizeof(wrapper_entry));
+    FsResult wrapper_found = worker->ports.fs->stat(
+        worker->ports.fs->ctx, job->wrapper, &wrapper_entry);
+    int wrapper_is_dir = !job->stream && wrapper_found == FS_OK &&
+                         wrapper_entry.type == FS_ENTRY_DIR;
+    if (!job->stream && wrapper_found == FS_OK &&
+        wrapper_entry.type != FS_ENTRY_DIR) {
+        archive_job_terminal(worker, job, 0, 0, "NAME IN USE",
+                             OP_CAUSE_APP, OP_STAGE_PLAN);
+        return;
     }
 
     job->total = 0;
@@ -6117,86 +6138,76 @@ static void archive_job_scan_step(Worker *worker, ArchiveJob *job)
             (void)archive_scan_duplicate_marks(job->entries, job->entry_count,
                                                job->duplicate);
     }
+    int duplicate_any = 0;
+    for (int i = 0; job->duplicate != NULL && i < job->entry_count; ++i) {
+        if (job->duplicate[i]) {
+            duplicate_any = 1;
+            break;
+        }
+    }
 
     /* The one collision answer (R5). Only a regular file replacing a regular
-     * file is a replacement; a type mismatch is skipped by the write pass. */
+     * file is a replacement; a type mismatch is skipped by the write pass.
+     * Every unique target is counted while only the first WORKER_CONFIRM_ITEMS
+     * names are stored, so a 16-row list never claims to be the whole truth
+     * (R5, R19). The later copy of a duplicate stored path is skipped here:
+     * the first copy already owns that target and decides whether it counts. */
     worker->prompt_count = 0;
+    job->replace_count = 0;
+    job->replace_bytes = 0;
     if (job->stream) {
-        FsEntry existing;
-        memset(&existing, 0, sizeof(existing));
-        if (worker->ports.fs->stat(worker->ports.fs->ctx, job->wrapper,
-                                   &existing) == FS_OK &&
-            existing.type == FS_ENTRY_FILE)
-            prompt_item_add(worker, job->wrapper, existing.size,
-                            existing.size_known, 0);
+        if (wrapper_found == FS_OK &&
+            wrapper_entry.type == FS_ENTRY_FILE) {
+            job->replace_count = 1;
+            if (wrapper_entry.size_known)
+                job->replace_bytes = wrapper_entry.size;
+            prompt_item_add(worker, job->wrapper, wrapper_entry.size,
+                            wrapper_entry.size_known, 0);
+        }
+    } else if (wrapper_is_dir) {
+        for (int i = 0; i < job->entry_count; ++i) {
+            if (job->duplicate != NULL && job->duplicate[i] &&
+                archive_job_earlier_file_copy(job, i))
+                continue;
+            Path target;
+            if (!archive_job_collision_target(job, i, &target))
+                continue;
+
+            FsEntry existing;
+            memset(&existing, 0, sizeof(existing));
+            FsResult found = worker->ports.fs->stat(
+                worker->ports.fs->ctx, target.text, &existing);
+            int replace = found == FS_OK &&
+                          existing.type == FS_ENTRY_FILE;
+            if (!replace && duplicate_any)
+                replace = archive_job_later_file_copy(job, i);
+            if (!replace)
+                continue;
+            archive_job_note_replacement(worker, job, &target, existing.size,
+                                         found == FS_OK &&
+                                             existing.size_known);
+        }
+    } else if (duplicate_any) {
+        /* The wrapper cannot hold a child, so nothing on disk can be replaced
+         * here; only the archive's own later copy can replace a file this job
+         * creates. No stat is needed for that answer. */
+        for (int i = 0; i < job->entry_count; ++i) {
+            if (job->duplicate[i] && archive_job_earlier_file_copy(job, i))
+                continue;
+            Path target;
+            if (!archive_job_collision_target(job, i, &target))
+                continue;
+            if (!archive_job_later_file_copy(job, i))
+                continue;
+            archive_job_note_replacement(worker, job, &target, 0, 0);
+        }
     }
-    for (int i = 0; !job->stream && i < job->entry_count; ++i) {
-        const ArchiveScanEntry *entry = &job->entries[i];
-        if (entry->kind != ARCHIVE_ENTRY_FILE &&
-            entry->kind != ARCHIVE_ENTRY_DIR)
-            continue;
-        if (archive_path_screen(entry->path, entry->path_len) !=
-            ARCHIVE_PATH_OK)
-            continue;
-
-        const char *relative = NULL;
-        size_t relative_len = 0;
-        archive_job_relative(job, entry->path, entry->path_len, &relative,
-                             &relative_len);
-        if (relative_len == 0)
-            continue;
-
-        Path target;
-        if (archive_path_target(job->wrapper, relative, relative_len, &target) !=
-            ARCHIVE_PATH_OK)
-            continue;
-
-        int duplicate = job->duplicate != NULL && job->duplicate[i];
-        ArchiveEntryKind first_kind = entry->kind;
-        if (duplicate) {
-            for (int j = i - 1; j >= 0; --j) {
-                if (archive_collision_same(job->entries[j].path,
-                                           job->entries[j].path_len,
-                                           entry->path, entry->path_len)) {
-                    first_kind = job->entries[j].kind;
-                    break;
-                }
-            }
-        }
-
-        FsEntry existing;
-        memset(&existing, 0, sizeof(existing));
-        FsResult found = worker->ports.fs->stat(
-            worker->ports.fs->ctx, target.text, &existing);
-        int replace = 0;
-        if (duplicate && entry->kind == ARCHIVE_ENTRY_FILE &&
-            first_kind == ARCHIVE_ENTRY_FILE) {
-            replace = 1;
-        } else if (found == FS_OK && entry->kind == ARCHIVE_ENTRY_FILE &&
-                   existing.type == FS_ENTRY_FILE) {
-            replace = 1;
-        }
-        if (!replace)
-            continue;
-
-        int already = 0;
-        for (int j = 0; j < worker->prompt_count; ++j) {
-            if (path_ci_equal(worker->prompt_items[j].path.text, target.text)) {
-                already = 1;
-                break;
-            }
-        }
-        if (already)
-            continue;
-        prompt_item_add(worker, target.text, existing.size,
-                        existing.size_known, 0);
-    }
-    job->replace_count = worker->prompt_count;
 
     archive_job_emit_progress(worker, job);
     if (job->replace_count > 0) {
         request_prompt(worker, UI_CONFIRM_ARCHIVE_CONFLICT, job->pane,
-                       last_name(job->wrapper), job->replace_count, 0);
+                       last_name(job->wrapper), worker->prompt_count,
+                       job->replace_count, 0);
         worker->pending.valid = 1;
         worker->pending.kind = PENDING_ARCHIVE_CONFLICT;
         job->stage = ARCHIVE_STAGE_PROMPT;
@@ -6255,24 +6266,18 @@ static void archive_job_prepare(Worker *worker, ArchiveJob *job)
 
     /* R9: the declared sum is a lower bound when any size is unknown. The
      * replaced files' stat'd sizes are added because the preflight is about
-     * the bytes this job can consume, not the bytes it frees. */
+     * the bytes this job can consume, not the bytes it frees. The sum is the
+     * scan's true total, not the 16 names the prompt could show. */
     uint64_t need = job->summary.declared_bytes;
     if (need > UINT64_MAX - WORKER_ARCHIVE_SPACE_MARGIN)
         need = UINT64_MAX;
     else
         need += WORKER_ARCHIVE_SPACE_MARGIN;
-    for (int i = 0; i < worker->prompt_count && !job->skip_all; ++i) {
-        FsEntry existing;
-        memset(&existing, 0, sizeof(existing));
-        if (worker->ports.fs->stat(worker->ports.fs->ctx,
-                                   worker->prompt_items[i].path.text,
-                                   &existing) != FS_OK ||
-            existing.type != FS_ENTRY_FILE || !existing.size_known)
-            continue;
-        if (need > UINT64_MAX - existing.size)
+    if (!job->skip_all && job->replace_bytes > 0) {
+        if (need > UINT64_MAX - job->replace_bytes)
             need = UINT64_MAX;
         else
-            need += existing.size;
+            need += job->replace_bytes;
     }
 
     uint64_t free_bytes = 0;
@@ -6355,7 +6360,7 @@ static void archive_job_entry_finish(Worker *worker, ArchiveJob *job)
         char path[PATH_MAX_LEN];
         fmt_copy(path, sizeof(path), job->entry_path);
         archive_job_entry_abort(job);
-        if (archive_job_zip_name(job->archive)) {
+        if (archive_name_classify(job->archive) == ARCHIVE_NAME_ZIP) {
             archive_job_skip(job, path, "SHORT READ");
             return;
         }
@@ -6410,25 +6415,17 @@ static void archive_job_entry_error(Worker *worker, ArchiveJob *job,
                            OP_STAGE_COMMAND);
         return;
     }
-    if (result == ARCHIVE_PASSWORD_REQUIRED) {
-        worker_password_clear(worker, job->archive);
-        archive_job_finish(worker, job, 0, 0, "PASSWORD REQUIRED",
-                           OP_CAUSE_APP, OP_STAGE_DATA);
-        return;
-    }
-    if (result == ARCHIVE_PASSWORD_WRONG) {
-        worker_password_clear(worker, job->archive);
-        archive_job_finish(worker, job, 0, 0, "WRONG PASSWORD", OP_CAUSE_APP,
-                           OP_STAGE_DATA);
-        return;
-    }
-    if (result == ARCHIVE_ENCRYPTION_UNSUPPORTED) {
-        archive_job_finish(worker, job, 0, 0, "ENCRYPTED - UNSUPPORTED",
-                           OP_CAUSE_APP, OP_STAGE_DATA);
+    /* R25/R26: a wrong value after the tree exists never reopens the prompt;
+     * the job stops with the reason the reader gave. */
+    ArchivePasswordOutcome password =
+        archive_job_password_outcome(worker, job, result, 0);
+    if (password == ARCHIVE_PASSWORD_TERMINAL) {
+        archive_job_finish(worker, job, 0, 0, job->detail, job->cause,
+                           job->stage_reason);
         return;
     }
     if (result == ARCHIVE_UNSUPPORTED) {
-        if (archive_job_zip_name(job->archive))
+        if (archive_name_classify(job->archive) == ARCHIVE_NAME_ZIP)
             archive_job_skip(job, path, "UNSUPPORTED COMPRESSION");
         else
             archive_job_finish(worker, job, 0, 0, "UNSUPPORTED COMPRESSION",
@@ -6447,7 +6444,7 @@ static void archive_job_entry_error(Worker *worker, ArchiveJob *job,
 
     /* A ZIP can resynchronise at the next header, so one bad entry is a skip.
      * A stream-compressed tar cannot, and the job stops with what completed. */
-    if (archive_job_zip_name(job->archive)) {
+    if (archive_name_classify(job->archive) == ARCHIVE_NAME_ZIP) {
         archive_job_skip(job, path, "CORRUPT ENTRY");
         return;
     }
@@ -6572,9 +6569,9 @@ static void archive_job_dir_entry(Worker *worker, ArchiveJob *job,
     archive_job_emit_progress(worker, job);
 }
 
-/* Write one entry until it commits or the step's byte budget is spent. The
- * budget equals one read chunk, so a long entry cannot hide a queued dock
- * cancel behind a whole-file pass (R6); small entries cost one step. */
+/* Write one entry until it commits or the step's byte budget is spent. Each
+ * 8 KiB chunk checks the queued dock cancel, so a long entry cannot hide one
+ * behind a whole-file pass (R6); small entries cost one step. */
 static void archive_job_entry_run(Worker *worker, ArchiveJob *job)
 {
     uint64_t budget = 0;
@@ -6625,21 +6622,11 @@ static void archive_job_write_step(Worker *worker, ArchiveJob *job)
                                OP_STAGE_COMMAND);
             return;
         }
-        if (result == ARCHIVE_PASSWORD_REQUIRED) {
-            worker_password_clear(worker, job->archive);
-            archive_job_finish(worker, job, 0, 0, "PASSWORD REQUIRED",
-                               OP_CAUSE_APP, OP_STAGE_DATA);
-            return;
-        }
-        if (result == ARCHIVE_PASSWORD_WRONG) {
-            worker_password_clear(worker, job->archive);
-            archive_job_finish(worker, job, 0, 0, "WRONG PASSWORD",
-                               OP_CAUSE_APP, OP_STAGE_DATA);
-            return;
-        }
-        if (result == ARCHIVE_ENCRYPTION_UNSUPPORTED) {
-            archive_job_finish(worker, job, 0, 0, "ENCRYPTED - UNSUPPORTED",
-                               OP_CAUSE_APP, OP_STAGE_DATA);
+        ArchivePasswordOutcome password =
+            archive_job_password_outcome(worker, job, result, 0);
+        if (password == ARCHIVE_PASSWORD_TERMINAL) {
+            archive_job_finish(worker, job, 0, 0, job->detail, job->cause,
+                               job->stage_reason);
             return;
         }
         if (result == ARCHIVE_UNSUPPORTED) {
@@ -7455,7 +7442,7 @@ static void create_job_prompt_target(Worker *worker, CreateJob *job)
     fmt_copy(worker->prompt_items[0].path.text,
              sizeof(worker->prompt_items[0].path.text), job->target);
     request_prompt(worker, UI_CONFIRM_ARCHIVE_TARGET, job->pane, job->target, 1,
-                   0);
+                   1, 0);
     worker->pending.valid = 1;
     worker->pending.kind = PENDING_CREATE_TARGET;
 }
@@ -7464,7 +7451,7 @@ static void create_job_prompt_password(Worker *worker, CreateJob *job)
 {
     job->stage = CREATE_STAGE_PASSWORD;
     request_prompt(worker, UI_CONFIRM_ARCHIVE_PASSWORD, job->pane, job->target,
-                   0, 0);
+                   0, 0, 0);
     worker->pending.valid = 1;
     worker->pending.kind = PENDING_CREATE_PASSWORD;
 }
@@ -8337,6 +8324,20 @@ int worker_archive_compress_begin(Worker *worker,
         return 0;
     }
     int target_exists = found == FS_OK;
+    if (!target_exists) {
+        /* A lone aside is a target the temp-open recovery will restore; the
+         * commit would then replace it without ever asking. Treat the aside
+         * as the existing target here so REPLACE is an explicit answer and
+         * KEEP BOTH/CANCEL leave it alone (R16). */
+        char aside[PATH_MAX_LEN];
+        if (path_sidecar_path(aside, sizeof(aside), job->target,
+                              PATH_SIDECAR_ASIDE)) {
+            memset(&existing, 0, sizeof(existing));
+            target_exists =
+                worker->ports.fs->stat(worker->ports.fs->ctx, aside,
+                                       &existing) == FS_OK;
+        }
+    }
 
     job->total = job->item_count;
     for (int i = 0; i < job->item_count; ++i) {
@@ -8643,7 +8644,7 @@ static void execute_action(Worker *worker, const UiCommand *command,
             prompt_item_add(worker, fsop_plan_duplicate_source(plan, i),
                             source_entry.size, source_entry.size_known, 0);
         request_prompt(worker, UI_CONFIRM_DUPLICATE, issuing, destination,
-                       named, 0);
+                       named, named, 0);
         worker->pending.valid = 1;
         worker->pending.kind = PENDING_LOCAL_CONFLICT;
         worker->pending.command = *command;
@@ -11023,7 +11024,8 @@ static void preview_archive_entry(Worker *worker, int index)
             if (preview_password_key(worker, key, sizeof(key)))
                 worker_password_clear(worker, key);
             worker_zero(key, sizeof(key));
-            if (archive_job_undecryptable_name(preview->path)) {
+            if (archive_name_classify(preview->path) ==
+                ARCHIVE_NAME_UNDECRYPTABLE) {
                 preview_fail(worker, "ENCRYPTED - UNSUPPORTED", OP_CAUSE_APP,
                              OP_STAGE_DATA);
                 return;
@@ -11038,7 +11040,8 @@ static void preview_archive_entry(Worker *worker, int index)
                                     &reason);
         if (result == ARCHIVE_PASSWORD_REQUIRED) {
             free(bytes);
-            if (archive_job_undecryptable_name(preview->path)) {
+            if (archive_name_classify(preview->path) ==
+                ARCHIVE_NAME_UNDECRYPTABLE) {
                 preview_fail(worker, "ENCRYPTED - UNSUPPORTED", OP_CAUSE_APP,
                              OP_STAGE_DATA);
                 return;

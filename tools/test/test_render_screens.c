@@ -675,6 +675,13 @@ static void test_archive_confirms(void)
     check_three_choices("CANCEL", "SKIP ALL", "OVERWRITE ALL", DARK, DARK,
                         C_YELLOW);
 
+    /* A capped list names its window and the true total, never the window
+     * alone (R5, R19). */
+    confirm->item_total = 20;
+    render();
+    CHECK(trace_text_at("2 OF 20 FILES WOULD BE REPLACED", 210.0f, 314.0f));
+    confirm->item_total = 0;
+
     confirm_reset(UI_CONFIRM_ARCHIVE_TARGET, "TARGET EXISTS",
                   "ux0:data/game.zip", "");
     confirm->items = s_items;
@@ -1695,6 +1702,7 @@ static void test_password_card(void)
     snprintf(s_state.password.value, sizeof(s_state.password.value),
              "vitaftpshell");
     s_state.password.len = strlen("vitaftpshell");
+    s_state.password.error_kind = UI_PASSWORD_ERROR_REQUIRED;
     snprintf(s_state.password.error, sizeof(s_state.password.error),
              "PASSWORD REQUIRED");
     render();
@@ -1760,21 +1768,24 @@ static void test_password_card(void)
                            C_DIM));
     CHECK(!trace_has_text(".........."));
 
-    /* The wrong and unsupported footers are red; the IME notice too. */
+    /* The wrong and too-long footers are red; the IME notice too. */
     s_state.password.len = 3;
     snprintf(s_state.password.value, sizeof(s_state.password.value), "bad");
+    s_state.password.error_kind = UI_PASSWORD_ERROR_WRONG;
     snprintf(s_state.password.error, sizeof(s_state.password.error),
              "WRONG PASSWORD");
     render();
     CHECK(trace_text_at_color("WRONG PASSWORD", body.x, body.y + 148.0f,
                               C_RED));
 
+    s_state.password.error_kind = UI_PASSWORD_ERROR_TOO_LONG;
     snprintf(s_state.password.error, sizeof(s_state.password.error),
-             "ENCRYPTION UNAVAILABLE");
+             "PASSWORD TOO LONG");
     render();
-    CHECK(trace_text_at_color("ENCRYPTION UNAVAILABLE", body.x,
+    CHECK(trace_text_at_color("PASSWORD TOO LONG", body.x,
                               body.y + 148.0f, C_RED));
 
+    s_state.password.error_kind = UI_PASSWORD_ERROR_IME_UNAVAILABLE;
     snprintf(s_state.password.error, sizeof(s_state.password.error),
              "TEXT ENTRY UNAVAILABLE");
     s_state.text.unavailable = 1;
@@ -1796,6 +1807,7 @@ static void test_password_card(void)
     s_state.password.origin = UI_PASSWORD_ORIGIN_PREVIEW;
     s_state.password.remote = 0;
     s_state.text.unavailable = 0;
+    s_state.password.error_kind = UI_PASSWORD_ERROR_REQUIRED;
     snprintf(s_state.password.error, sizeof(s_state.password.error),
              "PASSWORD REQUIRED");
     render();

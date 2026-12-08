@@ -585,6 +585,7 @@ static void drain_events(App *app)
         request.prompt_id = confirm.id;
         request.items = app->confirm_items;
         request.item_count = confirm.item_count;
+        request.item_total = confirm.item_total;
         request.existing_count = confirm.existing_count;
         /* The duplicate, preview-size, and archive prompts carry a context
          * line: the destination folder a paste would fill (R16), the file and

@@ -449,7 +449,7 @@ def write_corrupt_small_tar_gz():
     The first entry is complete and the second header declares 4 KiB but only
     1 KiB is present, so the scan returns both headers and the write pass stops
     after `good.txt`. The gzip itself is valid (a truncated gzip would fail
-    before the first header), and the fixture fits the fake's 16 KiB ceiling.
+    before the first header), and the fixture is only a few hundred bytes.
     """
     raw = io.BytesIO()
 
@@ -470,12 +470,13 @@ def write_corrupt_small_tar_gz():
 
 
 def write_extraction_fixtures():
-    """The extraction job's small fixtures (U8).
+    """The extraction job's fixtures (U8).
 
-    The host fake filesystem caps one file's content at 16 KiB, so the cancel
-    and NO SPACE legs use a deflated 15 KiB and 20 KiB payload: the archive
-    stays tiny, while the extracted bytes cross the fake's ceiling. A card
-    selection and the single-root collapse reuse `single-root.zip`.
+    The host fake filesystem caps one file's content at 256 KiB. The cancel
+    entry is 100 KiB (one 64 KiB worker step leaves a part file) and the NO
+    SPACE entry is 300 KiB, past the ceiling. Both deflate to almost nothing,
+    so the archive stays tiny. A card selection and the single-root collapse
+    reuse `single-root.zip`.
     """
     write("duplicate.zip", build_zip([
         ("dup.txt", b"first copy\n", 0),
@@ -488,13 +489,13 @@ def write_extraction_fixtures():
 
     entries = [("f%02d.txt" % i, b"entry %02d\n" % i)
                for i in range(1, 12)]
-    entries.append(("big.bin", b"\x00" * (15 * 1024)))
+    entries.append(("big.bin", b"\x00" * (100 * 1024)))
     entries.append(("after.txt", b"after\n"))
     write_zip("extract-cancel.zip", entries, zipfile.ZIP_DEFLATED)
 
     write_zip("extract-nospace.zip", [
         ("first.txt", b"first\n"),
-        ("big.bin", b"\x00" * (20 * 1024)),
+        ("big.bin", b"\x00" * (300 * 1024)),
         ("after.txt", b"after\n"),
     ], zipfile.ZIP_DEFLATED)
 
@@ -505,10 +506,22 @@ def write_extraction_fixtures():
         ("ok.txt", b"ok\n"),
     ], zipfile.ZIP_STORED)
 
+    # More replacements than the prompt's 16-row list holds: the true total
+    # and the replaced-byte sum must stay uncapped.
+    write_zip("many-collisions.zip", [
+        ("c%02d.txt" % i, b"x") for i in range(1, 21)
+    ], zipfile.ZIP_STORED)
+
     write_scan_cancel()
     write_corrupt_small_tar_gz()
     write("notes.txt.gz", gzip.compress(b"stream payload\n", mtime=0))
     write("notes.txt.bz2", bz2.compress(b"stream payload\n"))
+    # R4: a ZIP renamed to a stream suffix still lists its own entries; the
+    # worker must refuse it instead of extracting the first one to the stem.
+    write_zip("multi-entry.gz", [
+        ("one.txt", b"one\n"),
+        ("two.txt", b"two\n"),
+    ], zipfile.ZIP_STORED)
 
 
 def main():

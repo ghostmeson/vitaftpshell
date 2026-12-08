@@ -86,6 +86,13 @@ static UiRow s_archive_rows[] = {
     {.name = "FOLDER", .type = UI_ROW_DIR},
 };
 
+/* M55/R1: a disc image is a listable archive; the .pkg beside it is not. */
+static UiRow s_disc_rows[] = {
+    {.name = "..", .type = UI_ROW_UP},
+    {.name = "DISC.ISO", .type = UI_ROW_FILE, .size = 700, .size_known = 1},
+    {.name = "GAME.PKG", .type = UI_ROW_FILE, .size = 2000, .size_known = 1},
+};
+
 static UiRow s_many_rows[15];
 static UiRow s_forty_rows[40];
 
@@ -1153,6 +1160,21 @@ static void test_extract_action(void)
     CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
     CHECK(s_state.panes[UI_PANE_LOCAL].mark_count == 2);
 
+    /* M55/R1: a disc image is a listable archive, so EXTRACT is offered for
+     * the ISO row; the .pkg beside it stays out (R12). */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_disc_rows, 3, 0);
+    s_state.panes[UI_PANE_LOCAL].selected = 1; /* DISC.ISO */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 1);
+    CHECK(strcmp(s_state.actions.extract_path, "ux0:data/DISC.ISO") == 0);
+
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* GAME.PKG */
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT],
+                 "NOT AN ARCHIVE") == 0);
+
     /* A non-archive file, a folder, and ".." each name their own refusal. */
     reset();
     set_archive_rows("ux0:data");
@@ -1360,6 +1382,9 @@ static void test_archive_confirms(void)
     event.pane = UI_PANE_LOCAL;
     event.items = s_confirm_items;
     event.item_count = 2;
+    /* A capped list carries the true total separately, so the card can say
+     * "2 OF 20" instead of claiming the overwrite is only its window. */
+    event.item_total = 20;
     event.prompt_id = 7;
     snprintf(event.text, sizeof(event.text), "game");
     send_event(&event);
@@ -1373,6 +1398,7 @@ static void test_archive_confirms(void)
     CHECK(s_state.confirm.choice_count == 3);
     CHECK(s_state.confirm.choice_focus == 0);
     CHECK(s_state.confirm.item_count == 2);
+    CHECK(s_state.confirm.item_total == 20);
     send_key(UI_KEY_CROSS);
     CHECK(command(UI_CMD_CONFIRM) != NULL);
     if (command(UI_CMD_CONFIRM) != NULL) {
@@ -5183,6 +5209,7 @@ static void test_password_screen(void)
     CHECK(strcmp(s_state.password.path, "ux0:data/zipcrypto.zip") == 0);
     CHECK(strcmp(s_state.password.archive, "ZIPCRYPTO.ZIP") == 0);
     CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_REQUIRED);
     CHECK(s_state.password.len == 0);
     CHECK(s_state.password.value[0] == '\0');
     CHECK(s_command_count == 0);
@@ -5219,6 +5246,7 @@ static void test_password_screen(void)
     CHECK(s_command_count == 0);
     CHECK(s_state.screen == UI_SCREEN_PASSWORD);
     CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_REQUIRED);
     CHECK(s_state.password.len == 0);
     CHECK(s_state.text.open == 0);
 
@@ -5250,6 +5278,7 @@ static void test_password_screen(void)
     CHECK(s_state.password.origin == UI_PASSWORD_ORIGIN_PREVIEW);
     CHECK(s_state.password.remote == 1);
     CHECK(strcmp(s_state.password.error, "WRONG PASSWORD") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_WRONG);
     CHECK(s_state.password.len == 0);
 
     /* An IME cancel keeps the card and the wrong footer. */
@@ -5258,6 +5287,7 @@ static void test_password_screen(void)
     CHECK(s_command_count == 0);
     CHECK(s_state.screen == UI_SCREEN_PASSWORD);
     CHECK(strcmp(s_state.password.error, "WRONG PASSWORD") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_WRONG);
     CHECK(s_state.password.ime_open == 0);
 
     /* Circle is the cancel: the command carries the token and the origin,
@@ -5292,6 +5322,7 @@ static void test_password_screen(void)
     CHECK(s_command_count == 0);
     CHECK(s_state.screen == UI_SCREEN_PASSWORD);
     CHECK(strcmp(s_state.password.error, "TEXT ENTRY UNAVAILABLE") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_IME_UNAVAILABLE);
     CHECK(s_state.text.unavailable == 1);
     /* Circle still cancels rather than only dismissing the notice. */
     CHECK(send_key(UI_KEY_CIRCLE) == 1);
@@ -5305,8 +5336,10 @@ static void test_password_screen(void)
     CHECK(send_key(UI_KEY_CROSS) == 1);
     (void)send_event(&unavailable);
     CHECK(strcmp(s_state.password.error, "TEXT ENTRY UNAVAILABLE") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_IME_UNAVAILABLE);
     CHECK(send_key(UI_KEY_CROSS) == 1);
     CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_REQUIRED);
     CHECK(s_state.text.unavailable == 0);
 
     /* A value over the field bound is refused, not truncated or submitted. */
@@ -5319,6 +5352,7 @@ static void test_password_screen(void)
     CHECK(s_command_count == 0);
     CHECK(s_state.screen == UI_SCREEN_PASSWORD);
     CHECK(strcmp(s_state.password.error, "PASSWORD TOO LONG") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_TOO_LONG);
     CHECK(s_state.password.len == 0);
 
     /* A new request replaces the old card and zeroes its token/value. */
@@ -5331,6 +5365,7 @@ static void test_password_screen(void)
     CHECK(s_state.password.len == 0);
     CHECK(s_state.password.value[0] == '\0');
     CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_REQUIRED);
 
     /* The clear helper zeroes every reducer copy. */
     fmt_copy(s_state.password.value, sizeof(s_state.password.value),
@@ -5343,6 +5378,7 @@ static void test_password_screen(void)
     CHECK(s_state.password.archive[0] == '\0');
     CHECK(s_state.password.token == 0);
     CHECK(s_state.password.error[0] == '\0');
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_NONE);
     CHECK(s_state.password.ime_open == 0);
 }
 
