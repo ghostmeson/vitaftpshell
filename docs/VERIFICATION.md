@@ -48,6 +48,8 @@ source list omitted `archive_plan.c` and `fsop_plan.c`; both are added, and
 reported the zlib deflate buffers that libarchive drops when a client write
 fails during a ZIP entry; `tools/test/lsan.supp` suppresses that one library
 frame, and `./tools/test/asan.sh` passes with leak detection otherwise intact.
+The branch merged to `main` as `cba5eb3` (PR #6); the archive console rows
+M45-M56 remain PENDING and no `verified` claim is made.
 
 **Code review:** `ce-code-review` run `20261203-200028-80bb2c90` (full depth,
 eight lenses) returned `Ready with fixes`. The 14 confirmed findings are
