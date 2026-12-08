@@ -27,16 +27,17 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b114.vpk`, 1,611,077
+- **Current product artifact:** `vitaftpshell-v01.00-b115.vpk`, 1,611,127
+  bytes, SHA-256
+  `4d245b3ab91b01566e55a5e376898936f2c13c88657072f4abd85b91e9723a07`.
+- **Previous product artifact:** `vitaftpshell-v01.00-b114.vpk`, 1,611,077
   bytes, SHA-256
   `50387111f1703c488ae20bcc1fd1efcd7c09b600cae703628f593d20dee28610`.
-- **Previous product artifact:** `vitaftpshell-v01.00-b112.vpk`, 1,454,509
-  bytes, SHA-256
-  `a6b1c23a7eec949b80150da765a3bde19c89f1371475b7c18d640ad4733e8e6d`.
-  The b114 build pruned it from `build/`; the source and hash stay recorded.
-  b113 was an intermediate archive build superseded by b114 and pruned.
+  The b115 build pruned it from `build/`; the source and hash stay recorded.
+  b113 was an intermediate archive build superseded by b114 and pruned; b112 is
+  the earlier two-zone build.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
-  product build. Its source was reverted; `BUILD_NUMBER` is 114.
+  product build. Its source was reverted; `BUILD_NUMBER` is 115.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -96,6 +97,30 @@ console rows M45-M56 are PENDING; the project stays `building`.
 | b114 | **Single-file gzip/bzip2/zstd extraction was refused.** | `archive_scan_open` never enabled libarchive's raw format. | Enable raw for the scan only; the card stays strict; the stream writes the stem file and no report. | `test_decode`, `test_integration` | `HOST b114` |
 | b114 | **A raw stream was skipped at the wrapper parent, and a plain file looked like a raw entry.** | The write pass required every target's parent under the wrapper; the raw scan accepted any file as one `data` entry. | Skip the parent ensure for a stream; refuse a lone raw `data` entry for a non-archive name (`NOT AN ARCHIVE`), and call a compressed tar fallback `CORRUPT ARCHIVE`. | `test_integration` | `HOST b114` |
 | b114 | **AES password creation and decryption do not work on the console.** | VitaSDK 3.8.9's `archive_cryptor` stubs `pbkdf2_sha1`/`aes_ctr_*`; no mbedcrypto is linked. | D123: `SET PASSWORD` refuses `ENCRYPTION UNAVAILABLE`; the one-field prompt serves ZipCrypto; AES reads fail visibly. The host AES writer/reader tests still pass. | host AES tests; static libarchive disassembly; console rows M46-M47, M49-M50 PENDING | `HOST b114` / console PENDING |
+
+## Code review fixes (b115, host)
+
+The full eight-lens `ce-code-review` run `20261203-200028-80bb2c90` returned
+`Ready with fixes`. The confirmed findings are applied in `b207599`/b115; the
+four rejected findings and the three unapplied P3 items are recorded in
+[`VERIFICATION.md`](VERIFICATION.md) and the review artifact.
+
+| Build | Symptom | Cause | Fix | Evidence | Status |
+|---|---|---|---|---|---|
+| b115 | **Extraction ran at about 1 MiB/s.** | The archive step budget was one 8 KiB chunk and the worker slept 8 ms after every step. | Raise the archive step budget to 64 KiB, keep the 8 KiB read chunk and per-chunk cancel, and grow the cancel fixture/fake cap so a mid-entry temp is still proven. | `test_integration` cancel test; stack gate; host | `HOST b115` |
+| b115 | **The overwrite prompt under-reported a large replacement.** | The true total was copied from the 16-name prompt list; free space summed only those 16. | Keep the true `replace_count`/`replace_bytes`, render `N OF M FILES WOULD BE REPLACED`, and use the true bytes in the preflight. | >16-collision test; `test_render_screens`; host | `HOST b115` |
+| b115 | **A recovered `.vftp.old` was replaced without TARGET EXISTS.** | The target preflight stat'd only the target; `ftp_temp_open` recovered the aside later. | Treat a lone aside beside a missing target as an existing target so the confirm is asked; CANCEL leaves the aside. | `test_integration` recovered-aside test; host | `HOST b115` |
+| b115 | **A multi-entry archive renamed `.gz` was treated as a stream and ended success.** | Stream mode was chosen from the filename; the lone-raw-entry guard was skipped for streams. | Accept STREAM only for exactly one raw `data` FILE with unknown size; otherwise refuse before the wrapper. | `test_integration` multi-entry `.gz` refusal; genuine `.gz`/`.bz2`; host | `HOST b115` |
+| b115 | **EXTRACT refused an ISO the card extracts.** | `row_is_archive` accepted the archive icon and non-pkg package, not `FILE_ICON_DISC`. | Accept `FILE_ICON_DISC` for ISO; `.pkg` stays out. | `test_uistate` `.iso`/`.pkg`; host | `HOST b115` |
+| b115 | **Password footer color keyed off the rendered string.** | `strcmp(error, "PASSWORD REQUIRED")`. | Add `UiPasswordError` and switch on it; keep the same colors and strings. | `test_uistate`/`test_render_screens` footer states; host | `HOST b115` |
+| b115 | **Archive extension and password-stop knowledge was duplicated.** | Three private suffix loops and four copies of the password ladder. | One `archive_name_classify` suffix helper and one archive password-outcome helper. | `test_archive_plan`/`test_integration`; host | `HOST b115` |
+| b115 | **The stream test skipped exactly the failure it should catch.** | It returned success on `NOT AN ARCHIVE`. | Remove both skip branches and assert the stem output unconditionally. | `test_integration`; host | `HOST b115` |
+| b115 | **Dead slot-policy helpers and an untagged Vita locale claim.** | `archive_wrapper_slot`/`archive_creation_slot` had no caller; the writer's "C" locale sentence lacked `[C]`. | Delete the helpers and `test_slots`; tag the claim and list it. | `test_archive_plan`; docs gate; host | `HOST b115` |
+
+**Unapplied P3 (recorded, not fixed):** #18 the created-wrapper cleanup when a
+cancel leaves an implicit parent directory; #19 the `UI_FIELD_ARCHIVE_PASSWORD`
+cast sentinel; #20 the `UI_PASSWORD_MAX`/`WORKER_PASSWORD_MAX` static assert.
+The console rows M45-M56 remain PENDING and `verified` is not claimed.
 
 ## UI type and assets (b106, host)
 

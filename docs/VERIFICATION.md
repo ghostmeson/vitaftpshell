@@ -1,40 +1,54 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b114.vpk (packaged 2026-12-03)
-**SHA-256:** 50387111f1703c488ae20bcc1fd1efcd7c09b600cae703628f593d20dee28610
-**ELF:** build/vitaftpshell, 3,106,460 bytes
-**Commit:** `fd15e4c` on `feat/archive-extract-zip-create` (b114 source;
-`14a7a44` plus the worker warning-bound edit)
+**Build:** vitaftpshell-v01.00-b115.vpk (packaged 2026-12-08)
+**SHA-256:** 4d245b3ab91b01566e55a5e376898936f2c13c88657072f4abd85b91e9723a07
+**ELF:** build/vitaftpshell, 3,110,572 bytes
+**Commit:** `b207599` on `feat/archive-extract-zip-create` (b115 source; the
+review-fix commit)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
-**Date:** 2026-12-03
-**Status:** b114 is the current host-tested artifact; b112 is the previous
-two-zone build, and b101 is a throwaway face/size specimen the operator looked
-at on the PCH-1000. b77 remains the latest product build observed on hardware
-(2026-11-17). The operator report confirms both local panes' file operations,
-the ACTIONS menu, the local/remote switch with its state preserved, the SITES
-connect return, and the remote client and server. No row is PASS: 49 are
-PENDING and 7 are PART (`M5`, `M10`, `M13`, `M14`, `M25`, `M26`, `M27`) in 56
-rows. The feature rows M28-M32, the clipboard row M35, the two-zone type rows
-M36-M38, the preview rows M39-M44, the archive rows M45-M56, and the art rows
-M33-M34 are PENDING until the v1 code-freeze pass (D95). `imc0:` stays BLOCKED
-on this console.
+**Date:** 2026-12-08
+**Status:** b115 is the current host-tested artifact; b114 is the previous
+archive build, b112 the two-zone build, and b101 a throwaway face/size specimen
+the operator looked at on the PCH-1000. b77 remains the latest product build
+observed on hardware (2026-11-17). The operator report confirms both local
+panes' file operations, the ACTIONS menu, the local/remote switch with its state
+preserved, the SITES connect return, and the remote client and server. No row is
+PASS: 49 are PENDING and 7 are PART (`M5`, `M10`, `M13`, `M14`, `M25`, `M26`,
+`M27`) in 56 rows. The feature rows M28-M32, the clipboard row M35, the two-zone
+type rows M36-M38, the preview rows M39-M44, the archive rows M45-M56, and the
+art rows M33-M34 are PENDING until the v1 code-freeze pass (D95). `imc0:` stays
+BLOCKED on this console.
 
-## Archive extraction and ZIP creation (b114, host)
+## Archive extraction and ZIP creation (b115, host)
 
-**Date:** 2026-12-03
+**Date:** 2026-12-08
 **Result:** 28 host suites pass, including `test_archive_plan`, `test_decode`,
 `test_integration`, `test_report`, `test_uistate`, `test_input`,
 `test_render_screens`, and `test_render_workspace`; the 84-state preview
 renders the archive/confirm/password states; the docs, text-size,
 UI-semantics, and worker-stack gates pass; the fixed chain measures 26,432 B
-inside its 64 KiB budget; the VPK is 1,611,077 bytes and the unstripped ELF is
-3,106,460 bytes. The twelve archive units are host-complete: the floating card
+inside its 64 KiB budget; the VPK is 1,611,127 bytes and the unstripped ELF is
+3,110,572 bytes. The twelve archive units are host-complete: the floating card
 shell, the streaming reader, the ZIP writer, the archive policy, the local-lane
 arbiter, extraction and creation jobs, the ACTIONS/card/dock wiring, and the
 one-field ZipCrypto read prompt. AES password creation and AES decryption are
 refused on the current VitaSDK libarchive (D123); the host AES writer/reader
 tests pass, and the console AES rows are PENDING. The archive console rows
 M45-M56 are PENDING; the project stays `building`, not `verified`.
+
+**Code review:** `ce-code-review` run `20261203-200028-80bb2c90` (full depth,
+eight lenses) returned `Ready with fixes`. The 14 confirmed findings are
+applied in `b207599`/b115: the P1 extraction pacing, the P2 data-loss overwrite
+count and recovered-aside prompt, the stream-mode guard, the fast conflict
+preflight, the ISO EXTRACT recognition, the password-footer enum, the shared
+archive-name classifier and password-ladder helper, the dead slot-helper
+removal, the stream test, and the M49/[C] records. Four findings were rejected
+on inspection (#2/#6 file-size refactors, #12 root-only wrapper cleanup per R6,
+#14 the target warning per DESIGN/R16). Three P3 items remain unapplied: #18 the
+parent-directory wrapper cleanup edge, #19 the `UI_FIELD_ARCHIVE_PASSWORD` cast
+sentinel, and #20 the password-bound static assert. The cross-model peer was not
+run because the host serving family is un-attestable; the in-process adversarial
+lens covered it, and no agreement promotion was claimed.
 
 ## Preview card (b110, host)
 
