@@ -131,6 +131,7 @@ The console rows M45-M56 remain PENDING and `verified` is not claimed.
 |---|---|---|---|---|---|
 | b116 | **A failing sink close reported a successful archive on Ubuntu CI.** | libarchive may invoke the client close itself and still return OK; `close_sink` remembered only that the sink had closed, not that it failed. | Remember the failed close and return it from later `close_sink` calls; keep the existing `test_decode` failing-sink case as the regression. | `test_decode` on macOS and the GitHub Ubuntu run; host | `HOST b116` |
 | b116 | **The TSan ordering build failed to link.** | The narrowed handoff build listed `uistate.c` but not the `archive_plan.c`/`fsop_plan.c` sources its new archive calls need. | Add both policy sources to that build; the negative ordering check, the threaded app, and the threaded transfer then pass. | `./tools/test/tsan.sh`; host | `HOST b116` |
+| b116 | **Ubuntu's LeakSanitizer reported 268 KB from a failed ZIP data write.** | libarchive frees its zlib deflate state only in `archive_write_zip_finish_entry`; a client write failure turns the archive fatal and `archive_write_zip_free` never calls `deflateEnd`. | Add a one-frame `deflateInit2_` suppression, with the library defect and the reachability argument recorded in the file; leak detection stays on for every other allocation. | `./tools/test/asan.sh`; host | `HOST b116` |
 
 ## UI type and assets (b106, host)
 

@@ -44,7 +44,10 @@ observed success and CI failed on the first push. `6952336` remembers the
 failed close; the suite passes on both hosts, and the b116 gate set above is
 the result. The TSan ordering build also failed to link because its narrowed
 source list omitted `archive_plan.c` and `fsop_plan.c`; both are added, and
-`./tools/test/tsan.sh` passes all three checks.
+`./tools/test/tsan.sh` passes all three checks. Ubuntu's LeakSanitizer then
+reported the zlib deflate buffers that libarchive drops when a client write
+fails during a ZIP entry; `tools/test/lsan.supp` suppresses that one library
+frame, and `./tools/test/asan.sh` passes with leak detection otherwise intact.
 
 **Code review:** `ce-code-review` run `20261203-200028-80bb2c90` (full depth,
 eight lenses) returned `Ready with fixes`. The 14 confirmed findings are

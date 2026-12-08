@@ -1,0 +1,13 @@
+# LeakSanitizer suppressions for the host sanitizer run.
+#
+# libarchive 3.7.x's ZIP writer allocates zlib's deflate state in
+# archive_write_zip_entry_begin and calls deflateEnd only from
+# archive_write_zip_finish_entry. A client write failure makes the archive
+# FATAL before that finish, and archive_write_zip_free never calls
+# deflateEnd, so the zlib buffers leak inside libarchive itself.
+#
+# test_decode's failing-sink case drives exactly that library error path.
+# The allocation only becomes unreachable when libarchive drops it, so the
+# suppression does not hide a writer we forgot to close: such a writer keeps
+# the allocation reachable and LeakSanitizer would not report it at all.
+leak:deflateInit2_
