@@ -81,9 +81,18 @@ static void test_volume(void)
     CHECK(path_volume("gro0:save", &v) && v == VOLUME_GRO0);
     CHECK(path_volume("grw0:patch", &v) && v == VOLUME_GRW0);
     CHECK(path_volume("app0:eboot.bin", &v) && v == VOLUME_APP0);
+    CHECK(path_volume("os0:", &v) && v == VOLUME_OS0);
+    CHECK(path_volume("vs0:", &v) && v == VOLUME_VS0);
+    CHECK(path_volume("sa0:data", &v) && v == VOLUME_SA0);
+    CHECK(path_volume("pd0:", &v) && v == VOLUME_PD0);
+    CHECK(path_volume("vd0:", &v) && v == VOLUME_VD0);
+    CHECK(path_volume("tm0:", &v) && v == VOLUME_TM0);
+    CHECK(path_volume("ud0:", &v) && v == VOLUME_UD0);
+    CHECK(path_volume("sd0:", &v) && v == VOLUME_SD0);
+    CHECK(path_volume("xmc0:data", &v) && v == VOLUME_XMC0);
+    CHECK(path_volume("host0:", &v) && v == VOLUME_HOST0);
+    CHECK(!path_volume("savedata0:", &v));
     CHECK(!path_volume("nope:data", &v));
-    CHECK(!path_volume("vs0:data", &v));
-    CHECK(!path_volume("os0:", &v));
     CHECK(!path_volume("savedata0:x", &v));
 
     CHECK(path_volume_is_server_exposed(VOLUME_UX0));
@@ -91,9 +100,29 @@ static void test_volume(void)
     CHECK(path_volume_is_server_exposed(VOLUME_UMA0));
     CHECK(!path_volume_is_server_exposed(VOLUME_IMC0));
     CHECK(!path_volume_is_server_exposed(VOLUME_APP0));
+    CHECK(!path_volume_is_server_exposed(VOLUME_OS0));
+    CHECK(!path_volume_is_server_exposed(VOLUME_VS0));
+    CHECK(!path_volume_is_server_exposed(VOLUME_SA0));
+    CHECK(!path_volume_is_server_exposed(VOLUME_SD0));
+    CHECK(!path_volume_is_server_exposed(VOLUME_XMC0));
+    CHECK(!path_volume_is_server_exposed(VOLUME_HOST0));
     CHECK(path_volume_is_read_only(VOLUME_APP0));
     CHECK(path_volume_is_read_only(VOLUME_GRO0));
     CHECK(!path_volume_is_read_only(VOLUME_IMC0));
+    CHECK(path_volume_is_read_only(VOLUME_OS0));
+    CHECK(path_volume_is_read_only(VOLUME_VS0));
+    CHECK(path_volume_is_read_only(VOLUME_SA0));
+    CHECK(path_volume_is_read_only(VOLUME_PD0));
+    CHECK(path_volume_is_read_only(VOLUME_VD0));
+    CHECK(path_volume_is_read_only(VOLUME_TM0));
+    CHECK(path_volume_is_read_only(VOLUME_UD0));
+    CHECK(path_volume_is_read_only(VOLUME_SD0));
+    CHECK(path_volume_is_read_only(VOLUME_HOST0));
+    CHECK(!path_volume_is_read_only(VOLUME_XMC0));
+    CHECK(!path_volume_is_read_only(VOLUME_UX0));
+    CHECK(!path_volume_is_read_only(VOLUME_UR0));
+    CHECK(!path_volume_is_read_only(VOLUME_UMA0));
+    CHECK(!path_volume_is_read_only(VOLUME_GRW0));
 }
 
 static void test_safety(void)
@@ -258,6 +287,26 @@ static void test_shared_helpers(void)
     path_set_install_alias("ux0:app/VFTPSHELL");
 }
 
+static void test_card_alias(void)
+{
+    /* R62: the three card spellings resolve to one location for equality,
+     * ancestry, and the protected X:data/X:tai checks. */
+    CHECK(path_ci_equal("ux0:data/A.TXT", "xmc0:data/a.txt"));
+    CHECK(path_ci_equal("ux0:data/A.TXT", "imc0:data/a.txt"));
+    CHECK(path_ci_equal("imc0:data/a", "xmc0:data/a"));
+    CHECK(!path_ci_equal("ux0:data/a", "xmc0:data/b"));
+    CHECK(path_is_ancestor("xmc0:data", "ux0:data/a"));
+    CHECK(path_is_ancestor("imc0:data", "xmc0:data/a"));
+    CHECK(!path_is_ancestor("xmc0:data/a", "ux0:data/a"));
+
+    CHECK(path_is_protected("imc0:data"));
+    CHECK(path_is_protected("xmc0:data"));
+    CHECK(path_is_protected("imc0:tai"));
+    CHECK(path_is_protected("xmc0:tai"));
+    CHECK(path_is_protected("xmc0:"));
+    CHECK(!path_is_protected("xmc0:data/app"));
+}
+
 static void test_install_denial(void)
 {
     PathRisk risk = PATH_RISK_NORMAL;
@@ -316,6 +365,7 @@ int main(void)
     test_sidecar_names();
     test_shared_helpers();
     test_install_denial();
+    test_card_alias();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_path: %d failure(s)\n", s_failures);

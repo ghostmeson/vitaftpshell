@@ -36,6 +36,18 @@ typedef enum {
     VOLUME_GRO0,
     VOLUME_GRW0,
     VOLUME_APP0,
+    /* R57: the ten rows after the seven existing ones keep their own order;
+     * no existing row moves. */
+    VOLUME_OS0,
+    VOLUME_VS0,
+    VOLUME_SA0,
+    VOLUME_PD0,
+    VOLUME_VD0,
+    VOLUME_TM0,
+    VOLUME_UD0,
+    VOLUME_SD0,
+    VOLUME_XMC0,
+    VOLUME_HOST0,
     VOLUME_COUNT
 } Volume;
 

@@ -75,10 +75,27 @@ void path_set_install_alias(const char *target)
 
 static const char *location_key(const char *path, char *buf, size_t cap)
 {
-    if (path == NULL || cap == 0 || s_install_alias[0] == '\0' ||
-        !ci_prefix(path, PATH_APP0_TOKEN))
+    if (path == NULL || cap == 0)
         return path;
-    const char *rest = path + PATH_APP0_TOKEN_LEN;
+
+    /* R62: the three card spellings are one block device. The path layer
+     * cannot tell whether StorageMgr remapped the mount, so it compares them
+     * at one location; a transfer between two spellings is the same volume. */
+    const char *rest = NULL;
+    if (ci_prefix(path, "imc0:"))
+        rest = path + 5;
+    else if (ci_prefix(path, "xmc0:"))
+        rest = path + 5;
+    if (rest != NULL) {
+        int n = snprintf(buf, cap, "ux0:%s", rest);
+        if (n > 0 && (size_t)n < cap)
+            return buf;
+        return path;
+    }
+
+    if (s_install_alias[0] == '\0' || !ci_prefix(path, PATH_APP0_TOKEN))
+        return path;
+    rest = path + PATH_APP0_TOKEN_LEN;
     int n = rest[0] == '\0'
                 ? snprintf(buf, cap, "%s", s_install_alias)
                 : snprintf(buf, cap, "%s/%s", s_install_alias, rest);
@@ -158,7 +175,19 @@ static int name_of_path(const char *path, const char **name, size_t *len)
 }
 
 /* Display order is ALL DRIVES order. Membership defines the local list;
- * the flags define server exposure, read-only, and protected data roots. */
+ * the flags define server exposure, read-only, and protected data roots.
+ *
+ * R57/R71: the mount stat is the runtime gate for every row. `imc0:` is the
+ * PCH-2000's internal storage and is absent on a PCH-1000 because the mount
+ * is; `xmc0:` is a distinct spelling of the card device and appears only when
+ * that spelling is mounted; `sd0:` and `host0:` are dev surfaces a retail
+ * console refuses. The SDK model call only separates Vita from VitaTV, so the
+ * table records the model classes and the stat decides.
+ *
+ * R59: the read-only classes are [C]: VitaSDK has no writability query, so
+ * this table is the only mount-level write gate. `ux0:`, `ur0:`, `uma0:`,
+ * `imc0:`, `grw0:`, and `xmc0:` stay writable; every system and dev mount is
+ * read-only. `savedata0:` is deliberately absent (R58). */
 typedef struct {
     const char *name;
     unsigned flags;
@@ -176,6 +205,16 @@ static const VolumeDef VOLUMES[VOLUME_COUNT] = {
     {"gro0:", VOLUME_FLAG_READ_ONLY},
     {"grw0:", 0},
     {"app0:", VOLUME_FLAG_READ_ONLY},
+    {"os0:", VOLUME_FLAG_READ_ONLY},
+    {"vs0:", VOLUME_FLAG_READ_ONLY},
+    {"sa0:", VOLUME_FLAG_READ_ONLY},
+    {"pd0:", VOLUME_FLAG_READ_ONLY},
+    {"vd0:", VOLUME_FLAG_READ_ONLY},
+    {"tm0:", VOLUME_FLAG_READ_ONLY},
+    {"ud0:", VOLUME_FLAG_READ_ONLY},
+    {"sd0:", VOLUME_FLAG_READ_ONLY},
+    {"xmc0:", 0},
+    {"host0:", VOLUME_FLAG_READ_ONLY},
 };
 
 static unsigned volume_flags(Volume volume)
@@ -369,10 +408,15 @@ int path_is_protected(const char *path)
     if (path_canonicalize(path, &canonical) != PATH_OK)
         return 0;
 
-    const char *p = canonical.text;
+    /* R61/R62: every spelling of the card resolves to one location, so
+     * `imc0:data`, `xmc0:tai`, and their `ux0:` forms share the protection. */
+    char key[PATH_MAX_LEN];
+    const char *p = location_key(canonical.text, key, sizeof(key));
     for (int v = 0; v < VOLUME_COUNT; ++v) {
         const char *name = VOLUMES[v].name;
-        if (ci_equal(p, name))
+        /* The raw spelling keeps `app0:` and the card aliases protected as
+         * volume roots; the location key covers their resolved subtrees. */
+        if (ci_equal(canonical.text, name) || ci_equal(p, name))
             return 1;
         if ((VOLUMES[v].flags & VOLUME_FLAG_PROTECT_DATA) != 0) {
             char data[16];
@@ -390,9 +434,11 @@ int path_is_high_risk(const char *path)
     if (path_canonicalize(path, &canonical) != PATH_OK)
         return 0;
 
-    const char *p = canonical.text;
-    if (path_is_protected(p))
+    if (path_is_protected(canonical.text))
         return 1;
+
+    char key[PATH_MAX_LEN];
+    const char *p = location_key(canonical.text, key, sizeof(key));
     if (is_under(p, "ur0:tai") || is_under(p, "ux0:tai"))
         return 1;
 

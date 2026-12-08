@@ -103,6 +103,7 @@ static FileIcon mount_icon(const char *name)
     switch (volume) {
     case VOLUME_UX0:
     case VOLUME_IMC0:
+    case VOLUME_XMC0:
         return FILE_ICON_CARD;
     case VOLUME_GRO0:
     case VOLUME_GRW0:
@@ -110,6 +111,15 @@ static FileIcon mount_icon(const char *name)
     case VOLUME_UR0:
     case VOLUME_UMA0:
     case VOLUME_APP0:
+    case VOLUME_OS0:
+    case VOLUME_VS0:
+    case VOLUME_SA0:
+    case VOLUME_PD0:
+    case VOLUME_VD0:
+    case VOLUME_TM0:
+    case VOLUME_UD0:
+    case VOLUME_SD0:
+    case VOLUME_HOST0:
         return FILE_ICON_DRIVE;
     case VOLUME_COUNT:
         break;
