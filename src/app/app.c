@@ -295,6 +295,7 @@ static UiPane pane_for_direction(XferDirection direction)
     case XFER_DIR_LOCAL_MKDIR:
     case XFER_DIR_LOCAL_EXTRACT:
     case XFER_DIR_LOCAL_COMPRESS:
+    case XFER_DIR_LOCAL_INSTALL:
         return UI_PANE_LOCAL;
     default:
         return UI_PANE_REMOTE;
@@ -318,7 +319,7 @@ static void drain_events(App *app)
                 event.direction == XFER_DIR_DOWNLOAD ||
                 event.direction == XFER_DIR_UPLOAD ||
                 (event.direction >= XFER_DIR_LOCAL_COPY &&
-                 event.direction <= XFER_DIR_LOCAL_COMPRESS) ||
+                 event.direction <= XFER_DIR_LOCAL_INSTALL) ||
                 event.direction == XFER_DIR_SERVER_DOWNLOAD ||
                 event.direction == XFER_DIR_SERVER_UPLOAD ||
                 event.direction == XFER_DIR_PREVIEW;

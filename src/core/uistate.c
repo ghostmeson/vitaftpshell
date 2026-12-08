@@ -543,7 +543,7 @@ static int is_local_direction(int direction)
     /* R33: the archive jobs sit at the top of the local range so the dock
      * draws them on the local lane without entering the transfer metric. */
     return direction >= XFER_DIR_LOCAL_COPY &&
-           direction <= XFER_DIR_LOCAL_COMPRESS;
+           direction <= XFER_DIR_LOCAL_INSTALL;
 }
 
 static int is_server_direction(int direction)

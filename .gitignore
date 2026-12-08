@@ -3,8 +3,10 @@
 build/
 .source-stamp
 
-# Vita artifacts, in case one is produced outside build/
+# Vita artifacts, in case one is produced outside build/. The install test
+# fixtures are small VPKs and are source, not artifacts.
 *.vpk
+!tools/test/fixtures/install/*.vpk
 *.self
 *.velf
 *.elf

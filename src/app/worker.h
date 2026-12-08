@@ -6,6 +6,7 @@
 #include "core/ftp/client.h"
 #include "core/ftp/server.h"
 #include "core/handoff.h"
+#include "core/install.h"
 #include "core/settings.h"
 #include "core/site.h"
 #include "core/xfer.h"
@@ -90,7 +91,8 @@ typedef enum {
     LOCAL_JOB_RUN,     /* FsOpRun is stepping through its plan */
     LOCAL_JOB_WAIT,    /* the plan waits on a reservation prompt */
     LOCAL_JOB_EXTRACT, /* U8: archive extraction owns the lane */
-    LOCAL_JOB_COMPRESS /* U9: ZIP creation owns the lane */
+    LOCAL_JOB_COMPRESS, /* U9: ZIP creation owns the lane */
+    LOCAL_JOB_INSTALL  /* U5: one install or a marked batch */
 } LocalJobKind;
 
 typedef struct Worker Worker;
@@ -285,6 +287,34 @@ typedef struct {
 
 int worker_archive_compress_begin(Worker *worker,
                                   const ArchiveCompressRequest *request);
+
+/*
+ * U5/R14-R44: one install request. `paths` are the confirmed local VPKs in
+ * batch order; `confirmed` carries their preflight snapshots. A single install
+ * has count 1 and `batch` 0; a marked batch has up to
+ * WORKER_INSTALL_BATCH_MAX paths and one confirmation. The worker reorders a
+ * self-update last, refuses a changed source, and reports `INSTALL IN
+ * PROGRESS` while another install owns the lane.
+ */
+#define WORKER_INSTALL_BATCH_MAX 32
+
+typedef struct {
+    UiPane pane;
+    int batch;
+    int count;
+    const char *const *paths;
+    const InstallInfo *confirmed;
+} WorkerInstallRequest;
+
+int worker_install_begin(Worker *worker, const WorkerInstallRequest *request);
+int worker_install_active(const Worker *worker);
+
+/*
+ * U5: the card's preflight. Reads the package and returns the confirmed
+ * snapshot, or 0 with a short reason. It takes no lane and writes nothing.
+ */
+int worker_install_preflight(Worker *worker, const char *path,
+                             InstallInfo *out, char *reason, size_t cap);
 
 /*
  * U8/R25-R28: the worker's session password memory. A local archive is keyed

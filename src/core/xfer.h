@@ -25,13 +25,16 @@ typedef enum {
     XFER_DIR_LOCAL_RENAME,
     XFER_DIR_LOCAL_MKDIR,
     /*
-     * R33: the archive jobs run on the local lane but are not transfers. Their
+     * R33: the local jobs run on the local lane but are not transfers. Their
      * directions stay inside the local range so the dock shows the local lane,
      * and their terminal logs LOGEV_LOG rather than a transfer-done record, so
      * they never enter the transfer-completion metric.
      */
     XFER_DIR_LOCAL_EXTRACT,
     XFER_DIR_LOCAL_COMPRESS,
+    /* U5/KTD10: the install job runs on the local lane. It sits at the end of
+     * the local range so the dock and the transfer metric keep it local. */
+    XFER_DIR_LOCAL_INSTALL,
     XFER_DIR_SERVER_DOWNLOAD,
     XFER_DIR_SERVER_UPLOAD,
     /*

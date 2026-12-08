@@ -12,9 +12,11 @@ this script after changing a fixture and commit the binaries with it.
 """
 
 import argparse
+import io
 import pathlib
 import struct
 import sys
+import zipfile
 
 SFO_MAGIC = 0x46535000
 PSF_TYPE_STRING = 0x0204
@@ -37,6 +39,28 @@ INSTALLED = {
     "APP_VER": "01.00",
     "CATEGORY": "gd",
 }
+
+INSTALLED_HOMEBREW1 = {**FULL, "APP_VER": "01.00"}
+UPDATED = {**FULL, "APP_VER": "02.00"}
+SECOND = {**FULL, "TITLE": "Second Package", "TITLE_ID": "HOMEBREW2",
+          "CONTENT_ID": "HB0001-HOMEBREW2_00-0000000000000000"}
+SELF = {**FULL, "TITLE_ID": "VFTPSHELL",
+        "CONTENT_ID": "HB0001-VFTPSHELL_00-0000000000000000"}
+
+
+def build_vpk(sfo_fields, eboot, payload_size):
+    """Build a deterministic VPK (a ZIP) with the package's required files."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+        def add(name, data):
+            info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, data)
+
+        add("sce_sys/param.sfo", build_sfo(sfo_fields))
+        add("eboot.bin", eboot)
+        add("data/game.dat", bytes((i * 7) & 0xFF for i in range(payload_size)))
+    return buf.getvalue()
 
 
 def build_sfo(fields):
@@ -88,11 +112,19 @@ def fixtures():
     bad_offset = bytearray(full)
     struct.pack_into("<I", bad_offset, 8, len(full) + 64)
 
+    eboot = build_eboot(0x2F00000000000002)
+
     return {
         "full.sfo": full,
         "minimal.sfo": minimal,
         "installed.sfo": build_sfo(INSTALLED),
-        "self.sfo": build_sfo({**FULL, "TITLE_ID": "VFTPSHELL"}),
+        "installed-homebrew1.sfo": build_sfo(INSTALLED_HOMEBREW1),
+        "self.sfo": build_sfo(SELF),
+        "sample.vpk": build_vpk(FULL, eboot, 4096),
+        "sample-update.vpk": build_vpk(UPDATED, eboot, 4096),
+        "sample-batch.vpk": build_vpk(SECOND, eboot, 4096),
+        "sample-self.vpk": build_vpk(SELF, eboot, 4096),
+        "sample-cancel.vpk": build_vpk(FULL, eboot, 200 * 1024),
         "bad-title.sfo": bad_title,
         "empty-title.sfo": empty_title,
         "missing-title.sfo": missing_title,
