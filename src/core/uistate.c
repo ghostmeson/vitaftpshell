@@ -792,6 +792,8 @@ static void close_confirm(UiState *state, int return_to_editor)
 {
     UiConfirmKind kind = state->confirm.kind;
     state->confirm.kind = UI_CONFIRM_NONE;
+    if (state->confirm_return == UI_SCREEN_CONFIRM)
+        state->confirm_return = UI_SCREEN_WORKSPACE;
 
     if (kind == UI_CONFIRM_DISCARD && return_to_editor) {
         state->screen = UI_SCREEN_SITE_EDITOR;
@@ -971,6 +973,8 @@ static void preview_rebind(UiState *state, UiPane pane, UiCommand *out, int max,
 static void preview_install_refusal(UiState *state, const char *path)
 {
     open_confirm(state, UI_CONFIRM_INSTALL_REFUSAL);
+    snprintf(state->confirm.title, sizeof(state->confirm.title),
+             "PKG INSTALL NOT SUPPORTED");
     fmt_copy(state->confirm.context, sizeof(state->confirm.context), path);
 }
 
@@ -1146,7 +1150,9 @@ static int install_mark_count(const UiPaneState *pane)
     if (pane == NULL)
         return 0;
     int count = 0;
-    for (int i = 0; i < pane->mark_count; ++i) {
+    int marks = pane->mark_count < pane->mark_cap ? pane->mark_count
+                                                  : pane->mark_cap;
+    for (int i = 0; i < marks; ++i) {
         const char *name = pane->marks[i].path.text;
         const char *slash = strrchr(name, '/');
         if (name_is_vpk(slash != NULL ? slash + 1 : name))
@@ -1448,6 +1454,8 @@ void ui_actions_prepare(UiState *state)
         }
         if (install_busy(state))
             disable(actions, UI_ACTION_INSTALL_ALL, "INSTALL IN PROGRESS");
+        else if (install_mark_count(pane) > INSTALL_BATCH_MAX)
+            disable(actions, UI_ACTION_INSTALL_ALL, "MAX 32 PER BATCH");
     } else {
         if (pane->loading) {
             disable(actions, UI_ACTION_INSTALL, "READING");
@@ -1987,6 +1995,9 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
                 c->total = row->size;
                 c->total_known = row->size_known;
                 fmt_copy(c->path, sizeof(c->path), full);
+                const char *dest = state->panes[UI_PANE_LOCAL].path;
+                if (dest[0] != '\0' && strcmp(dest, "*") != 0)
+                    fmt_copy(c->path2, sizeof(c->path2), dest);
             }
             return;
         }
@@ -2644,6 +2655,10 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             int total = local_pane ? install_mark_count(pane) : 0;
             if (total < 2) {
                 set_status(state, "NO MARKED VPKs");
+                return;
+            }
+            if (total > INSTALL_BATCH_MAX) {
+                set_status(state, "MAX 32 PER BATCH");
                 return;
             }
             state->batch_seq++;
@@ -3711,7 +3726,10 @@ static void install_open_card(UiState *state)
         fmt_copy(c->context, sizeof(c->context),
                  state->install.items[0].title);
     }
-    if (state->install.items[0].restart_required)
+    int restart = 0;
+    for (int i = 0; i < state->install.count; ++i)
+        restart |= state->install.items[i].restart_required;
+    if (restart)
         snprintf(c->warning, sizeof(c->warning),
                  "RESTART THE APP AFTER INSTALL.");
 }
@@ -4195,6 +4213,13 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
     case UI_EVT_INSTALL_INFO:
         if (!event->install_ok) {
             state->install.valid = 0;
+            if (state->screen == UI_SCREEN_CONFIRM) {
+                state->install.pending = 0;
+                fmt_copy(state->install.error, sizeof(state->install.error),
+                         event->text);
+                state->install.error_pending = 1;
+                break;
+            }
             state->install.pending = 0;
             open_confirm(state, UI_CONFIRM_INSTALL_REFUSAL);
             fmt_copy(state->confirm.context,
@@ -4491,6 +4516,12 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         state->screen == UI_SCREEN_WORKSPACE) {
         state->install.pending = 0;
         install_open_card(state);
+    }
+    if (state->install.error_pending && state->screen == UI_SCREEN_WORKSPACE) {
+        state->install.error_pending = 0;
+        open_confirm(state, UI_CONFIRM_INSTALL_REFUSAL);
+        fmt_copy(state->confirm.context, sizeof(state->confirm.context),
+                 state->install.error);
     }
 
     return count;

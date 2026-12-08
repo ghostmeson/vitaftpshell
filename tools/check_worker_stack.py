@@ -66,6 +66,8 @@ FIXED_CHAIN = (
     # frames the worker thread enters.
     "install_job_pump",
     "install_job_terminal",
+    "install_job_open_step",
+    "install_preflight_read",
     "archive_scan_open",
     "archive_scan_read",
     "archive_writer_open",

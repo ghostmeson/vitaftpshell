@@ -267,6 +267,8 @@ typedef struct {
     int batch;
     int count;
     int pending; /* a post-download card waits for the workspace (R10) */
+    int error_pending; /* a refusal waits behind an open confirm */
+    char error[160];
     InstallInfo items[INSTALL_BATCH_MAX];
 } UiInstall;
 

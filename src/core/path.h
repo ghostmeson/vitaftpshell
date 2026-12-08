@@ -80,8 +80,9 @@ int path_volume_from_token(const char *token, size_t len, Volume *out);
 int path_volume_is_server_exposed(Volume volume);
 int path_volume_is_read_only(Volume volume);
 
-/* Server reads deny boot_config.txt and the app data folder; the tai folders
- * remain readable. The local manager may read boot_config.txt. */
+/* Server reads deny boot_config.txt and the install staging leaf; the app data
+ * folder itself stays served (D87). The tai folders remain readable. The local
+ * manager may read boot_config.txt. */
 PathResult path_check_read(const char *path, int server_role, PathRisk *risk);
 /* Write/create at `path` (files and directories). */
 PathResult path_check_write(const char *path, int server_role, PathRisk *risk);

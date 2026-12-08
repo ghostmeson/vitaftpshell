@@ -753,6 +753,9 @@ int worker_local_archive_direction(const Worker *worker, XferDirection *out)
     case LOCAL_JOB_COMPRESS:
         *out = XFER_DIR_LOCAL_COMPRESS;
         return 1;
+    case LOCAL_JOB_INSTALL:
+        *out = XFER_DIR_LOCAL_INSTALL;
+        return 1;
     default:
         return 0;
     }
@@ -7255,6 +7258,7 @@ struct CreateJob {
     int password_choice;
 
     uint64_t start_ms;
+    uint64_t next_space_check;
     char detail[160];
     int terminal;
 };
@@ -8422,6 +8426,9 @@ int worker_archive_compress_begin(Worker *worker,
 #define WORKER_INSTALL_BYTES_PER_STEP (64u * 1024u)
 #define WORKER_INSTALL_SFO_MAX (64u * 1024u)
 #define WORKER_INSTALL_EBOOT_BYTES 0x88u
+/* The mid-extraction space recheck interval (R23). */
+#define WORKER_INSTALL_SPACE_CHECK_BYTES (4u * 1024u * 1024u)
+#define WORKER_INSTALL_SPACE_MARGIN (1u * 1024u * 1024u)
 
 typedef enum {
     INSTALL_STAGE_OPEN = 0,
@@ -8460,6 +8467,7 @@ struct InstallJob {
     int restart;
     int current_updated;
     uint64_t start_ms;
+    uint64_t next_space_check;
     char detail[160];
 
     char paths[INSTALL_BATCH_MAX][PATH_MAX_LEN];
@@ -8650,12 +8658,16 @@ static size_t install_read_installed_sfo(Worker *worker, const char *title_id,
     if (title_id == NULL || title_id[0] == '\0')
         return 0;
 
-    char path[PATH_MAX_LEN];
-    snprintf(path, sizeof(path), "ux0:app/%s/sce_sys/param.sfo", title_id);
+    Path app;
+    Path path;
+    if (path_join("ux0:app", title_id, &app) != PATH_OK ||
+        path_join(app.text, "sce_sys/param.sfo", &path) != PATH_OK)
+        return 0;
 
     FsEntry entry;
     memset(&entry, 0, sizeof(entry));
-    if (worker->ports.fs->stat(worker->ports.fs->ctx, path, &entry) != FS_OK ||
+    if (worker->ports.fs->stat(worker->ports.fs->ctx, path.text, &entry) !=
+            FS_OK ||
         entry.type != FS_ENTRY_FILE)
         return 0;
 
@@ -8665,7 +8677,7 @@ static size_t install_read_installed_sfo(Worker *worker, const char *title_id,
         return 0;
 
     FsFile *file = NULL;
-    if (worker->ports.fs->open(worker->ports.fs->ctx, path, FS_OPEN_READ,
+    if (worker->ports.fs->open(worker->ports.fs->ctx, path.text, FS_OPEN_READ,
                                &file) != FS_OK ||
         file == NULL) {
         free(buf);
@@ -8795,7 +8807,9 @@ static int install_preflight_read(Worker *worker, const char *path,
         memcpy(copy, stream.path, copy_len);
         copy[copy_len] = '\0';
         record->path = copy;
-        record->path_len = stream.path_len;
+        record->path_len = copy_len;
+        if (stream.path_len >= PATH_MAX_LEN)
+            bad_path = 1;
         record->kind = install_entry_kind(stream.kind);
         record->size = stream.size;
         record->size_known = stream.size_known;
@@ -8806,7 +8820,7 @@ static int install_preflight_read(Worker *worker, const char *path,
         if (stream.path_len >= PATH_MAX_LEN)
             bad_path = 1;
 
-        if (install_path_is(stream.path, stream.path_len,
+            if (install_path_is(stream.path, stream.path_len,
                             INSTALL_SFO_PATH)) {
             size_t got = 0;
             int too_large = 0;
@@ -8858,8 +8872,36 @@ static int install_preflight_read(Worker *worker, const char *path,
         goto done;
     }
 
+    if (path_is_ancestor(STORE_INSTALL_DIR, path) ||
+        path_ci_equal(STORE_INSTALL_DIR, path)) {
+        failed = "STAGING SOURCE";
+        goto done;
+    }
     if (sfo_parse(pre->sfo_bytes, pre->sfo_len, &pre->sfo, NULL) != SFO_OK) {
         failed = install_check_text(INSTALL_BAD_SFO);
+        goto done;
+    }
+
+    /* Validate the metadata before any path is built from TITLE_ID: the
+     * installed-SFO read names `ux0:app/<TITLE_ID>`, and a hostile title id
+     * must never reach the filesystem adapter. */
+    InstallView view;
+    memset(&view, 0, sizeof(view));
+    view.source_path = path;
+    view.entries = pre->entries;
+    view.entry_count = pre->entry_count;
+    view.archive_readable = 1;
+    view.sfo = pre->sfo_bytes;
+    view.sfo_len = pre->sfo_len;
+    view.eboot = pre->eboot;
+    view.eboot_len = pre->eboot_len;
+    view.source_size = entry.size;
+    view.source_size_known = entry.size_known;
+    view.source_mtime = entry.mtime;
+    view.source_mtime_known = entry.mtime_known;
+    InstallCheck check = install_validate(&view, &pre->info);
+    if (check != INSTALL_OK) {
+        failed = install_check_text(check);
         goto done;
     }
 
@@ -8874,25 +8916,10 @@ static int install_preflight_read(Worker *worker, const char *path,
         goto done;
     }
 
-    InstallView view;
-    memset(&view, 0, sizeof(view));
-    view.source_path = path;
-    view.entries = pre->entries;
-    view.entry_count = pre->entry_count;
-    view.archive_readable = 1;
-    view.sfo = pre->sfo_bytes;
-    view.sfo_len = pre->sfo_len;
-    view.eboot = pre->eboot;
-    view.eboot_len = pre->eboot_len;
     view.installed_sfo = installed;
     view.installed_sfo_len = installed_len;
-    view.source_size = entry.size;
-    view.source_size_known = entry.size_known;
-    view.source_mtime = entry.mtime;
-    view.source_mtime_known = entry.mtime_known;
     view.sha1 = sha1;
-
-    InstallCheck check = install_validate(&view, &pre->info);
+    check = install_validate(&view, &pre->info);
     free(installed);
     if (check != INSTALL_OK) {
         failed = install_check_text(check);
@@ -8921,10 +8948,18 @@ static int install_preflight_read(Worker *worker, const char *path,
         goto done;
     }
     uint64_t free_bytes = 0;
+    uint64_t required = 0;
     int free_known =
         archive_job_free_bytes(worker, STORE_INSTALL_DIR, &free_bytes);
-    if (!install_space_fits(&pre->info, free_bytes, free_known, NULL)) {
-        failed = install_check_text(INSTALL_NO_SPACE);
+    if (!install_space_fits(&pre->info, free_bytes, free_known, &required)) {
+        char need[32];
+        char free_text[32];
+        fmt_size(need, sizeof(need), required, 1);
+        fmt_size(free_text, sizeof(free_text), free_bytes, 1);
+        static char space[96];
+        snprintf(space, sizeof(space), "NOT ENOUGH SPACE - %s NEEDED, %s FREE",
+                 need, free_text);
+        failed = space;
         goto done;
     }
 
@@ -9072,7 +9107,10 @@ static void install_job_terminal(Worker *worker, InstallJob *job, int ok,
     HandoffEvent done;
     event_init(&done, cancelled ? HANDOFF_EVT_TRANSFER_CANCELLED
                                 : HANDOFF_EVT_TRANSFER_DONE);
-    done.ok = ok && !cancelled;
+    /* R40: a batch that installed some packages is a partial success, not a
+     * total failure; the word stays INSTALLED and the counts name the rest. */
+    done.ok = (ok && !cancelled) ||
+              (job->batch && !cancelled && job->installed > 0);
     done.direction = XFER_DIR_LOCAL_INSTALL;
     done.direction_known = 1;
     done.cause = cause;
@@ -9102,7 +9140,7 @@ static void install_job_terminal(Worker *worker, InstallJob *job, int ok,
              text);
     log_detail(worker, LOGEV_LOG, log_line);
     log_event(worker, LOGEV_LOG, NULL, NULL, done.path, "install",
-              cancelled ? "user" : "app", 0, 0);
+              op_cause_name(cause), 0, 0);
 
     volume_free_invalidate(worker, "ux0:");
     if (job->installed > 0)
@@ -9283,9 +9321,28 @@ static void install_job_open_step(Worker *worker, InstallJob *job)
         return;
     }
 
+    Path target;
+    if (path_join("ux0:app", job->pre.info.title_id, &target) != PATH_OK) {
+        install_job_fail_item(job, "STAGING WRITE FAILED", OP_CAUSE_APP,
+                              OP_STAGE_PLAN);
+        return;
+    }
+    fmt_copy(job->target, sizeof(job->target), target.text);
+    char blocker[PATH_MAX_LEN];
+    if (!reserve_claim_tree(worker->reserve, RESERVE_LANE_LOCAL,
+                            RESERVE_TREE, job->target, blocker,
+                            sizeof(blocker))) {
+        install_job_fail_item(job, "PATH IN USE", OP_CAUSE_APP,
+                              OP_STAGE_PLAN);
+        return;
+    }
+    path_set_install_target(job->target);
+    job->target_set = 1;
+
     job->bytes_done = 0;
     job->bytes_total = job->pre.info.unpacked_size;
     job->bytes_known = job->pre.info.unpacked_known;
+    job->next_space_check = WORKER_INSTALL_SPACE_CHECK_BYTES;
     job->stage = INSTALL_STAGE_EXTRACT;
     install_job_emit_progress(worker, job);
 }
@@ -9396,6 +9453,24 @@ static void install_job_extract_step(Worker *worker, InstallJob *job)
             return;
         }
         job->bytes_done += got;
+        if (job->bytes_done >= job->next_space_check) {
+            uint64_t free_bytes = 0;
+            int free_known =
+                archive_job_free_bytes(worker, STORE_INSTALL_DIR, &free_bytes);
+            uint64_t remaining = job->bytes_known &&
+                                         job->bytes_total > job->bytes_done
+                                     ? job->bytes_total - job->bytes_done
+                                     : 0;
+            if (free_known && free_bytes < remaining +
+                                                 WORKER_INSTALL_SPACE_MARGIN) {
+                install_job_fail_item(job,
+                                      install_check_text(INSTALL_NO_SPACE),
+                                      OP_CAUSE_STORAGE, OP_STAGE_DATA);
+                return;
+            }
+            job->next_space_check =
+                job->bytes_done + WORKER_INSTALL_SPACE_CHECK_BYTES;
+        }
         budget = got >= budget ? 0 : budget - got;
     }
 
@@ -9459,16 +9534,6 @@ static void install_job_header_step(Worker *worker, InstallJob *job)
                               OP_CAUSE_STORAGE, OP_STAGE_DATA);
         return;
     }
-
-    Path target;
-    if (path_join("ux0:app", job->pre.info.title_id, &target) != PATH_OK) {
-        install_job_fail_item(job, "STAGING WRITE FAILED", OP_CAUSE_APP,
-                              OP_STAGE_PLAN);
-        return;
-    }
-    fmt_copy(job->target, sizeof(job->target), target.text);
-    path_set_install_target(job->target);
-    job->target_set = 1;
 
     if (!worker->ports.promoter->start(worker->ports.promoter->ctx,
                                        STORE_INSTALL_DIR)) {
@@ -9714,7 +9779,8 @@ static int worker_power_busy(const Worker *worker)
         return 1;
     if (preview_owns_lane(worker))
         return 1;
-    if (local_lane_busy(worker))
+    if (worker->local_lane.kind != LOCAL_JOB_NONE &&
+        worker->local_lane.kind != LOCAL_JOB_WAIT)
         return 1;
     if (worker->archive_job != NULL || worker->create_job != NULL ||
         worker->install_job != NULL)
@@ -10197,8 +10263,17 @@ static void handle_install_preflight(Worker *worker,
         return;
     }
 
-    if (worker->install_card_count >= INSTALL_BATCH_MAX)
+    if (worker->install_card_count >= INSTALL_BATCH_MAX) {
+        worker->install_card_count = 0;
+        handoff_install_publish_error(worker->handoff,
+                                      "MAX 32 PER BATCH");
+        HandoffEvent event;
+        event_init(&event, HANDOFF_EVT_INSTALL_INFO);
+        event.ok = 0;
+        fmt_copy(event.detail, sizeof(event.detail), "MAX 32 PER BATCH");
+        emit(worker, &event);
         return;
+    }
     worker->install_card[worker->install_card_count++] = info;
 
     int total = command->batch_total > 0 ? command->batch_total : 1;
@@ -10225,8 +10300,12 @@ static void handle_install(Worker *worker, const UiCommand *command)
         worker->install_batch_id = command->batch_id;
         worker->install_confirm_count = 0;
     }
-    if (worker->install_confirm_count >= INSTALL_BATCH_MAX)
+    if (worker->install_confirm_count >= INSTALL_BATCH_MAX) {
+        worker->install_confirm_count = 0;
+        emit_error(worker, command->pane, "MAX 32 PER BATCH", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
         return;
+    }
 
     int slot = worker->install_confirm_count;
     int found = 0;
@@ -14606,7 +14685,8 @@ int worker_power_held(const Worker *worker)
 Worker *worker_create(const WorkerPorts *ports, Handoff *handoff)
 {
     if (ports == NULL || ports->fs == NULL || ports->net == NULL ||
-        ports->clock == NULL || handoff == NULL)
+        ports->clock == NULL || ports->power == NULL ||
+        ports->promoter == NULL || handoff == NULL)
         return NULL;
 
     Worker *worker = calloc(1, sizeof(*worker));

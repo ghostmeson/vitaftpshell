@@ -953,6 +953,23 @@ static void test_install_action_rows(void)
     s_local_marks[1].type = UI_ROW_FILE;
     ui_actions_prepare(&s_state);
     CHECK(!visible_has(UI_ACTION_INSTALL_ALL));
+
+    /* R38: more than 32 marked VPKs is refused, not silently dropped. */
+    static UiMark many[33];
+    memset(many, 0, sizeof(many));
+    pane->marks = many;
+    pane->mark_cap = 33;
+    pane->mark_count = 33;
+    for (int i = 0; i < 33; ++i) {
+        snprintf(many[i].path.text, sizeof(many[i].path.text),
+                 "ux0:data/V%d.VPK", i);
+        many[i].type = UI_ROW_FILE;
+    }
+    ui_actions_prepare(&s_state);
+    CHECK(visible_has(UI_ACTION_INSTALL_ALL));
+    CHECK(s_state.actions.enabled[UI_ACTION_INSTALL_ALL] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_INSTALL_ALL],
+                 "MAX 32 PER BATCH") == 0);
 }
 
 static void test_install_card(void)
@@ -1033,6 +1050,21 @@ static void test_install_card(void)
     send_event(&event);
     CHECK(s_state.confirm.kind == UI_CONFIRM_INSTALL_REFUSAL);
     CHECK(strcmp(s_state.confirm.context, "BAD PARAM.SFO") == 0);
+
+    /* A refusal that lands on an open confirm waits for the workspace instead
+     * of overwriting the confirm's return target. */
+    reset();
+    s_state.screen = UI_SCREEN_CONFIRM;
+    s_state.confirm_return = UI_SCREEN_WORKSPACE;
+    s_state.confirm.kind = UI_CONFIRM_DELETE;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_INSTALL_INFO;
+    event.install_ok = 0;
+    fmt_copy(event.text, sizeof(event.text), "BAD PARAM.SFO");
+    send_event(&event);
+    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_DELETE);
+    CHECK(s_state.install.error_pending == 1);
 
     /* R10: behind SERVER the card waits for the workspace. */
     reset();

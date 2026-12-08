@@ -419,7 +419,7 @@ static void test_free_space(void)
     reason[0] = '\0';
     CHECK(worker_install_preflight(worker, "ux0:data/sample.vpk", &info,
                                    reason, sizeof(reason)) == 0);
-    CHECK(strcmp(reason, "NOT ENOUGH SPACE") == 0);
+    CHECK(strncmp(reason, "NOT ENOUGH SPACE", 16) == 0);
     CHECK(info.title_id[0] == '\0');
 
     worker_destroy(worker);
