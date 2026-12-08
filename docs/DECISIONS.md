@@ -2963,7 +2963,7 @@ transfers only in the ACTIONS ledger.
 counts; UiState gains `UiPreview` and the payload view; `src/ui/preview.c`
 draws every R21 state; the input tests move the transfer coverage from Cross to
 the ACTIONS rows. The card's console rows are PENDING until the D95 pass. The
-plan is `docs/plans/2026-12-02-0049-feat-file-preview-panel-plan.md`.
+plan is `docs/plans/archive/2026-12-02-0049-feat-file-preview-panel-plan.md`.
 
 ## D117. The decode layer owns the codecs; the renderer owns the image slot
 
@@ -3173,7 +3173,7 @@ FIXES, VERIFICATION M36/M38, AGENTS, README, PROJECT, the status blocks, the
 semantic pin, and the plans index change with it. The completed one-size plan
 moves to `docs/plans/archive/` and its PVF design sheet and index row are marked
 historical. The implementation plan is
-`docs/plans/2026-12-02-2132-feat-two-zone-type-plan.md`. M36 and M38 remain
+`docs/plans/archive/2026-12-02-2132-feat-two-zone-type-plan.md`. M36 and M38 remain
 PENDING until the D95 console pass; the b106 one-size rows never ran and are not
 type evidence.
 

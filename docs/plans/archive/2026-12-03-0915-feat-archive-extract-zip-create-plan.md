@@ -232,7 +232,7 @@ None block implementation. The console probes and the DESIGN-settled card geomet
 - `src/core/uiact.h`, `src/core/uistate.h`, `src/ui/actions.c`, `src/ui/confirm.c`, `src/ui/preview.c`, `src/ui/dock.c`, and `src/app/app.c` — ACTIONS, confirm kinds, card keys, legend, dock words, and direction routing.
 - `src/gfx/layout.h`, `src/gfx/theme.h`, `src/ui/parts.c` — surfaces, colors, and the panel frame the shell replaces.
 - `src/platform/fs.h`, `src/platform/ime.h`, and `src/platform/psp2_ime.c` — the filesystem and text-entry contracts.
-- `docs/DECISIONS.md` D15, D87, D116-D121; `docs/DESIGN.md` PREVIEW, CONFIRM, ACTIONS, TEXT ENTRY; `docs/plans/2026-12-02-0049-feat-file-preview-panel-plan.md` K7 and R10.
+- `docs/DECISIONS.md` D15, D87, D116-D121; `docs/DESIGN.md` PREVIEW, CONFIRM, ACTIONS, TEXT ENTRY; `docs/plans/archive/2026-12-02-0049-feat-file-preview-panel-plan.md` K7 and R10.
 - VitaSDK evidence from the workspace `vitasdk/arm-vita-eabi/lib/libarchive.a` 3.8.9: no `lzma_*` symbols; the ZIP reader references `__archive_cryptor` and `__archive_hmac` with `aes_ctr_init` and `pbkdf2_sha1`; the ZIP writer accepts `aes128` and `aes256`; the RAR5 reader reports "Encryption is not supported"; the 7z reader references no cryptor; `arc4random_buf` in libc uses `sceKernelGetRandomNumber`.
 - Host tools `7zz`, `zip -P`, `bsdtar`, and `unrar` for encrypted ZIP, 7z, ISO, and RAR fixtures.
 - `tools/check_worker_stack.py`, `tools/test/run.sh`, `tools/check_docs.py`, `tools/test/check_text_size.py`, `tools/fake/fake_fs.c` — the gates and limits the units must satisfy.

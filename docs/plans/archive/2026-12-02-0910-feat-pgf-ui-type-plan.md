@@ -148,7 +148,7 @@ This plan covers the type system. The wider UI type and asset work is the curren
 - `docs/plans/archive/2026-11-18-0727-feat-ui-type-assets-plan.md` - the current two-face pass, R1-R24 and the 1.5 fallback. Its type portions are superseded; its icons and assets remain.
 - `docs/DECISIONS.md` D105 - the two-face decision; D113 supersedes the type system.
 - `docs/DESIGN.md` Type and WORKSPACE - the type and row geometry this plan holds fixed except for type.
-- `docs/plans/2026-12-02-0049-feat-file-preview-panel-plan.md` - separate scope; not active here.
+- `docs/plans/archive/2026-12-02-0049-feat-file-preview-panel-plan.md` - separate scope; not active here.
 - VitaSDK `vita2d.h` and `libvita2d` - `vita2d_load_default_pgf`, `vita2d_pgf_draw_text`, `vita2d_pgf_text_width`; one weight; `ScePgf_stub` and `freetype` at link. libvita2d `vita2d_pgf.c` and `texture_atlas.c` set point minification and skip a codepoint the atlas cannot insert.
 - VitaShell (TheOfficialFloW) `src/main.h` - uses `vita2d_pgf` at scale 1.0; the text-quality reference, no code copied. https://github.com/TheOfficialFloW/VitaShell
 - The type probe at `/tmp/compound-engineering-501/ce-brainstorm-font-legibility/screens/001-font-direction.html` - machine-local and best effort; the C2 and PGF panels informed the direction. A missing probe is not a blocker; the requirements govern any disagreement.

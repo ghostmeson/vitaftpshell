@@ -77,7 +77,7 @@ passes.
 ## Two-zone UI type (b112, host)
 
 The two-zone pass lands in units U1 through U5 of the
-[two-zone type plan](plans/2026-12-02-2132-feat-two-zone-type-plan.md). It
+[two-zone type plan](plans/archive/2026-12-02-2132-feat-two-zone-type-plan.md). It
 supersedes D115's one-size rule with D121; the b106 row below records the
 superseded pass. The host suites pass; M36/M38 run in the D95 freeze pass.
 
@@ -88,7 +88,7 @@ superseded pass. The host suites pass; M36/M38 run in the D95 freeze pass.
 ## Archive extraction and ZIP creation (b114, host)
 
 The local archive pass lands in the twelve units of the
-[archive plan](plans/2026-12-03-0915-feat-archive-extract-zip-create-plan.md).
+[archive plan](plans/archive/2026-12-03-0915-feat-archive-extract-zip-create-plan.md).
 D122 records the feature; D123 records the AES stop condition. The archive
 console rows M45-M56 are PENDING; the project stays `building`.
 

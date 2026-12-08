@@ -500,7 +500,7 @@ the runtime per-string fallback, and the PVF-failure switch.
 `src/gfx/font_spleen.c` and its BDF generator stay host-only for the preview
 stand-in; the stencil table stays for the fixed chrome, the wordmark, the
 launcher-art generator, and the failure fallback. The plan is
-[`plans/2026-12-02-2132-feat-two-zone-type-plan.md`](plans/2026-12-02-2132-feat-two-zone-type-plan.md);
+[`plans/archive/2026-12-02-2132-feat-two-zone-type-plan.md`](plans/archive/2026-12-02-2132-feat-two-zone-type-plan.md);
 the host evidence is in [`VERIFICATION.md`](VERIFICATION.md), and the console
 rows are PENDING.
 

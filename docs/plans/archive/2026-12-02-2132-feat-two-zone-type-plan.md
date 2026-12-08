@@ -83,7 +83,7 @@ The old screens did not have this problem. They used the stencil at five steps, 
 **Documentation**
 
 - R18. A new numbered decision supersedes D115's one-size rule and D113's ladder retirement; it records the two zones, the five-step fixed-copy ladder, the user-typed name PVF exception, the runtime per-string fallback, the band retirement, the failure behavior, and the preview rule.
-- R19. `docs/DESIGN.md`'s type section, `docs/ARCHITECTURE.md`'s renderer note, `docs/THIRD_PARTY.md`'s font note, `docs/FIXES.md`, the b97 PGF section under the heading `## PGF UI type pass (b97, host)` in `docs/VERIFICATION.md` marked as historical rather than current, `AGENTS.md`'s UI-type bullet, `README.md`'s renderer row, the card plan's two D115 citations at `docs/plans/2026-12-02-0049-feat-file-preview-panel-plan.md` (R9 and its assumptions), the semantic pin in `tools/test/check_ui_semantics.py`, and the shared status blocks update in the same pass. The same pass rewrites the WORKSPACE row, band, and pane-state lines, the dock subject and path lines (filename PVF 18, word or count 2.0), the CONFIRM item-name and context lines, the SITES card and table name and host lines, the SITE EDITOR name, host, and field-value lines, the ACTIONS path and target-name lines, and the header site-host line to the two-zone steps; the type section records the runtime per-string fallback; and the "supersedes the face and size" disclaimer is removed. The completed one-size plan moves to the plans archive under its index's archive rule with its inbound citations rewritten, and its PVF type sheet and design-index row are marked historical.
+- R19. `docs/DESIGN.md`'s type section, `docs/ARCHITECTURE.md`'s renderer note, `docs/THIRD_PARTY.md`'s font note, `docs/FIXES.md`, the b97 PGF section under the heading `## PGF UI type pass (b97, host)` in `docs/VERIFICATION.md` marked as historical rather than current, `AGENTS.md`'s UI-type bullet, `README.md`'s renderer row, the card plan's two D115 citations at `docs/plans/archive/2026-12-02-0049-feat-file-preview-panel-plan.md` (R9 and its assumptions), the semantic pin in `tools/test/check_ui_semantics.py`, and the shared status blocks update in the same pass. The same pass rewrites the WORKSPACE row, band, and pane-state lines, the dock subject and path lines (filename PVF 18, word or count 2.0), the CONFIRM item-name and context lines, the SITES card and table name and host lines, the SITE EDITOR name, host, and field-value lines, the ACTIONS path and target-name lines, and the header site-host line to the two-zone steps; the type section records the runtime per-string fallback; and the "supersedes the face and size" disclaimer is removed. The completed one-size plan moves to the plans archive under its index's archive rule with its inbound citations rewritten, and its PVF type sheet and design-index row are marked historical.
 - R20. No live document calls PVF 18 the only UI size or calls the stencil fallback-only.
 
 ### Acceptance Examples
@@ -113,7 +113,7 @@ The old screens did not have this problem. They used the stencil at five steps, 
 
 - **Deferred for later:** Spleen returning to the device, a third face, a user-selectable type theme, changing the PVF size or tracking, reflowing pane geometry, and a per-screen font preference.
 - **Outside this product's identity:** a new layout or palette, a bundled branding typeface, FTPS or SFTP, and a PC-first UI.
-- **Not this work:** the preview card's implementation and the plan at `docs/plans/2026-12-02-0049-feat-file-preview-panel-plan.md`; this plan fixes only the card's type split. Launcher and LiveArea art, the icon rail, and the rest of the v1 plan are unchanged.
+- **Not this work:** the preview card's implementation and the plan at `docs/plans/archive/2026-12-02-0049-feat-file-preview-panel-plan.md`; this plan fixes only the card's type split. Launcher and LiveArea art, the icon rail, and the rest of the v1 plan are unchanged.
 
 ### Dependencies and Assumptions
 
@@ -130,7 +130,7 @@ The old screens did not have this problem. They used the stencil at five steps, 
 - `src/gfx/type.h`, `src/gfx/type.c`, `src/gfx/font.h`, `src/gfx/font.c`, `src/gfx/draw.c`.
 - `tools/test/check_text_size.py`, `tools/test/check_ui_semantics.py`, `tools/check_font_link.py`, `tools/test/check_font_tables.py`.
 - The b86 tree at `9b17ab7` for the stencil ladder, and the b91 tree at `2bfe158` for the Spleen step map and representative chrome calls; the design sheets under `docs/design/`.
-- `docs/plans/2026-12-02-0049-feat-file-preview-panel-plan.md` for the card's existing type assumptions.
+- `docs/plans/archive/2026-12-02-0049-feat-file-preview-panel-plan.md` for the card's existing type assumptions.
 
 ---
 
@@ -268,7 +268,7 @@ U1 lands first and brings the guard with it, so the table is enforced from the f
   - Move the card body text, entries, breadcrumb, hex, status lines, and the band's name and folder to `READING`.
   - Keep the card band's fixed labels at `TITLE` 2.0, facts at `LABEL` 1.5, and key hints at `SMALL` 1.5.
   - Use `role_ascent` for a baseline the face change moves; do not move pane rects, row pitch, or card geometry.
-- **Patterns to follow:** the current role calls in `src/ui/workspace.c` and `src/ui/preview.c`; the card band fields in `docs/plans/2026-12-02-0049-feat-file-preview-panel-plan.md` R3.
+- **Patterns to follow:** the current role calls in `src/ui/workspace.c` and `src/ui/preview.c`; the card band fields in `docs/plans/archive/2026-12-02-0049-feat-file-preview-panel-plan.md` R3.
 - **Test scenarios:**
   - Workspace: every traced pane string is `FONT_SYSTEM` at 18, including `LOCAL`, the path, `FREE`, row name and value, `EMPTY FOLDER`, `FIRST 2000`, and mark counts.
   - Card: band labels and facts are `FONT_STENCIL` at 2.0 or 1.5; the band name, folder, body text, entries, breadcrumb, hex, and status are `FONT_SYSTEM` at 18.
@@ -282,7 +282,7 @@ U1 lands first and brings the guard with it, so the table is enforced from the f
 - **Goal:** The design authority, decision record, and live docs describe the two-zone rule, the ladder, and the user-typed name exception; the historical PGF section is marked.
 - **Requirements:** R16, R17, R18, R19, R20.
 - **Dependencies:** U2, U3.
-- **Files:** `docs/DESIGN.md`, `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/THIRD_PARTY.md`, `docs/FIXES.md`, `docs/VERIFICATION.md`, `docs/plans/README.md`, `docs/PROJECT.md`, `AGENTS.md`, `README.md`, `PROJECTS.md`, `docs/plans/2026-12-02-0049-feat-file-preview-panel-plan.md`, `docs/plans/archive/README.md`, `docs/plans/archive/2026-12-02-1442-feat-pvf-one-size-type-plan.md`, `docs/design/2026-12-02-pvf-type.md`, `docs/design/README.md`, `tools/test/check_ui_semantics.py`.
+- **Files:** `docs/DESIGN.md`, `docs/DECISIONS.md`, `docs/ARCHITECTURE.md`, `docs/THIRD_PARTY.md`, `docs/FIXES.md`, `docs/VERIFICATION.md`, `docs/plans/README.md`, `docs/PROJECT.md`, `AGENTS.md`, `README.md`, `PROJECTS.md`, `docs/plans/archive/2026-12-02-0049-feat-file-preview-panel-plan.md`, `docs/plans/archive/README.md`, `docs/plans/archive/2026-12-02-1442-feat-pvf-one-size-type-plan.md`, `docs/design/2026-12-02-pvf-type.md`, `docs/design/README.md`, `tools/test/check_ui_semantics.py`.
 - **Approach:**
   - Add the next numbered decision with the two zones, the role table, the user-typed name PVF exception, the runtime per-string fallback, the band retirement, the failure behavior, and the preview rule; keep D115 as superseded history with its status line.
   - Rewrite DESIGN's type section, the WORKSPACE row, band, and pane-state lines, the dock subject and path lines, the CONFIRM item-name and context lines, the SITES card and table name and host lines, the SITE EDITOR name, host, and field-value lines, the ACTIONS path and target-name lines, and the header site-host line; the type section records the runtime fallback; remove the "supersedes the face and size" disclaimer.

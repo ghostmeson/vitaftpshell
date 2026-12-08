@@ -124,7 +124,7 @@ is BLOCKED, never PASS. The matrix runs once on the v1 code-freeze build
 **Commit:** `8e048dc` on `feat/two-zone-type`
 
 **Scope:** the two-zone type pass in
-[`plans/2026-12-02-2132-feat-two-zone-type-plan.md`](plans/2026-12-02-2132-feat-two-zone-type-plan.md).
+[`plans/archive/2026-12-02-2132-feat-two-zone-type-plan.md`](plans/archive/2026-12-02-2132-feat-two-zone-type-plan.md).
 D121 supersedes D115's one-size rule: the fixed chrome returns to the 5x7
 stencil ladder, the panes, the card body, and user-typed names stay PVF 18,
 runtime replies fall back per string, and the HERO inversion band retires. The
