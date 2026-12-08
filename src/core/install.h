@@ -116,6 +116,9 @@ InstallCheck install_validate(const InstallView *view, InstallInfo *info);
  * open console question, so the margin is deliberately conservative.
  */
 #define INSTALL_SPACE_HEADROOM (40u * 1024u * 1024u)
+/* R38: one batch carries at most this many packages. The UI, the worker, and
+ * the handoff lane all name this one cap. */
+#define INSTALL_BATCH_MAX 32
 int install_space_required(const InstallInfo *info, uint64_t *out);
 /* 1 when the check passes or free space is unknown; 0 on a known shortfall. */
 int install_space_fits(const InstallInfo *info, uint64_t free_bytes,

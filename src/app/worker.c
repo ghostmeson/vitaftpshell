@@ -560,6 +560,15 @@ struct Worker {
     CreateJob *create_job;   /* U9: the one creation job, NULL when idle */
     InstallJob *install_job; /* U5: the one install job, NULL when idle */
     int power_held;          /* U5/KTD7: the port's current hold */
+    /* U6: the card's confirmed snapshot and the confirm's batch accumulator.
+     * Both live in the heap worker; handle_action never holds 32 of them. */
+    InstallInfo install_card[INSTALL_BATCH_MAX];
+    int install_card_count;
+    int install_card_batch;
+    InstallInfo install_confirm[INSTALL_BATCH_MAX];
+    char install_confirm_paths[INSTALL_BATCH_MAX][PATH_MAX_LEN];
+    int install_confirm_count;
+    unsigned install_batch_id;
 
     WorkerPassword passwords[WORKER_PASSWORD_SLOTS];
     int password_next;
@@ -10119,6 +10128,106 @@ static void handle_disconnect(Worker *worker)
 /* U10/R13: the COMPRESS selection crosses the command handoff one source at a
  * time. Gather the batch and start U9's one job on its last command; the job
  * then owns the local lane and the dock. */
+static void handle_install_preflight(Worker *worker,
+                                     const UiCommand *command)
+{
+    if (command->batch_index == 0 ||
+        command->batch_id != worker->install_batch_id) {
+        worker->install_batch_id = command->batch_id;
+        worker->install_card_count = 0;
+        worker->install_card_batch = command->batch_total > 1;
+    }
+
+    InstallInfo info;
+    char reason[160];
+    reason[0] = '\0';
+    if (!worker_install_preflight(worker, command->path, &info, reason,
+                                  sizeof(reason))) {
+        worker->install_card_count = 0;
+        handoff_install_publish_error(worker->handoff, reason);
+        HandoffEvent event;
+        event_init(&event, HANDOFF_EVT_INSTALL_INFO);
+        event.ok = 0;
+        fmt_copy(event.detail, sizeof(event.detail), reason);
+        fmt_copy(event.path, sizeof(event.path), command->path);
+        emit(worker, &event);
+        log_detail(worker, LOGEV_LOG, reason);
+        return;
+    }
+
+    if (worker->install_card_count >= INSTALL_BATCH_MAX)
+        return;
+    worker->install_card[worker->install_card_count++] = info;
+
+    int total = command->batch_total > 0 ? command->batch_total : 1;
+    if (!command->batch_last && command->batch_index + 1 < total)
+        return;
+
+    worker->install_card_batch = total > 1;
+    handoff_install_publish(worker->handoff, worker->install_card_batch,
+                            worker->install_card,
+                            worker->install_card_count);
+    HandoffEvent event;
+    event_init(&event, HANDOFF_EVT_INSTALL_INFO);
+    event.ok = 1;
+    event.item_total = worker->install_card_count;
+    event.value = worker->install_card_batch;
+    fmt_copy(event.path, sizeof(event.path), command->path);
+    emit(worker, &event);
+}
+
+static void handle_install(Worker *worker, const UiCommand *command)
+{
+    if (command->batch_index == 0 ||
+        command->batch_id != worker->install_batch_id) {
+        worker->install_batch_id = command->batch_id;
+        worker->install_confirm_count = 0;
+    }
+    if (worker->install_confirm_count >= INSTALL_BATCH_MAX)
+        return;
+
+    int slot = worker->install_confirm_count;
+    int found = 0;
+    for (int i = 0; i < worker->install_card_count; ++i) {
+        if (path_ci_equal(worker->install_card[i].source, command->path)) {
+            worker->install_confirm[slot] = worker->install_card[i];
+            found = 1;
+            break;
+        }
+    }
+    if (!found) {
+        char reason[160];
+        reason[0] = '\0';
+        if (!worker_install_preflight(worker, command->path,
+                                      &worker->install_confirm[slot], reason,
+                                      sizeof(reason))) {
+            emit_error(worker, command->pane, reason, OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return;
+        }
+    }
+    fmt_copy(worker->install_confirm_paths[slot],
+             sizeof(worker->install_confirm_paths[slot]), command->path);
+    worker->install_confirm_count++;
+
+    int total = command->batch_total > 0 ? command->batch_total : 1;
+    if (!command->batch_last && command->batch_index + 1 < total)
+        return;
+
+    const char *paths[INSTALL_BATCH_MAX];
+    for (int i = 0; i < worker->install_confirm_count; ++i)
+        paths[i] = worker->install_confirm_paths[i];
+    WorkerInstallRequest request;
+    memset(&request, 0, sizeof(request));
+    request.pane = command->pane;
+    request.batch = worker->install_confirm_count > 1;
+    request.count = worker->install_confirm_count;
+    request.paths = paths;
+    request.confirmed = worker->install_confirm;
+    (void)worker_install_begin(worker, &request);
+    worker->install_confirm_count = 0;
+}
+
 static void handle_archive_compress(Worker *worker, const UiCommand *command)
 {
     if (command->batch_id != worker->compress_batch_id) {
@@ -14007,6 +14116,12 @@ static void handle_command(Worker *worker, const UiCommand *command)
     case UI_CMD_PREVIEW_BACK:
     case UI_CMD_PREVIEW_ENTRY:
         preview_command(worker, command);
+        break;
+    case UI_CMD_INSTALL_PREFLIGHT:
+        handle_install_preflight(worker, command);
+        break;
+    case UI_CMD_INSTALL:
+        handle_install(worker, command);
         break;
     case UI_CMD_ARCHIVE_EXTRACT: {
         /* KTD8/R11: the card closed before this command; the worker reopens

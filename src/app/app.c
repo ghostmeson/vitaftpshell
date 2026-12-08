@@ -61,6 +61,8 @@ struct App {
 
     HandoffConfirm confirm;
     UiConfirmItem confirm_items[HANDOFF_CONFIRM_ITEMS];
+    /* U6: the app-owned copy the install-info event points at. */
+    InstallInfo install_stage[INSTALL_BATCH_MAX];
 
     /* One heap-owned command buffer, so the UI thread's dispatch holds no
      * large frame. The two synthetic events are deferred instead of
@@ -397,6 +399,25 @@ static void drain_events(App *app)
             fmt_copy(ui.text, sizeof(ui.text), event.detail);
             feed(app, &ui);
             break;
+        case HANDOFF_EVT_INSTALL_INFO: {
+            int batch = 0;
+            int valid = 0;
+            int count = 0;
+            char detail[160];
+            detail[0] = '\0';
+            handoff_install_copy(&app->handoff, &batch, &valid,
+                                 app->install_stage, &count, detail,
+                                 sizeof(detail));
+            ui.kind = UI_EVT_INSTALL_INFO;
+            ui.install_ok = event.ok && valid;
+            ui.install_batch = batch;
+            ui.install_count = count;
+            ui.install_items = app->install_stage;
+            fmt_copy(ui.text, sizeof(ui.text),
+                     detail[0] != '\0' ? detail : event.detail);
+            feed(app, &ui);
+            break;
+        }
         case HANDOFF_EVT_BATCH_DONE:
             ui.kind = UI_EVT_BATCH_DONE;
             fmt_copy(ui.text, sizeof(ui.text), event.detail);

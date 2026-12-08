@@ -300,6 +300,15 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             case UI_CHOICE_CLOSE:
                 label = "CLOSE";
                 break;
+            case UI_CHOICE_INSTALL:
+                label = "INSTALL";
+                break;
+            case UI_CHOICE_UPDATE:
+                label = "UPDATE";
+                break;
+            case UI_CHOICE_INSTALL_ALL:
+                label = "INSTALL ALL";
+                break;
             default:
                 break;
             }
@@ -311,7 +320,10 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             int primary = confirm->choices[i] == UI_CHOICE_OVERWRITE ||
                           confirm->choices[i] == UI_CHOICE_WAIT ||
                           confirm->choices[i] == UI_CHOICE_KEEP ||
-                          confirm->choices[i] == UI_CHOICE_PREVIEW;
+                          confirm->choices[i] == UI_CHOICE_PREVIEW ||
+                          confirm->choices[i] == UI_CHOICE_INSTALL ||
+                          confirm->choices[i] == UI_CHOICE_UPDATE ||
+                          confirm->choices[i] == UI_CHOICE_INSTALL_ALL;
             ui_slab(TEXT_LABEL, xs[i], y, CONFIRM_SLAB_W3, CONFIRM_OPTIONS_H,
                     label, primary, confirm->choice_focus == i);
         }
@@ -380,6 +392,18 @@ static void options_draw(const UiConfirm *confirm, Rect body)
         case UI_CHOICE_CLOSE:
             label = "CLOSE";
             break;
+        case UI_CHOICE_INSTALL:
+            label = "INSTALL";
+            primary = 1;
+            break;
+        case UI_CHOICE_UPDATE:
+            label = "UPDATE";
+            primary = 1;
+            break;
+        case UI_CHOICE_INSTALL_ALL:
+            label = "INSTALL ALL";
+            primary = 1;
+            break;
         default:
             break;
         }
@@ -444,6 +468,7 @@ static int context_is_data(UiConfirmKind kind)
     case UI_CONFIRM_DUPLICATE:
     case UI_CONFIRM_PREVIEW_SIZE:
     case UI_CONFIRM_INSTALL:
+    case UI_CONFIRM_INSTALL_REFUSAL:
     case UI_CONFIRM_ARCHIVE_CONFLICT:
     case UI_CONFIRM_ARCHIVE_TARGET:
     case UI_CONFIRM_ARCHIVE_PASSWORD:
