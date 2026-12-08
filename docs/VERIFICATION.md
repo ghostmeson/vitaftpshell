@@ -42,7 +42,9 @@ and returns OK even when that close callback fails. `archive_writer_close`
 remembered only that the sink had closed, not that it failed, so `test_decode`
 observed success and CI failed on the first push. `6952336` remembers the
 failed close; the suite passes on both hosts, and the b116 gate set above is
-the result.
+the result. The TSan ordering build also failed to link because its narrowed
+source list omitted `archive_plan.c` and `fsop_plan.c`; both are added, and
+`./tools/test/tsan.sh` passes all three checks.
 
 **Code review:** `ce-code-review` run `20261203-200028-80bb2c90` (full depth,
 eight lenses) returned `Ready with fixes`. The 14 confirmed findings are

@@ -130,6 +130,7 @@ The console rows M45-M56 remain PENDING and `verified` is not claimed.
 | Build | Symptom | Cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|
 | b116 | **A failing sink close reported a successful archive on Ubuntu CI.** | libarchive may invoke the client close itself and still return OK; `close_sink` remembered only that the sink had closed, not that it failed. | Remember the failed close and return it from later `close_sink` calls; keep the existing `test_decode` failing-sink case as the regression. | `test_decode` on macOS and the GitHub Ubuntu run; host | `HOST b116` |
+| b116 | **The TSan ordering build failed to link.** | The narrowed handoff build listed `uistate.c` but not the `archive_plan.c`/`fsop_plan.c` sources its new archive calls need. | Add both policy sources to that build; the negative ordering check, the threaded app, and the threaded transfer then pass. | `./tools/test/tsan.sh`; host | `HOST b116` |
 
 ## UI type and assets (b106, host)
 
