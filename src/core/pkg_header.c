@@ -69,16 +69,16 @@ int pkg_header_build(const SfoInfo *sfo,
     unsigned char hmac[PKG_HEADER_HMAC_SIZE];
 
     /* The package header's own length, then the digest at its end. */
-    uint32_t len = be32(out + 0xD0);
+    uint32_t len = be32(out + PKG_HEADER_BODY_LEN_OFFSET);
     if (len > PKG_HEADER_SIZE - PKG_HEADER_HMAC_SIZE)
         return 0;
     pkg_header_hmac(out, len, hmac);
     memcpy(out + len, hmac, PKG_HEADER_HMAC_SIZE);
 
     /* The package-info block. */
-    uint32_t off = be32(out + 0x8);
-    len = be32(out + 0x10);
-    uint32_t hmac_at = be32(out + 0xD4);
+    uint32_t off = be32(out + PKG_HEADER_INFO_BLOCK_OFFSET);
+    len = be32(out + PKG_HEADER_INFO_BLOCK_LEN_OFFSET);
+    uint32_t hmac_at = be32(out + PKG_HEADER_INFO_HMAC_OFFSET);
     if (len < 64 || off > PKG_HEADER_SIZE || len - 64 > PKG_HEADER_SIZE - off ||
         hmac_at > PKG_HEADER_SIZE - PKG_HEADER_HMAC_SIZE)
         return 0;
@@ -86,7 +86,7 @@ int pkg_header_build(const SfoInfo *sfo,
     memcpy(out + hmac_at, hmac, PKG_HEADER_HMAC_SIZE);
 
     /* The whole header. */
-    len = be32(out + 0xE8);
+    len = be32(out + PKG_HEADER_TOTAL_LEN_OFFSET);
     if (len > PKG_HEADER_SIZE - PKG_HEADER_HMAC_SIZE)
         return 0;
     pkg_header_hmac(out, len, hmac);

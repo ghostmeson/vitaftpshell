@@ -193,8 +193,9 @@ static void test_single_install(void)
     CHECK(fake_power_held());
     pump_until_promote(worker);
     CHECK(fake_promoter_starts() == 1);
-    CHECK(strcmp(fake_promoter_last_dir(),
-                 "ux0:data/vitaFTPShell/install") == 0);
+    char start_dir[PATH_MAX_LEN];
+    fake_promoter_last_dir(start_dir, sizeof(start_dir));
+    CHECK(strcmp(start_dir, "ux0:data/vitaFTPShell/install") == 0);
 
     HandoffEvent terminal = run_install(worker, 0);
     CHECK(terminal.ok == 1);
@@ -333,6 +334,27 @@ static void test_promote_failure(void)
     worker_destroy(worker);
 }
 
+static void test_promote_start_failure(void)
+{
+    Worker *worker = make_worker();
+    if (worker == NULL)
+        return;
+
+    seed_fixture("ux0:data/sample.vpk", "sample.vpk");
+    int ok = 0;
+    InstallInfo info = preflight(worker, "ux0:data/sample.vpk", &ok);
+    CHECK(ok);
+    start_single(worker, "ux0:data/sample.vpk", &info);
+    fake_promoter_fail_start(-5);
+
+    HandoffEvent terminal = run_install(worker, 0);
+    CHECK(terminal.ok == 0);
+    CHECK(strcmp(terminal.detail, "PROMOTE FAILED -5") == 0);
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/install"));
+
+    worker_destroy(worker);
+}
+
 static void test_cancel(void)
 {
     Worker *worker = make_worker();
@@ -392,9 +414,12 @@ static void test_free_space(void)
     seed_fixture("ux0:data/sample.vpk", "sample.vpk");
     fake_fs_set_free("ux0:", 1, 1);
 
-    int ok = 1;
-    InstallInfo info = preflight(worker, "ux0:data/sample.vpk", &ok);
-    CHECK(!ok);
+    InstallInfo info;
+    char reason[160];
+    reason[0] = '\0';
+    CHECK(worker_install_preflight(worker, "ux0:data/sample.vpk", &info,
+                                   reason, sizeof(reason)) == 0);
+    CHECK(strcmp(reason, "NOT ENOUGH SPACE") == 0);
     CHECK(info.title_id[0] == '\0');
 
     worker_destroy(worker);
@@ -530,6 +555,7 @@ int main(void)
     test_batch();
     test_batch_self_update_last();
     test_promote_failure();
+    test_promote_start_failure();
     test_cancel();
     test_package_changed();
     test_free_space();

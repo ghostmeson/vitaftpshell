@@ -72,8 +72,6 @@ int main(void)
     CHECK(app != NULL);
     if (app == NULL)
         return 1;
-    CHECK(worker_power_port(app_worker(app)) == fake_power_port());
-    CHECK(worker_promoter_port(app_worker(app)) == fake_promoter_port());
     CHECK(app_start(app) == 1);
 
     int listed = 0;

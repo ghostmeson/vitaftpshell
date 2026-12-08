@@ -139,8 +139,6 @@ static void test_refusals(void)
     CHECK(install_validate(&view, &info) == INSTALL_NOT_ARCHIVE);
 
     view = base_view(entries, 2, sfo, sfo_len, eboot, eboot_len);
-    view.entry_count = 2;
-    view.entries = entries;
     entries[0] = file_entry("eboot.bin", eboot_len);
     entries[1] = file_entry("data/game.dat", 1000);
     CHECK(install_validate(&view, &info) == INSTALL_NO_SFO);
@@ -162,6 +160,8 @@ static void test_refusals(void)
 
     /* A missing or too-short eboot header is not a permission guess. */
     view = base_view(entries, 2, sfo, sfo_len, eboot, 4);
+    CHECK(install_validate(&view, &info) == INSTALL_BAD_EBOOT);
+    view = base_view(entries, 2, sfo, sfo_len, NULL, 0);
     CHECK(install_validate(&view, &info) == INSTALL_BAD_EBOOT);
 
     CHECK(strcmp(install_check_text(INSTALL_NO_SFO), "MISSING PARAM.SFO") ==
@@ -336,6 +336,20 @@ static void test_source_matches(void)
     CHECK(install_source_matches(&info, 4096, 1, 1700000000, 1, NULL, 0));
 }
 
+static void test_batch_order(void)
+{
+    InstallInfo items[3];
+    int order[3] = {-1, -1, -1};
+    memset(items, 0, sizeof(items));
+    items[0].restart_required = 1;
+    items[2].restart_required = 1;
+
+    install_batch_order(items, 3, order);
+    CHECK(order[0] == 1);
+    CHECK(order[1] == 0);
+    CHECK(order[2] == 2);
+}
+
 static void test_space(void)
 {
     InstallInfo info;
@@ -367,6 +381,7 @@ int main(void)
     test_unpacked_size();
     test_source_matches();
     test_space();
+    test_batch_order();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_install: %d failure(s)\n", s_failures);

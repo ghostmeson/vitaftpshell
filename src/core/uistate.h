@@ -155,6 +155,9 @@ typedef struct {
     int phase_count;
     int phase_count_known;
     int move;
+    /* U7: the install terminal's UPDATE fact, carried as a flag rather than
+     * recovered from the display word. */
+    int updated;
     int skipped;
     int failed;
     int cancelled;
@@ -200,7 +203,6 @@ typedef struct {
      * pointed-to array; it lives in UiState.install. */
     const InstallInfo *install_items;
     int install_count;
-    int install_batch;
     int install_full_count;
 } UiConfirm;
 

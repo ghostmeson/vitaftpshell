@@ -11,6 +11,7 @@
 #include "fake_net.h"
 #include "fake_power.h"
 #include "fake_promoter.h"
+#include "core/path.h"
 #include "platform/clock.h"
 #include "platform/fs.h"
 #include "platform/ime.h"
@@ -338,8 +339,9 @@ static void test_promoter(void)
                           "ux0:data/vitaFTPShell/install") == 1);
     CHECK(promoter->state(promoter->ctx) == PROMOTER_RUNNING);
     CHECK(fake_promoter_starts() == 1);
-    CHECK(strcmp(fake_promoter_last_dir(),
-                 "ux0:data/vitaFTPShell/install") == 0);
+    char start_dir[PATH_MAX_LEN];
+    fake_promoter_last_dir(start_dir, sizeof(start_dir));
+    CHECK(strcmp(start_dir, "ux0:data/vitaFTPShell/install") == 0);
 
     fake_promoter_finish(0);
     CHECK(promoter->state(promoter->ctx) == PROMOTER_DONE);

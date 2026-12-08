@@ -226,8 +226,7 @@ static const char *direction_word(XferDirection direction)
     }
 }
 
-static const char *direction_done_word(XferDirection direction,
-                                       const char *message)
+static const char *direction_done_word(XferDirection direction, int updated)
 {
     switch (direction) {
     case XFER_DIR_UPLOAD:
@@ -251,11 +250,7 @@ static const char *direction_done_word(XferDirection direction,
     case XFER_DIR_LOCAL_COMPRESS:
         return "COMPRESSED";
     case XFER_DIR_LOCAL_INSTALL:
-        /* R15: the package's own installed SFO decided UPDATE before the job
-         * started, and the terminal detail carries that word. */
-        return message != NULL && strcmp(message, "UPDATED") == 0
-                   ? "UPDATED"
-                   : "INSTALLED";
+        return updated ? "UPDATED" : "INSTALLED";
     case XFER_DIR_PREVIEW:
         return "PREVIEWED";
     default:
@@ -488,7 +483,7 @@ static void done_dock(const UiDock *d, DockPanel *p)
         else
             p->word_color = C_GREEN;
     } else {
-        p->word = direction_done_word(d->direction, d->message);
+        p->word = direction_done_word(d->direction, d->updated);
         if (failed > 0 || skipped > 0)
             p->word_color = C_YELLOW;
         else
@@ -583,7 +578,7 @@ static void failed_dock(const UiDock *d, DockPanel *p)
                                  d->direction == XFER_DIR_SERVER_DOWNLOAD));
     p->word = kept
                    ? (d->move ? "MOVED"
-                              : direction_done_word(d->direction, d->message))
+                              : direction_done_word(d->direction, d->updated))
                    : "FAILED";
     p->word_color = kept ? C_YELLOW : C_RED;
     p->subject = d->name;

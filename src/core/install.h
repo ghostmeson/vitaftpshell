@@ -10,6 +10,10 @@
 #include "core/path.h"
 #include "core/sfo.h"
 
+/* The two required package members, in the archive's stored spelling. */
+#define INSTALL_SFO_PATH "sce_sys/param.sfo"
+#define INSTALL_EBOOT_PATH "eboot.bin"
+
 /*
  * The package-install policy's pure half (U1): turn a `.vpk`'s listing,
  * `param.sfo` bytes, `eboot.bin` header bytes, and the installed package's
@@ -120,6 +124,8 @@ InstallCheck install_validate(const InstallView *view, InstallInfo *info);
  * the handoff lane all name this one cap. */
 #define INSTALL_BATCH_MAX 32
 int install_space_required(const InstallInfo *info, uint64_t *out);
+/* R42: fill `order` with the non-self packages first, then VFTPSHELL last. */
+void install_batch_order(const InstallInfo *items, int count, int *order);
 /* 1 when the check passes or free space is unknown; 0 on a known shortfall. */
 int install_space_fits(const InstallInfo *info, uint64_t free_bytes,
                        int free_known, uint64_t *required);
@@ -131,8 +137,5 @@ int install_space_fits(const InstallInfo *info, uint64_t free_bytes,
 int install_source_matches(const InstallInfo *confirmed, uint64_t size,
                            int size_known, uint64_t mtime, int mtime_known,
                            const unsigned char *sha1, int sha1_known);
-
-/* The authid's permission class, exposed for the UI test's fake headers. */
-InstallPermission install_permission_from_authid(uint64_t authid);
 
 #endif

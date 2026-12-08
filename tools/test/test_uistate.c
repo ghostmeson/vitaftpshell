@@ -890,6 +890,32 @@ static void test_remote_install_intent(void)
     CHECK(command(UI_CMD_INSTALL_CANCEL) != NULL);
 }
 
+static void test_package_preview(void)
+{
+    /* R9: the .pkg contents card stays reachable from ACTIONS PREVIEW even
+     * though Cross on the row is the narrower install refusal. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_package_rows, 3, 0);
+    UiPaneState *pane = &s_state.panes[UI_PANE_LOCAL];
+    pane->selected = 2; /* GAME.PKG */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PREVIEW;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state == UI_PREVIEW_PACKAGE_UNLISTABLE);
+    CHECK(command(UI_CMD_PREVIEW_BEGIN) == NULL);
+
+    /* A .vpk preview still reads its archive listing. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_package_rows, 3, 0);
+    pane = &s_state.panes[UI_PANE_LOCAL];
+    pane->selected = 1; /* GAME.VPK */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PREVIEW;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(command(UI_CMD_PREVIEW_BEGIN) != NULL);
+}
+
 static void test_install_action_rows(void)
 {
     reset();
@@ -5616,6 +5642,7 @@ int main(void)
     test_preview_size_confirm();
     test_install_cross();
     test_install_action_rows();
+    test_package_preview();
     test_install_card();
     test_remote_install_intent();
     test_preview_unsafe_remote();

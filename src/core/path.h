@@ -108,6 +108,9 @@ void path_clear_install_target(void);
  * consumer. `a` is a proper ancestor of `b`; a volume root qualifies without a
  * separator, and equal paths do not. */
 int path_ci_equal(const char *a, const char *b);
+/* ASCII case-insensitive suffix test, shared by the extension and sidecar
+ * checks. A suffix longer than the text is false. */
+int path_ci_ends_with(const char *text, const char *suffix);
 int path_is_ancestor(const char *a, const char *b);
 /*
  * The install-tree path `app0:` denotes. The platform adapter owns the value

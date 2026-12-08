@@ -3,6 +3,8 @@
 #ifndef VFTP_FAKE_PROMOTER_H
 #define VFTP_FAKE_PROMOTER_H
 
+#include <stddef.h>
+
 #include "platform/promoter.h"
 
 void fake_promoter_reset(void);
@@ -14,6 +16,7 @@ void fake_promoter_finish(int result);
 void fake_promoter_fail_start(int result);
 
 int fake_promoter_starts(void);
-const char *fake_promoter_last_dir(void);
+/* Copies the last start directory under the same lock as the rest. */
+void fake_promoter_last_dir(char *out, size_t cap);
 
 #endif

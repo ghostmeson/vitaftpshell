@@ -148,8 +148,10 @@ static int is_under(const char *path, const char *dir)
     return path[n] == '/';
 }
 
-static int ends_with_ci(const char *text, const char *suffix)
+int path_ci_ends_with(const char *text, const char *suffix)
 {
+    if (text == NULL || suffix == NULL)
+        return 0;
     size_t tn = strlen(text);
     size_t sn = strlen(suffix);
     if (sn > tn)
@@ -450,7 +452,7 @@ int path_is_high_risk(const char *path)
     if (ci_equal(name, "config.txt") || ci_equal(name, "plugins.txt"))
         return 1;
 
-    return ends_with_ci(name, ".skprx") || ends_with_ci(name, ".suprx");
+    return path_ci_ends_with(name, ".skprx") || path_ci_ends_with(name, ".suprx");
 }
 
 /* U4/KTD5: the server's install denial. The staging leaf is private for every
@@ -523,9 +525,9 @@ PathSidecarKind path_sidecar_kind(const char *path)
         if (*p == '/' || *p == ':')
             name = p + 1;
     }
-    if (ends_with_ci(name, PATH_SIDECAR_TEMP))
+    if (path_ci_ends_with(name, PATH_SIDECAR_TEMP))
         return PATH_SIDECAR_PART;
-    if (ends_with_ci(name, PATH_SIDECAR_ASIDE))
+    if (path_ci_ends_with(name, PATH_SIDECAR_ASIDE))
         return PATH_SIDECAR_OLD;
     return PATH_SIDECAR_NONE;
 }

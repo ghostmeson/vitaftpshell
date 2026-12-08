@@ -928,6 +928,8 @@ static int server_next_listing_line(FtpServer *server, char *out, size_t cap)
     if (server->dir == NULL)
         return 0;
 
+    int hide_install = server->active_local[0] != '\0' &&
+                       path_ci_equal(server->active_local, PATH_APP_DATA_DIR);
     FsEntry entry;
     for (;;) {
         FsResult r =
@@ -941,13 +943,8 @@ static int server_next_listing_line(FtpServer *server, char *out, size_t cap)
         /* U4/R31: the installer's staging leaf is absent from a server
          * listing, even when its parent is served. The other entries in the
          * app data folder stay visible. */
-        if (server->active_local[0] != '\0') {
-            Path child;
-            if (path_join(server->active_local, entry.name, &child) ==
-                    PATH_OK &&
-                path_ci_equal(child.text, PATH_INSTALL_DIR))
-                continue;
-        }
+        if (hide_install && path_ci_equal(entry.name, "install"))
+            continue;
         return format_listing_line(server->data_kind, &entry, entry.name, out,
                                    cap)
                    ? 1

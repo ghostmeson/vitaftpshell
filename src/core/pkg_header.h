@@ -21,6 +21,12 @@
 #define PKG_HEADER_HMAC_SIZE 16u
 #define PKG_HEADER_CONTENT_ID_OFFSET 0x30u
 #define PKG_HEADER_CONTENT_ID_MAX 48u
+/* The template's big-endian length and HMAC fields. */
+#define PKG_HEADER_INFO_BLOCK_OFFSET 0x8u
+#define PKG_HEADER_INFO_BLOCK_LEN_OFFSET 0x10u
+#define PKG_HEADER_BODY_LEN_OFFSET 0xD0u
+#define PKG_HEADER_INFO_HMAC_OFFSET 0xD4u
+#define PKG_HEADER_TOTAL_LEN_OFFSET 0xE8u
 
 extern const unsigned char pkg_head_template[PKG_HEADER_SIZE];
 

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/fmt.h"
 #include "core/sfo.h"
 
 #define INSTALL_AUTHID_OFFSET 0x80u
@@ -13,27 +14,6 @@
 #define INSTALL_AUTHID_FULL 0x2F00000000000001ull
 #define INSTALL_TITLE_ID_LEN 9
 
-static int ends_with_ci(const char *text, const char *suffix)
-{
-    if (text == NULL || suffix == NULL)
-        return 0;
-    size_t tn = strlen(text);
-    size_t sn = strlen(suffix);
-    if (sn > tn)
-        return 0;
-    const char *at = text + tn - sn;
-    for (size_t i = 0; i < sn; ++i) {
-        char a = at[i];
-        char b = suffix[i];
-        if (a >= 'A' && a <= 'Z')
-            a = (char)(a - 'A' + 'a');
-        if (b >= 'A' && b <= 'Z')
-            b = (char)(b - 'A' + 'a');
-        if (a != b)
-            return 0;
-    }
-    return 1;
-}
 
 static uint64_t read_le64(const unsigned char *p)
 {
@@ -55,39 +35,15 @@ static int valid_title_id(const char *title_id)
     return 1;
 }
 
-static int ci_equal(const char *a, const char *b)
-{
-    while (*a != '\0' && *b != '\0') {
-        char ca = *a;
-        char cb = *b;
-        if (ca >= 'A' && ca <= 'Z')
-            ca = (char)(ca - 'A' + 'a');
-        if (cb >= 'A' && cb <= 'Z')
-            cb = (char)(cb - 'A' + 'a');
-        if (ca != cb)
-            return 0;
-        a++;
-        b++;
-    }
-    return *a == '\0' && *b == '\0';
-}
 
 static const ArchiveScanEntry *find_entry(const InstallView *view,
                                           const char *wanted)
 {
     for (int i = 0; i < view->entry_count; ++i) {
         const ArchiveScanEntry *entry = &view->entries[i];
-        if (entry->path == NULL)
-            continue;
-        char stored[PATH_MAX_LEN];
-        size_t n = entry->path_len;
-        if (n >= sizeof(stored))
-            continue;
-        memcpy(stored, entry->path, n);
-        stored[n] = '\0';
-        while (n > 0 && stored[n - 1] == '/')
-            stored[--n] = '\0';
-        if (ci_equal(stored, wanted))
+        if (entry->path != NULL &&
+            archive_collision_same(entry->path, entry->path_len, wanted,
+                                   strlen(wanted)))
             return entry;
     }
     return NULL;
@@ -113,7 +69,7 @@ static uint64_t unpacked_size(const InstallView *view, int *known)
     return total;
 }
 
-InstallPermission install_permission_from_authid(uint64_t authid)
+static InstallPermission install_permission_from_authid(uint64_t authid)
 {
     if (authid == INSTALL_AUTHID_STANDARD)
         return INSTALL_PERM_STANDARD;
@@ -159,7 +115,7 @@ InstallCheck install_validate(const InstallView *view, InstallInfo *info)
     if (view == NULL)
         return INSTALL_NOT_VPK;
 
-    if (!ends_with_ci(view->source_path, ".vpk"))
+    if (!path_ci_ends_with(view->source_path, ".vpk"))
         return INSTALL_NOT_VPK;
     if (!view->archive_readable)
         return INSTALL_NOT_ARCHIVE;
@@ -170,16 +126,15 @@ InstallCheck install_validate(const InstallView *view, InstallInfo *info)
     }
 
     const ArchiveScanEntry *sfo_entry =
-        find_entry(view, "sce_sys/param.sfo");
+        find_entry(view, INSTALL_SFO_PATH);
     if (sfo_entry == NULL || sfo_entry->kind == ARCHIVE_ENTRY_DIR)
         return INSTALL_NO_SFO;
-    const ArchiveScanEntry *eboot_entry = find_entry(view, "eboot.bin");
+    const ArchiveScanEntry *eboot_entry = find_entry(view, INSTALL_EBOOT_PATH);
     if (eboot_entry == NULL || eboot_entry->kind == ARCHIVE_ENTRY_DIR)
         return INSTALL_NO_EBOOT;
 
     SfoInfo sfo;
-    const char *missing = NULL;
-    if (sfo_parse(view->sfo, view->sfo_len, &sfo, &missing) != SFO_OK)
+    if (sfo_parse(view->sfo, view->sfo_len, &sfo, NULL) != SFO_OK)
         return INSTALL_BAD_SFO;
     if (!valid_title_id(sfo.title_id))
         return INSTALL_BAD_TITLE_ID;
@@ -190,14 +145,13 @@ InstallCheck install_validate(const InstallView *view, InstallInfo *info)
 
     uint64_t authid = read_le64(view->eboot + INSTALL_AUTHID_OFFSET);
 
-    snprintf(info->title, sizeof(info->title), "%s", sfo.title);
-    snprintf(info->title_id, sizeof(info->title_id), "%s", sfo.title_id);
-    snprintf(info->version, sizeof(info->version), "%s", sfo.app_ver);
-    snprintf(info->category, sizeof(info->category), "%s", sfo.category);
-    snprintf(info->content_id, sizeof(info->content_id), "%s",
-             sfo.content_id);
+    fmt_copy(info->title, sizeof(info->title), sfo.title);
+    fmt_copy(info->title_id, sizeof(info->title_id), sfo.title_id);
+    fmt_copy(info->version, sizeof(info->version), sfo.app_ver);
+    fmt_copy(info->category, sizeof(info->category), sfo.category);
+    fmt_copy(info->content_id, sizeof(info->content_id), sfo.content_id);
     if (view->source_path != NULL)
-        snprintf(info->source, sizeof(info->source), "%s", view->source_path);
+        fmt_copy(info->source, sizeof(info->source), view->source_path);
     info->source_size = view->source_size;
     info->source_size_known = view->source_size_known ? 1 : 0;
     info->source_mtime = view->source_mtime;
@@ -208,7 +162,7 @@ InstallCheck install_validate(const InstallView *view, InstallInfo *info)
     }
     info->unpacked_size = unpacked_size(view, &info->unpacked_known);
     info->permission = install_permission_from_authid(authid);
-    info->restart_required = ci_equal(sfo.title_id, "VFTPSHELL") ? 1 : 0;
+    info->restart_required = path_ci_equal(sfo.title_id, "VFTPSHELL") ? 1 : 0;
 
     info->state = INSTALL_STATE_NEW;
     if (view->installed_sfo != NULL && view->installed_sfo_len > 0) {
@@ -217,8 +171,8 @@ InstallCheck install_validate(const InstallView *view, InstallInfo *info)
         if (sfo_read_string(view->installed_sfo, view->installed_sfo_len,
                             "APP_VER", version, sizeof(version)) &&
             version[0] != '\0') {
-            snprintf(info->installed_version,
-                     sizeof(info->installed_version), "%s", version);
+            fmt_copy(info->installed_version,
+                     sizeof(info->installed_version), version);
             info->installed_version_known = 1;
         }
     }
@@ -237,6 +191,17 @@ int install_space_required(const InstallInfo *info, uint64_t *out)
         required += INSTALL_SPACE_HEADROOM;
     *out = required;
     return 1;
+}
+
+void install_batch_order(const InstallInfo *items, int count, int *order)
+{
+    int at = 0;
+    for (int i = 0; i < count; ++i)
+        if (items != NULL && !items[i].restart_required)
+            order[at++] = i;
+    for (int i = 0; i < count; ++i)
+        if (items != NULL && items[i].restart_required)
+            order[at++] = i;
 }
 
 int install_space_fits(const InstallInfo *info, uint64_t free_bytes,

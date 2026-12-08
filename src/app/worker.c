@@ -566,7 +566,6 @@ struct Worker {
     int install_card_count;
     int install_card_batch;
     InstallInfo install_confirm[INSTALL_BATCH_MAX];
-    char install_confirm_paths[INSTALL_BATCH_MAX][PATH_MAX_LEN];
     int install_confirm_count;
     unsigned install_batch_id;
 
@@ -8426,12 +8425,10 @@ int worker_archive_compress_begin(Worker *worker,
 
 typedef enum {
     INSTALL_STAGE_OPEN = 0,
-    INSTALL_STAGE_SCAN,
     INSTALL_STAGE_EXTRACT,
     INSTALL_STAGE_HEADER,
     INSTALL_STAGE_PROMOTE,
-    INSTALL_STAGE_CLEANUP,
-    INSTALL_STAGE_DONE
+    INSTALL_STAGE_CLEANUP
 } InstallStage;
 
 typedef struct InstallIo InstallIo;
@@ -8465,11 +8462,10 @@ struct InstallJob {
     uint64_t start_ms;
     char detail[160];
 
-    char paths[WORKER_INSTALL_BATCH_MAX][PATH_MAX_LEN];
-    InstallInfo confirmed[WORKER_INSTALL_BATCH_MAX];
+    char paths[INSTALL_BATCH_MAX][PATH_MAX_LEN];
+    InstallInfo confirmed[INSTALL_BATCH_MAX];
 
     InstallPreflight pre;
-    int pre_valid;
     char current_title_id[16];
     char current_version[16];
     FsFile *src;
@@ -8490,16 +8486,35 @@ struct InstallJob {
     uint64_t bytes_done;
     uint64_t bytes_total;
     int bytes_known;
+    uint64_t last_progress_ms;
+    uint64_t last_progress_bytes;
+    int last_progress_stage;
+    char last_dir[PATH_MAX_LEN];
 };
 
-static void install_preflight_free(InstallPreflight *pre)
+static void install_preflight_release_scan(InstallPreflight *pre)
 {
     if (pre == NULL)
         return;
     free(pre->entries);
     free(pre->paths);
     free(pre->sfo_bytes);
+    pre->entries = NULL;
+    pre->paths = NULL;
+    pre->sfo_bytes = NULL;
+    pre->entry_count = 0;
+    pre->sfo_len = 0;
+}
+
+static void install_preflight_free(InstallPreflight *pre)
+{
+    if (pre == NULL)
+        return;
+    char detail[sizeof(pre->detail)];
+    fmt_copy(detail, sizeof(detail), pre->detail);
+    install_preflight_release_scan(pre);
     memset(pre, 0, sizeof(*pre));
+    fmt_copy(pre->detail, sizeof(pre->detail), detail);
 }
 
 static int install_path_is(const char *path, size_t len, const char *wanted)
@@ -8603,7 +8618,7 @@ static int install_sha1_file(Worker *worker, const char *path,
         file == NULL)
         return 0;
 
-    unsigned char chunk[4096];
+    unsigned char chunk[WORKER_INSTALL_CHUNK_BYTES];
     Sha1 ctx;
     sha1_init(&ctx);
     for (;;) {
@@ -8644,7 +8659,8 @@ static size_t install_read_installed_sfo(Worker *worker, const char *title_id,
         entry.type != FS_ENTRY_FILE)
         return 0;
 
-    unsigned char *buf = malloc(WORKER_INSTALL_SFO_MAX);
+    size_t cap = WORKER_INSTALL_SFO_MAX;
+    unsigned char *buf = malloc(cap);
     if (buf == NULL)
         return 0;
 
@@ -8658,7 +8674,7 @@ static size_t install_read_installed_sfo(Worker *worker, const char *title_id,
 
     size_t used = 0;
     for (;;) {
-        if (used == WORKER_INSTALL_SFO_MAX) {
+        if (used == cap) {
             /* The installed metadata is unreadable rather than absent: one
              * sentinel byte makes the version unknown while the state stays
              * UPDATE. */
@@ -8667,8 +8683,7 @@ static size_t install_read_installed_sfo(Worker *worker, const char *title_id,
         }
         size_t got = 0;
         if (worker->ports.fs->read(worker->ports.fs->ctx, file, buf + used,
-                                   WORKER_INSTALL_SFO_MAX - used,
-                                   &got) != FS_OK ||
+                                   cap - used, &got) != FS_OK ||
             got == 0)
             break;
         used += got;
@@ -8714,7 +8729,6 @@ static int install_preflight_read(Worker *worker, const char *path,
     pre->paths = malloc((size_t)WORKER_INSTALL_ENTRIES_MAX * PATH_MAX_LEN);
     pre->sfo_bytes = malloc(WORKER_INSTALL_SFO_MAX);
     if (pre->entries == NULL || pre->paths == NULL || pre->sfo_bytes == NULL) {
-        fmt_copy(pre->detail, sizeof(pre->detail), "OUT OF MEMORY");
         install_preflight_free(pre);
         fmt_copy(pre->detail, sizeof(pre->detail), "OUT OF MEMORY");
         return 0;
@@ -8724,9 +8738,9 @@ static int install_preflight_read(Worker *worker, const char *path,
     if (worker->ports.fs->open(worker->ports.fs->ctx, path, FS_OPEN_READ,
                                &file) != FS_OK ||
         file == NULL) {
-        fmt_copy(pre->detail, sizeof(pre->detail), "NOT A VPK");
         install_preflight_free(pre);
-        fmt_copy(pre->detail, sizeof(pre->detail), "NOT A VPK");
+        fmt_copy(pre->detail, sizeof(pre->detail),
+                 install_check_text(INSTALL_NOT_ARCHIVE));
         return 0;
     }
 
@@ -8741,15 +8755,14 @@ static int install_preflight_read(Worker *worker, const char *path,
     const char *reason = NULL;
     ArchiveResult opened = archive_scan_open(&io, NULL, NULL, &scan, &reason);
     if (opened != ARCHIVE_OK) {
-        fmt_copy(pre->detail, sizeof(pre->detail),
-                 opened == ARCHIVE_ENCRYPTION_UNSUPPORTED
-                     ? "ENCRYPTED VPK"
-                     : (reason != NULL ? reason : "NOT A READABLE VPK"));
         worker->ports.fs->close(worker->ports.fs->ctx, file);
         install_preflight_free(pre);
         fmt_copy(pre->detail, sizeof(pre->detail),
-                 opened == ARCHIVE_ENCRYPTION_UNSUPPORTED ? "ENCRYPTED VPK"
-                                                          : "NOT A READABLE VPK");
+                 opened == ARCHIVE_ENCRYPTION_UNSUPPORTED
+                     ? install_check_text(INSTALL_ENCRYPTED)
+                     : (reason != NULL ? reason
+                                       : install_check_text(
+                                             INSTALL_NOT_ARCHIVE)));
         return 0;
     }
 
@@ -8794,33 +8807,33 @@ static int install_preflight_read(Worker *worker, const char *path,
             bad_path = 1;
 
         if (install_path_is(stream.path, stream.path_len,
-                            "sce_sys/param.sfo")) {
+                            INSTALL_SFO_PATH)) {
             size_t got = 0;
             int too_large = 0;
             int read = install_read_all(scan, pre->sfo_bytes,
                                         WORKER_INSTALL_SFO_MAX, &got,
                                         &too_large);
             if (read == -2) {
-                failed = "ENCRYPTED VPK";
+                failed = install_check_text(INSTALL_ENCRYPTED);
                 goto done;
             }
             if (read != 1 || too_large) {
-                failed = "BAD PARAM.SFO";
+                failed = install_check_text(INSTALL_BAD_SFO);
                 goto done;
             }
             pre->sfo_len = got;
             sfo_seen = 1;
         } else if (install_path_is(stream.path, stream.path_len,
-                                   "eboot.bin")) {
+                                   INSTALL_EBOOT_PATH)) {
             size_t got = 0;
             int read = install_read_prefix(scan, pre->eboot,
                                            sizeof(pre->eboot), &got);
             if (read == -2) {
-                failed = "ENCRYPTED VPK";
+                failed = install_check_text(INSTALL_ENCRYPTED);
                 goto done;
             }
             if (read != 1) {
-                failed = "BAD EBOOT.BIN";
+                failed = install_check_text(INSTALL_BAD_EBOOT);
                 goto done;
             }
             pre->eboot_len = got;
@@ -8833,20 +8846,20 @@ static int install_preflight_read(Worker *worker, const char *path,
         goto done;
     }
     if (encrypted) {
-        failed = "ENCRYPTED VPK";
+        failed = install_check_text(INSTALL_ENCRYPTED);
         goto done;
     }
     if (!sfo_seen) {
-        failed = "MISSING PARAM.SFO";
+        failed = install_check_text(INSTALL_NO_SFO);
         goto done;
     }
     if (!eboot_seen) {
-        failed = "MISSING EBOOT.BIN";
+        failed = install_check_text(INSTALL_NO_EBOOT);
         goto done;
     }
 
     if (sfo_parse(pre->sfo_bytes, pre->sfo_len, &pre->sfo, NULL) != SFO_OK) {
-        failed = "BAD PARAM.SFO";
+        failed = install_check_text(INSTALL_BAD_SFO);
         goto done;
     }
 
@@ -8908,11 +8921,10 @@ static int install_preflight_read(Worker *worker, const char *path,
         goto done;
     }
     uint64_t free_bytes = 0;
-    uint64_t required = 0;
-    if (install_space_required(&pre->info, &required) &&
-        archive_job_free_bytes(worker, STORE_INSTALL_DIR, &free_bytes) &&
-        free_bytes < required) {
-        failed = "NOT ENOUGH SPACE";
+    int free_known =
+        archive_job_free_bytes(worker, STORE_INSTALL_DIR, &free_bytes);
+    if (!install_space_fits(&pre->info, free_bytes, free_known, NULL)) {
+        failed = install_check_text(INSTALL_NO_SPACE);
         goto done;
     }
 
@@ -8984,18 +8996,29 @@ static void install_job_emit_progress(Worker *worker, InstallJob *job)
     event.total_known = job->bytes_known;
     event.item_index = job->index + 1;
     event.item_total = job->count;
-    uint64_t elapsed = now_ms(worker) - job->start_ms;
+    uint64_t now = now_ms(worker);
+    /* The extraction step can run on a directory-only slice; a repeated
+     * sample changes nothing. The promote poll is capped to four a second. */
+    if (job->stage == INSTALL_STAGE_PROMOTE) {
+        if (job->last_progress_stage == (int)job->stage &&
+            now - job->last_progress_ms < 250)
+            return;
+    } else if (job->last_progress_stage == (int)job->stage &&
+               job->last_progress_bytes == job->bytes_done) {
+        return;
+    }
+    uint64_t elapsed = now - job->start_ms;
     event.elapsed_ms = elapsed;
     event.elapsed_known = elapsed > 0;
     fmt_copy(event.path, sizeof(event.path), job->paths[job->index]);
-    /* The promote has no byte denominator; the dock hides the bar for it.
-     * VERIFY is the indeterminate phase word; the install direction maps it
-     * to PROMOTING, and the terminal clears it. */
     if (job->stage == INSTALL_STAGE_PROMOTE) {
         event.total_known = 0;
         event.phase = XFER_PHASE_VERIFY;
         event.phase_known = 1;
     }
+    job->last_progress_ms = now;
+    job->last_progress_bytes = job->bytes_done;
+    job->last_progress_stage = (int)job->stage;
     emit(worker, &event);
 }
 
@@ -9062,6 +9085,7 @@ static void install_job_terminal(Worker *worker, InstallJob *job, int ok,
     done.batch_failed = job->failed;
     done.batch_cancelled = cancelled ? 1 : 0;
     done.notice = job->restart;
+    done.value = job->current_updated ? 1 : 0;
     uint64_t elapsed = now_ms(worker) - job->start_ms;
     done.elapsed_ms = elapsed;
     done.elapsed_known = elapsed > 0;
@@ -9081,18 +9105,17 @@ static void install_job_terminal(Worker *worker, InstallJob *job, int ok,
               cancelled ? "user" : "app", 0, 0);
 
     volume_free_invalidate(worker, "ux0:");
-    worker_local_reload_tree(worker, "ux0:app");
+    if (job->installed > 0)
+        worker_local_reload_tree(worker, "ux0:app");
     worker_local_end(worker);
     install_job_free(worker, job);
 }
 
 /* The failure path's one home: count it, keep the reason, then let the
  * cleanup stage remove staging and decide whether the batch continues. */
-static void install_job_fail_item(Worker *worker, InstallJob *job,
-                                  const char *detail, OpCause cause,
-                                  OpStage stage)
+static void install_job_fail_item(InstallJob *job, const char *detail,
+                                  OpCause cause, OpStage stage)
 {
-    (void)worker;
     job->failed++;
     fmt_copy(job->detail, sizeof(job->detail),
              detail != NULL ? detail : "INSTALL FAILED");
@@ -9181,7 +9204,14 @@ static int install_job_ensure_parent(Worker *worker, const char *path)
     Path parent;
     if (path_parent(path, &parent) != PATH_OK)
         return 0;
+    if (!path_ci_equal(parent.text, STORE_INSTALL_DIR) &&
+        !path_is_ancestor(STORE_INSTALL_DIR, parent.text))
+        return 0;
     if (path_ci_equal(parent.text, STORE_INSTALL_DIR))
+        return 1;
+    InstallJob *job = worker->install_job;
+    if (job != NULL && job->last_dir[0] != '\0' &&
+        path_ci_equal(job->last_dir, parent.text))
         return 1;
 
     char work[PATH_MAX_LEN];
@@ -9196,7 +9226,10 @@ static int install_job_ensure_parent(Worker *worker, const char *path)
         if (!ok)
             return 0;
     }
-    return install_job_ensure_dir(worker, work);
+    int ok = install_job_ensure_dir(worker, work);
+    if (ok && job != NULL)
+        fmt_copy(job->last_dir, sizeof(job->last_dir), parent.text);
+    return ok;
 }
 
 static void install_job_open_step(Worker *worker, InstallJob *job)
@@ -9210,15 +9243,17 @@ static void install_job_open_step(Worker *worker, InstallJob *job)
     }
 
     if (!install_preflight_read(worker, job->paths[job->index], &job->pre)) {
-        install_job_fail_item(worker, job, job->pre.detail, OP_CAUSE_APP,
+        install_job_fail_item(job, job->pre.detail, OP_CAUSE_APP,
                               OP_STAGE_PLAN);
         return;
     }
-    job->pre_valid = 1;
     fmt_copy(job->current_title_id, sizeof(job->current_title_id),
              job->pre.info.title_id);
     fmt_copy(job->current_version, sizeof(job->current_version),
              job->pre.info.version);
+    /* The scan tables and SFO bytes are only needed to validate; the header
+     * keeps the parsed SfoInfo and the job keeps InstallInfo. */
+    install_preflight_release_scan(&job->pre);
 
     const InstallInfo *confirmed = &job->confirmed[job->index];
     if (!install_source_matches(confirmed, job->pre.info.source_size,
@@ -9226,24 +9261,24 @@ static void install_job_open_step(Worker *worker, InstallJob *job)
                                 job->pre.info.source_mtime,
                                 job->pre.info.source_mtime_known,
                                 job->pre.info.sha1, 1)) {
-        install_job_fail_item(worker, job, "PACKAGE CHANGED", OP_CAUSE_APP,
+        install_job_fail_item(job, "PACKAGE CHANGED", OP_CAUSE_APP,
                               OP_STAGE_PLAN);
         return;
     }
 
     if (store_remove_tree(job->fs, STORE_INSTALL_DIR) != STORE_OK) {
-        install_job_fail_item(worker, job, "STAGING UNAVAILABLE",
+        install_job_fail_item(job, "STAGING UNAVAILABLE",
                               OP_CAUSE_STORAGE, OP_STAGE_DATA);
         return;
     }
     if (!install_job_ensure_dir(worker, STORE_INSTALL_DIR)) {
-        install_job_fail_item(worker, job, "STAGING UNAVAILABLE",
+        install_job_fail_item(job, "STAGING UNAVAILABLE",
                               OP_CAUSE_STORAGE, OP_STAGE_DATA);
         return;
     }
 
     if (!install_job_open_scan(worker, job)) {
-        install_job_fail_item(worker, job, "NOT A READABLE VPK",
+        install_job_fail_item(job, "NOT A READABLE VPK",
                               OP_CAUSE_APP, OP_STAGE_DATA);
         return;
     }
@@ -9277,13 +9312,13 @@ static void install_job_extract_step(Worker *worker, InstallJob *job)
                 return;
             }
             if (next != ARCHIVE_OK) {
-                install_job_fail_item(worker, job, "CORRUPT PACKAGE",
+                install_job_fail_item(job, "CORRUPT PACKAGE",
                                       OP_CAUSE_STORAGE, OP_STAGE_DATA);
                 return;
             }
             headers++;
             if (stream.path_len >= PATH_MAX_LEN) {
-                install_job_fail_item(worker, job, "UNSAFE PACKAGE PATH",
+                install_job_fail_item(job, "UNSAFE PACKAGE PATH",
                                       OP_CAUSE_APP, OP_STAGE_PLAN);
                 return;
             }
@@ -9293,19 +9328,19 @@ static void install_job_extract_step(Worker *worker, InstallJob *job)
                 if (archive_path_target(STORE_INSTALL_DIR, stream.path,
                                         stream.path_len, &target) !=
                     ARCHIVE_PATH_OK) {
-                    install_job_fail_item(worker, job, "UNSAFE PACKAGE PATH",
+                    install_job_fail_item(job, "UNSAFE PACKAGE PATH",
                                           OP_CAUSE_APP, OP_STAGE_PLAN);
                     return;
                 }
                 if (!install_job_ensure_dir(worker, target.text)) {
-                    install_job_fail_item(worker, job, "STAGING WRITE FAILED",
+                    install_job_fail_item(job, "STAGING WRITE FAILED",
                                           OP_CAUSE_STORAGE, OP_STAGE_DATA);
                     return;
                 }
                 continue;
             }
             if (stream.kind != ARCHIVE_STREAM_FILE) {
-                install_job_fail_item(worker, job, "UNSAFE PACKAGE PATH",
+                install_job_fail_item(job, "UNSAFE PACKAGE PATH",
                                       OP_CAUSE_APP, OP_STAGE_PLAN);
                 return;
             }
@@ -9314,12 +9349,12 @@ static void install_job_extract_step(Worker *worker, InstallJob *job)
             if (archive_path_target(STORE_INSTALL_DIR, stream.path,
                                     stream.path_len, &target) !=
                 ARCHIVE_PATH_OK) {
-                install_job_fail_item(worker, job, "UNSAFE PACKAGE PATH",
+                install_job_fail_item(job, "UNSAFE PACKAGE PATH",
                                       OP_CAUSE_APP, OP_STAGE_PLAN);
                 return;
             }
             if (!install_job_ensure_parent(worker, target.text)) {
-                install_job_fail_item(worker, job, "STAGING WRITE FAILED",
+                install_job_fail_item(job, "STAGING WRITE FAILED",
                                       OP_CAUSE_STORAGE, OP_STAGE_DATA);
                 return;
             }
@@ -9327,7 +9362,7 @@ static void install_job_extract_step(Worker *worker, InstallJob *job)
             if (job->fs->open(job->fs->ctx, target.text, FS_OPEN_WRITE_TRUNC,
                               &file) != FS_OK ||
                 file == NULL) {
-                install_job_fail_item(worker, job, "STAGING WRITE FAILED",
+                install_job_fail_item(job, "STAGING WRITE FAILED",
                                       OP_CAUSE_STORAGE, OP_STAGE_DATA);
                 return;
             }
@@ -9344,7 +9379,7 @@ static void install_job_extract_step(Worker *worker, InstallJob *job)
         ArchiveResult read =
             archive_scan_read(job->scan, job->chunk, cap, &got, &reason);
         if (read != ARCHIVE_OK) {
-            install_job_fail_item(worker, job, "CORRUPT PACKAGE",
+            install_job_fail_item(job, "CORRUPT PACKAGE",
                                   OP_CAUSE_STORAGE, OP_STAGE_DATA);
             return;
         }
@@ -9352,10 +9387,11 @@ static void install_job_extract_step(Worker *worker, InstallJob *job)
             job->fs->close(job->fs->ctx, job->dst);
             job->dst = NULL;
             job->in_entry = 0;
+            job->last_dir[0] = '\0';
             continue;
         }
         if (!install_job_write_all(job->fs, job->dst, job->chunk, got)) {
-            install_job_fail_item(worker, job, "STAGING WRITE FAILED",
+            install_job_fail_item(job, "STAGING WRITE FAILED",
                                   OP_CAUSE_STORAGE, OP_STAGE_DATA);
             return;
         }
@@ -9386,7 +9422,7 @@ static void install_job_header_step(Worker *worker, InstallJob *job)
 
     unsigned char header[PKG_HEADER_SIZE];
     if (!pkg_header_build(&job->pre.sfo, header)) {
-        install_job_fail_item(worker, job, "PACKAGE HEADER FAILED",
+        install_job_fail_item(job, "PACKAGE HEADER FAILED",
                               OP_CAUSE_APP, OP_STAGE_PLAN);
         return;
     }
@@ -9394,18 +9430,22 @@ static void install_job_header_step(Worker *worker, InstallJob *job)
     Path dir;
     if (path_join(STORE_INSTALL_DIR, "sce_sys/package", &dir) != PATH_OK ||
         !install_job_ensure_dir(worker, dir.text)) {
-        install_job_fail_item(worker, job, "STAGING WRITE FAILED",
+        install_job_fail_item(job, "STAGING WRITE FAILED",
                               OP_CAUSE_STORAGE, OP_STAGE_DATA);
         return;
     }
 
-    char head_path[PATH_MAX_LEN];
-    snprintf(head_path, sizeof(head_path), "%s/head.bin", dir.text);
+    Path head_path;
+    if (path_join(dir.text, "head.bin", &head_path) != PATH_OK) {
+        install_job_fail_item(job, "STAGING WRITE FAILED", OP_CAUSE_STORAGE,
+                              OP_STAGE_DATA);
+        return;
+    }
     FsFile *file = NULL;
-    if (job->fs->open(job->fs->ctx, head_path, FS_OPEN_WRITE_TRUNC, &file) !=
-            FS_OK ||
+    if (job->fs->open(job->fs->ctx, head_path.text, FS_OPEN_WRITE_TRUNC,
+                      &file) != FS_OK ||
         file == NULL) {
-        install_job_fail_item(worker, job, "STAGING WRITE FAILED",
+        install_job_fail_item(job, "STAGING WRITE FAILED",
                               OP_CAUSE_STORAGE, OP_STAGE_DATA);
         return;
     }
@@ -9415,20 +9455,28 @@ static void install_job_header_step(Worker *worker, InstallJob *job)
     if (job->fs->close(job->fs->ctx, file) != FS_OK)
         ok = 0;
     if (!ok) {
-        install_job_fail_item(worker, job, "STAGING WRITE FAILED",
+        install_job_fail_item(job, "STAGING WRITE FAILED",
                               OP_CAUSE_STORAGE, OP_STAGE_DATA);
         return;
     }
 
-    snprintf(job->target, sizeof(job->target), "ux0:app/%s",
-             job->pre.info.title_id);
+    Path target;
+    if (path_join("ux0:app", job->pre.info.title_id, &target) != PATH_OK) {
+        install_job_fail_item(job, "STAGING WRITE FAILED", OP_CAUSE_APP,
+                              OP_STAGE_PLAN);
+        return;
+    }
+    fmt_copy(job->target, sizeof(job->target), target.text);
     path_set_install_target(job->target);
     job->target_set = 1;
 
     if (!worker->ports.promoter->start(worker->ports.promoter->ctx,
                                        STORE_INSTALL_DIR)) {
-        install_job_fail_item(worker, job, "PROMOTE FAILED", OP_CAUSE_APP,
-                              OP_STAGE_DATA);
+        char detail[64];
+        snprintf(detail, sizeof(detail), "PROMOTE FAILED %d",
+                 worker->ports.promoter->result(
+                     worker->ports.promoter->ctx));
+        install_job_fail_item(job, detail, OP_CAUSE_APP, OP_STAGE_DATA);
         return;
     }
     job->current_updated = job->pre.info.state == INSTALL_STATE_UPDATE;
@@ -9486,7 +9534,6 @@ static void install_job_cleanup_step(Worker *worker, InstallJob *job)
         job->target_set = 0;
     }
     install_preflight_free(&job->pre);
-    job->pre_valid = 0;
 
     if (store_remove_tree(job->fs, STORE_INSTALL_DIR) != STORE_OK) {
         if (job->item_ok) {
@@ -9539,8 +9586,6 @@ static void install_job_pump(Worker *worker)
     case INSTALL_STAGE_CLEANUP:
         install_job_cleanup_step(worker, job);
         break;
-    case INSTALL_STAGE_SCAN:
-    case INSTALL_STAGE_DONE:
     default:
         break;
     }
@@ -9568,7 +9613,7 @@ int worker_install_begin(Worker *worker, const WorkerInstallRequest *request)
                    OP_STAGE_COMMAND);
         return 0;
     }
-    if (request->count > WORKER_INSTALL_BATCH_MAX) {
+    if (request->count > INSTALL_BATCH_MAX) {
         emit_error(worker, pane, "MAX 32 PER BATCH", OP_CAUSE_APP,
                    OP_STAGE_PLAN);
         return 0;
@@ -9597,19 +9642,12 @@ int worker_install_begin(Worker *worker, const WorkerInstallRequest *request)
         return 0;
     }
 
+    int order[INSTALL_BATCH_MAX];
+    install_batch_order(request->confirmed, request->count, order);
     int write = 0;
-    for (int i = 0; i < request->count; ++i) {
-        if (request->paths[i] == NULL ||
-            request->confirmed[i].restart_required)
-            continue;
-        fmt_copy(job->paths[write], sizeof(job->paths[write]),
-                 request->paths[i]);
-        job->confirmed[write] = request->confirmed[i];
-        write++;
-    }
-    for (int i = 0; i < request->count; ++i) {
-        if (request->paths[i] == NULL ||
-            !request->confirmed[i].restart_required)
+    for (int o = 0; o < request->count; ++o) {
+        int i = order[o];
+        if (request->paths[i] == NULL)
             continue;
         fmt_copy(job->paths[write], sizeof(job->paths[write]),
                  request->paths[i]);
@@ -10140,7 +10178,6 @@ static void handle_install_preflight(Worker *worker,
         command->batch_id != worker->install_batch_id) {
         worker->install_batch_id = command->batch_id;
         worker->install_card_count = 0;
-        worker->install_card_batch = command->batch_total > 1;
     }
 
     InstallInfo info;
@@ -10211,8 +10248,6 @@ static void handle_install(Worker *worker, const UiCommand *command)
             return;
         }
     }
-    fmt_copy(worker->install_confirm_paths[slot],
-             sizeof(worker->install_confirm_paths[slot]), command->path);
     worker->install_confirm_count++;
 
     int total = command->batch_total > 0 ? command->batch_total : 1;
@@ -10221,7 +10256,7 @@ static void handle_install(Worker *worker, const UiCommand *command)
 
     const char *paths[INSTALL_BATCH_MAX];
     for (int i = 0; i < worker->install_confirm_count; ++i)
-        paths[i] = worker->install_confirm_paths[i];
+        paths[i] = worker->install_confirm[i].source;
     WorkerInstallRequest request;
     memset(&request, 0, sizeof(request));
     request.pane = command->pane;
@@ -14560,11 +14595,6 @@ static void handle_command(Worker *worker, const UiCommand *command)
 const PowerPort *worker_power_port(const Worker *worker)
 {
     return worker != NULL ? worker->ports.power : NULL;
-}
-
-const PromoterPort *worker_promoter_port(const Worker *worker)
-{
-    return worker != NULL ? worker->ports.promoter : NULL;
 }
 
 int worker_power_held(const Worker *worker)

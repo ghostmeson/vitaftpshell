@@ -2510,7 +2510,7 @@ static void test_install_card(void)
     CHECK(trace_has_text("PERMISSION"));
     CHECK(trace_has_text_color("FULL", C_RED));
     CHECK(trace_has_text("STATE"));
-    CHECK(trace_has_text("INSTALL"));
+    CHECK(trace_has_text_role("INSTALL", TEXT_READING));
     CHECK(trace_has_text("SOURCE"));
     CHECK(trace_has_text("ux0:data/GAME.VPK"));
     check_two_choices("CANCEL", "INSTALL", 1);
@@ -2543,7 +2543,6 @@ static void test_install_card(void)
                   "");
     confirm->install_items = batch;
     confirm->install_count = 2;
-    confirm->install_batch = 1;
     confirm->install_full_count = 1;
     snprintf(confirm->local_names[0], sizeof(confirm->local_names[0]), "%s",
              batch[0].title);
@@ -2622,6 +2621,7 @@ static void test_install_dock(void)
     d->item_index = 1;
     d->item_total = 1;
     d->failed = 0;
+    d->updated = 1;
     snprintf(d->message, sizeof(d->message), "UPDATED");
     render();
     CHECK(trace_has_text("UPDATED"));

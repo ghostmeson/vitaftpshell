@@ -36,6 +36,11 @@
 #define CONFIRM_WARNING_Y 173.0f
 /* The 3.0 warning needs its own row: the choices sit in the shell's bottom
  * inset so the warning's last glyph row clears the focus outline. */
+#define CONFIRM_FACT_PITCH 22.0f
+#define CONFIRM_FACT_RIGHT_X 280.0f
+#define CONFIRM_FACT_VALUE_GAP 96.0f
+#define CONFIRM_FACT_BASELINE 14.0f
+#define CONFIRM_FACT_DIAMOND 6.0f
 #define CONFIRM_OPTIONS_Y 203.0f
 #define CONFIRM_OPTIONS_H 40.0f
 #define CONFIRM_SLAB_W 200.0f
@@ -252,8 +257,8 @@ static void body_draw(const UiConfirm *confirm, Rect body)
         char value[PATH_MAX_LEN];
         char fitted[PATH_MAX_LEN];
         for (int i = 0; i < 4; ++i) {
-            float row_y = y + (float)i * 22.0f;
-            float rx = x + 280.0f;
+            float row_y = y + (float)i * CONFIRM_FACT_PITCH;
+            float rx = x + CONFIRM_FACT_RIGHT_X;
             font_text_role(TEXT_LABEL, left_labels[i], x, row_y, C_DIM,
                            TEXT_TRACK_NONE);
             font_text_role(TEXT_LABEL, right_labels[i], rx, row_y, C_DIM,
@@ -281,10 +286,13 @@ static void body_draw(const UiConfirm *confirm, Rect body)
                 text = info->category[0] != '\0' ? info->category : "--";
                 break;
             }
-            font_fit_role(TEXT_READING, text, rx - x - 96.0f, fitted,
+            font_fit_role(TEXT_READING, text,
+                          rx - x - CONFIRM_FACT_VALUE_GAP, fitted,
                           sizeof(fitted), TEXT_TRACK_NONE);
-            font_text_role_baseline(TEXT_READING, fitted, x + 96.0f,
-                                    row_y + 14.0f, C_WHITE, TEXT_TRACK_NONE);
+            font_text_role_baseline(TEXT_READING, fitted,
+                                    x + CONFIRM_FACT_VALUE_GAP,
+                                    row_y + CONFIRM_FACT_BASELINE, C_WHITE,
+                                    TEXT_TRACK_NONE);
 
             const char *right_text = "--";
             uint32_t right_color = C_WHITE;
@@ -298,10 +306,22 @@ static void body_draw(const UiConfirm *confirm, Rect body)
                 if (info->permission == INSTALL_PERM_FULL) {
                     right_text = "FULL";
                     right_color = C_RED;
-                    draw_tri(rx + 86.0f, row_y + 2.0f, rx + 92.0f,
-                             row_y + 8.0f, rx + 80.0f, row_y + 8.0f, C_RED);
-                    draw_tri(rx + 80.0f, row_y + 8.0f, rx + 92.0f,
-                             row_y + 8.0f, rx + 86.0f, row_y + 14.0f, C_RED);
+                    draw_tri(rx + CONFIRM_FACT_VALUE_GAP - 10.0f,
+                             row_y + 2.0f,
+                             rx + CONFIRM_FACT_VALUE_GAP -
+                                 CONFIRM_FACT_DIAMOND + 6.0f,
+                             row_y + 8.0f,
+                             rx + CONFIRM_FACT_VALUE_GAP -
+                                 CONFIRM_FACT_DIAMOND - 6.0f,
+                             row_y + 8.0f, C_RED);
+                    draw_tri(rx + CONFIRM_FACT_VALUE_GAP -
+                                 CONFIRM_FACT_DIAMOND - 6.0f,
+                             row_y + 8.0f,
+                             rx + CONFIRM_FACT_VALUE_GAP -
+                                 CONFIRM_FACT_DIAMOND + 6.0f,
+                             row_y + 8.0f,
+                             rx + CONFIRM_FACT_VALUE_GAP - 10.0f,
+                             row_y + 14.0f, C_RED);
                 } else if (info->permission == INSTALL_PERM_STANDARD) {
                     right_text = "STANDARD";
                 }
@@ -314,11 +334,13 @@ static void body_draw(const UiConfirm *confirm, Rect body)
                 right_text = info->source[0] != '\0' ? info->source : "--";
                 break;
             }
-            font_fit_role(TEXT_READING, right_text, right - rx - 96.0f,
-                          fitted, sizeof(fitted), TEXT_TRACK_NONE);
-            font_text_role_baseline(TEXT_READING, fitted, rx + 96.0f,
-                                    row_y + 14.0f, right_color,
-                                    TEXT_TRACK_NONE);
+            font_fit_role(TEXT_READING, right_text,
+                          right - rx - CONFIRM_FACT_VALUE_GAP, fitted,
+                          sizeof(fitted), TEXT_TRACK_NONE);
+            font_text_role_baseline(TEXT_READING, fitted,
+                                    rx + CONFIRM_FACT_VALUE_GAP,
+                                    row_y + CONFIRM_FACT_BASELINE,
+                                    right_color, TEXT_TRACK_NONE);
         }
         break;
     }

@@ -100,7 +100,11 @@ int fake_promoter_starts(void)
     return starts;
 }
 
-const char *fake_promoter_last_dir(void)
+void fake_promoter_last_dir(char *out, size_t cap)
 {
-    return s_dir;
+    if (out == NULL || cap == 0)
+        return;
+    pthread_mutex_lock(&s_lock);
+    snprintf(out, cap, "%s", s_dir);
+    pthread_mutex_unlock(&s_lock);
 }

@@ -3,6 +3,8 @@
 #include "core/handoff.h"
 
 #include <stdio.h>
+
+#include "core/fmt.h"
 #include <string.h>
 
 #ifdef HANDOFF_PLAIN
@@ -761,8 +763,8 @@ void handoff_install_publish_error(Handoff *handoff, const char *detail)
     handoff->install.count = 0;
     handoff->install.detail[0] = '\0';
     if (detail != NULL)
-        snprintf(handoff->install.detail, sizeof(handoff->install.detail),
-                 "%s", detail);
+        fmt_copy(handoff->install.detail, sizeof(handoff->install.detail),
+                 detail);
     memset(handoff->install.items, 0, sizeof(handoff->install.items));
     pthread_mutex_unlock(&handoff->install.lock);
 }
@@ -785,7 +787,7 @@ int handoff_install_copy(Handoff *handoff, int *batch, int *valid,
         memcpy(items, handoff->install.items,
                (size_t)*count * sizeof(items[0]));
     if (detail != NULL && cap > 0)
-        snprintf(detail, cap, "%s", handoff->install.detail);
+        fmt_copy(detail, cap, handoff->install.detail);
     pthread_mutex_unlock(&handoff->install.lock);
     return 1;
 }

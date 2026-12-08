@@ -108,11 +108,8 @@ void worker_step(Worker *worker);
 
 int worker_quit(const Worker *worker);
 
-/* U3: the ports the worker was constructed with, for the composition test. */
-const PowerPort *worker_power_port(const Worker *worker);
 /* U11: the combined hold, for the main loop's ten-second tick. */
 int worker_power_held(const Worker *worker);
-const PromoterPort *worker_promoter_port(const Worker *worker);
 
 /*
  * U7: the local lane owner. `worker_local_begin` takes the lane for an archive
@@ -298,8 +295,6 @@ int worker_archive_compress_begin(Worker *worker,
  * self-update last, refuses a changed source, and reports `INSTALL IN
  * PROGRESS` while another install owns the lane.
  */
-#define WORKER_INSTALL_BATCH_MAX 32
-
 typedef struct {
     UiPane pane;
     int batch;
@@ -307,6 +302,8 @@ typedef struct {
     const char *const *paths;
     const InstallInfo *confirmed;
 } WorkerInstallRequest;
+
+_Static_assert(INSTALL_BATCH_MAX == 32, "install batch cap changed");
 
 int worker_install_begin(Worker *worker, const WorkerInstallRequest *request);
 int worker_install_active(const Worker *worker);
@@ -321,8 +318,8 @@ int worker_install_preflight(Worker *worker, const char *path,
 /*
  * U8/R10: a completed install-intent download. The worker preflights the
  * local file and publishes the card snapshot; a second request while a card
- * is pending is refused with INSTALL IN PROGRESS. Exposed for the host test
- * that cannot stand up the fake peer's VPK stream.
+ * is pending is refused with INSTALL IN PROGRESS. The fake peer cannot carry
+ * a VPK stream, so the host test calls this entry point directly.
  */
 int worker_install_prompt_file(Worker *worker, const char *local_path);
 

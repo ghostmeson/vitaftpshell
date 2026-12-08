@@ -381,6 +381,7 @@ static void drain_events(App *app)
             ui.phase_count = event.phase_count;
             ui.phase_count_known = event.phase_count_known;
             ui.move = event.move;
+            ui.value = event.value;
             fmt_copy(ui.text, sizeof(ui.text),
                      event.detail[0] != '\0' ? event.detail : event.path);
             feed(app, &ui);

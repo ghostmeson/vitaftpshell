@@ -611,6 +611,7 @@ static void set_transfer_dock(UiDock *dock, const UiStateEvent *event,
     dock->done = event->bytes;
     dock->total = event->total;
     dock->total_known = event->total_known;
+    dock->updated = event->value ? 1 : 0;
 }
 
 /* The worker reports the batch position (item_index of item_total). The items
@@ -1137,12 +1138,7 @@ static void disable(UiActions *actions, UiAction action, const char *reason)
  * `.VPK` and `.Vpk` behave the same on the console's case-insensitive volume. */
 static int name_is_vpk(const char *name)
 {
-    size_t len = name != NULL ? strlen(name) : 0;
-    if (len < 4)
-        return 0;
-    const char *tail = name + len - 4;
-    return lower_ascii(tail[0]) == '.' && lower_ascii(tail[1]) == 'v' &&
-           lower_ascii(tail[2]) == 'p' && lower_ascii(tail[3]) == 'k';
+    return name_extension_is(name, "vpk");
 }
 
 static int install_mark_count(const UiPaneState *pane)
@@ -3676,7 +3672,6 @@ static void install_open_card(UiState *state)
     c->choice_focus = 0;
     c->install_items = state->install.items;
     c->install_count = state->install.count;
-    c->install_batch = state->install.batch;
     if (state->install.batch || state->install.count > 1) {
         c->choices[1] = UI_CHOICE_INSTALL_ALL;
         c->choice_count = 2;
@@ -3711,9 +3706,8 @@ static void install_open_card(UiState *state)
         fmt_copy(c->context, sizeof(c->context),
                  state->install.items[0].title);
     } else {
-        c->choices[1] = UI_CHOICE_INSTALL;
-        c->choice_count = 2;
-        snprintf(c->title, sizeof(c->title), "INSTALL PACKAGE");
+        /* The kind's defaults already read INSTALL PACKAGE with CANCEL
+         * focused first; only the package title is card-specific. */
         fmt_copy(c->context, sizeof(c->context),
                  state->install.items[0].title);
     }
