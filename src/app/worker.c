@@ -9689,10 +9689,10 @@ static void worker_power_sync(Worker *worker)
     if (worker == NULL || worker->ports.power == NULL)
         return;
     int held = worker_power_busy(worker);
-    if (held == worker->power_held)
+    if (held == __atomic_load_n(&worker->power_held, __ATOMIC_ACQUIRE))
         return;
-    worker->power_held = held;
     worker->ports.power->set_hold(worker->ports.power->ctx, held);
+    __atomic_store_n(&worker->power_held, held, __ATOMIC_RELEASE);
 }
 
 /* A WAIT item is head-of-line: retry its reservation every worker step. */
@@ -14569,7 +14569,8 @@ const PromoterPort *worker_promoter_port(const Worker *worker)
 
 int worker_power_held(const Worker *worker)
 {
-    return worker != NULL && worker->power_held;
+    return worker != NULL &&
+           __atomic_load_n(&worker->power_held, __ATOMIC_ACQUIRE);
 }
 
 Worker *worker_create(const WorkerPorts *ports, Handoff *handoff)
@@ -14687,9 +14688,10 @@ void worker_destroy(Worker *worker)
             create_job_free(worker, worker->create_job);
         if (worker->install_job != NULL)
             install_job_free(worker, worker->install_job);
-        if (worker->power_held && worker->ports.power != NULL) {
+        if (__atomic_load_n(&worker->power_held, __ATOMIC_ACQUIRE) &&
+            worker->ports.power != NULL) {
             worker->ports.power->set_hold(worker->ports.power->ctx, 0);
-            worker->power_held = 0;
+            __atomic_store_n(&worker->power_held, 0, __ATOMIC_RELEASE);
         }
         worker_password_clear_all(worker);
         if (worker->preview != NULL) {

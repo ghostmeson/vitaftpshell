@@ -27,7 +27,8 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b116.vpk`, 1,611,268
+- **Current product artifact:** `vitaftpshell-v01.00-b121.vpk`, 1,632,212,
+  SHA-256 `10a66e356fbdbabd9b910d396396d528c5f05e8c71b94b5d1f8f4c8cdaeda2d0`
   bytes, SHA-256
   `01e701db852fa2d2c9b4c06b4c793f160cb8a5053e7eecf86a1a5014df87fdab`.
 - **Previous product artifact:** `vitaftpshell-v01.00-b115.vpk`, 1,611,127
@@ -520,6 +521,12 @@ here so they do not live only in a review report.
 | b36 | A listing after a transfer could send the previous `STOR`/`RETR` instead of `MLSD`/`LIST` | `client_begin_listing` never reset `data_kind`; the verb selector reused the last transfer | Set `data_kind = CDATA_LIST` when a listing begins | `test_client` upload-then-list | `PENDING b36` |
 | b36 | CANCEL at a batch conflict advanced to the next item | The conflict CANCEL path reused the active-item cancel helper | CANCEL clears the batch queue and reports `CANCELLED` | `test_upload_conflict` third attempt | `PENDING b36` |
 
+## VitaShell parity (b121)
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| b121 | TSan reported a data race at `worker_power_sync`: the main loop read `Worker.power_held` while the worker thread wrote it | The flag had one writer but two readers across threads and was a plain `int` | Publish and read `power_held` with release/acquire atomics; the port call still happens once on a change | `./tools/test/tsan.sh` clean | `HOST` |
+
 ## Logging
 
 | Build | Symptom → cause | Fix | Evidence | Status |
@@ -597,8 +604,10 @@ here so they do not live only in a review report.
   128 KiB pthread stack acceptance, `ur0:`/`uma0:` free space (now reported
   unknown), the per-session data ports (D92), the reply-line cap, the ZipCrypto
   read path and the AES refusal on the console (D123), the Vita `"C"` locale
-  replacing non-ASCII bytes in ZIP names, and the archive large-job rows
-  (M45-M56).
+  replacing non-ASCII bytes in ZIP names, the archive large-job rows
+  (M45-M56), the asynchronous promoter and synthesized `head.bin` (D124), the
+  model-gated `os0:`/`vs0:` and PCH-2000 `imc0:` rows (D125), and the PS-button
+  lock plus ten-second tick (D126).
 
 ## Method for the next session
 

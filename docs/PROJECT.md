@@ -15,18 +15,20 @@ card to a PC, without making the PC the workspace.
 
 <!-- status:begin -->
 `building`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
-client, a local file manager over every mounted user volume, and an anonymous
-read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The eight screens, the
-app/worker runtime, and the six Vita adapters are implemented, and the host
-suites pass. The local workspace, the cross-pane folder transfer — recursive
-download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, the two-zone UI type pass (D121), the
-preview card (D116-D120), and local archive extraction and ZIP creation
-(D122/D123) are host-complete, and the earlier review fixes are applied. The
-console matrix covers M36-M44 at the one pass that runs at v1 code freeze
-(D95); the preview and archive rows stay PENDING and the project is `building`,
-not `verified`. AES password creation and AES decryption are refused on the
-current VitaSDK libarchive; ZipCrypto reading is the password path.
+client, a local file manager over the model-gated mounted volumes, and an
+anonymous read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The eight
+screens, the app/worker runtime, and the eight Vita adapters are implemented,
+and the host suites pass. The local workspace, the cross-pane folder transfer,
+the remote clipboard, the two-zone UI type pass (D121), the preview card
+(D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
+installation (D124), the 17-row model-gated drive list (D125), and the shared
+power hold (D126) are host-complete, and the earlier review fixes are applied.
+The console matrix covers M36-M73 at the one pass that runs at v1 code freeze
+(D95); the preview, archive, install, drive, and power rows stay PENDING and the
+project is `building`, not `verified`. M24's `imc0:` row is N/A on the PCH-1000;
+the PCH-2000 row is future hardware. AES password creation and AES decryption
+are refused on the current VitaSDK libarchive; ZipCrypto reading is the password
+path.
 
 The live state and the single next action are on [the board](../PROJECTS.md); the
 hardware evidence is in [the evidence record](VERIFICATION.md).

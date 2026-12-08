@@ -3274,3 +3274,130 @@ refusal is the creation path; the archive console rows record the AES refusal,
 not a working-AES claim; the README and release notes say the console matrix is
 PENDING. If the SDK is rebuilt with a real cryptor, D123 is superseded and the
 AES probes can promote the rows.
+
+## D124. VPK installation is a staged background job behind one confirmation
+
+**Date:** 2026-12-09
+**Status:** accepted; supersedes D15's utility boundary for VPK installation and
+the D116/DESIGN install refusal. The rest of D15, including `.pkg` and folder
+installation, stays out.
+
+**Context:** The workspace could list a VPK as a ZIP, preview its contents, and
+extract it, but a package row answered `INSTALLING APPLICATIONS IS NOT
+SUPPORTED`. That boundary protected the console-first bet, but it stopped the
+transfer job at its own outcome: a downloaded homebrew VPK still needed
+VitaShell or a PC. The package utility is the only supported way to register an
+app and create its LiveArea bubble; VitaShell's staged-extraction flow is the
+working evidence, not a project console run.
+
+**Decision:**
+
+1. **One install job on the local lane.** Preflight the VPK, extract through the
+   existing archive reader into `ux0:data/vitaFTPShell/install`, synthesize
+   `sce_sys/package/head.bin` from the vendored 1,072-byte template, then start
+   `scePromoterUtilityPromotePkgWithRif(dir, 0)` asynchronously and poll it.
+   The promoter step is not cancellable; extraction is.
+2. **One confirmation, FULL as a badge.** A `.vpk` row keeps PREVIEW and EXTRACT;
+   Cross opens the install card instead of the preview. The card shows the
+   package facts, offers CANCEL first and INSTALL/UPDATE second, and marks FULL
+   with the red diamond. UPDATE shows the installed and package versions and is
+   allowed; the utility decides.
+3. **A batch is one sequential job.** INSTALL ALL appears only with more than
+   one marked VPK, ignores non-VPK marks and the cursor, caps at 32 packages,
+   opens one confirmation, continues after a package failure, and runs a
+   self-update last. A second install is refused with `INSTALL IN PROGRESS`.
+4. **Remote install is download-then-prompt.** INSTALL on a remote VPK downloads
+   to the active local destination and preflights the completed file. A plain
+   download, a marked or folder batch, and a failed or cancelled download never
+   open the card. The card waits for the workspace when another screen is up.
+5. **The source is kept.** Success, failure, and cancel leave the VPK unchanged;
+   no success path offers DELETE.
+6. **The staging tree is server-private.** The anonymous server cannot read,
+   write, rename, or list the staging leaf, and cannot touch the target
+   `ux0:app/<TITLE_ID>` for the job's lifetime. The three server mounts do not
+   change.
+7. **A self-update is allowed with a restart notice.** The package proceeds like
+   an update and the dock says `RESTART THE APP` after the job or batch.
+
+**Consequences:** The install rows M57 onward are PENDING until the D95 console
+pass proves the promoter, savedata preservation, self-update survival, and the
+screen-off hold. The asynchronous promoter and the header template are `[C]`
+claims in `psp2_promoter.c` and `THIRD_PARTY.md`. AES creation/decryption stays
+unavailable (D123); the install never opens the archive password prompt. The
+source VPK, the staging cleanup, and the observed target state are recorded for
+every install terminal.
+
+## D125. The local drive list is model-gated, read-only-classed, and aliased
+
+**Date:** 2026-12-09
+**Status:** accepted; supersedes D96's seven-volume local list and M24's
+"`vs0:` and `os0:` never appear" criterion. Save data remains excluded.
+
+**Context:** D96 filtered seven user volumes by mount, so a console without a
+game card showed four rows and the system mounts VitaShell exposes were absent.
+The console model decides which mounts exist: a PCH-1000 has no internal card,
+a PCH-2000 does, and the dev/alias mounts are absent on retail. The SDK model
+call only separates Vita from VitaTV, so a table plus the runtime mount stat is
+the only honest gate.
+
+**Decision:**
+
+1. **Seventeen rows in one order.** `ux0:`, `ur0:`, `uma0:`, `imc0:`, `gro0:`,
+   `grw0:`, `app0:`, `os0:`, `vs0:`, `sa0:`, `pd0:`, `vd0:`, `tm0:`, `ud0:`,
+   `sd0:`, `xmc0:`, `host0:`. The seven existing rows keep their order; the new
+   rows follow. A mount the model does not expose is absent, never an empty or
+   failed row.
+2. **The mount stat is the runtime gate.** A PCH-1000 hides `imc0:` because the
+   mount is absent; a PCH-2000 shows it when mounted. `xmc0:` appears only as a
+   distinct mounted spelling; `sd0:` and `host0:` appear only on a dev console.
+   `savedata0:` is never in the table.
+3. **System and dev mounts are read-only.** `os0:`, `vs0:`, `sa0:`, `pd0:`,
+   `vd0:`, `tm0:`, `ud0:`, `sd0:`, `host0:`, `gro0:`, and `app0:` refuse writes
+   with `READ-ONLY MOUNT`; copy, read, INSTALL, and INSTALL ALL stay live because
+   the source is only read and staging is on `ux0:`. The classes are `[C]`:
+   VitaSDK has no writability query, so this table is the only mount-level write
+   gate.
+4. **The card spellings are one alias group.** `imc0:`, `xmc0:`, and `ux0:`
+   resolve to one location for same-folder, ancestry, reservation, protection,
+   and read-only checks. A transfer between two spellings is the same volume; a
+   model-specific row is N/A, not a failure.
+5. **The server stays at three.** `ux0:`, `ur0:`, and `uma0:` remain its whole
+   exposure; the wider local list does not change its root or path mapping.
+
+**Consequences:** M24 is rewritten to the read-only visibility rule and records
+each mount's root-stat result. The PCH-2000 `imc0:` row is future hardware; the
+PCH-1000 records it as N/A by model. `os0:`/`vs0:` visibility under the UNSAFE
+eboot is a console fact: a refused root stat leaves the row absent.
+
+## D126. One power hold serves every active operation
+
+**Date:** 2026-12-09
+**Status:** accepted; extends D38's two-thread model.
+
+**Context:** The server and a long transfer could die at the sleep timer. A
+long promote must not auto-suspend either. VitaShell keeps the console awake by
+locking the PS button and renewing a one-shot auto-suspend tick every ten
+seconds; the OLED is allowed to blank.
+
+**Decision:**
+
+1. **The worker computes one busy predicate.** The FTP machine's state (not the
+   UI label), the transfer queue, the folder job, the local lane, the preview,
+   and the archive, creation, and install jobs all count. The server in any
+   state but off is a holder.
+2. **The hold takes the PS-button lock and renews the tick.** The adapter calls
+   `sceShellUtilLock(PS_BTN)` and `sceKernelPowerTick(DISABLE_AUTO_SUSPEND)`;
+   OLED-off and dimming stay enabled. A single power press blanks the screen and
+   the operation continues; the long press is not handled.
+3. **The main loop renews the tick every ten seconds while held.** No third
+   thread. The worker releases its claim at every terminal, and the combined
+   hold releases only when the last holder ends or the app quits.
+4. **Idle screens do not hold.** Listings, previews without a fetch, and short
+   reads do not acquire the hold.
+
+**Consequences:** The console screen-off rows prove the cadence, the server
+continuation, the transfer/archive holds, the shared server-plus-install hold,
+and the single-power-press behavior. The host suite proves the state machine and
+the fake port calls, not the platform behavior. The release gate is unchanged:
+zero `app`-class install failures and 95 % completion over attempts that were
+neither cancelled nor network-interrupted (D33).

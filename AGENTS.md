@@ -8,18 +8,20 @@ anything.
 
 <!-- status:begin -->
 `building`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
-client, a local file manager over every mounted user volume, and an anonymous
-read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The eight screens, the
-app/worker runtime, and the six Vita adapters are implemented, and the host
-suites pass. The local workspace, the cross-pane folder transfer — recursive
-download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, the two-zone UI type pass (D121), the
-preview card (D116-D120), and local archive extraction and ZIP creation
-(D122/D123) are host-complete, and the earlier review fixes are applied. The
-console matrix covers M36-M44 at the one pass that runs at v1 code freeze
-(D95); the preview and archive rows stay PENDING and the project is `building`,
-not `verified`. AES password creation and AES decryption are refused on the
-current VitaSDK libarchive; ZipCrypto reading is the password path.
+client, a local file manager over the model-gated mounted volumes, and an
+anonymous read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The eight
+screens, the app/worker runtime, and the eight Vita adapters are implemented,
+and the host suites pass. The local workspace, the cross-pane folder transfer,
+the remote clipboard, the two-zone UI type pass (D121), the preview card
+(D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
+installation (D124), the 17-row model-gated drive list (D125), and the shared
+power hold (D126) are host-complete, and the earlier review fixes are applied.
+The console matrix covers M36-M73 at the one pass that runs at v1 code freeze
+(D95); the preview, archive, install, drive, and power rows stay PENDING and the
+project is `building`, not `verified`. M24's `imc0:` row is N/A on the PCH-1000;
+the PCH-2000 row is future hardware. AES password creation and AES decryption
+are refused on the current VitaSDK libarchive; ZipCrypto reading is the password
+path.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
@@ -53,13 +55,25 @@ shape; the transfer dock is where work is visible.
 ## Settled scope — do not reopen without new evidence
 
 - v1 ships all three roles: client, local file manager, and FTP server.
-- The local panes list every mounted user volume — `ux0:`, `ur0:`, `uma0:`,
-  `imc0:`, `gro0:`, `grw0:`, and `app0:` in table order — with `app0:` and
-  `gro0:` read-only; save data and the system partitions are excluded (D96).
-  The right pane can become a second local view over one FTP session (D97).
+- The local panes list the model-gated mounted volumes — `ux0:`, `ur0:`, `uma0:`,
+  `imc0:`, `gro0:`, `grw0:`, `app0:`, `os0:`, `vs0:`, `sa0:`, `pd0:`, `vd0:`,
+  `tm0:`, `ud0:`, `sd0:`, `xmc0:`, and `host0:` in table order (D125). A mount
+  the model does not expose is absent: `imc0:` is PCH-2000 only, and
+  `sd0:`/`host0:` are dev-only. The system/dev mounts and `gro0:`/`app0:` are
+  read-only; save data stays out. The right pane can become a second local view
+  over one FTP session (D97).
 - The server is anonymous read-write on the mounted `ux0:`, `ur0:`, and `uma0:`
   volumes, OFF at launch, and accepts up to four clients with one data transfer
-  at a time (D86).
+  at a time (D86). Its three-mount exposure does not widen with D125.
+- VPK installation is local and batch: one confirmation, staged extraction,
+  synthesized `head.bin`, and the asynchronous package utility; a remote VPK
+  downloads first. ONE install runs at a time, a self-update runs last, the
+  source is kept, and the staging tree is server-private (D124). `.pkg` and
+  folder installation stay out.
+- Every active operation holds the console awake: the server, a transfer, a
+  copy/move/delete, an archive job, or an install. The hold takes the PS-button
+  lock and renews the auto-suspend tick; the OLED may blank. A single power
+  press follows VitaShell; the long press is not handled (D126).
 - The client is passive FTP only, tries MLSD then LIST, and parses Unix and DOS
   listings.
 - Passwords are always remembered and stored unencrypted; they are never logged.
@@ -118,7 +132,7 @@ policy. Policy is compilable and testable on the host without a Vita header.
 |---|---|---|---|
 | Policy | `src/core/` | FTP client/server state machines, listing parsing, path and risk rules, site book, store, log events, transfer queue, file-operation policy, UI state | C standard library only |
 | Platform ports | `src/platform/*.h` | Plain-C contracts for net, filesystem, input, text entry, clock, log | no `psp2/` types |
-| Platform adapters | `src/platform/psp2_*.c` | SceNet, sceIo, SceCtrl, IME, clock, log | `psp2/` headers |
+| Platform adapters | `src/platform/psp2_*.c` | SceNet, sceIo, SceCtrl, IME, clock, log, shell lock/power tick, package utility | `psp2/` headers |
 | Decode | `src/decode/` | image/text decoders and the libarchive reader behind plain-C contracts | codec headers only here |
 | Renderer | `src/gfx/` | theme, font, draw primitives, the one image slot | `vita2d.h` only in `draw.c` |
 | Presentation | `src/ui/` | draws `UiState` and maps input to commands | core and gfx headers only |
@@ -180,8 +194,8 @@ Policy and UI state must run on the host against fake `NetPort`, `FsPort`,
 - reply parsing, multiline replies, and passive-mode parsing;
 - Unix, DOS, and MLSD listing parsing;
 - path joining, parent, and the protected-path rules;
-- the volume table, the seven-token path rules, the read-only refusals, and the
-  server's three-mount exposure;
+- the seventeen-row volume table, the model gate, the read-only refusals, the
+  card alias group, and the server's three-mount exposure;
 - batch conflict decisions and queue order;
 - local recursive folder planning and the copy-into-itself refusal;
 - the same-folder duplicate prompt, the mixed batch, and the copy-name rule;
@@ -328,8 +342,10 @@ box and kept-name gates. D116-D120 record the preview card, the decode layer,
 the payload lane, the random-access port member, and the remote preview lane.
 D122 records the floating card shell and local archive extraction and ZIP
 creation; D123 records the AES stop condition, the ZipCrypto read prompt, and
-the refused AES creation and decryption. The PVF, preview, and archive console
-rows remain PENDING.
+the refused AES creation and decryption. D124 records VPK installation; D125
+records the model-gated drive list and supersedes D96/M24's old visibility rule;
+D126 records the shared power hold. The PVF, preview, archive, install, drive,
+and power console rows remain PENDING.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:
@@ -377,7 +393,7 @@ vitaFTPShell/
     ui/                the eight screens, the floating card, dock, legends,
                        shared parts, render
     app/               app frame loop, the one worker, and the heap archive jobs
-    platform/          port headers and the six psp2_* adapters
+    platform/          port headers and the eight psp2_* adapters
   sce_sys/             launcher icon, LiveArea art, and boot frame (D103, D104)
   tools/
     art/               launcher and LiveArea art generator (indexed PNG out)
@@ -394,7 +410,7 @@ vitaFTPShell/
     PROJECT.md         scope, non-goals, roadmap, failure policy
     ARCHITECTURE.md    layers, ports, allowed platform files
     DESIGN.md          the settled layout, states, and input
-    DECISIONS.md       numbered decisions, D1-D123
+    DECISIONS.md       numbered decisions, D1-D126
     FIXES.md           chronological fix index with HW/HOST/PENDING status
     VERIFICATION.md    hardware matrix, build evidence, and the test record
     THIRD_PARTY.md     reused code, licenses, protocol references
