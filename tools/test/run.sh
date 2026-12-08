@@ -83,6 +83,9 @@ python3 "$ROOT/tools/art/build_launcher_art.py" --check
 python3 "$ROOT/tools/font/import_spleen.py" --check
 python3 "$ROOT/tools/test/check_font_tables.py"
 python3 "$ROOT/tools/test/check_icon_sources.py"
+# U1's package fixtures are generated; a hand-edit or a generator drift fails
+# here before the SFO and install tests read a stale table.
+python3 "$ROOT/tools/test/fixtures/install/make_install_fixtures.py" --check
 
 # --- Docs guard -------------------------------------------------------------
 # The docs gate owns what the layering and asset guards cannot see: broken
