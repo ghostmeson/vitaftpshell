@@ -12,6 +12,8 @@
 #include "platform/input.h"
 #include "platform/log.h"
 #include "platform/net.h"
+#include "platform/power.h"
+#include "platform/promoter.h"
 
 /*
  * The frame loop and the one writer of UiState (outside the reducer). The app
@@ -34,6 +36,9 @@ typedef struct {
     TextInputPort *ime;
     ClockPort *clock;
     LogPort *log;
+    /* U3/KTD7: the shared power hold and the package utility. */
+    PowerPort *power;
+    PromoterPort *promoter;
     /* The adapter-owned install-tree path for the local `app0:` token; NULL
      * clears the alias for this app instance. */
     const char *install_alias;

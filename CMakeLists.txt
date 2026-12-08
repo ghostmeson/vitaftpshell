@@ -93,6 +93,9 @@ target_link_libraries(vitaftpshell
   SceAppUtil_stub
   SceCommonDialog_stub
   SceIme_stub
+  ScePaf_stub
+  ScePromoterUtil_stub
+  SceShellSvc_stub
   SceNet_stub
   SceNetCtl_stub
   SceSysmodule_stub

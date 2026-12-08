@@ -34,6 +34,8 @@
 #include "fake_ime.h"
 #include "fake_input.h"
 #include "fake_log.h"
+#include "fake_power.h"
+#include "fake_promoter.h"
 #include "fake_net.h"
 #include "fake_peer.h"
 #include "fake_ftpd.h"
@@ -488,6 +490,8 @@ static App *make_app(const char *seed_path, const char *seed_text)
     fake_input_reset();
     fake_ime_reset();
     fake_log_reset();
+    fake_power_reset();
+    fake_promoter_reset();
 
     struct timespec base;
     if (clock_gettime(CLOCK_MONOTONIC, &base) == 0)
@@ -517,6 +521,8 @@ static App *make_app(const char *seed_path, const char *seed_text)
     ports.ime = fake_ime_port();
     ports.clock = &s_clock;
     ports.log = fake_log_port();
+    ports.power = fake_power_port();
+    ports.promoter = fake_promoter_port();
     ports.install_alias = NULL;
     ports.font_ready = 1;
 

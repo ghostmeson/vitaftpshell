@@ -638,6 +638,8 @@ Only these files may include a `psp2/` or `vita2d.h` header:
 - `src/platform/psp2_ime.c`
 - `src/platform/psp2_clock.c`
 - `src/platform/psp2_log.c`
+- `src/platform/psp2_power.c`
+- `src/platform/psp2_promoter.c`
 - `src/gfx/draw.c`
 
 A new file that needs a platform call extends an adapter or adds one with a

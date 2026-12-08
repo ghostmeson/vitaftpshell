@@ -14,6 +14,8 @@
 #include "fake_ime.h"
 #include "fake_input.h"
 #include "fake_log.h"
+#include "fake_power.h"
+#include "fake_promoter.h"
 #include "fake_net.h"
 #include "fake_peer.h"
 #include "gfx/draw.h"
@@ -6811,12 +6813,17 @@ static int harness_worker_start(ArchiveHarness *harness)
         return 0;
     handoff_init(harness->handoff);
 
+    fake_power_reset();
+    fake_promoter_reset();
+
     WorkerPorts ports;
     memset(&ports, 0, sizeof(ports));
     ports.net = fake_net_port();
     ports.fs = fake_fs_port();
     ports.clock = fake_clock_port();
     ports.log = fake_log_port();
+    ports.power = fake_power_port();
+    ports.promoter = fake_promoter_port();
     harness->worker = worker_create(&ports, harness->handoff);
     CHECK(harness->worker != NULL);
     if (harness->worker == NULL) {

@@ -30,6 +30,8 @@ ALLOWED=(
   "src/platform/psp2_ime.c"
   "src/platform/psp2_clock.c"
   "src/platform/psp2_log.c"
+  "src/platform/psp2_power.c"
+  "src/platform/psp2_promoter.c"
   "src/gfx/draw.c"
 )
 

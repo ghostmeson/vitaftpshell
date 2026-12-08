@@ -14,6 +14,8 @@
 #include "platform/fs.h"
 #include "platform/log.h"
 #include "platform/net.h"
+#include "platform/power.h"
+#include "platform/promoter.h"
 
 /* The worker's step cadence; it sleeps this long between worker_step calls. */
 #define WORKER_TICK_MS 8
@@ -70,6 +72,9 @@ typedef struct {
     FsPort *fs;
     ClockPort *clock;
     LogPort *log;
+    /* U3/KTD7: the shared power hold and the asynchronous promoter. */
+    PowerPort *power;
+    PromoterPort *promoter;
     const char *store_dir; /* NULL means STORE_DIR */
 } WorkerPorts;
 
@@ -100,6 +105,10 @@ void worker_start(Worker *worker);
 void worker_step(Worker *worker);
 
 int worker_quit(const Worker *worker);
+
+/* U3: the ports the worker was constructed with, for the composition test. */
+const PowerPort *worker_power_port(const Worker *worker);
+const PromoterPort *worker_promoter_port(const Worker *worker);
 
 /*
  * U7: the local lane owner. `worker_local_begin` takes the lane for an archive

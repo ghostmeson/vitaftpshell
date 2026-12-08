@@ -13072,6 +13072,16 @@ static void handle_command(Worker *worker, const UiCommand *command)
 
 /* --- lifecycle --------------------------------------------------------- */
 
+const PowerPort *worker_power_port(const Worker *worker)
+{
+    return worker != NULL ? worker->ports.power : NULL;
+}
+
+const PromoterPort *worker_promoter_port(const Worker *worker)
+{
+    return worker != NULL ? worker->ports.promoter : NULL;
+}
+
 Worker *worker_create(const WorkerPorts *ports, Handoff *handoff)
 {
     if (ports == NULL || ports->fs == NULL || ports->net == NULL ||

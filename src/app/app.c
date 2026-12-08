@@ -921,7 +921,8 @@ App *app_create(const AppPorts *ports, int worker_thread)
 {
     if (ports == NULL || ports->net == NULL || ports->fs == NULL ||
         ports->input == NULL || ports->ime == NULL || ports->clock == NULL ||
-        ports->log == NULL)
+        ports->log == NULL || ports->power == NULL ||
+        ports->promoter == NULL)
         return NULL;
 
     /* One writer, before the worker starts: the adapter supplies the only
@@ -942,6 +943,8 @@ App *app_create(const AppPorts *ports, int worker_thread)
     worker_ports.fs = ports->fs;
     worker_ports.clock = ports->clock;
     worker_ports.log = ports->log;
+    worker_ports.power = ports->power;
+    worker_ports.promoter = ports->promoter;
     worker_ports.store_dir = NULL;
 
     app->worker = worker_create(&worker_ports, &app->handoff);
