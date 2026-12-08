@@ -7,7 +7,7 @@
 sink-close fix that follows the b115 review fixes in `b207599`)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-08
-**Status:** b121 is the current host-tested artifact; b116 is the last archive
+**Status:** b123 is the current host-tested artifact; b116 is the last archive
 build, b115 the review-fix archive build, b114 the previous archive build, b112
 the two-zone build, and b101 a throwaway face/size specimen the operator looked
 at on the PCH-1000. b77 remains the latest product build observed on hardware
@@ -21,15 +21,15 @@ the VitaShell-parity rows M57-M73 are PENDING until the v1 code-freeze pass
 (D95). M24's `imc0:` row is N/A on this PCH-1000; the PCH-2000 row is future
 hardware.
 
-## VitaShell parity: install, drives, and power (b121, host)
+## VitaShell parity: install, drives, and power (b123, host)
 
 **Date:** 2026-12-09
 **Result:** the host gates pass with the install, drive, and power work:
 `./tools/test/run.sh` (layering, docs, text-size, semantic, link/fence,
 stack self-test, and every host suite), the ASan and TSan runs, the 84-state
 preview, and `./build.sh` (b121, one VPK, stack gate 24,048 B). The artifact is
-1,632,212 bytes with SHA-256
-`10a66e356fbdbabd9b910d396396d528c5f05e8c71b94b5d1f8f4c8cdaeda2d0`. The new host coverage is `test_sfo`,
+1,633,871 bytes with SHA-256
+`de33f517eda3b75a03df5561a1e4217a9e4df735427800a97e8f54d905757b78`. The new host coverage is `test_sfo`,
 `test_install`, `test_pkg_header`, `test_app_thread_install`, the install card
 and dock render cases, the 17-row drive list, the PCH-1000 absence case, the
 read-only action gates, and the power hold/tick cases. The console rows
