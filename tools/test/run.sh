@@ -88,6 +88,9 @@ python3 "$ROOT/tools/test/check_icon_sources.py"
 # U1's package fixtures are generated; a hand-edit or a generator drift fails
 # here before the SFO and install tests read a stale table.
 python3 "$ROOT/tools/test/fixtures/install/make_install_fixtures.py" --check
+# U2's header table and the independent hashlib expectation are generated too.
+python3 "$ROOT/tools/install/import_head_bin.py" --check
+python3 "$ROOT/tools/test/fixtures/install/make_head_bin_expected.py" --check
 
 # --- Docs guard -------------------------------------------------------------
 # The docs gate owns what the layering and asset guards cannot see: broken
