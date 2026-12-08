@@ -27,8 +27,8 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b121.vpk`, 1,632,212,
-  SHA-256 `10a66e356fbdbabd9b910d396396d528c5f05e8c71b94b5d1f8f4c8cdaeda2d0`
+- **Current product artifact:** `vitaftpshell-v01.00-b123.vpk`, 1,633,871,
+  SHA-256 `de33f517eda3b75a03df5561a1e4217a9e4df735427800a97e8f54d905757b78`
   bytes, SHA-256
   `01e701db852fa2d2c9b4c06b4c793f160cb8a5053e7eecf86a1a5014df87fdab`.
 - **Previous product artifact:** `vitaftpshell-v01.00-b115.vpk`, 1,611,127
