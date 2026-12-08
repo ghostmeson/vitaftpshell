@@ -1,14 +1,15 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b115.vpk (packaged 2026-12-08)
-**SHA-256:** 4d245b3ab91b01566e55a5e376898936f2c13c88657072f4abd85b91e9723a07
+**Build:** vitaftpshell-v01.00-b116.vpk (packaged 2026-12-08)
+**SHA-256:** 01e701db852fa2d2c9b4c06b4c793f160cb8a5053e7eecf86a1a5014df87fdab
 **ELF:** build/vitaftpshell, 3,110,572 bytes
-**Commit:** `b207599` on `feat/archive-extract-zip-create` (b115 source; the
-review-fix commit)
+**Commit:** `6952336` on `feat/archive-extract-zip-create` (b116 source; the
+sink-close fix that follows the b115 review fixes in `b207599`)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-08
-**Status:** b115 is the current host-tested artifact; b114 is the previous
-archive build, b112 the two-zone build, and b101 a throwaway face/size specimen
+**Status:** b116 is the current host-tested artifact; b115 is the review-fix
+archive build, b114 the previous archive build, b112 the two-zone build, and
+b101 a throwaway face/size specimen
 the operator looked at on the PCH-1000. b77 remains the latest product build
 observed on hardware (2026-11-17). The operator report confirms both local
 panes' file operations, the ACTIONS menu, the local/remote switch with its state
@@ -19,15 +20,15 @@ type rows M36-M38, the preview rows M39-M44, the archive rows M45-M56, and the
 art rows M33-M34 are PENDING until the v1 code-freeze pass (D95). `imc0:` stays
 BLOCKED on this console.
 
-## Archive extraction and ZIP creation (b115, host)
+## Archive extraction and ZIP creation (b115/b116, host)
 
 **Date:** 2026-12-08
 **Result:** 28 host suites pass, including `test_archive_plan`, `test_decode`,
 `test_integration`, `test_report`, `test_uistate`, `test_input`,
 `test_render_screens`, and `test_render_workspace`; the 84-state preview
 renders the archive/confirm/password states; the docs, text-size,
-UI-semantics, and worker-stack gates pass; the fixed chain measures 26,432 B
-inside its 64 KiB budget; the VPK is 1,611,127 bytes and the unstripped ELF is
+UI-semantics, and worker-stack gates pass; the fixed chain measures 26,416 B
+inside its 64 KiB budget; the VPK is 1,611,268 bytes and the unstripped ELF is
 3,110,572 bytes. The twelve archive units are host-complete: the floating card
 shell, the streaming reader, the ZIP writer, the archive policy, the local-lane
 arbiter, extraction and creation jobs, the ACTIONS/card/dock wiring, and the
@@ -35,6 +36,13 @@ one-field ZipCrypto read prompt. AES password creation and AES decryption are
 refused on the current VitaSDK libarchive (D123); the host AES writer/reader
 tests pass, and the console AES rows are PENDING. The archive console rows
 M45-M56 are PENDING; the project stays `building`, not `verified`.
+
+**CI follow-up:** GitHub's Ubuntu libarchive invokes the writer's client close
+and returns OK even when that close callback fails. `archive_writer_close`
+remembered only that the sink had closed, not that it failed, so `test_decode`
+observed success and CI failed on the first push. `6952336` remembers the
+failed close; the suite passes on both hosts, and the b116 gate set above is
+the result.
 
 **Code review:** `ce-code-review` run `20261203-200028-80bb2c90` (full depth,
 eight lenses) returned `Ready with fixes`. The 14 confirmed findings are

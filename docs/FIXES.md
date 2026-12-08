@@ -27,17 +27,20 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b115.vpk`, 1,611,127
+- **Current product artifact:** `vitaftpshell-v01.00-b116.vpk`, 1,611,268
+  bytes, SHA-256
+  `01e701db852fa2d2c9b4c06b4c793f160cb8a5053e7eecf86a1a5014df87fdab`.
+- **Previous product artifact:** `vitaftpshell-v01.00-b115.vpk`, 1,611,127
   bytes, SHA-256
   `4d245b3ab91b01566e55a5e376898936f2c13c88657072f4abd85b91e9723a07`.
-- **Previous product artifact:** `vitaftpshell-v01.00-b114.vpk`, 1,611,077
-  bytes, SHA-256
-  `50387111f1703c488ae20bcc1fd1efcd7c09b600cae703628f593d20dee28610`.
-  The b115 build pruned it from `build/`; the source and hash stay recorded.
+  The b116 build pruned it from `build/`; the source and hash stay recorded,
+  and b114 (1,611,077 bytes,
+  `50387111f1703c488ae20bcc1fd1efcd7c09b600cae703628f593d20dee28610`) is the
+  archive build before it.
   b113 was an intermediate archive build superseded by b114 and pruned; b112 is
   the earlier two-zone build.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
-  product build. Its source was reverted; `BUILD_NUMBER` is 115.
+  product build. Its source was reverted; `BUILD_NUMBER` is 116.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -121,6 +124,12 @@ four rejected findings and the three unapplied P3 items are recorded in
 cancel leaves an implicit parent directory; #19 the `UI_FIELD_ARCHIVE_PASSWORD`
 cast sentinel; #20 the `UI_PASSWORD_MAX`/`WORKER_PASSWORD_MAX` static assert.
 The console rows M45-M56 remain PENDING and `verified` is not claimed.
+
+## CI fix (b116, host)
+
+| Build | Symptom | Cause | Fix | Evidence | Status |
+|---|---|---|---|---|---|
+| b116 | **A failing sink close reported a successful archive on Ubuntu CI.** | libarchive may invoke the client close itself and still return OK; `close_sink` remembered only that the sink had closed, not that it failed. | Remember the failed close and return it from later `close_sink` calls; keep the existing `test_decode` failing-sink case as the regression. | `test_decode` on macOS and the GitHub Ubuntu run; host | `HOST b116` |
 
 ## UI type and assets (b106, host)
 
