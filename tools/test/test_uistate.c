@@ -1209,14 +1209,14 @@ static void test_extract_action(void)
     s_state.panes[UI_PANE_LOCAL].selected = 2; /* GAME.ZIP */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
-    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "READ ONLY") == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "READ-ONLY MOUNT") == 0);
 
     reset();
     set_archive_rows("app0:data");
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
-    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "READ ONLY") == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "READ-ONLY MOUNT") == 0);
 
     reset();
     set_archive_rows("ux0:data");
@@ -1316,7 +1316,7 @@ static void test_compress_action(void)
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 0);
-    CHECK(strcmp(s_state.actions.reason[UI_ACTION_COMPRESS], "READ ONLY") == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_COMPRESS], "READ-ONLY MOUNT") == 0);
 
     /* The ALL DRIVES root, a volume row, "..", and READING each refuse. */
     reset();
@@ -1871,11 +1871,11 @@ static void test_sites_editor(void)
     CHECK(s_state.screen == UI_SCREEN_SITES);
 }
 
-static void test_read_only_actions(void)
+static void check_read_only_mount(const char *volume)
 {
     reset();
     UiPaneState *pane = &s_state.panes[UI_PANE_LOCAL];
-    snprintf(pane->path, sizeof(pane->path), "app0:");
+    snprintf(pane->path, sizeof(pane->path), "%s", volume);
     ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_readonly_rows, 2, 0);
     pane->selected = 1;
     s_state.active_pane = UI_PANE_LOCAL;
@@ -1903,6 +1903,15 @@ static void test_read_only_actions(void)
     CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_FOLDER],
                  "READ-ONLY MOUNT") == 0);
     CHECK(s_state.actions.enabled[UI_ACTION_UPLOAD] == 1);
+}
+
+static void test_read_only_actions(void)
+{
+    /* R60/R59: the existing app0: row and the new system mounts share the
+     * same mount-level refusal. */
+    check_read_only_mount("app0:");
+    check_read_only_mount("os0:");
+    check_read_only_mount("host0:");
 }
 
 static void test_server_actions(void)

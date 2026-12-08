@@ -1329,7 +1329,7 @@ void ui_actions_prepare(UiState *state)
             PathResult check =
                 path_check_delete(actions->extract_path, 0, NULL);
             if (check == PATH_READ_ONLY) {
-                disable(actions, UI_ACTION_EXTRACT, "READ ONLY");
+                disable(actions, UI_ACTION_EXTRACT, "READ-ONLY MOUNT");
             } else if (check == PATH_DENIED) {
                 disable(actions, UI_ACTION_EXTRACT, "BOOT CONFIG DENIED");
             } else if (check == PATH_PROTECTED) {
@@ -1372,7 +1372,7 @@ void ui_actions_prepare(UiState *state)
                 path_volume(pane->path, &dest_volume) &&
                 path_volume_is_read_only(dest_volume);
             if (pane_read_only) {
-                disable(actions, UI_ACTION_COMPRESS, "READ ONLY");
+                disable(actions, UI_ACTION_COMPRESS, "READ-ONLY MOUNT");
             } else if (!all_marks_here) {
                 disable(actions, UI_ACTION_COMPRESS, "SAME FOLDER ONLY");
             }

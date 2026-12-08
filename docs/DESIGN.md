@@ -4,8 +4,10 @@
 ACTIONS, CONFIRM, and TEXT ENTRY. The design phase is complete and the
 architecture plan is written. The risk mark landed after the close (D31); the
 high-risk confirmation was retired by D87, and the 2000-row cap's `FIRST 2000`
-notice remains. The 2026-11-17 local-workspace amendment adds the seven-mount
-ALL DRIVES, the right pane's local view, and the duplicate confirm (D96-D99).
+notice remains. The 2026-11-17 local-workspace amendment adds ALL DRIVES,
+the right pane's local view, and the duplicate confirm (D96-D99); the 2026-12-09
+VitaShell-parity amendment widens the mount table to the model-gated system
+drives and keeps save data out.
 The 2026-12-03 amendment gives the preview, the password card, and every
 CONFIRM prompt one floating card shell (R35-R37). The fixed constraints below
 bind every screen.
@@ -89,21 +91,28 @@ Margin 18; pane gutter 12; dock gap 12; legend gap 8. Panes are satellites: a
 ### Pane
 
 - **Root:** a local view with no folder yet shows `ALL DRIVES`, a virtual root
-  that lists every mounted user volume in table order: `ux0:`, `ur0:`, `uma0:`,
-  `imc0:`, `gro0:`, `grw0:`, `app0:`. Save data (`savedata0:`) and the protected
-  system partitions (`vs0:`, `os0:`) never appear, and an absent mount is an
-  absent row, not an error; the list is rebuilt on entry, so a mount inserted or
-  removed while it is open appears on the next entry. Entering a volume lists
-  its root; Circle at a volume root returns to `ALL DRIVES`. Neither the virtual
-  root nor a volume root carries a `..` row. Copy, move, rename, and delete are
-  unavailable at the virtual root; new folder is unavailable there too. A
-  volume root is protected against rename and delete, but new folder is allowed
-  inside it. `gro0:` and `app0:` are read-only: the row value reads `DRIVE RO`,
-  and a write, create, paste, rename, move, delete, or download destination
-  there is refused with `READ-ONLY MOUNT`; COPY stays live and a read is
-  allowed. Each volume row carries its storage class icon: a card for `ux0:`
-  and `imc0:`, a drive for `ur0:`, `uma0:`, and `app0:`, and a game card for
-  `gro0:` and `grw0:` (D105).
+  that lists every mounted volume in table order: `ux0:`, `ur0:`, `uma0:`,
+  `imc0:`, `gro0:`, `grw0:`, `app0:`, `os0:`, `vs0:`, `sa0:`, `pd0:`, `vd0:`,
+  `tm0:`, `ud0:`, `sd0:`, `xmc0:`, `host0:`. Save data (`savedata0:`) never
+  appears. The row is model-gated by the mount stat: a PCH-1000 has no
+  `imc0:`, a retail console has no `sd0:`/`host0:`, and `xmc0:` appears only
+  when that spelling is mounted. An absent mount is an absent row, not an
+  error; the list is rebuilt on entry, so a mount inserted or removed while it
+  is open appears on the next entry. Entering a volume lists its root; Circle at
+  a volume root returns to `ALL DRIVES`. Neither the virtual root nor a volume
+  root carries a `..` row. Copy, move, rename, and delete are unavailable at
+  the virtual root; new folder is unavailable there too. A volume root is
+  protected against rename and delete, but new folder is allowed inside it.
+  `gro0:`, `app0:`, `os0:`, `vs0:`, `sa0:`, `pd0:`, `vd0:`, `tm0:`, `ud0:`,
+  `sd0:`, and `host0:` are read-only: the row value reads `DRIVE RO`, and a
+  write, create, paste, rename, move, delete, upload destination, extract
+  destination, or download destination there is refused with `READ-ONLY
+  MOUNT`; COPY, INSTALL, and reads stay live. A read-only volume refuses
+  `NEW FOLDER`, `PASTE`, `RENAME`, `MOVE`, `DELETE`, `EXTRACT`, and `COMPRESS
+  TO ZIP` with the same words. Each volume row carries its storage class icon:
+  a card for `ux0:`, `imc0:`, and `xmc0:`, a drive for `ur0:`, `uma0:`,
+  `app0:`, and the system/dev mounts, and a game card for `gro0:` and `grw0:`
+  (D105).
 - **Band:** title at `y+4` (PVF 18, tracked 2); the reading path at `y+23`
   (PVF 18, draw origin 23.0, baseline 36.5); the error line, `FIRST 2000`,
   and the mark counts are PVF 18; a hairline at `y+43`; rows from `y+48`.
@@ -776,7 +785,7 @@ the both-local state and the nine-row local ledger are in
 - **Local archive:** EXTRACT reads the cursor file, never the marks, and
   unpacks the whole archive into the wrapper beside it. Its row is dim with
   `NOT AN ARCHIVE` on another file, `FOLDER` on a directory, `NO SELECTION` on
-  `..`, `ROOT` on the ALL DRIVES root, `READ ONLY` on `gro0:` or `app0:`, and
+  `..`, `ROOT` on the ALL DRIVES root, `READ-ONLY MOUNT` on a read-only volume, and
   `READING` while the pane loads. The worker still opens the file for the
   authoritative refusal.
 - **Local ZIP creation:** COMPRESS TO ZIP takes the marks in the current

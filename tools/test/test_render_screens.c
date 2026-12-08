@@ -612,13 +612,13 @@ static void test_archive_actions(void)
     s_state.actions.selected = UI_ACTION_EXTRACT;
     render();
     CHECK(trace_text_at("EXTRACT", 50.0f, 392.0f));
-    CHECK(trace_text_at("READ ONLY", 50.0f, 412.0f));
+    CHECK(trace_text_at("READ-ONLY MOUNT", 50.0f, 412.0f));
 
     s_state.actions.first = 0;
     s_state.actions.selected = UI_ACTION_COMPRESS;
     render();
     CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 172.0f));
-    CHECK(trace_text_at("READ ONLY", 50.0f, 192.0f));
+    CHECK(trace_text_at("READ-ONLY MOUNT", 50.0f, 192.0f));
 
     /* A remote pane offers neither archive row. */
     setup();
