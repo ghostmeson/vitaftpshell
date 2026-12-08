@@ -4,6 +4,8 @@
 
 #include <stddef.h>
 
+#include "gfx/theme.h"
+
 /*
  * Every region is copied from the geometry table in docs/DESIGN.md. The order
  * is the draw order: header, content, dock, legend.
@@ -66,6 +68,62 @@ static const LayoutRect PREVIEW[] = {
     {18, 76, 924, 352},
 };
 
+/* U11/R37: the password card uses the confirm's settled card size, centred on
+ * the pane region, so it floats over the preview card or the two panes. */
+static const LayoutRect PASSWORD[] = {
+    {180, 122, 600, 300},
+};
+
+LayoutRect layout_card_frame(LayoutRect safe)
+{
+    LayoutRect r;
+
+    r.x = safe.x + LAYOUT_CARD_FLOAT;
+    r.y = safe.y + LAYOUT_CARD_FLOAT;
+    r.w = safe.w - 2 * LAYOUT_CARD_FLOAT;
+    r.h = safe.h - 2 * LAYOUT_CARD_FLOAT;
+    if (r.w < 0)
+        r.w = 0;
+    if (r.h < 0)
+        r.h = 0;
+    return r;
+}
+
+LayoutRect layout_card_title_bar(LayoutRect safe)
+{
+    LayoutRect frame = layout_card_frame(safe);
+    LayoutRect r = {frame.x, frame.y, frame.w, LAYOUT_CARD_TITLE_H};
+
+    return r;
+}
+
+LayoutRect layout_card_body(LayoutRect safe)
+{
+    LayoutRect frame = layout_card_frame(safe);
+    LayoutRect r;
+
+    r.x = frame.x + LAYOUT_CARD_BODY_INSET;
+    r.y = frame.y + LAYOUT_CARD_BODY_TOP;
+    r.w = frame.w - 2 * LAYOUT_CARD_BODY_INSET;
+    r.h = frame.h - LAYOUT_CARD_BODY_TOP - LAYOUT_CARD_BODY_INSET;
+    if (r.w < 0)
+        r.w = 0;
+    if (r.h < 0)
+        r.h = 0;
+    return r;
+}
+
+/* The shadow is the frame rect moved by the theme offset. The floating inset
+ * is larger than the offset, so the shadow stays inside the safe area. */
+LayoutRect layout_card_shadow(LayoutRect safe)
+{
+    LayoutRect frame = layout_card_frame(safe);
+    LayoutRect r = {frame.x + (int)CARD_SHADOW_DX,
+                    frame.y + (int)CARD_SHADOW_DY, frame.w, frame.h};
+
+    return r;
+}
+
 const LayoutRect *layout_regions(LayoutSurface surface, unsigned *count)
 {
     const LayoutRect *regions = NULL;
@@ -104,6 +162,10 @@ const LayoutRect *layout_regions(LayoutSurface surface, unsigned *count)
         regions = PREVIEW;
         n = sizeof(PREVIEW) / sizeof(PREVIEW[0]);
         break;
+    case LAYOUT_PASSWORD:
+        regions = PASSWORD;
+        n = sizeof(PASSWORD) / sizeof(PASSWORD[0]);
+        break;
     default:
         break;
     }
@@ -132,6 +194,8 @@ const char *layout_surface_name(LayoutSurface surface)
         return "TEXT ENTRY";
     case LAYOUT_PREVIEW:
         return "PREVIEW";
+    case LAYOUT_PASSWORD:
+        return "PASSWORD";
     default:
         return "UNKNOWN";
     }

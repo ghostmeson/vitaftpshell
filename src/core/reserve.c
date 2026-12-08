@@ -110,8 +110,19 @@ void reserve_release(Reserve *reserve, ReserveLane lane)
     reserve->used = dst;
 }
 
-int reserve_conflict(const Reserve *reserve, ReserveKind kind, const char *path,
-                     char *blocker, size_t cap)
+static int reserve_is_read(ReserveKind kind)
+{
+    return kind == RESERVE_READ || kind == RESERVE_READ_TREE;
+}
+
+static int reserve_is_tree(ReserveKind kind)
+{
+    return kind == RESERVE_TREE || kind == RESERVE_READ_TREE;
+}
+
+static int conflict_with_lane(const Reserve *reserve, int exclude,
+                              ReserveLane lane, ReserveKind kind,
+                              const char *path, char *blocker, size_t cap)
 {
     if (reserve == NULL || path == NULL)
         return 0;
@@ -123,6 +134,8 @@ int reserve_conflict(const Reserve *reserve, ReserveKind kind, const char *path,
 
     for (int i = 0; i < reserve->count; ++i) {
         const ReserveEntry *entry = &reserve->entries[i];
+        if (exclude && entry->lane == (uint8_t)lane)
+            continue;
         const char *held = reserve->arena + entry->off;
 
         int equal = path_ci_equal(held, text);
@@ -130,19 +143,36 @@ int reserve_conflict(const Reserve *reserve, ReserveKind kind, const char *path,
 
         int conflict = 0;
         if (equal || sidecar) {
-            if (kind == RESERVE_READ && entry->kind == RESERVE_READ)
+            if (reserve_is_read(kind) && reserve_is_read(entry->kind))
                 conflict = 0;
             else
                 conflict = 1;
         } else if (kind == RESERVE_READ) {
             /* A server read of an ancestor is allowed; reading inside a held
-             * tree is not. */
+             * write tree is not. A read inside a read-tree is another read and
+             * stays allowed. */
             if (entry->kind == RESERVE_TREE &&
                 path_is_ancestor(held, text))
                 conflict = 1;
-        } else if (entry->kind == RESERVE_TREE || kind == RESERVE_TREE) {
-            if (path_is_ancestor(held, text) || path_is_ancestor(text, held))
-                conflict = 1;
+        } else if (reserve_is_tree(kind) || reserve_is_tree(entry->kind)) {
+            /* A read-tree owns its subtree against writers, and a write-tree
+             * owns it against read-tree readers. Two read-trees are both
+             * read-only and never conflict. */
+            int held_read_tree = entry->kind == RESERVE_READ_TREE;
+            int cand_read_tree = kind == RESERVE_READ_TREE;
+            int held_write = entry->kind == RESERVE_WRITE ||
+                             entry->kind == RESERVE_TREE;
+            int cand_write = kind == RESERVE_WRITE || kind == RESERVE_TREE;
+            if ((held_read_tree && cand_write) ||
+                (cand_read_tree && held_write)) {
+                if (path_is_ancestor(held, text) ||
+                    path_is_ancestor(text, held))
+                    conflict = 1;
+            } else if (entry->kind == RESERVE_TREE || kind == RESERVE_TREE) {
+                if (path_is_ancestor(held, text) ||
+                    path_is_ancestor(text, held))
+                    conflict = 1;
+            }
         }
 
         if (conflict) {
@@ -152,4 +182,61 @@ int reserve_conflict(const Reserve *reserve, ReserveKind kind, const char *path,
         }
     }
     return 0;
+}
+
+int reserve_conflict(const Reserve *reserve, ReserveKind kind, const char *path,
+                     char *blocker, size_t cap)
+{
+    return conflict_with_lane(reserve, 0, RESERVE_LANE_LOCAL, kind, path,
+                              blocker, cap);
+}
+
+int reserve_conflict_excluding(const Reserve *reserve, ReserveLane lane,
+                               ReserveKind kind, const char *path,
+                               char *blocker, size_t cap)
+{
+    return conflict_with_lane(reserve, 1, lane, kind, path, blocker, cap);
+}
+
+int reserve_claim_tree(Reserve *reserve, ReserveLane lane, ReserveKind kind,
+                       const char *path, char *blocker, size_t cap)
+{
+    if (reserve == NULL || path == NULL || path[0] == '\0')
+        return 0;
+    if (reserve_conflict_excluding(reserve, lane, kind, path, blocker, cap))
+        return 0;
+    return reserve_add(reserve, lane, kind, path);
+}
+
+int reserve_claim_target(Reserve *reserve, ReserveLane lane, const char *path,
+                         char *blocker, size_t cap)
+{
+    static const char *const SIDECARS[] = {PATH_SIDECAR_TEMP,
+                                           PATH_SIDECAR_ASIDE};
+    if (reserve == NULL || path == NULL || path[0] == '\0')
+        return 0;
+
+    /* Check the target and both sidecars before adding any claim, so a held
+     * sidecar refuses the whole target instead of being shadowed by a second
+     * claim on the same spelling. */
+    char sidecar[2][PATH_MAX_LEN];
+    if (reserve_conflict_excluding(reserve, lane, RESERVE_WRITE, path, blocker,
+                                   cap))
+        return 0;
+    for (size_t i = 0; i < sizeof(SIDECARS) / sizeof(SIDECARS[0]); ++i) {
+        if (!path_sidecar_path(sidecar[i], sizeof(sidecar[i]), path,
+                               SIDECARS[i]))
+            return 0;
+        if (reserve_conflict_excluding(reserve, lane, RESERVE_WRITE, sidecar[i],
+                                       blocker, cap))
+            return 0;
+    }
+
+    if (!reserve_add(reserve, lane, RESERVE_WRITE, path))
+        return 0;
+    for (size_t i = 0; i < sizeof(SIDECARS) / sizeof(SIDECARS[0]); ++i) {
+        if (!reserve_add(reserve, lane, RESERVE_WRITE, sidecar[i]))
+            return 0;
+    }
+    return 1;
 }

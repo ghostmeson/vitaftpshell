@@ -33,7 +33,11 @@ typedef enum {
     UI_SCREEN_SERVER,
     UI_SCREEN_ACTIONS,
     UI_SCREEN_CONFIRM,
-    UI_SCREEN_TEXT_ENTRY
+    UI_SCREEN_TEXT_ENTRY,
+    /* U11/R25: the one-field archive read prompt. It is a screen so the
+     * system IME result routes by screen and field; the preview or the
+     * extraction stays behind it as workspace state. */
+    UI_SCREEN_PASSWORD
 } UiScreen;
 
 typedef enum {
@@ -53,6 +57,12 @@ typedef enum {
     /* R2: the ledger's way into the preview card. It follows the cursor row,
      * never the marks, and never sends. */
     UI_ACTION_PREVIEW,
+    /* R1/R10: the whole-archive unpack. It follows the cursor row, never the
+     * marks, and the worker owns the archive check. */
+    UI_ACTION_EXTRACT,
+    /* R13/R21: one ZIP from the marks in the current folder, or the cursor
+     * file or folder. The derived name is shown, never edited. */
+    UI_ACTION_COMPRESS,
     UI_ACTION_COUNT
 } UiAction;
 
@@ -73,7 +83,17 @@ typedef enum {
     /* KTD12: a remote preview over 5 MB asks before any byte moves (R14). */
     UI_CONFIRM_PREVIEW_SIZE,
     /* KTD12/R24: a package row's Cross is this refusal, with one CLOSE. */
-    UI_CONFIRM_INSTALL
+    UI_CONFIRM_INSTALL,
+    /* U8/R5: one answer covers every file an extraction would replace.
+     * CANCEL is first; SKIP ALL keeps them; OVERWRITE ALL replaces them. */
+    UI_CONFIRM_ARCHIVE_CONFLICT,
+    /* U9/R16: a derived creation target already exists. CANCEL is first;
+     * REPLACE swaps only at commit; KEEP BOTH uses the copy-name rule. */
+    UI_CONFIRM_ARCHIVE_TARGET,
+    /* U9/R22: after the target is settled. NO PASSWORD is first; SET is
+     * refused with ENCRYPTION UNAVAILABLE until the SDK can create AES
+     * (R23), so no two-field creation card is built. */
+    UI_CONFIRM_ARCHIVE_PASSWORD
 } UiConfirmKind;
 
 typedef enum {
@@ -92,7 +112,13 @@ typedef enum {
     /* R14: the committing answer of the preview-size confirm. */
     UI_CHOICE_PREVIEW,
     /* R24: the only answer of the install refusal. */
-    UI_CHOICE_CLOSE
+    UI_CHOICE_CLOSE,
+    /* U9/R22: the creation password question. NO PASSWORD is focused first,
+     * so an accidental Cross writes an unprotected ZIP, never a silent AES
+     * refusal; SET is answered by the worker with ENCRYPTION UNAVAILABLE
+     * while the SDK has no AES writer. */
+    UI_CHOICE_NO_PASSWORD,
+    UI_CHOICE_SET_PASSWORD
 } UiChoice;
 
 typedef enum {
@@ -104,6 +130,14 @@ typedef enum {
     UI_FIELD_PASSWORD,
     UI_FIELD_COUNT
 } UiField;
+
+/*
+ * U11/R25: the archive password card's own field id. It sits outside
+ * UI_FIELD_COUNT on purpose: the site editor's field table and its six-row
+ * loop must not grow a seventh field, and IME routing can still tell the two
+ * masked fields apart by this id as well as by screen.
+ */
+#define UI_FIELD_ARCHIVE_PASSWORD ((UiField)100)
 
 typedef enum {
     UI_CMD_NONE = 0,
@@ -140,6 +174,17 @@ typedef enum {
     /* R10: Cross on an archive listing asks the reader to descend or render
      * the entry at `value`. */
     UI_CMD_PREVIEW_ENTRY,
+    /* KTD8/R11: Square on the card carries the archive path, the flat row
+     * index in `index`, the card level in `value`, and the pane; the worker
+     * reopens the archive and extracts that entry or folder. */
+    UI_CMD_ARCHIVE_EXTRACT,
+    /* U11/R25-R26: the password card's one answer. `prompt_id` echoes the
+     * request token, `text` carries the value (zeroed by the worker after it
+     * copies it), `path` names the archive, and `value` is the origin. */
+    UI_CMD_PASSWORD_SUBMIT,
+    /* U11/R25: Circle on the card. The token must match the waiting job;
+     * the job ends without a wrapper. */
+    UI_CMD_PASSWORD_CANCEL,
     UI_CMD_QUIT
 } UiCommandType;
 

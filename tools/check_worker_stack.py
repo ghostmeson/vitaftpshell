@@ -54,6 +54,18 @@ FIXED_CHAIN = (
     "archive_open",
     "archive_list",
     "archive_read_entry",
+    # U8/U9: the archive jobs are the other worker path. Their heap buffers
+    # keep the per-entry state off the stack; the scan and writer entry points
+    # are measured because the pumps call them directly.
+    "archive_job_pump",
+    "archive_job_terminal",
+    "create_job_pump",
+    "create_job_terminal",
+    "archive_scan_open",
+    "archive_scan_read",
+    "archive_writer_open",
+    "archive_writer_data",
+    "archive_writer_close",
 )
 
 # The folder scan recurses to this depth; the product must stay small. The value

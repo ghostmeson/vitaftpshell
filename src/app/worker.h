@@ -57,6 +57,13 @@
  * UI_PANE_COUNT * HANDOFF_LIST_GENS * WORKER_LIST_CAP * sizeof(UiRow). */
 #define WORKER_LISTING_ARENA_BUDGET_BYTES (6u * 1024u * 1024u)
 #define WORKER_FACTS_MAX 1024
+/*
+ * KTD6/R25: the worker's session password memory. Eight archives are enough
+ * for a browsing session; a ninth remembers by replacing the oldest slot.
+ * The value is never longer than the IME's 128-byte English-mode limit.
+ */
+#define WORKER_PASSWORD_MAX 128
+#define WORKER_PASSWORD_SLOTS 8
 
 typedef struct {
     NetPort *net;
@@ -65,6 +72,21 @@ typedef struct {
     LogPort *log;
     const char *store_dir; /* NULL means STORE_DIR */
 } WorkerPorts;
+
+/*
+ * U7: the local lane's one owner (KTD7). FsOpRun and the plan waiting on a
+ * reservation are internal; the archive jobs (U8/U9) take the lane through
+ * worker_local_begin and release it through worker_local_end after their one
+ * terminal. The busy gate and the dock cancel treat every kind but NONE as
+ * occupied, while only a running kind zeroes the network tick wait.
+ */
+typedef enum {
+    LOCAL_JOB_NONE = 0,
+    LOCAL_JOB_RUN,     /* FsOpRun is stepping through its plan */
+    LOCAL_JOB_WAIT,    /* the plan waits on a reservation prompt */
+    LOCAL_JOB_EXTRACT, /* U8: archive extraction owns the lane */
+    LOCAL_JOB_COMPRESS /* U9: ZIP creation owns the lane */
+} LocalJobKind;
 
 typedef struct Worker Worker;
 
@@ -78,6 +100,39 @@ void worker_start(Worker *worker);
 void worker_step(Worker *worker);
 
 int worker_quit(const Worker *worker);
+
+/*
+ * U7: the local lane owner. `worker_local_begin` takes the lane for an archive
+ * job and refuses while any local job kind occupies it. `owner` is the heap job
+ * the job frees at its terminal; the lane never dereferences it.
+ * `worker_local_end` releases the lane and every local reservation after the
+ * job's one terminal, and is safe when the lane is already idle.
+ *
+ * `worker_local_cancel_pending` is the latch a dock cancel sets; the archive
+ * pump reads it exactly like the FsOpRun executor reads its cancel callback.
+ * `worker_local_net_wait_ms` is the tick wait: zero while a running local job
+ * needs the worker's step, the normal network wait while a plan only waits on
+ * a reservation. `worker_local_reload_tree` refreshes the views showing
+ * `folder` or a folder inside it once, for an archive terminal that rewrote the
+ * wrapper.
+ */
+int worker_local_begin(Worker *worker, LocalJobKind kind, void *owner);
+void worker_local_end(Worker *worker);
+LocalJobKind worker_local_kind(const Worker *worker);
+int worker_local_busy(const Worker *worker);
+int worker_local_cancel_pending(const Worker *worker);
+unsigned worker_local_net_wait_ms(const Worker *worker);
+void worker_local_reload_tree(Worker *worker, const char *folder);
+
+/*
+ * U7/R33: the archive lane's dock direction and its one terminal log line. The
+ * direction helper returns 0 when the lane is not an archive job. The log
+ * helper writes LOGEV_LOG, never LOGEV_TRANSFER_DONE, so the archive terminal
+ * stays out of the transfer-completion metric.
+ */
+int worker_local_archive_direction(const Worker *worker, XferDirection *out);
+void worker_local_log_archive(Worker *worker, const char *path,
+                              const char *detail);
 
 /*
  * U2: a job's private remote walk (KTD3). The worker borrows the plan — the
@@ -148,6 +203,98 @@ XferPhase worker_folder_phase(const Worker *worker);
 unsigned worker_folder_terminal_count(const Worker *worker);
 /* The last job's skipped-entry count, for the dock's honest partial report. */
 int worker_folder_last_skipped(const Worker *worker);
+
+/*
+ * U8: one extraction request (R1-R10, KTD2, KTD8). `archive_path` is the
+ * canonical local archive. `whole_archive` extracts every safe entry; with it
+ * clear, `row_index` is the card's flat archive index and `depth` is the card
+ * level that produced it. The worker re-lists the archive, resolves that row's
+ * full stored path, and extracts only that file or folder subtree; an index
+ * whose stored path is not at that level is refused rather than resolved to
+ * another row. `pane` is the local view that issued the job.
+ *
+ * `password`/`password_len` are the password card's value, or NULL/0 when the
+ * session may remember one. The bytes are copied into the job and zeroed
+ * there; the caller's buffer is not retained. A password over
+ * WORKER_PASSWORD_MAX refuses the request rather than truncating.
+ *
+ * U11/R25-R26: an encrypted entry with no remembered value pauses the scan
+ * before the wrapper exists, emits HANDOFF_EVT_PASSWORD_REQUIRED, and keeps
+ * the local lane. UI_CMD_PASSWORD_SUBMIT resumes it under the request token;
+ * UI_CMD_PASSWORD_CANCEL ends it with no tree. A value supplied directly in
+ * this request is the host hook: a wrong one still terminals rather than
+ * asking the UI, so a test caller keeps its one-shot contract.
+ *
+ * `begin` claims the local lane immediately, emits the job's start event, and
+ * returns 1; a busy lane, a read-only volume, a non-archive row, a remote
+ * pane, or a failed allocation emits one error event and returns 0. The one
+ * terminal is emitted later from worker_step; the caller never frees the job.
+ * This mutates Worker state and is called on the worker thread from the
+ * command path; the UI sends the command, never a direct call.
+ */
+typedef struct {
+    UiPane pane;
+    const char *archive_path;
+    int row_index;
+    int depth;
+    int whole_archive;
+    const char *password;
+    size_t password_len;
+} ArchiveExtractRequest;
+
+int worker_archive_extract_begin(Worker *worker,
+                                 const ArchiveExtractRequest *request);
+
+/*
+ * U9: one creation request (R13-R24, R29-R30). `pane_folder` is the local
+ * folder every source must be marked in; `sources` are its direct children
+ * (files or folders) and the worker stats each one to type it. The target is
+ * derived without a prompt and committed beside the selection.
+ *
+ * `passphrase`/`passphrase_len` are the host writer-test hook, not the UI
+ * path: with a passphrase the job skips the password question and writes
+ * AES-256; a writer without AES refuses with ENCRYPTION UNAVAILABLE, never a
+ * ZipCrypto fallback (R23). The UI's SET PASSWORD choice refuses the same
+ * way, so a console build never reaches a two-field password card. A
+ * passphrase over WORKER_PASSWORD_MAX refuses the request.
+ *
+ * `begin` claims the local lane, validates the selection, derives and
+ * reserves the target, emits the job's start event, and returns 1. A remote
+ * pane, an empty or cross-folder selection, a volume row, a read-only volume,
+ * a target inside a selected folder, a target that is a directory, or a busy
+ * lane emits one error event and returns 0. The one terminal is emitted later
+ * from worker_step; the caller never frees the job.
+ */
+typedef struct {
+    UiPane pane;
+    const char *pane_folder;
+    int source_count;
+    const char *const *sources;
+    const char *passphrase;
+    size_t passphrase_len;
+} ArchiveCompressRequest;
+
+int worker_archive_compress_begin(Worker *worker,
+                                  const ArchiveCompressRequest *request);
+
+/*
+ * U8/R25-R28: the worker's session password memory. A local archive is keyed
+ * by its canonical path (case-folded like the console); a remote preview may
+ * pass its own site-plus-path key, which is stored verbatim. `lookup` copies
+ * the value into `out` and returns 1, or returns 0 and leaves `out` empty.
+ * `remember` copies a value of at most WORKER_PASSWORD_MAX bytes and ignores a
+ * longer or empty one. `clear` zeroes the entry for one key. The table is
+ * zeroed at quit; the value is never logged and never written to disk. These
+ * mutate Worker state and belong to the worker thread, so the UI routes a
+ * card's value through a command instead of calling them itself. The
+ * extraction job and the creation job's success path use the same table.
+ */
+int worker_password_lookup(Worker *worker, const char *archive_path, char *out,
+                           size_t cap);
+void worker_password_remember(Worker *worker, const char *archive_path,
+                              const char *password, size_t len);
+void worker_password_clear(Worker *worker, const char *archive_path);
+void worker_password_clear_all(Worker *worker);
 
 /* Valid after worker_start and before the worker thread runs. The app copies
  * what it needs; nothing else reads these across threads. */

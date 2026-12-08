@@ -23,15 +23,24 @@
  */
 
 #define UI_ROWS_VISIBLE 10
-/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest the right
- * local view and the remote ledger scroll (eight and ten rows); while a set is
- * armed all three do (nine rows on the left local pane, ten on the right local
- * view, eleven remote). */
+/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest the left
+ * local ledger shows nine rows (seven visible), the right local view ten, and
+ * the remote ledger ten; while a set is armed all three scroll (eleven on the
+ * left local pane, twelve on the right local view, eleven remote). */
 #define UI_ACTIONS_VISIBLE 7
 #define UI_SITES_VISIBLE 6
 #define UI_CONFIRM_VIEW 5
 #define UI_CONFIRM_MAX 64
 #define UI_CLIP_MAX 64
+
+/*
+ * U11/R25: the password card's value. This is the same bound as the worker's
+ * WORKER_PASSWORD_MAX; the policy layer may not include app/worker.h, so the
+ * two constants are kept equal by this comment and the integration suite.
+ */
+#define UI_PASSWORD_MAX 128
+/* The card's footer error text, long enough for every settled word. */
+#define UI_PASSWORD_ERROR_MAX 32
 
 typedef enum {
     UI_CLIP_NONE = 0,
@@ -165,6 +174,9 @@ typedef struct {
     unsigned prompt_id;
     const UiConfirmItem *items;
     int item_count;
+    /* The true count the visible list stands for; greater than item_count
+     * when the 16-row list is capped (the archive replacement prompt). */
+    int item_total;
     int item_scroll;
     UiChoice choices[3];
     int choice_count;
@@ -273,11 +285,24 @@ typedef struct {
     int source_size_known;
     char dest[PATH_MAX_LEN];
     char other[PATH_MAX_LEN];
+    /* U10/R1: EXTRACT reads the cursor archive even while marks are armed.
+     * The path is resolved once with the same join the apply path uses. */
+    char extract_path[PATH_MAX_LEN];
+    int extract_type;
+    uint64_t extract_size;
+    int extract_size_known;
+    /* U10/R13: COMPRESS reads the marked set in this folder, or the cursor.
+     * `compress_name` is the derived ZIP name the target panel shows. */
+    char compress_path[PATH_MAX_LEN];
+    char compress_name[PATH_NAME_MAX];
+    int compress_count;
+    uint64_t compress_bytes;
+    int compress_bytes_known;
     int pane;
     int visible[UI_ACTION_COUNT];
     int visible_count;
-    /* KTD6: the first visible row. Every armed ledger scrolls in whole rows;
-     * the window starts at the top and follows the selection. */
+    /* KTD6: the first visible row. Every ledger scrolls in whole rows; the
+     * window starts at the top and follows the selection. */
     int first;
 } UiActions;
 
@@ -290,6 +315,46 @@ typedef struct {
     int max;
     int unavailable;
 } UiTextEntry;
+
+/* U11/R25: where the reading prompt returns. The preview card is workspace
+ * state, so both origins land on the workspace; the flag only decides whether
+ * the preview card is expected to be behind the prompt. */
+typedef enum {
+    UI_PASSWORD_ORIGIN_EXTRACT = 0,
+    UI_PASSWORD_ORIGIN_PREVIEW
+} UiPasswordOrigin;
+
+/* The footer's reason as a state, so the renderer's color does not depend on
+ * the wording it draws. NONE is the clear value; memset leaves it. */
+typedef enum {
+    UI_PASSWORD_ERROR_NONE = 0,
+    UI_PASSWORD_ERROR_REQUIRED,
+    UI_PASSWORD_ERROR_WRONG,
+    UI_PASSWORD_ERROR_TOO_LONG,
+    UI_PASSWORD_ERROR_IME_UNAVAILABLE
+} UiPasswordError;
+
+/*
+ * U11: one masked field for an encrypted archive. The value is the only
+ * password copy the reducer owns; every clear zeroes it, the archive name,
+ * the path, the token, and the footer. `wrong` keeps the footer's required
+ * versus wrong wording across an IME cancel or retry. `error_kind` names the
+ * footer's color state and `error` carries the drawn words.
+ */
+typedef struct {
+    char value[UI_PASSWORD_MAX + 1];
+    size_t len;
+    char archive[PATH_NAME_MAX];
+    char path[PATH_MAX_LEN];
+    UiPane pane;
+    int remote;
+    UiPasswordOrigin origin;
+    unsigned token;
+    int wrong;
+    UiPasswordError error_kind;
+    char error[UI_PASSWORD_ERROR_MAX];
+    int ime_open;
+} UiPassword;
 
 typedef enum {
     UI_FOCUS_LIST = 0,
@@ -347,6 +412,10 @@ typedef struct {
     uint64_t size;
     int size_known;
     int is_dir;
+    /* KTD8: the flat index in the archive's own entry list. A card extraction
+     * sends this index, never the drawn name, so a stored path longer than the
+     * 256-byte name field still resolves in the worker. Zero for a peek. */
+    int flat_index;
 } UiPreviewEntry;
 
 typedef struct {
@@ -415,6 +484,7 @@ typedef struct {
     UiServer server;
     UiActions actions;
     UiTextEntry text;
+    UiPassword password;
     UiPreview preview;
 
     /* One clipboard. The paths are frozen when COPY or MOVE is chosen; the
@@ -474,7 +544,12 @@ typedef enum {
     UI_EVT_PANE_INFO,
     UI_EVT_EDIT_SITE,
     /* The current remote folder's write-capability facts (R18). */
-    UI_EVT_REMOTE_PERM
+    UI_EVT_REMOTE_PERM,
+    /* U11/R25: the worker paused a read and needs a passphrase. `prompt_id`
+     * is the request token, `value` is the UiPasswordOrigin, `path`/`text`
+     * name the archive, `ok` is 0 for a wrong-password re-request, and
+     * `remote` says the key is site plus remote path. */
+    UI_EVT_PASSWORD_REQUIRED
 } UiStateEventKind;
 
 typedef struct {
@@ -507,6 +582,8 @@ typedef struct {
     int address_known;
     char op[32];
     int item_index;
+    /* The dock's item count, or a confirm request's true item count when its
+     * visible list is capped. */
     int item_total;
     uint64_t elapsed_ms;
     int elapsed_known;
@@ -518,6 +595,8 @@ typedef struct {
     int perm_mask;
     int direction;
     int direction_known;
+    /* U11/R25: UI_EVT_PASSWORD_REQUIRED's key kind. */
+    int remote;
     /* KTD5: the folder job's phase and move flag (see HandoffEvent). */
     int phase;
     int phase_known;
@@ -566,5 +645,19 @@ const UiRow *ui_state_selected_row(const UiState *state, UiPane pane);
  * disabled. The reducer calls this when ACTIONS opens; tests may call it
  * directly against a constructed state. */
 void ui_actions_prepare(UiState *state);
+
+/*
+ * U11/R25: the password card's one writer. `open` replaces any previous card
+ * and zeroes it first; `clear` zeroes every copy the reducer owns and leaves
+ * the screen for the workspace; `close` does the same after a submit so the
+ * origin is visible while the worker validates. The value never enters a
+ * command title and is never logged.
+ */
+void ui_state_password_clear(UiState *state);
+void ui_state_password_open(UiState *state, unsigned token,
+                            UiPasswordOrigin origin, UiPane pane,
+                            const char *archive_path, const char *archive_name,
+                            int remote, int wrong);
+void ui_state_password_close(UiState *state);
 
 #endif

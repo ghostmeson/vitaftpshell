@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/fmt.h"
 #include "core/listing.h"
 #include "core/uistate.h"
 
@@ -74,8 +75,28 @@ static UiRow s_package_rows[] = {
     {.name = "GAME.PKG", .type = UI_ROW_FILE, .size = 2000, .size_known = 1},
 };
 
+/* U10: the archive rows. GAME.ZIP is the cursor archive in these tests; A.TXT
+ * is the non-archive beside it, and FOLDER is a directory source. */
+static UiRow s_archive_rows[] = {
+    {.name = "..", .type = UI_ROW_UP},
+    {.name = "A.TXT", .type = UI_ROW_FILE, .size = 10, .size_known = 1},
+    {.name = "GAME.ZIP", .type = UI_ROW_FILE, .size = 303202, .size_known = 1},
+    {.name = "PACKAGE.VPK", .type = UI_ROW_FILE, .size = 1000,
+     .size_known = 1},
+    {.name = "FOLDER", .type = UI_ROW_DIR},
+};
+
+/* M55/R1: a disc image is a listable archive; the .pkg beside it is not. */
+static UiRow s_disc_rows[] = {
+    {.name = "..", .type = UI_ROW_UP},
+    {.name = "DISC.ISO", .type = UI_ROW_FILE, .size = 700, .size_known = 1},
+    {.name = "GAME.PKG", .type = UI_ROW_FILE, .size = 2000, .size_known = 1},
+};
+
 static UiRow s_many_rows[15];
 static UiRow s_forty_rows[40];
+
+static UiPreviewEntry s_preview_entries[4];
 
 static UiConfirmItem s_confirm_items[12];
 
@@ -155,6 +176,57 @@ static int visible_has(UiAction action)
             return 1;
     }
     return 0;
+}
+
+static void set_archive_rows(const char *path)
+{
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "%s", path);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_archive_rows,
+                      (int)(sizeof(s_archive_rows) / sizeof(s_archive_rows[0])),
+                      0);
+}
+
+/* One in-folder marked set, as Square leaves it: the facts are frozen with the
+ * path and the pane total is recomputed the way the reducer does. */
+static void set_local_marks(const char *first, uint8_t first_type,
+                            uint64_t first_size, const char *second,
+                            uint8_t second_type, uint64_t second_size)
+{
+    UiPaneState *pane = &s_state.panes[UI_PANE_LOCAL];
+    pane->mark_count = 2;
+    memset(s_local_marks, 0, sizeof(s_local_marks));
+    snprintf(s_local_marks[0].path.text, sizeof(s_local_marks[0].path.text),
+             "%s", first);
+    s_local_marks[0].type = first_type;
+    s_local_marks[0].size = first_size;
+    s_local_marks[0].size_known = 1;
+    snprintf(s_local_marks[1].path.text, sizeof(s_local_marks[1].path.text),
+             "%s", second);
+    s_local_marks[1].type = second_type;
+    s_local_marks[1].size = second_size;
+    s_local_marks[1].size_known = 1;
+    pane->marked_bytes = first_size + second_size;
+    pane->marked_bytes_known = 1;
+}
+
+static void set_preview_entries(const int *flat_index, int count)
+{
+    UiPreviewPayload payload;
+    memset(s_preview_entries, 0, sizeof(s_preview_entries));
+    for (int i = 0; i < count && i < 4; ++i) {
+        snprintf(s_preview_entries[i].name, sizeof(s_preview_entries[i].name),
+                 "DOCS/ENTRY%d.TXT", i);
+        s_preview_entries[i].size = 100;
+        s_preview_entries[i].size_known = 1;
+        s_preview_entries[i].flat_index = flat_index[i];
+    }
+    memset(&payload, 0, sizeof(payload));
+    payload.entries = s_preview_entries;
+    payload.entry_count = count;
+    payload.entry_total = count;
+    ui_state_set_preview_payload(&s_state, &payload);
+    s_state.preview.entry_count = count;
 }
 
 static void test_workspace_nav(void)
@@ -890,15 +962,18 @@ static void test_preview_switch_pane(void)
     CHECK(strcmp(s_commands[1].path, "ux0:data/A.TXT") == 0);
 }
 
-/* R4: Square keeps marking; the three screen keys close the card first. */
+/* R2/R4: Square is the card's extraction key now, so it never marks behind
+ * the card; the three screen keys close the card first. */
 static void test_preview_square_and_screen_keys(void)
 {
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_CROSS);
 
+    /* A card state without the third key consumes Square and toggles no
+     * mark. */
     send_key(UI_KEY_SQUARE);
-    CHECK(mark_count(UI_PANE_LOCAL) == 1);
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
     CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
     CHECK(s_command_count == 0);
     send_key(UI_KEY_SQUARE);
@@ -926,6 +1001,598 @@ static void test_preview_square_and_screen_keys(void)
     send_key(UI_KEY_SELECT);
     CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
     CHECK(s_state.screen == UI_SCREEN_SITES);
+}
+
+/* R2/R11: Square on the card carries the archive path and the flat row index
+ * (never the drawn name), closes the card, and starts the entry job. A remote
+ * card keeps the key and refuses without closing. */
+static void test_preview_archive_extract_key(void)
+{
+    static const UiPreviewState no_key[] = {
+        UI_PREVIEW_ARCHIVE_EMPTY, UI_PREVIEW_FOLDER, UI_PREVIEW_REFUSED,
+        UI_PREVIEW_FAILURE, UI_PREVIEW_PACKAGE_UNLISTABLE,
+        UI_PREVIEW_EMPTY_FOLDER, UI_PREVIEW_UP,
+    };
+    const int flats[2] = {9, 12};
+    UiCommand *c;
+
+    reset();
+    set_archive_rows("ux0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* GAME.ZIP */
+    send_key(UI_KEY_CROSS);
+    set_preview_entries(flats, 2);
+    s_state.preview.state = UI_PREVIEW_ARCHIVE_ROOT;
+    s_state.preview.archive_depth = 0;
+    s_state.preview.entry_selected = 1;
+
+    send_key(UI_KEY_SQUARE);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(command(UI_CMD_PREVIEW_CANCEL) != NULL);
+    c = command(UI_CMD_ARCHIVE_EXTRACT);
+    CHECK(c != NULL);
+    if (c != NULL) {
+        CHECK(strcmp(c->path, "ux0:data/GAME.ZIP") == 0);
+        CHECK(c->index == 12);
+        CHECK(c->value == 0);
+        CHECK(c->pane == UI_PANE_LOCAL);
+    }
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
+
+    /* A subfolder carries the level the worker must match the index against. */
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+    set_preview_entries(flats, 2);
+    s_state.preview.state = UI_PREVIEW_ARCHIVE_SUB;
+    s_state.preview.archive_depth = 2;
+    s_state.preview.entry_selected = 0;
+    send_key(UI_KEY_SQUARE);
+    c = command(UI_CMD_ARCHIVE_EXTRACT);
+    CHECK(c != NULL);
+    if (c != NULL) {
+        CHECK(c->index == 9);
+        CHECK(c->value == 2);
+    }
+
+    /* An entry render and a listable package are both allowed. */
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+    set_preview_entries(flats, 2);
+    s_state.preview.state = UI_PREVIEW_ARCHIVE_ENTRY;
+    s_state.preview.archive_depth = 1;
+    s_state.preview.entry_selected = 1;
+    send_key(UI_KEY_SQUARE);
+    c = command(UI_CMD_ARCHIVE_EXTRACT);
+    CHECK(c != NULL);
+    if (c != NULL) {
+        CHECK(c->index == 12);
+        CHECK(c->value == 1);
+    }
+
+    /* A listable package is a card state of its own: Cross on its pane row is
+     * the install refusal, so the card is bound here from that state. */
+    memset(&s_state.preview, 0, sizeof(s_state.preview));
+    s_state.preview.pane = UI_PANE_LOCAL;
+    s_state.preview.state = UI_PREVIEW_PACKAGE;
+    snprintf(s_state.preview.name, sizeof(s_state.preview.name),
+             "PACKAGE.VPK");
+    snprintf(s_state.preview.path, sizeof(s_state.preview.path),
+             "ux0:data/PACKAGE.VPK");
+    set_preview_entries(flats, 2);
+    s_state.preview.entry_selected = 0;
+    send_key(UI_KEY_SQUARE);
+    c = command(UI_CMD_ARCHIVE_EXTRACT);
+    CHECK(c != NULL);
+    if (c != NULL) {
+        CHECK(c->index == 9);
+        CHECK(strcmp(c->path, "ux0:data/PACKAGE.VPK") == 0);
+    }
+
+    /* The states without the third key consume Square and toggle no mark. */
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_CROSS);
+    set_preview_entries(flats, 2);
+    for (size_t i = 0; i < sizeof(no_key) / sizeof(no_key[0]); ++i) {
+        s_state.preview.state = no_key[i];
+        s_state.preview.entry_selected = 0;
+        send_key(UI_KEY_SQUARE);
+        CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+        CHECK(command(UI_CMD_ARCHIVE_EXTRACT) == NULL);
+        CHECK(s_command_count == 0);
+    }
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
+
+    /* A stored path longer than the 256-byte drawn name still resolves: the
+     * command carries the flat index, not the name. */
+    memset(s_preview_entries[0].name, 'X',
+           sizeof(s_preview_entries[0].name) - 1);
+    s_preview_entries[0].name[sizeof(s_preview_entries[0].name) - 1] = '\0';
+    s_state.preview.state = UI_PREVIEW_ARCHIVE_ROOT;
+    s_state.preview.entry_selected = 0;
+    send_key(UI_KEY_SQUARE);
+    c = command(UI_CMD_ARCHIVE_EXTRACT);
+    CHECK(c != NULL);
+    if (c != NULL) {
+        CHECK(c->index == 9);
+        CHECK(strcmp(c->path, "ux0:data/GAME.ZIP") == 0);
+    }
+
+    /* A remote archive card shows the key and refuses with DOWNLOAD FIRST;
+     * the card stays open and no mark is toggled. */
+    reset();
+    send_key(UI_KEY_L1);
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_archive_rows, 5, 0);
+    s_state.panes[UI_PANE_REMOTE].selected = 2; /* GAME.ZIP */
+    send_key(UI_KEY_CROSS);
+    set_preview_entries(flats, 2);
+    s_state.preview.state = UI_PREVIEW_ARCHIVE_ROOT;
+    s_state.preview.entry_selected = 1;
+    send_key(UI_KEY_SQUARE);
+    CHECK(strcmp(s_state.status, "DOWNLOAD FIRST") == 0);
+    CHECK(command(UI_CMD_ARCHIVE_EXTRACT) == NULL);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
+}
+
+/* R1/R10: the whole-archive row reads the cursor even when a marked set is
+ * armed, and every refusal has its own reason. */
+static void test_extract_action(void)
+{
+    reset();
+    set_archive_rows("ux0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* GAME.ZIP */
+    set_local_marks("ux0:data/A.TXT", UI_ROW_FILE, 10, "ux0:data/FOLDER",
+                    UI_ROW_DIR, 0);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 1);
+    CHECK(strcmp(s_state.actions.extract_path, "ux0:data/GAME.ZIP") == 0);
+    /* The ledger's general source follows the marks; EXTRACT does not. */
+    CHECK(strcmp(s_state.actions.path, "ux0:data/A.TXT") == 0);
+
+    s_state.actions.selected = UI_ACTION_EXTRACT;
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_RUN_ACTION) != NULL);
+    if (command(UI_CMD_RUN_ACTION) != NULL) {
+        CHECK(command(UI_CMD_RUN_ACTION)->action == UI_ACTION_EXTRACT);
+        CHECK(strcmp(command(UI_CMD_RUN_ACTION)->path,
+                     "ux0:data/GAME.ZIP") == 0);
+        CHECK(command(UI_CMD_RUN_ACTION)->source_type == UI_ROW_FILE);
+    }
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.panes[UI_PANE_LOCAL].mark_count == 2);
+
+    /* M55/R1: a disc image is a listable archive, so EXTRACT is offered for
+     * the ISO row; the .pkg beside it stays out (R12). */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_disc_rows, 3, 0);
+    s_state.panes[UI_PANE_LOCAL].selected = 1; /* DISC.ISO */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 1);
+    CHECK(strcmp(s_state.actions.extract_path, "ux0:data/DISC.ISO") == 0);
+
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* GAME.PKG */
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT],
+                 "NOT AN ARCHIVE") == 0);
+
+    /* A non-archive file, a folder, and ".." each name their own refusal. */
+    reset();
+    set_archive_rows("ux0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 1; /* A.TXT */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT],
+                 "NOT AN ARCHIVE") == 0);
+
+    s_state.panes[UI_PANE_LOCAL].selected = 4; /* FOLDER */
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "FOLDER") == 0);
+
+    s_state.panes[UI_PANE_LOCAL].selected = 0; /* .. */
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "NO SELECTION") ==
+          0);
+
+    /* The virtual root and both read-only mounts refuse by name. */
+    reset();
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "*");
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_volume_rows, 2, 0);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "ROOT") == 0);
+
+    reset();
+    set_archive_rows("gro0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* GAME.ZIP */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "READ ONLY") == 0);
+
+    reset();
+    set_archive_rows("app0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "READ ONLY") == 0);
+
+    reset();
+    set_archive_rows("ux0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    s_state.panes[UI_PANE_LOCAL].loading = 1;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "READING") == 0);
+
+    /* A remote pane offers neither archive row. */
+    reset();
+    send_key(UI_KEY_L1);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(!visible_has(UI_ACTION_EXTRACT));
+    CHECK(!visible_has(UI_ACTION_COMPRESS));
+}
+
+/* R13/R14/R21: COMPRESS reads the marks in this folder, then the cursor, and
+ * emits one command per source in one batch. */
+static void test_compress_action(void)
+{
+    reset();
+    set_archive_rows("ux0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* GAME.ZIP */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 1);
+    CHECK(s_state.actions.compress_count == 1);
+    CHECK(strcmp(s_state.actions.compress_path, "ux0:data/GAME.ZIP") == 0);
+    /* R15: GAME.ZIP is the selected source, so the derived target steps to
+     * the copy name instead of overwriting it. */
+    CHECK(strcmp(s_state.actions.compress_name, "GAME copy.ZIP") == 0);
+    CHECK(s_state.actions.compress_bytes == 303202);
+    CHECK(s_state.actions.compress_bytes_known == 1);
+
+    s_state.actions.selected = UI_ACTION_COMPRESS;
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_RUN_ACTION) != NULL);
+    if (command(UI_CMD_RUN_ACTION) != NULL) {
+        CHECK(command(UI_CMD_RUN_ACTION)->action == UI_ACTION_COMPRESS);
+        CHECK(strcmp(command(UI_CMD_RUN_ACTION)->path,
+                     "ux0:data/GAME.ZIP") == 0);
+        CHECK(strcmp(command(UI_CMD_RUN_ACTION)->path2, "ux0:data") == 0);
+        CHECK(command(UI_CMD_RUN_ACTION)->batch_total == 1);
+        CHECK(command(UI_CMD_RUN_ACTION)->batch_last == 1);
+    }
+
+    /* A folder uses its whole name. */
+    reset();
+    set_archive_rows("ux0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 4; /* FOLDER */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 1);
+    CHECK(strcmp(s_state.actions.compress_name, "FOLDER.zip") == 0);
+
+    /* Marks win, and several marks name the pane folder. */
+    reset();
+    set_archive_rows("ux0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 0;
+    set_local_marks("ux0:data/A.TXT", UI_ROW_FILE, 10, "ux0:data/GAME.ZIP",
+                    UI_ROW_FILE, 303202);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 1);
+    CHECK(s_state.actions.compress_count == 2);
+    CHECK(strcmp(s_state.actions.compress_path, "ux0:data/A.TXT") == 0);
+    CHECK(strcmp(s_state.actions.compress_name, "data.zip") == 0);
+
+    s_state.actions.selected = UI_ACTION_COMPRESS;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 2);
+    CHECK(s_commands[0].type == UI_CMD_RUN_ACTION);
+    CHECK(s_commands[1].type == UI_CMD_RUN_ACTION);
+    CHECK(s_commands[0].action == UI_ACTION_COMPRESS);
+    CHECK(s_commands[1].action == UI_ACTION_COMPRESS);
+    CHECK(strcmp(s_commands[0].path, "ux0:data/A.TXT") == 0);
+    CHECK(strcmp(s_commands[1].path, "ux0:data/GAME.ZIP") == 0);
+    CHECK(strcmp(s_commands[0].path2, "ux0:data") == 0);
+    CHECK(s_commands[0].batch_id != 0);
+    CHECK(s_commands[0].batch_id == s_commands[1].batch_id);
+    CHECK(s_commands[0].batch_index == 0 && s_commands[0].batch_last == 0);
+    CHECK(s_commands[1].batch_index == 1 && s_commands[1].batch_last == 1);
+
+    /* A mark kept from another folder refuses with SAME FOLDER ONLY. */
+    reset();
+    set_archive_rows("ux0:data");
+    set_local_marks("ux0:other/A.TXT", UI_ROW_FILE, 10, "ux0:data/GAME.ZIP",
+                    UI_ROW_FILE, 303202);
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_COMPRESS],
+                 "SAME FOLDER ONLY") == 0);
+    CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 1);
+
+    /* A read-only mount refuses at the folder, before the marks. */
+    reset();
+    set_archive_rows("gro0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_COMPRESS], "READ ONLY") == 0);
+
+    /* The ALL DRIVES root, a volume row, "..", and READING each refuse. */
+    reset();
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "*");
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_volume_rows, 2, 0);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_COMPRESS], "ROOT") == 0);
+
+    reset();
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "ux0:data");
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_volume_rows, 2, 0);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_COMPRESS], "VOLUME ROOT") ==
+          0);
+
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 0; /* .. */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_COMPRESS], "NO SELECTION") ==
+          0);
+
+    reset();
+    set_archive_rows("ux0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    s_state.panes[UI_PANE_LOCAL].loading = 1;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_COMPRESS], "READING") == 0);
+
+    /* A volume-root pane is allowed with marks and derives ARCHIVE.zip. */
+    reset();
+    set_archive_rows("ux0:");
+    set_local_marks("ux0:A.TXT", UI_ROW_FILE, 10, "ux0:GAME.ZIP",
+                    UI_ROW_FILE, 303202);
+    s_state.panes[UI_PANE_LOCAL].selected = 0;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 1);
+    CHECK(strcmp(s_state.actions.compress_name, "ARCHIVE.zip") == 0);
+}
+
+/* R5/R16/R22/R23: the three archive confirm kinds and their choice tables. */
+static void test_archive_confirms(void)
+{
+    UiStateEvent event;
+
+    memset(s_confirm_items, 0, sizeof(s_confirm_items));
+    s_confirm_items[0].name = "ux0:data/game/readme.txt";
+    s_confirm_items[0].size = 12;
+    s_confirm_items[0].size_known = 1;
+    s_confirm_items[1].name = "ux0:data/game/data.bin";
+    s_confirm_items[1].size = 4096;
+    s_confirm_items[1].size_known = 1;
+
+    reset();
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_CONFIRM_REQUEST;
+    event.confirm = UI_CONFIRM_ARCHIVE_CONFLICT;
+    event.pane = UI_PANE_LOCAL;
+    event.items = s_confirm_items;
+    event.item_count = 2;
+    /* A capped list carries the true total separately, so the card can say
+     * "2 OF 20" instead of claiming the overwrite is only its window. */
+    event.item_total = 20;
+    event.prompt_id = 7;
+    snprintf(event.text, sizeof(event.text), "game");
+    send_event(&event);
+    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_ARCHIVE_CONFLICT);
+    CHECK(strcmp(s_state.confirm.title, "FILES ALREADY EXIST") == 0);
+    CHECK(strcmp(s_state.confirm.context, "game") == 0);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_SKIP);
+    CHECK(s_state.confirm.choices[2] == UI_CHOICE_OVERWRITE);
+    CHECK(s_state.confirm.choice_count == 3);
+    CHECK(s_state.confirm.choice_focus == 0);
+    CHECK(s_state.confirm.item_count == 2);
+    CHECK(s_state.confirm.item_total == 20);
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_CONFIRM) != NULL);
+    if (command(UI_CMD_CONFIRM) != NULL) {
+        CHECK(command(UI_CMD_CONFIRM)->confirm == UI_CONFIRM_ARCHIVE_CONFLICT);
+        CHECK(command(UI_CMD_CONFIRM)->choice == UI_CHOICE_CANCEL);
+        CHECK(command(UI_CMD_CONFIRM)->prompt_id == 7);
+    }
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_CONFIRM_REQUEST;
+    event.confirm = UI_CONFIRM_ARCHIVE_TARGET;
+    event.pane = UI_PANE_LOCAL;
+    event.items = s_confirm_items;
+    event.item_count = 1;
+    event.prompt_id = 8;
+    snprintf(event.text, sizeof(event.text), "ux0:data/game.zip");
+    send_event(&event);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
+    CHECK(strcmp(s_state.confirm.title, "TARGET EXISTS") == 0);
+    CHECK(strcmp(s_state.confirm.context, "ux0:data/game.zip") == 0);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_OVERWRITE);
+    CHECK(s_state.confirm.choices[2] == UI_CHOICE_SAVE_DUPLICATE);
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_CONFIRM) != NULL);
+    if (command(UI_CMD_CONFIRM) != NULL) {
+        CHECK(command(UI_CMD_CONFIRM)->confirm == UI_CONFIRM_ARCHIVE_TARGET);
+        CHECK(command(UI_CMD_CONFIRM)->choice == UI_CHOICE_OVERWRITE);
+        CHECK(command(UI_CMD_CONFIRM)->prompt_id == 8);
+    }
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_CONFIRM_REQUEST;
+    event.confirm = UI_CONFIRM_ARCHIVE_PASSWORD;
+    event.pane = UI_PANE_LOCAL;
+    event.prompt_id = 9;
+    snprintf(event.text, sizeof(event.text), "ux0:data/game.zip");
+    send_event(&event);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
+    CHECK(strcmp(s_state.confirm.title, "PASSWORD") == 0);
+    CHECK(strcmp(s_state.confirm.context, "ux0:data/game.zip") == 0);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_NO_PASSWORD);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_SET_PASSWORD);
+    CHECK(s_state.confirm.choice_count == 2);
+    CHECK(s_state.confirm.choice_focus == 0);
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_CONFIRM) != NULL);
+    if (command(UI_CMD_CONFIRM) != NULL)
+        CHECK(command(UI_CMD_CONFIRM)->choice == UI_CHOICE_NO_PASSWORD);
+
+    /* Circle cancels the password question from anywhere. */
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_CONFIRM_REQUEST;
+    event.confirm = UI_CONFIRM_ARCHIVE_PASSWORD;
+    event.pane = UI_PANE_LOCAL;
+    event.prompt_id = 10;
+    send_event(&event);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(command(UI_CMD_CONFIRM) != NULL);
+    if (command(UI_CMD_CONFIRM) != NULL) {
+        CHECK(command(UI_CMD_CONFIRM)->confirm == UI_CONFIRM_ARCHIVE_PASSWORD);
+        CHECK(command(UI_CMD_CONFIRM)->choice == UI_CHOICE_CANCEL);
+    }
+}
+
+/* R10/R21/R33: the archive jobs own the local lane and its dock, report n OF m,
+ * and their cancel copy keeps completed entries or the old ZIP. */
+static void test_archive_dock_and_directions(void)
+{
+    UiStateEvent event;
+
+    reset();
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_STARTED;
+    event.pane = UI_PANE_LOCAL;
+    event.direction = XFER_DIR_LOCAL_EXTRACT;
+    event.direction_known = 1;
+    event.item_index = 1;
+    event.item_total = 12;
+    snprintf(event.text, sizeof(event.text), "GAME.ZIP");
+    send_event(&event);
+    CHECK(s_state.local_dock.active == 1);
+    CHECK(s_state.local_dock.state == UI_DOCK_ACTIVE);
+    CHECK(s_state.local_dock.direction == XFER_DIR_LOCAL_EXTRACT);
+    CHECK(s_state.dock.active == 0);
+    CHECK(s_state.local_shown == 1);
+
+    set_focus_for_test(&s_state, UI_FOCUS_DOCK);
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_CANCEL_XFER);
+    CHECK(strcmp(s_state.confirm.title, "CANCEL THE EXTRACTION") == 0);
+    CHECK(strcmp(s_state.confirm.warning, "COMPLETED ENTRIES STAY.") == 0);
+    CHECK(strstr(s_state.confirm.warning, "TRANSFERRED FILE") == NULL);
+    /* The committing answer routes to the local lane's cancel. */
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_CANCEL_TRANSFER) != NULL);
+
+    reset();
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_STARTED;
+    event.pane = UI_PANE_LOCAL;
+    event.direction = XFER_DIR_LOCAL_COMPRESS;
+    event.direction_known = 1;
+    snprintf(event.text, sizeof(event.text), "data.zip");
+    send_event(&event);
+    set_focus_for_test(&s_state, UI_FOCUS_DOCK);
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_CANCEL_XFER);
+    CHECK(strcmp(s_state.confirm.title, "CANCEL THE COMPRESSION") == 0);
+    CHECK(strcmp(s_state.confirm.warning,
+                 "ONLY THE PARTIAL ZIP IS REMOVED.") == 0);
+    CHECK(strstr(s_state.confirm.warning, "TRANSFERRED FILE") == NULL);
+    send_key(UI_KEY_CIRCLE);
+
+    /* The terminal is the local lane's and carries the attempted count; the
+     * network lane and its completion metric are untouched (R33). */
+    reset();
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_STARTED;
+    event.pane = UI_PANE_LOCAL;
+    event.direction = XFER_DIR_LOCAL_EXTRACT;
+    event.direction_known = 1;
+    event.item_index = 1;
+    event.item_total = 12;
+    snprintf(event.text, sizeof(event.text), "GAME.ZIP");
+    send_event(&event);
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.pane = UI_PANE_LOCAL;
+    event.direction = XFER_DIR_LOCAL_EXTRACT;
+    event.direction_known = 1;
+    event.ok = 1;
+    event.item_index = 12;
+    event.item_total = 12;
+    event.bytes = 4096;
+    event.total = 4096;
+    event.total_known = 1;
+    event.elapsed_ms = 1000;
+    event.elapsed_known = 1;
+    snprintf(event.text, sizeof(event.text), "EXTRACTED 12 OF 12");
+    send_event(&event);
+    CHECK(s_state.local_dock.active == 0);
+    CHECK(s_state.local_dock.state == UI_DOCK_DONE);
+    CHECK(s_state.local_dock.direction == XFER_DIR_LOCAL_EXTRACT);
+    CHECK(s_state.local_dock.item_index == 12);
+    CHECK(s_state.local_dock.item_total == 12);
+    CHECK(s_state.dock.active == 0);
+
+    reset();
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_STARTED;
+    event.pane = UI_PANE_LOCAL;
+    event.direction = XFER_DIR_LOCAL_COMPRESS;
+    event.direction_known = 1;
+    snprintf(event.text, sizeof(event.text), "data.zip");
+    send_event(&event);
+    CHECK(s_state.local_dock.direction == XFER_DIR_LOCAL_COMPRESS);
+    CHECK(s_state.dock.active == 0);
+}
+
+/* KTD6: the local ledger carries both archive rows and scrolls to seven. */
+static void test_archive_ledger_rows(void)
+{
+    reset();
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 9);
+    CHECK(s_state.actions.visible[0] == UI_ACTION_COPY);
+    CHECK(s_state.actions.visible[1] == UI_ACTION_COMPRESS);
+    CHECK(s_state.actions.visible[2] == UI_ACTION_MOVE);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.selected == UI_ACTION_COPY);
+    CHECK(s_state.actions.first == 0);
+
+    for (int i = 0; i < 8; ++i)
+        send_key(UI_KEY_DOWN);
+    CHECK(s_state.actions.selected == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.first == 2);
+
+    for (int i = 0; i < 8; ++i)
+        send_key(UI_KEY_UP);
+    CHECK(s_state.actions.selected == UI_ACTION_COPY);
+    CHECK(s_state.actions.first == 0);
+
+    reset();
+    send_key(UI_KEY_L1);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 10);
+    CHECK(!visible_has(UI_ACTION_EXTRACT));
+    CHECK(!visible_has(UI_ACTION_COMPRESS));
 }
 
 /* R7: the stick scrolls the card body and is inert when the body fits; it
@@ -2279,7 +2946,7 @@ static void test_dock_cancel_and_site_delete(void)
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
     send_key(UI_KEY_DOWN);
-    CHECK(s_state.actions.selected == UI_ACTION_MOVE);
+    CHECK(s_state.actions.selected == UI_ACTION_COMPRESS);
     send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_COPY);
 }
@@ -2561,11 +3228,11 @@ static void test_remote_read_only_actions(void)
 
 static void test_action_switch(void)
 {
-    /* The left pane keeps seven rows and never offers a switch. */
+    /* The left pane keeps nine rows and never offers a switch. */
     reset();
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 7);
+    CHECK(s_state.actions.visible_count == 9);
     CHECK(!visible_has(UI_ACTION_SWITCH_LOCAL));
     CHECK(!visible_has(UI_ACTION_SWITCH_REMOTE));
 
@@ -2592,9 +3259,10 @@ static void test_action_switch(void)
     /* The right local view adds SWITCH TO REMOTE last. */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_LOCAL_RIGHT);
-    CHECK(s_state.actions.visible_count == 8);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_REMOTE);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_REMOTE] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_REMOTE;
     send_key(UI_KEY_CROSS);
@@ -3624,27 +4292,30 @@ static void test_remote_ledger_order_and_scroll(void)
     CHECK(s_state.actions.selected == UI_ACTION_DOWNLOAD);
     CHECK(s_state.actions.first == 0);
 
-    /* The left local ledger adds PREVIEW before the hidden switch: seven
-     * rows, no switch. */
+    /* The left local ledger is nine rows with no switch: COPY and COMPRESS
+     * lead, PREVIEW and EXTRACT close it. */
     reset();
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 7);
+    CHECK(s_state.actions.visible_count == 9);
     CHECK(s_state.actions.visible[0] == UI_ACTION_COPY);
-    CHECK(s_state.actions.visible[1] == UI_ACTION_MOVE);
-    CHECK(s_state.actions.visible[2] == UI_ACTION_UPLOAD);
-    CHECK(s_state.actions.visible[5] == UI_ACTION_DELETE);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[1] == UI_ACTION_COMPRESS);
+    CHECK(s_state.actions.visible[2] == UI_ACTION_MOVE);
+    CHECK(s_state.actions.visible[3] == UI_ACTION_UPLOAD);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
     CHECK(!visible_has(UI_ACTION_SWITCH_LOCAL));
     CHECK(s_state.actions.first == 0);
 
-    /* The right local view keeps its switch and its PREVIEW row. */
+    /* The right local view keeps its switch and both archive rows. */
     reset();
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 8);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_REMOTE);
 }
 
 /* D111: an armed set takes the first four rows on both panes, keeps COPY and
@@ -3661,11 +4332,12 @@ static void test_armed_ledger_orders(void)
     send_key(UI_KEY_TRIANGLE);
     static const UiAction left[] = {
         UI_ACTION_PASTE,  UI_ACTION_COPY, UI_ACTION_MOVE,
-        UI_ACTION_CLEAR_CLIPBOARD, UI_ACTION_UPLOAD, UI_ACTION_NEW_FOLDER,
-        UI_ACTION_RENAME, UI_ACTION_DELETE, UI_ACTION_PREVIEW,
+        UI_ACTION_CLEAR_CLIPBOARD, UI_ACTION_COMPRESS, UI_ACTION_UPLOAD,
+        UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME, UI_ACTION_DELETE,
+        UI_ACTION_PREVIEW, UI_ACTION_EXTRACT,
     };
-    CHECK(s_state.actions.visible_count == 9);
-    for (int i = 0; i < 9; ++i)
+    CHECK(s_state.actions.visible_count == 11);
+    for (int i = 0; i < 11; ++i)
         CHECK(s_state.actions.visible[i] == (int)left[i]);
     CHECK(s_state.actions.selected == UI_ACTION_PASTE);
 
@@ -3678,10 +4350,11 @@ static void test_armed_ledger_orders(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 12);
     CHECK(s_state.actions.visible[0] == UI_ACTION_PASTE);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_REMOTE);
 
     reset();
     s_state.clip_mode = UI_CLIP_COPY;
@@ -4492,6 +5165,223 @@ static void test_preview_folder_begin_kind(void)
     CHECK(strcmp(s_commands[1].path, "ux0:data/folder") == 0);
 }
 
+/* U11/R25-R28: the one-field read prompt. The card opens on the worker's
+ * request, Cross is the only way into the value, Circle is the only start
+ * refusal, and every clear zeroes the value. */
+static void password_request(unsigned token, UiPasswordOrigin origin,
+                             const char *path, const char *name, int remote,
+                             int wrong)
+{
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_PASSWORD_REQUIRED;
+    event.prompt_id = token;
+    event.value = (int)origin;
+    event.pane = remote ? UI_PANE_REMOTE : UI_PANE_LOCAL;
+    event.remote = remote;
+    event.ok = wrong ? 0 : 1;
+    snprintf(event.path, sizeof(event.path), "%s", path);
+    snprintf(event.text, sizeof(event.text), "%s", name);
+    (void)send_event(&event);
+}
+
+static void send_ime_result(int ok, const char *text)
+{
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_IME_RESULT;
+    event.ok = ok;
+    if (text != NULL)
+        snprintf(event.text, sizeof(event.text), "%s", text);
+    (void)send_event(&event);
+}
+
+static void test_password_screen(void)
+{
+    reset();
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    password_request(7, UI_PASSWORD_ORIGIN_EXTRACT, "ux0:data/zipcrypto.zip",
+                     "ZIPCRYPTO.ZIP", 0, 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(s_state.password.token == 7);
+    CHECK(s_state.password.origin == UI_PASSWORD_ORIGIN_EXTRACT);
+    CHECK(s_state.password.remote == 0);
+    CHECK(strcmp(s_state.password.path, "ux0:data/zipcrypto.zip") == 0);
+    CHECK(strcmp(s_state.password.archive, "ZIPCRYPTO.ZIP") == 0);
+    CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_REQUIRED);
+    CHECK(s_state.password.len == 0);
+    CHECK(s_state.password.value[0] == '\0');
+    CHECK(s_command_count == 0);
+
+    /* One field: the d-pad and every non-committing key are inert. */
+    CHECK(send_key(UI_KEY_UP) == 0);
+    CHECK(send_key(UI_KEY_DOWN) == 0);
+    CHECK(send_key(UI_KEY_LEFT) == 0);
+    CHECK(send_key(UI_KEY_RIGHT) == 0);
+    CHECK(send_key(UI_KEY_SQUARE) == 0);
+    CHECK(send_key(UI_KEY_TRIANGLE) == 0);
+    CHECK(send_key(UI_KEY_START) == 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(s_state.password.token == 7);
+
+    /* Cross opens the IME for the one masked field. */
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    UiCommand *c = command(UI_CMD_OPEN_IME);
+    CHECK(c != NULL);
+    if (c != NULL) {
+        CHECK(c->field == UI_FIELD_ARCHIVE_PASSWORD);
+        CHECK(c->index == 1); /* masked */
+        CHECK(c->value == UI_PASSWORD_MAX);
+        CHECK(strcmp(c->title, "ARCHIVE PASSWORD") == 0);
+        CHECK(c->text[0] == '\0');
+    }
+    CHECK(s_state.text.open == 1);
+    CHECK(s_state.text.masked == 1);
+    CHECK(s_state.text.field == UI_FIELD_ARCHIVE_PASSWORD);
+    CHECK(s_state.password.ime_open == 1);
+
+    /* An empty value is not a passphrase and does not start a read. */
+    send_ime_result(1, "");
+    CHECK(s_command_count == 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_REQUIRED);
+    CHECK(s_state.password.len == 0);
+    CHECK(s_state.text.open == 0);
+
+    /* A value goes to the worker and closes the card. The value is not in the
+     * command title and the card's own copy is gone. */
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    send_ime_result(1, "vitaftpshell");
+    CHECK(s_command_count == 1);
+    c = command(UI_CMD_PASSWORD_SUBMIT);
+    CHECK(c != NULL);
+    if (c != NULL) {
+        CHECK(c->prompt_id == 7);
+        CHECK(c->value == (int)UI_PASSWORD_ORIGIN_EXTRACT);
+        CHECK(strcmp(c->path, "ux0:data/zipcrypto.zip") == 0);
+        CHECK(strcmp(c->text, "vitaftpshell") == 0);
+        CHECK(c->title[0] == '\0');
+    }
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.password.token == 0);
+    CHECK(s_state.password.len == 0);
+    CHECK(s_state.password.value[0] == '\0');
+    CHECK(s_state.text.value[0] == '\0');
+
+    /* A wrong-password request reopens empty with its own footer. */
+    reset();
+    password_request(9, UI_PASSWORD_ORIGIN_PREVIEW, "/pub/game.zip",
+                     "GAME.ZIP", 1, 1);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(s_state.password.origin == UI_PASSWORD_ORIGIN_PREVIEW);
+    CHECK(s_state.password.remote == 1);
+    CHECK(strcmp(s_state.password.error, "WRONG PASSWORD") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_WRONG);
+    CHECK(s_state.password.len == 0);
+
+    /* An IME cancel keeps the card and the wrong footer. */
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    send_ime_result(0, NULL);
+    CHECK(s_command_count == 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(strcmp(s_state.password.error, "WRONG PASSWORD") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_WRONG);
+    CHECK(s_state.password.ime_open == 0);
+
+    /* Circle is the cancel: the command carries the token and the origin,
+     * and the preview behind the card is untouched. */
+    s_state.preview.state = UI_PREVIEW_ARCHIVE_ROOT;
+    CHECK(send_key(UI_KEY_CIRCLE) == 1);
+    CHECK(s_command_count == 1);
+    c = command(UI_CMD_PASSWORD_CANCEL);
+    CHECK(c != NULL);
+    if (c != NULL) {
+        CHECK(c->prompt_id == 9);
+        CHECK(c->value == (int)UI_PASSWORD_ORIGIN_PREVIEW);
+        CHECK(c->pane == UI_PANE_REMOTE);
+        CHECK(strcmp(c->path, "/pub/game.zip") == 0);
+    }
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(strcmp(s_state.status, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.preview.state == UI_PREVIEW_ARCHIVE_ROOT);
+    CHECK(s_state.password.token == 0);
+    CHECK(s_state.password.value[0] == '\0');
+    CHECK(s_state.password.path[0] == '\0');
+
+    /* The IME-unavailable path keeps the card and starts nothing. */
+    reset();
+    password_request(11, UI_PASSWORD_ORIGIN_EXTRACT, "ux0:data/a.zip", "A.ZIP",
+                     0, 0);
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    UiStateEvent unavailable;
+    memset(&unavailable, 0, sizeof(unavailable));
+    unavailable.kind = UI_EVT_IME_UNAVAILABLE;
+    (void)send_event(&unavailable);
+    CHECK(s_command_count == 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(strcmp(s_state.password.error, "TEXT ENTRY UNAVAILABLE") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_IME_UNAVAILABLE);
+    CHECK(s_state.text.unavailable == 1);
+    /* Circle still cancels rather than only dismissing the notice. */
+    CHECK(send_key(UI_KEY_CIRCLE) == 1);
+    CHECK(command(UI_CMD_PASSWORD_CANCEL) != NULL);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.password.value[0] == '\0');
+
+    /* A retry after the notice restores the required footer. */
+    password_request(12, UI_PASSWORD_ORIGIN_EXTRACT, "ux0:data/a.zip", "A.ZIP",
+                     0, 0);
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    (void)send_event(&unavailable);
+    CHECK(strcmp(s_state.password.error, "TEXT ENTRY UNAVAILABLE") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_IME_UNAVAILABLE);
+    CHECK(send_key(UI_KEY_CROSS) == 1);
+    CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_REQUIRED);
+    CHECK(s_state.text.unavailable == 0);
+
+    /* A value over the field bound is refused, not truncated or submitted. */
+    {
+        char long_value[UI_PASSWORD_MAX + 2];
+        memset(long_value, 'a', sizeof(long_value));
+        long_value[sizeof(long_value) - 1] = '\0';
+        send_ime_result(1, long_value);
+    }
+    CHECK(s_command_count == 0);
+    CHECK(s_state.screen == UI_SCREEN_PASSWORD);
+    CHECK(strcmp(s_state.password.error, "PASSWORD TOO LONG") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_TOO_LONG);
+    CHECK(s_state.password.len == 0);
+
+    /* A new request replaces the old card and zeroes its token/value. */
+    fmt_copy(s_state.password.value, sizeof(s_state.password.value),
+             "old-value");
+    s_state.password.len = 9;
+    CHECK(send_key(UI_KEY_CIRCLE) == 1);
+    password_request(13, UI_PASSWORD_ORIGIN_PREVIEW, "/x.zip", "X.ZIP", 1, 0);
+    CHECK(s_state.password.token == 13);
+    CHECK(s_state.password.len == 0);
+    CHECK(s_state.password.value[0] == '\0');
+    CHECK(strcmp(s_state.password.error, "PASSWORD REQUIRED") == 0);
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_REQUIRED);
+
+    /* The clear helper zeroes every reducer copy. */
+    fmt_copy(s_state.password.value, sizeof(s_state.password.value),
+             "vitaftpshell");
+    s_state.password.len = 12;
+    ui_state_password_clear(&s_state);
+    CHECK(s_state.password.value[0] == '\0');
+    CHECK(s_state.password.len == 0);
+    CHECK(s_state.password.path[0] == '\0');
+    CHECK(s_state.password.archive[0] == '\0');
+    CHECK(s_state.password.token == 0);
+    CHECK(s_state.password.error[0] == '\0');
+    CHECK(s_state.password.error_kind == UI_PASSWORD_ERROR_NONE);
+    CHECK(s_state.password.ime_open == 0);
+}
+
 int main(void)
 {
     test_workspace_nav();
@@ -4511,6 +5401,7 @@ int main(void)
     test_preview_unsafe_remote();
     test_preview_follow_cursor();
     test_preview_archive_circle();
+    test_preview_archive_extract_key();
     test_preview_switch_pane();
     test_preview_square_and_screen_keys();
     test_preview_scroll();
@@ -4545,6 +5436,11 @@ int main(void)
     test_folder_move_prompt_and_dock();
     test_remote_ledger_order_and_scroll();
     test_armed_ledger_orders();
+    test_archive_ledger_rows();
+    test_extract_action();
+    test_compress_action();
+    test_archive_confirms();
+    test_archive_dock_and_directions();
     test_remote_move_actions();
     test_remote_paste_slot();
     test_remote_paste_emits();
@@ -4583,6 +5479,7 @@ int main(void)
     test_connect_failure_after_leaving_sites();
     test_pane_reconnect_not_from_sites();
     test_screen_keys_on_lost_view();
+    test_password_screen();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_uistate: %d failure(s)\n", s_failures);

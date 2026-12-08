@@ -873,6 +873,7 @@ static void test_upload_refresh_refusal(void)
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_UPLOAD);
     press(app, INPUT_BIT(INPUT_CROSS));
 

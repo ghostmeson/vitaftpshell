@@ -6,7 +6,9 @@ architecture plan is written. The risk mark landed after the close (D31); the
 high-risk confirmation was retired by D87, and the 2000-row cap's `FIRST 2000`
 notice remains. The 2026-11-17 local-workspace amendment adds the seven-mount
 ALL DRIVES, the right pane's local view, and the duplicate confirm (D96-D99).
-The fixed constraints below bind every screen.
+The 2026-12-03 amendment gives the preview, the password card, and every
+CONFIRM prompt one floating card shell (R35-R37). The fixed constraints below
+bind every screen.
 
 ## Visual authority
 
@@ -304,41 +306,163 @@ server line are fixed chrome; the host is a user-typed name on PVF 18.
 - Both local: `[X] OPEN`; the rest of the standard legend is unchanged.
 - Reconnect: `[X] RECONNECT  [O] DISMISS  L/R PANE  START SERVER  SELECT SITES`.
 
+## FLOATING CARD
+
+The preview card, the password card, and every CONFIRM prompt draw in one
+floating shell (R35-R37). The shell draws the offset shadow, the raised frame,
+the 32 px title bar, the hairline, and the inset; it returns the body rect and
+holds no state. The chrome is one system for every surface: a cyan frame and a
+yellow stencil title. Only the title string, its role, the optional right
+keycap, and the body change. The numbered decision is recorded with the archive
+plan's documentation unit.
+
+### Geometry
+
+| Region | x | y | w | h |
+|---|---|---|---|---|
+| Preview safe area | 18 | 76 | 924 | 352 |
+| Preview frame | 26 | 84 | 908 | 336 |
+| Preview title bar | 26 | 84 | 908 | 32 |
+| Preview body | 40 | 117 | 880 | 289 |
+| Preview shadow | 32 | 90 | 908 | 336 |
+| Confirm safe area | 180 | 122 | 600 | 300 |
+| Confirm frame | 188 | 130 | 584 | 284 |
+| Confirm title bar | 188 | 130 | 584 | 32 |
+| Confirm body | 202 | 163 | 556 | 237 |
+| Confirm shadow | 194 | 136 | 584 | 284 |
+| Password safe area | 180 | 122 | 600 | 300 |
+| Password frame | 188 | 130 | 584 | 284 |
+| Password title bar | 188 | 130 | 584 | 32 |
+| Password body | 202 | 163 | 556 | 237 |
+| Password shadow | 194 | 136 | 584 | 284 |
+
+- **Shadow:** one solid `C_FIELD` rectangle at 72 % alpha, offset 6 px right and
+  6 px down from the frame, drawn behind it. The safe area is the surface rect;
+  the frame floats 8 px inside it, so the shadow ends 2 px inside the safe area
+  and the workspace stays visible around the card.
+- **Frame:** the satellite frame: `C_PANEL` fill, a 14 px top-right chamfer, and
+  a 1 px outline at 45 % of `C_CYAN`. The frame is the safe rect inset 8 px;
+  the title bar fills inside the outline with `C_HAIR` and stops at the
+  chamfer, so the frame cut stays.
+- **Title bar:** 32 px tall. The title draws at frame `x+14` on the frame
+  `y+24` baseline: `PREVIEW` and `PASSWORD` on stencil TITLE 2.0, a confirm on
+  stencil EMPHASIS 3.0, all in `C_YELLOW`. The title keeps at least 96 px and
+  stops 12 px before the right keycap; a wider title ends in `..`. The hairline
+  at frame `y+32` runs from frame `x+14` to frame `x+w-14`.
+- **Right keycap:** an 18 px keycap and its TEXT_SMALL label, right-aligned to
+  frame `x+w-14` and vertically centred at frame `y+7`. The preview and the
+  password card supply one; a confirm supplies none. A label too wide for the
+  bar truncates so the run stays inside the bar.
+- **Inset and body rows:** the frame floats 8 px inside the safe area; the body
+  is inset 14 px from the frame's left, right, and bottom, and its top is frame
+  `y+33`, one pixel below the title hairline. The shell draws no rows: a
+  surface draws its own band or rows inside the returned rect. The preview's
+  subject name and facts stay on PVF 18 per D121; its band keeps the existing
+  4/23/36.5/43/50/63.5/74/82 offsets measured from the body top. A confirm
+  keeps its 24 px item pitch and its context, count, warning, and choice rows
+  inside the body.
+
 ## PREVIEW
 
-The card is workspace state, not a screen (D116). It covers the pane region at
-`{18, 76, 924, 352}`, leaves the dock and control legend visible, and is drawn
-above the panes and below the dock.
+The card is workspace state, not a screen (D116). Its safe area is the pane
+region `{18, 76, 924, 352}`; the frame floats 8 px inside it, so the panes show
+around the card, and the dock and control legend stay visible. It is drawn
+above the panes and below the dock. It draws in the floating shell (see
+FLOATING CARD): the title bar reads `PREVIEW` at the left and the current Circle
+keycap and label at the right.
 
 - **Band:** the originating pane (`LOCAL`, `REMOTE`, or `LOCAL RIGHT`), the
   folder, `ROW n OF m` with the selected row's name, and the row's size and type
   (`--` when unknown). The selected name's baseline carries both the name and
-  the facts. Inside an archive the position and count follow the entry cursor
-  and the breadcrumb is the body's first line.
+  the facts. The band begins one pixel below the title hairline and keeps its
+  current rows measured from the body top: pane label at +4, path draw origin
+  +23 (baseline +36.5), rule at +43, subject draw origin +50 (baseline +63.5),
+  second rule at +74, content at +82. Inside an archive the position and count
+  follow the entry cursor and the breadcrumb is the body's first line.
 - **Body:** one of the R21 states: `DECODING`, `READING`, `WAITING FOR NETWORK
   LANE`, a fetching prefix or `FETCHING n OF m`, `TRUNCATED AT 5 MB`, the fitted
   image, wrapped text, hex at 16 bytes per line, `EMPTY FILE`, a folder peek
   with entries, `EMPTY FOLDER`, an archive listing with the entry slab, an
   archive entry rendering, `EMPTY ARCHIVE - 0 ENTRIES`, `PACKAGE CONTENTS
-  CANNOT BE LISTED`, `NETWORK BUSY`, or the failure reason.
-- **Legend:** only the keys that act. `[O] CLOSE`; `[O] CANCEL` for a fetch;
-  `[X] OPEN   [O] CLOSE` for a folder, a listable package, or a refused peek;
-  `[X] UP   [O] CLOSE` for `..`; `[X] OPEN   [O] BACK` inside an archive
-  subfolder; `[O] BACK` on an archive entry. `STICK SCROLL` appears only when
-  the body overflows.
+  CANNOT BE LISTED`, `NETWORK BUSY`, or the failure reason. Content begins at
+  +82 inside the shell body, so the 289 px body leaves 207 px for it: nine
+  22 px text lines, or eight with the truncated footer. The worker wraps text
+  and bounds a decoded image to that 880 × 207 content rect, and the scroll
+  clamp uses the same nine-line window.
+- **Legend:** only the keys that still act. The Circle action for the state
+  draws in the title bar (`CLOSE`, `CANCEL`, or `BACK`) and is not repeated in
+  the legend. `[X] OPEN` for a folder, a listable package, or a refused peek;
+  `[X] UP` for `..`; `[X] OPEN` inside an archive subfolder. `[□] EXTRACT`
+  appears on the archive root and subfolder listings, the entry render, and a
+  listable `.vpk`; it is absent on the empty archive, a folder peek, a refusal,
+  a failure, and an unsafe row. `STICK SCROLL` appears only when the body
+  overflows.
 - **Input:** the d-pad moves the pane selection and rebinds (an archive listing
   moves its entry cursor instead); the stick scrolls; Cross acts only where the
   legend names it; Circle closes or ascends one archive level; L/R cancels a
-  fetch, switches slots, and rebinds; Square still marks; Triangle/Start/Select
-  close first; Down on the last row enters an active dock.
+  fetch, switches slots, and rebinds; Square is the card's extraction key and
+  never marks while the card is open; Triangle/Start/Select close first; Down
+  on the last row enters an active dock.
+- **Extraction:** `[□] EXTRACT` unpacks the focused entry, or a folder row's
+  subtree, into the archive's wrapper. The command carries the archive path,
+  the focused row's flat archive index, the card level, and the pane; the card
+  closes before the job starts. A remote archive card shows the key and refuses
+  with `DOWNLOAD FIRST`.
 - **Remote:** a file above 5 MB or with an unknown size asks in CONFIRM, CANCEL
   first and `PREVIEW` second. Text and hex stream from the worker's mirror; an
   image appears after the commit rename. The dock reads `PREVIEW`/`PREVIEWED`,
   `n OF 1`, and the spool is removed on close, rebind, cancel, failure, session
   loss, and at launch.
 - **Package:** `.vpk` lists as a ZIP; `.pkg` states that its contents cannot be
-  listed. The card never installs, extracts, or promotes either.
+  listed. The card never installs or promotes either.
 - **No card** is drawn over the ALL DRIVES root.
+
+### Password origin
+
+When the card's focused archive entry needs a passphrase, the preview stays
+bound and open behind the password card. The prompt's origin is the preview
+pane and archive path; Circle on the prompt returns to the preview card with
+`PASSWORD REQUIRED` on the card, and no entry read starts. A wrong value
+returns to the same origin and reopens the prompt with `WRONG PASSWORD`.
+
+## PASSWORD
+
+The one-field read prompt for an encrypted archive (R25-R28, D123). It uses the
+floating shell (see FLOATING CARD) at the confirm's settled card size, centred
+over the preview card or the workspace. The title bar reads `PASSWORD` at the
+left on stencil TITLE 2.0 and the current Circle keycap and label at the right;
+a confirm keeps EMPHASIS 3.0. The archive name is the band/context on PVF 18,
+and the chrome labels are stencil (D121).
+
+- **Band:** `ARCHIVE` in stencil TITLE 2.0 at body `+4`; the archive's display
+  name on PVF 18 with its baseline at body `+36.5`, fitted to the body width.
+  A rule at body `+43` closes the band.
+- **Field row:** one row at body `+56`, 34 px tall, with a 6 % white wash and a
+  2 px white bar at its left edge. The label column reads `PASSWORD` in stencil
+  TITLE at `x+14`, `+9` inside the row. The value is right-aligned at
+  `x+w-14`, `+10` inside the row: a fixed ten-dot `..........` mask on PVF 18
+  when a value is held, `NOT SET` in stencil TITLE when it is empty. The mask
+  does not reveal the value or its length. There is no second field and no
+  d-pad focus; the one row is always the focused row.
+- **Footer:** one stencil LABEL line at body `+148` for the state word. The
+  four settled words are `PASSWORD REQUIRED` in yellow, `WRONG PASSWORD` in
+  red, `ENCRYPTION UNAVAILABLE` in red, and `TEXT ENTRY UNAVAILABLE` in red.
+  `X  TYPE PASSWORD` in stencil SMALL at body `+182` is the only other body
+  hint; the Circle action is only in the title bar.
+- **Origin and return:** the prompt opens over the preview card (a preview
+  entry) or the workspace (an extraction). Circle cancels and returns to that
+  origin; the extraction keeps `PASSWORD REQUIRED` and starts no wrapper, and
+  the preview card keeps the same word. The preview card is never closed by
+  the prompt.
+- **Input:** Cross opens the system IME for the one field; the IME's masked
+  mode is used and cancellation keeps the field and the card. Circle cancels
+  the read. No d-pad, Square, Triangle, Start, or Select starts anything.
+- **Security:** the value is held for the app session, never written to disk,
+  never logged, and never part of a command title. Every copy the card, the
+  IME response, the command slot, the job, and the remembered entry hold is
+  zeroed on clear, on a wrong value, and at quit. An AES entry this build
+  cannot decrypt ends with `ENCRYPTION UNAVAILABLE` or `ENCRYPTED -
+  UNSUPPORTED` and never reopens the prompt (D123).
 
 ## SITES
 
@@ -566,7 +690,7 @@ its paste and a MOVE set clears (D109); a remote set dies with its session
 (D110). Remote row actions run over the FTP session; the remote ledger adds
 REFRESH and DISCONNECT (D64/D65). The four early states are in
 [`design/2026-11-08-actions-a-states.html`](design/2026-11-08-actions-a-states.html);
-the both-local state and the seven-row panel are in
+the both-local state and the nine-row local ledger are in
 [`design/2026-11-17-local-workspace-states.html`](design/2026-11-17-local-workspace-states.html).
 
 ### Geometry
@@ -585,18 +709,19 @@ the both-local state and the seven-row panel are in
   ITEM(S)`, `n MARKED`, `COPY n`, `MOVE n`, `NO SELECTION`, `VOLUME ROOT`, or
   `PROTECTED PATH`, in stencil 1.5.
 - A hairline at 119; rows from 124 at 44 px. Seven whole rows fit inside the
-  panel. At rest the local ledgers show seven rows (eight in the right local
-  view, whose switch is last) and the remote ledger ten. While a set is armed
+  panel. At rest the left local ledger is nine rows (COPY, COMPRESS TO ZIP,
+  MOVE, UPLOAD, NEW FOLDER, RENAME, DELETE, PREVIEW, EXTRACT), the right local
+  view ten (its switch last), and the remote ledger ten. While a set is armed
   the order is PASTE, COPY, MOVE, CLEAR, then the pane's remaining rows, so the
-  left local ledger is nine rows, the right local view ten, and the remote
-  eleven. Every armed ledger scrolls in place by whole rows; at rest the right
-  local view and the remote one do. The window starts at the top and follows
-  the selection, and a 2 px scroll indicator at the panel's right edge appears
-  when the set overflows. The 44 px pitch never changes.
+  left local ledger is eleven rows, the right local view twelve, and the remote
+  eleven. Every ledger scrolls in place by whole rows. The window starts at the
+  top and follows the selection, and a 2 px scroll indicator at the panel's
+  right edge appears when the set overflows. The 44 px pitch never changes.
 - Each row: label at 50 (stencil 2.0), description at 50 (stencil 1.5,
   `y+23`). Disabled rows
   are dim and carry the reason (`NO SELECTION`, `PROTECTED PATH`, `VOLUME ROOT`,
-  `READ ONLY`, `READ-ONLY MOUNT`, `SAME SERVER`, `TRANSFER IN PROGRESS`).
+  `READ ONLY`, `READ-ONLY MOUNT`, `SAME FOLDER ONLY`, `NOT AN ARCHIVE`,
+  `SAME SERVER`, `TRANSFER IN PROGRESS`).
   A destructive row’s description is yellow (`CANNOT BE UNDONE`). The selected
   row is a cyan slab from `x+1` to `x+w-1`; its label, description, and disabled
   reason are near-black.
@@ -627,7 +752,13 @@ the both-local state and the seven-row panel are in
 - The selected action at 300 in stencil 2.0 and its consequence at 320 in
   stencil 1.5; the remote MOVE consequence wraps to a second 1.5 line at 332
   because it is named in full by R10. The note sits at 400 in stencil 1.5.
-- The target is the single source of truth for where an action goes.
+- The target is the single source of truth for where an action goes. EXTRACT
+  reads the cursor archive even while a marked set is armed: its 148 row names
+  that archive and its size. COMPRESS TO ZIP reads the marks in the current
+  folder, or the cursor file or folder: one source shows its name and size,
+  several show the count in stencil 5.0 with `MARKED` beside it. Its
+  `DESTINATION` row names the derived ZIP (`GAME copy.ZIP`, `data.zip`, or
+  `ARCHIVE.zip`), never the folder it lands in.
 
 ### States
 
@@ -642,6 +773,18 @@ the both-local state and the seven-row panel are in
 - **Local multi:** copy and move put the marks on the clipboard (`TO
   CLIPBOARD`); rename is dim (`ONE ITEM ONLY`); delete is flagged; the marks
   stay after the operation (D18).
+- **Local archive:** EXTRACT reads the cursor file, never the marks, and
+  unpacks the whole archive into the wrapper beside it. Its row is dim with
+  `NOT AN ARCHIVE` on another file, `FOLDER` on a directory, `NO SELECTION` on
+  `..`, `ROOT` on the ALL DRIVES root, `READ ONLY` on `gro0:` or `app0:`, and
+  `READING` while the pane loads. The worker still opens the file for the
+  authoritative refusal.
+- **Local ZIP creation:** COMPRESS TO ZIP takes the marks in the current
+  folder, or the cursor file or folder. A mark from another folder dims the row
+  with `SAME FOLDER ONLY`; the volume row, the ALL DRIVES root, `..`, a
+  `READING` pane, and a read-only volume refuse it. A pane folder at a volume
+  root stays allowed with marks and derives `ARCHIVE.zip`. The row is never
+  offered on the remote pane.
 - **Clipboard armed:** the order is PASTE, COPY, MOVE, CLEAR, then the pane's
   remaining rows, on both panes (D111). COPY and MOVE stay live and replace the
   set silently (D112). The target reads `n CLIPBOARD`; the destination is the
@@ -710,6 +853,9 @@ the both-local state and the seven-row panel are in
 - Dock: `READY`, the selected action and its target, the size or destination on
   the right, and `X TO RUN`. A disabled action's reason replaces `X TO RUN` in
   yellow until the next key.
+- An archive job reads `EXTRACT` / `EXTRACTED` or `COMPRESS` / `COMPRESSED` on
+  the local lane and reports `n OF m` where both count files and directories
+  the job attempted. It never enters the transfer metric.
 - Running an action returns to WORKSPACE so the transfer dock shows its progress
   and result. A confirmation also returns to WORKSPACE after its run.
 - The workspace idle dock shows `COPY n - TRIANGLE TO PASTE` or `MOVE n -
@@ -721,35 +867,45 @@ the both-local state and the seven-row panel are in
 ## CONFIRM
 
 The one interrupt: the centered 600 × 300 panel (D28). The item list is a fixed
-five-row viewport; a longer set scrolls (D29). The original six states are in
+five-row viewport; a longer set scrolls (D29). It draws in the floating shell
+(see FLOATING CARD) with the confirm's title in the title bar and no right
+keycap. The original six states are in
 [`design/2026-11-08-confirm-a-states.html`](design/2026-11-08-confirm-a-states.html);
-the duplicate question is the seventh and is described below.
+the later questions (duplicate, move, preview size, install, and the three
+archive kinds) are described below.
 
 ### Geometry
 
 | Region | x | y | w | h |
 |---|---|---|---|---|
-| Panel | 180 | 122 | 600 | 300 |
-| Title | 210 | 140 | 540 | 21 |
-| Context | 210 | 168 | 540 | 11 |
-| Item list | 210 | 190 | 540 | 120 |
+| Safe area | 180 | 122 | 600 | 300 |
+| Frame | 188 | 130 | 584 | 284 |
+| Title bar | 188 | 130 | 584 | 32 |
+| Body | 202 | 163 | 556 | 237 |
+| Context | 210 | 171 | 540 | 11 |
+| Item list | 210 | 187 | 540 | 120 |
 | Count and warning | 210 | 314 / 336 | 540 | 25 |
 | Options | 260 / 500, or 210 / 395 / 580 | 366 | 200 or 170 | 40 |
 
 ### Panel
 
-- The title is stencil 3.0 in yellow; the context is stencil 1.5 for a label
-  and PVF 18 for user data, in `C_CYAN_DIM`.
-- The item list is five rows at a 24 px pitch. Item names draw PVF 18; the
-  sizes are right-aligned at 750 at `y+3.5` in stencil 1.5; an already-here item in a
-  mixed batch reads `STAYS` there instead (R19).
-  A 2 px scrollbar sits at 758 when the set overflows. A long set scrolls;
-  the count, known size, warning, and options never move.
+- The title draws in the shell's title bar at 202 on the 154 baseline, stencil
+  3.0 in yellow; the bar carries no right keycap. The hairline at 162 runs from
+  202 to 758. The context keeps its 30 px column inset from the safe area
+  (8 px inside the shell body) at 171: stencil 1.5 for a label and PVF 18 for
+  user data, in `C_CYAN_DIM`.
+- The item list is five rows at a 24 px pitch, the first row at 187. Item
+  names draw PVF 18; the sizes are right-aligned at 750 at `y+3.5` in stencil
+  1.5; an already-here item in a mixed batch reads `STAYS` there instead
+  (R19). A 2 px scrollbar sits at 758 when the set overflows. A long set
+  scrolls; the count, known size, warning, and options never move. A prompt
+  with no list draws its body copy from 196 in the same 24 px rows.
 - The total is stencil 1.5 dim (`12 ITEMS - 3.7 KB KNOWN`); the warning is
-  stencil 2.0 yellow.
+  stencil 3.0 yellow.
 - The options: two 200 px slabs at 260 and 500 with a stencil 2.0 label, or
   three 170 px slabs at 210, 395, and 580 with a stencil 1.5 label to keep
-  padding.
+  padding. The 40 px row sits at 366 in the frame's bottom inset, so the 3.0
+  warning above it clears the choice focus outline.
 - The safe option is dark and focused first; the destructive or committing
   option is the yellow slab. The focus outline is 2 px white, offset 4.
 
@@ -788,7 +944,24 @@ the duplicate question is the seventh and is described below.
   DOWNLOADING / CANCEL. A folder job's warning follows its phase instead: SCAN
   says nothing has been transferred or deleted, VERIFY says the copies stay and
   no source is deleted, and DELETE says the deleted sources cannot be restored
-  and the remaining sources stay (R3, R14).
+  and the remaining sources stay (R3, R14). An archive job uses its own copy:
+  `CANCEL THE EXTRACTION` says `COMPLETED ENTRIES STAY.`, and `CANCEL THE
+  COMPRESSION` says `ONLY THE PARTIAL ZIP IS REMOVED.` The transferred-file
+  wording describes neither.
+- **Archive conflict:** `FILES ALREADY EXIST`; the wrapper name in the context
+  line; the five-row scrolling list names only the entries the job would
+  replace and the count reads `n FILES WOULD BE REPLACED.`;
+  `THE REPLACED FILES CANNOT BE RESTORED.` in the warning slot; CANCEL
+  (first), SKIP ALL, OVERWRITE ALL. One answer covers the whole job (R5).
+- **Archive target exists:** `TARGET EXISTS`; the target path in the context
+  line; `REPLACE SWAPS ONLY WHEN THE JOB SUCCEEDS.` and `KEEP BOTH USES A COPY
+  NAME.` in the body; CANCEL (first), REPLACE, KEEP BOTH. REPLACE commits
+  through the aside rule, so the old archive survives a failed or cancelled
+  job; a target that is a directory is refused before this panel (R16).
+- **Archive password:** `PASSWORD`; the archive path in the context line;
+  `NO PASSWORD WRITES AN UNPROTECTED ZIP.` and `SET PASSWORD NEEDS AES-256.` in
+  the body; NO PASSWORD (first), SET PASSWORD. SET is answered by the worker
+  with `ENCRYPTION UNAVAILABLE`; no creation password card is built (R22, R23).
 - **Stop the server during a write:** the client’s write and the partial removed;
   KEEP RUNNING / STOP SERVER.
 - **Discard editor changes:** the site, the lost changes; KEEP EDITING / DISCARD.
@@ -813,6 +986,7 @@ keyboard. The three states are in
 | Port | `PORT` | No | 5 |
 | Username | `USERNAME` | No | 64 |
 | Password | `PASSWORD` | Yes | 128 |
+| Archive password | `ARCHIVE PASSWORD` | Yes | 128 |
 | New folder | `NEW FOLDER NAME` | No | 255 |
 | Rename | `RENAME` | No | 255 |
 
@@ -830,6 +1004,8 @@ allowed (D24).
 - **Unavailable:** the open fails; the card footer says
   `TEXT ENTRY UNAVAILABLE` in stencil 3.0 with `FIELD UNCHANGED` in stencil
   2.0; the previous value is kept; Circle backs out on the stencil 1.5 hint.
+  The password card draws the notice in its own footer instead, so it keeps
+  one shell and one Circle action (see PASSWORD).
 
 ## Screen inventory
 
@@ -842,9 +1018,10 @@ look and how focus moves.
 | SITES | Saved site list | empty, populated, selected, deleting |
 | SITE EDITOR | Name, host, port, user, password, anonymous | new, edit, invalid field, password warning |
 | SERVER | Start/stop, port, IP, client count, access | OFF, starting, ON, client connected, stop, error |
-| ACTIONS | Context actions for the active pane | local, remote, multi-select, read-only |
-| CONFIRM | Destructive confirmation or batch conflict | delete, overwrite all, skip existing, items already here, cancel |
+| ACTIONS | Context actions for the active pane | local, remote, multi-select, read-only, archive extract, ZIP creation |
+| CONFIRM | Destructive confirmation or batch conflict | delete, overwrite all, skip existing, items already here, cancel, archive conflict/target/password |
 | TEXT INPUT | System IME for paths, names, and fields | open, cancelled, unavailable |
+| PASSWORD | One-field archive read prompt | required, wrong, encryption unavailable, text entry unavailable |
 | ERROR / RECONNECT | Inline failure and reconnect | network lost, login failed, transfer failed, server failed |
 
 ## Launcher icon and LiveArea

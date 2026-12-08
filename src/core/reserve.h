@@ -15,7 +15,9 @@
  * operation (delete, rename, recursive move) conflicts with an ancestor or
  * descendant. A server read of an ancestor is allowed so a PC can list a folder
  * while a file inside it transfers; the exact held path and its sidecars are
- * refused. The containing directory is not locked (D72 amendment).
+ * refused. The containing directory is not locked (D72 amendment). A read-tree
+ * claim (U7) owns a source subtree against writers while another read stays
+ * allowed.
  */
 
 typedef enum {
@@ -28,7 +30,14 @@ typedef enum {
 typedef enum {
     RESERVE_READ = 0,
     RESERVE_WRITE,
-    RESERVE_TREE
+    /* A destructive tree operation: rename, delete, or a recursive move. */
+    RESERVE_TREE,
+    /*
+     * U7: a source folder an archive job reads recursively. It conflicts with a
+     * write anywhere inside it, but another read (including a server listing)
+     * stays allowed. The job's own writes are excluded by reserve_claim_tree.
+     */
+    RESERVE_READ_TREE
 } ReserveKind;
 
 /* Opaque: the table and arena are an implementation detail. One allocation at
@@ -54,6 +63,34 @@ void reserve_release(Reserve *reserve, ReserveLane lane);
  */
 int reserve_conflict(const Reserve *reserve, ReserveKind kind, const char *path,
                      char *blocker, size_t cap);
+
+/*
+ * U7: the same test with one lane's own claims ignored. An archive job reads
+ * the tree it is about to write into, so its own read-tree claim must not block
+ * its target write. Every other lane is still tested.
+ */
+int reserve_conflict_excluding(const Reserve *reserve, ReserveLane lane,
+                               ReserveKind kind, const char *path,
+                               char *blocker, size_t cap);
+
+/*
+ * U7: claim one path for `lane`, ignoring that lane's existing claims. 1 when
+ * the claim was added, 0 when another lane conflicts or the table is full,
+ * with `blocker` naming the held path when it conflicted. An extraction uses
+ * RESERVE_READ_TREE for each source folder and RESERVE_TREE for the wrapper it
+ * writes; a creation uses RESERVE_READ_TREE for its sources and
+ * reserve_claim_target for the output file.
+ */
+int reserve_claim_tree(Reserve *reserve, ReserveLane lane, ReserveKind kind,
+                       const char *path, char *blocker, size_t cap);
+
+/*
+ * U7: claim an archive output file. The write covers the target and both
+ * sidecars the aside rule may write (`.vftp.part`, `.vftp.old`), so a server
+ * write to either spelling conflicts. The caller's own lane is excluded.
+ */
+int reserve_claim_target(Reserve *reserve, ReserveLane lane, const char *path,
+                         char *blocker, size_t cap);
 
 
 #endif

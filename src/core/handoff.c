@@ -160,8 +160,12 @@ int handoff_command_pop(Handoff *handoff, UiCommand *out)
     if (head == tail)
         return 0;
 
+    HandoffCommand *record = &handoff->commands[tail % HANDOFF_CMD_CAP];
     if (out != NULL)
-        *out = handoff->commands[tail % HANDOFF_CMD_CAP].command;
+        *out = record->command;
+    /* U11/R25: a consumed slot never keeps a passphrase. The producer cannot
+     * reach this index until the ring wraps a full capacity later. */
+    memset(record, 0, sizeof(*record));
     STORE_REL(&handoff->cmd_tail, tail + 1);
     return 1;
 }
@@ -477,6 +481,10 @@ void handoff_confirm_request(Handoff *handoff, const HandoffConfirm *confirm)
     if (handoff == NULL || confirm == NULL)
         return;
     handoff->confirm = *confirm;
+    /* A caller that names every item leaves item_total zero; the count is its
+     * own true total. Only a capped list carries a larger value. */
+    if (handoff->confirm.item_total < handoff->confirm.item_count)
+        handoff->confirm.item_total = handoff->confirm.item_count;
     handoff->confirm.valid = 1;
     STORE_REL(&handoff->confirm_valid, 1);
 }

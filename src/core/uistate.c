@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/archive_plan.h"
 #include "core/fmt.h"
 #include "core/fileicon.h"
 #include "core/listing.h"
@@ -100,6 +101,10 @@ static UiFocus focus_for_screen(UiScreen screen)
         return UI_FOCUS_ACTIONS;
     case UI_SCREEN_CONFIRM:
         return UI_FOCUS_CONFIRM;
+    case UI_SCREEN_PASSWORD:
+        /* The card has one field and no focus ring; the workspace behind is
+         * inert until the card returns to it. */
+        return UI_FOCUS_LIST;
     case UI_SCREEN_WORKSPACE:
     default:
         return UI_FOCUS_LIST;
@@ -156,6 +161,29 @@ static void apply_phase_cancel_copy(UiState *state)
              text);
 }
 
+/* R10/R21: an archive job keeps what it already wrote. Extraction keeps its
+ * completed entries; creation removes only its sidecar temp, never a
+ * previously existing ZIP. The transferred-file wording describes neither. */
+static void apply_archive_cancel_copy(UiState *state)
+{
+    if (state == NULL)
+        return;
+    UiConfirm *c = &state->confirm;
+    switch ((XferDirection)state->local_dock.direction) {
+    case XFER_DIR_LOCAL_EXTRACT:
+        snprintf(c->title, sizeof(c->title), "CANCEL THE EXTRACTION");
+        snprintf(c->warning, sizeof(c->warning), "COMPLETED ENTRIES STAY.");
+        break;
+    case XFER_DIR_LOCAL_COMPRESS:
+        snprintf(c->title, sizeof(c->title), "CANCEL THE COMPRESSION");
+        snprintf(c->warning, sizeof(c->warning),
+                 "ONLY THE PARTIAL ZIP IS REMOVED.");
+        break;
+    default:
+        break;
+    }
+}
+
 /* Clear an action failure on the next key. A failed listing (no rows) and a
  * lost session keep their detail because their centered state reads it. */
 static void open_dock_cancel(UiState *state)
@@ -175,6 +203,7 @@ static void open_dock_cancel(UiState *state)
     }
     if (local) {
         open_confirm(state, UI_CONFIRM_CANCEL_XFER);
+        apply_archive_cancel_copy(state);
         return;
     }
     if (network) {
@@ -215,6 +244,92 @@ static void leave_editor(UiState *state)
     state->editor_return = UI_SCREEN_WORKSPACE;
     set_focus(state, focus_for_screen(state->screen));
     state->editor.dirty = 0;
+}
+
+/* A password copy is zeroed through a volatile pointer so a later compiler
+ * cannot elide the write it can prove nobody reads. */
+static void secret_zero(void *data, size_t len)
+{
+    volatile unsigned char *p = data;
+
+    while (len > 0) {
+        *p++ = 0;
+        len--;
+    }
+}
+
+/* The footer's required/wrong wording is owned by the request, not by the
+ * IME result: an IME cancel must not turn a wrong-password retry into a first
+ * request. */
+static void password_footer(UiState *state)
+{
+    state->password.error_kind = state->password.wrong
+                                     ? UI_PASSWORD_ERROR_WRONG
+                                     : UI_PASSWORD_ERROR_REQUIRED;
+    fmt_copy(state->password.error, sizeof(state->password.error),
+             state->password.wrong ? "WRONG PASSWORD" : "PASSWORD REQUIRED");
+}
+
+/* Drop the IME seed copy, which the card fills so a cancelled IME keeps the
+ * field. The value never outlives the card. */
+static void password_text_clear(UiState *state)
+{
+    secret_zero(state->text.value, sizeof(state->text.value));
+    state->text.open = 0;
+    state->text.unavailable = 0;
+}
+
+void ui_state_password_clear(UiState *state)
+{
+    if (state == NULL)
+        return;
+    if (state->password.ime_open) {
+        password_text_clear(state);
+    } else if (state->text.field == UI_FIELD_ARCHIVE_PASSWORD &&
+               state->screen == UI_SCREEN_PASSWORD) {
+        password_text_clear(state);
+    }
+    secret_zero(state->password.value, sizeof(state->password.value));
+    memset(&state->password, 0, sizeof(state->password));
+}
+
+void ui_state_password_open(UiState *state, unsigned token,
+                            UiPasswordOrigin origin, UiPane pane,
+                            const char *archive_path, const char *archive_name,
+                            int remote, int wrong)
+{
+    if (state == NULL)
+        return;
+
+    ui_state_password_clear(state);
+
+    UiPassword *password = &state->password;
+    password->origin = origin;
+    password->pane = pane;
+    password->remote = remote != 0;
+    password->token = token;
+    password->wrong = wrong != 0;
+    fmt_copy(password->archive, sizeof(password->archive),
+             archive_name != NULL ? archive_name : "");
+    fmt_copy(password->path, sizeof(password->path),
+             archive_path != NULL ? archive_path : "");
+    password_footer(state);
+
+    /* Both origins return to the workspace; the preview card is workspace
+     * state and is already behind the prompt, and an extraction has no card. */
+    state->screen = UI_SCREEN_PASSWORD;
+    state->return_screen = UI_SCREEN_WORKSPACE;
+    set_focus(state, UI_FOCUS_LIST);
+}
+
+void ui_state_password_close(UiState *state)
+{
+    if (state == NULL)
+        return;
+    ui_state_password_clear(state);
+    state->screen = UI_SCREEN_WORKSPACE;
+    state->return_screen = UI_SCREEN_WORKSPACE;
+    set_focus(state, UI_FOCUS_LIST);
 }
 
 static int join_path(UiPane pane, const UiPaneState *pane_state,
@@ -425,8 +540,10 @@ static const UiRow *selected_row(const UiState *state, UiPane pane)
 
 static int is_local_direction(int direction)
 {
+    /* R33: the archive jobs sit at the top of the local range so the dock
+     * draws them on the local lane without entering the transfer metric. */
     return direction >= XFER_DIR_LOCAL_COPY &&
-           direction <= XFER_DIR_LOCAL_MKDIR;
+           direction <= XFER_DIR_LOCAL_COMPRESS;
 }
 
 static int is_server_direction(int direction)
@@ -615,6 +732,36 @@ static void open_confirm(UiState *state, UiConfirmKind kind)
         snprintf(c->title, sizeof(c->title),
                  "INSTALLING APPLICATIONS IS NOT SUPPORTED");
         break;
+    case UI_CONFIRM_ARCHIVE_CONFLICT:
+        /* R5/R16: one answer covers every entry the job would replace. The
+         * worker fills the replacement list and the wrapper name. */
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_SKIP;
+        c->choices[2] = UI_CHOICE_OVERWRITE;
+        c->choice_count = 3;
+        snprintf(c->title, sizeof(c->title), "FILES ALREADY EXIST");
+        snprintf(c->warning, sizeof(c->warning),
+                 "THE REPLACED FILES CANNOT BE RESTORED.");
+        break;
+    case UI_CONFIRM_ARCHIVE_TARGET:
+        /* R16: REPLACE swaps only at commit, so the old archive survives a
+         * failed or cancelled job. KEEP BOTH uses the copy-name rule. */
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_OVERWRITE;
+        c->choices[2] = UI_CHOICE_SAVE_DUPLICATE;
+        c->choice_count = 3;
+        snprintf(c->title, sizeof(c->title), "TARGET EXISTS");
+        break;
+    case UI_CONFIRM_ARCHIVE_PASSWORD:
+        /* R22/R23: NO PASSWORD is focused first, so an accidental Cross
+         * writes an unprotected ZIP rather than a silent AES refusal. SET is
+         * answered by the worker with ENCRYPTION UNAVAILABLE; no creation
+         * password card exists. */
+        c->choices[0] = UI_CHOICE_NO_PASSWORD;
+        c->choices[1] = UI_CHOICE_SET_PASSWORD;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "PASSWORD");
+        break;
     case UI_CONFIRM_NONE:
     default:
         break;
@@ -662,6 +809,46 @@ static UiPreviewState preview_state_for(const UiRow *row)
                    : UI_PREVIEW_PACKAGE;
     }
     return UI_PREVIEW_DECODING;
+}
+
+/* R1: EXTRACT is offered for a row the reader treats as an archive. A VPK is
+ * a ZIP; a PKG is not an archive and never extracts (R12), and a disc image
+ * is one because the card lists its ISO tree (M55). The worker still opens
+ * the file, so a mislabeled name is refused there. */
+static int row_is_archive(const UiRow *row)
+{
+    if (row == NULL || row->type != UI_ROW_FILE)
+        return 0;
+    FileIcon icon = file_icon_for(row->name, UI_ROW_FILE, row->debris);
+    if (icon == FILE_ICON_ARCHIVE || icon == FILE_ICON_DISC)
+        return 1;
+    return icon == FILE_ICON_PACKAGE && !name_extension_is(row->name, "pkg");
+}
+
+/* R13: a COMPRESS mark must be a direct child of the current folder. A mark
+ * kept from another folder names a path the job refuses with SAME FOLDER
+ * ONLY, so the row is dim before the command exists. */
+static int mark_in_folder(const UiPaneState *pane, const UiMark *mark)
+{
+    Path parent;
+    return path_parent(mark->path.text, &parent) == PATH_OK &&
+           ci_equal(parent.text, pane->path);
+}
+
+/* R2: the card's third key is present only where it can name an entry to
+ * unpack. The empty archive, a folder peek, a refusal, a failure, and an
+ * unsafe row all keep the two-key legend. */
+static int preview_can_extract(const UiPreview *preview)
+{
+    switch (preview->state) {
+    case UI_PREVIEW_ARCHIVE_ROOT:
+    case UI_PREVIEW_ARCHIVE_SUB:
+    case UI_PREVIEW_ARCHIVE_ENTRY:
+    case UI_PREVIEW_PACKAGE:
+        return 1;
+    default:
+        return 0;
+    }
 }
 
 static void preview_clear(UiState *state)
@@ -787,12 +974,14 @@ static const UiRow *row_by_name(const UiRow *rows, int count, const char *name)
 }
 
 /* KTD6: the ledger order is explicit, never the enum order. While a set is
- * armed the first four come from ARMED_ORDER (D111). PREVIEW sits before the
- * switch row: it is a read, and the switch stays last. */
+ * armed the first four come from ARMED_ORDER (D111). COMPRESS sits beside
+ * COPY and EXTRACT sits beside PREVIEW; both are local rows. The switch stays
+ * last and only the right local view draws it. */
 static const UiAction LOCAL_ORDER[] = {
-    UI_ACTION_COPY,       UI_ACTION_MOVE,        UI_ACTION_UPLOAD,
-    UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,      UI_ACTION_DELETE,
-    UI_ACTION_PREVIEW,    UI_ACTION_SWITCH_REMOTE,
+    UI_ACTION_COPY,       UI_ACTION_COMPRESS, UI_ACTION_MOVE,
+    UI_ACTION_UPLOAD,     UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,
+    UI_ACTION_DELETE,     UI_ACTION_PREVIEW,  UI_ACTION_EXTRACT,
+    UI_ACTION_SWITCH_REMOTE,
 };
 
 static const UiAction REMOTE_ORDER[] = {
@@ -828,6 +1017,8 @@ static int action_is_write(UiAction action)
     case UI_ACTION_NEW_FOLDER:
     case UI_ACTION_RENAME:
     case UI_ACTION_DELETE:
+    case UI_ACTION_EXTRACT:
+    case UI_ACTION_COMPRESS:
         return 1;
     default:
         return 0;
@@ -1042,6 +1233,63 @@ void ui_actions_prepare(UiState *state)
     }
 
     /*
+     * R1/R13: the archive rows have their own selection. EXTRACT reads the
+     * cursor even while marks are armed; COMPRESS reads the marks in this
+     * folder, then the cursor. Resolving both here keeps the target panel and
+     * the apply path on one source.
+     */
+    actions->extract_path[0] = '\0';
+    actions->extract_type = UI_ROW_FILE;
+    actions->extract_size = 0;
+    actions->extract_size_known = 0;
+    actions->compress_path[0] = '\0';
+    actions->compress_name[0] = '\0';
+    actions->compress_count = 0;
+    actions->compress_bytes = 0;
+    actions->compress_bytes_known = 0;
+    if (local_pane && row != NULL && row->type != UI_ROW_UP &&
+        row->type != UI_ROW_VOLUME) {
+        char full[PATH_MAX_LEN];
+        if (join_path(pane_index, pane, row->name, full, sizeof(full))) {
+            fmt_copy(actions->extract_path, sizeof(actions->extract_path),
+                     full);
+            actions->extract_type = row->type;
+            actions->extract_size = row->size;
+            actions->extract_size_known = row->size_known;
+        }
+    }
+    if (local_pane) {
+        ArchiveSelectionItem items[UI_CLIP_MAX];
+        int item_count = 0;
+        if (pane->mark_count > 0) {
+            actions->compress_count = pane->mark_count;
+            actions->compress_bytes = pane->marked_bytes;
+            actions->compress_bytes_known = pane->marked_bytes_known;
+            fmt_copy(actions->compress_path, sizeof(actions->compress_path),
+                     pane->marks[0].path.text);
+            for (int i = 0; i < pane->mark_count && i < UI_CLIP_MAX; ++i) {
+                items[item_count].source = pane->marks[i].path.text;
+                items[item_count].is_dir = pane->marks[i].type == UI_ROW_DIR;
+                item_count++;
+            }
+        } else if (row != NULL && actions->extract_path[0] != '\0' &&
+                   (row->type == UI_ROW_FILE || row->type == UI_ROW_DIR)) {
+            actions->compress_count = 1;
+            actions->compress_bytes = row->size;
+            actions->compress_bytes_known = row->size_known;
+            fmt_copy(actions->compress_path, sizeof(actions->compress_path),
+                     actions->extract_path);
+            items[0].source = actions->compress_path;
+            items[0].is_dir = row->type == UI_ROW_DIR;
+            item_count = 1;
+        }
+        if (item_count > 0)
+            (void)archive_creation_name(pane->path, items, item_count,
+                                        actions->compress_name,
+                                        sizeof(actions->compress_name));
+    }
+
+    /*
      * R2: PREVIEW follows the cursor row, never the marks, and only a file or
      * a package row has a card. The reason order names the strongest fact:
      * a running listing, an empty root, the virtual root, then the row type.
@@ -1056,6 +1304,79 @@ void ui_actions_prepare(UiState *state)
         disable(actions, UI_ACTION_PREVIEW, "NO SELECTION");
     } else if (row->type != UI_ROW_FILE) {
         disable(actions, UI_ACTION_PREVIEW, "FOLDER");
+    }
+
+    /*
+     * R1: EXTRACT unpacks the cursor archive, whole. The UI names the row's
+     * refusal; the worker still opens the file for the authoritative check.
+     */
+    if (local_pane) {
+        if (pane->loading) {
+            disable(actions, UI_ACTION_EXTRACT, "READING");
+        } else if (virtual_root) {
+            disable(actions, UI_ACTION_EXTRACT, "ROOT");
+        } else if (row == NULL) {
+            disable(actions, UI_ACTION_EXTRACT, "NO SELECTION");
+        } else if (row->type == UI_ROW_VOLUME) {
+            disable(actions, UI_ACTION_EXTRACT, "VOLUME ROOT");
+        } else if (row->type == UI_ROW_UP) {
+            disable(actions, UI_ACTION_EXTRACT, "NO SELECTION");
+        } else if (row->type != UI_ROW_FILE) {
+            disable(actions, UI_ACTION_EXTRACT, "FOLDER");
+        } else if (actions->extract_path[0] == '\0') {
+            disable(actions, UI_ACTION_EXTRACT, "NO SELECTION");
+        } else {
+            PathResult check =
+                path_check_delete(actions->extract_path, 0, NULL);
+            if (check == PATH_READ_ONLY) {
+                disable(actions, UI_ACTION_EXTRACT, "READ ONLY");
+            } else if (check == PATH_DENIED) {
+                disable(actions, UI_ACTION_EXTRACT, "BOOT CONFIG DENIED");
+            } else if (check == PATH_PROTECTED) {
+                disable(actions, UI_ACTION_EXTRACT, "PROTECTED PATH");
+            } else if (!row_is_archive(row)) {
+                disable(actions, UI_ACTION_EXTRACT, "NOT AN ARCHIVE");
+            }
+        }
+    }
+
+    /*
+     * R13: COMPRESS takes the marks in this folder, then the cursor file or
+     * folder. A mark kept from another folder disables the row; the volume
+     * row, the ALL DRIVES root, `..`, and a read-only volume refuse it.
+     */
+    if (local_pane) {
+        int all_marks_here = 1;
+        for (int i = 0; i < pane->mark_count; ++i) {
+            if (!mark_in_folder(pane, &pane->marks[i])) {
+                all_marks_here = 0;
+                break;
+            }
+        }
+        if (pane->loading) {
+            disable(actions, UI_ACTION_COMPRESS, "READING");
+        } else if (virtual_root) {
+            disable(actions, UI_ACTION_COMPRESS, "ROOT");
+        } else if (row == NULL) {
+            disable(actions, UI_ACTION_COMPRESS, "NO SELECTION");
+        } else if (row->type == UI_ROW_VOLUME) {
+            disable(actions, UI_ACTION_COMPRESS, "VOLUME ROOT");
+        } else if (pane->mark_count == 0 && row->type == UI_ROW_UP) {
+            disable(actions, UI_ACTION_COMPRESS, "NO SELECTION");
+        } else if (pane->mark_count == 0 && row->type != UI_ROW_FILE &&
+                   row->type != UI_ROW_DIR) {
+            disable(actions, UI_ACTION_COMPRESS, "NO SELECTION");
+        } else {
+            Volume dest_volume;
+            int pane_read_only =
+                path_volume(pane->path, &dest_volume) &&
+                path_volume_is_read_only(dest_volume);
+            if (pane_read_only) {
+                disable(actions, UI_ACTION_COMPRESS, "READ ONLY");
+            } else if (!all_marks_here) {
+                disable(actions, UI_ACTION_COMPRESS, "SAME FOLDER ONLY");
+            }
+        }
     }
 
     if (local_pane) {
@@ -1221,10 +1542,48 @@ void ui_actions_prepare(UiState *state)
     }
 }
 
+/* KTD8/R11: Square on the card sends the archive path and the focused row's
+ * flat archive index. The card closes in the same emission, before the job;
+ * the worker reopens the archive, so no drawn (possibly truncated) name travels
+ * with the command. A remote card names the refusal and stays open. */
+static void preview_extract_card(UiState *state, UiCommand *out, int max,
+                                 int *count)
+{
+    UiPreview *preview = &state->preview;
+    if (!preview_can_extract(preview))
+        return;
+    if (!ui_pane_is_local(preview->pane)) {
+        set_status(state, "DOWNLOAD FIRST");
+        return;
+    }
+    if (preview->payload.entries == NULL || preview->entry_count <= 0 ||
+        preview->entry_selected < 0 ||
+        preview->entry_selected >= preview->entry_count)
+        return;
+
+    const UiPreviewEntry *entry =
+        &preview->payload.entries[preview->entry_selected];
+    char archive[PATH_MAX_LEN];
+    fmt_copy(archive, sizeof(archive), preview->path);
+    int row_index = entry->flat_index;
+    int depth = preview->archive_depth;
+    UiPane pane = preview->pane;
+
+    preview_close(state, out, max, count);
+    UiCommand *c = emit(out, max, count, UI_CMD_ARCHIVE_EXTRACT);
+    if (c == NULL)
+        return;
+    c->pane = pane;
+    c->index = row_index;
+    c->value = depth;
+    fmt_copy(c->path, sizeof(c->path), archive);
+}
+
 /* KTD1/R4: while the card is open it owns the d-pad, the stick, Cross, and
  * Circle. It returns 0 only for the keys that must fall through after the card
- * closes (Triangle, Start, Select) or that keep their workspace meaning
- * (Square). Every other key is consumed here. */
+ * closes (Triangle, Start, Select). Square is the card's own extraction key
+ * now, so it never reaches the pane's marking rule (R2). Every other key is
+ * consumed here. */
 static int handle_preview_key(UiState *state, const UiStateEvent *event,
                               UiCommand *out, int max, int *count)
 {
@@ -1235,8 +1594,12 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
 
     switch (event->key) {
     case UI_KEY_SQUARE:
-        /* R4: marking still works with the card open. */
-        return 0;
+        /* R2: Square stops marking while the card is open. On a card state
+         * with the third key it starts the focused entry's extraction; every
+         * other state consumes the press so no mark is toggled behind the
+         * card. */
+        preview_extract_card(state, out, max, count);
+        return 1;
     case UI_KEY_TRIANGLE:
     case UI_KEY_START:
     case UI_KEY_SELECT:
@@ -2115,6 +2478,110 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
+        /* R1/R10: EXTRACT is the cursor archive, whole. It never reads the
+         * marks; the worker reopens the file and owns the authoritative
+         * non-archive and read-only refusals. */
+        if (action == UI_ACTION_EXTRACT) {
+            if (!ui_state_writes_allowed(state)) {
+                set_status(state, "FONT UNAVAILABLE");
+                return;
+            }
+            const UiRow *row = selected_row(state, state->active_pane);
+            if (row == NULL || row->type != UI_ROW_FILE) {
+                set_status(state, "NO SELECTION");
+                return;
+            }
+            char full[PATH_MAX_LEN];
+            if (!join_path(state->active_pane, pane, row->name, full,
+                           sizeof(full))) {
+                set_status(state, "PATH TOO LONG");
+                return;
+            }
+            state->batch_seq++;
+            UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
+            if (c != NULL) {
+                stamp_batch(state, c, 0, 1);
+                c->action = action;
+                c->pane = state->active_pane;
+                c->source_type = UI_ROW_FILE;
+                c->total = row->size;
+                c->total_known = row->size_known;
+                fmt_copy(c->path, sizeof(c->path), full);
+            }
+            leave_screen(state);
+            return;
+        }
+
+        /* R13/R21: COMPRESS carries one command per source in one batch, like
+         * a transfer set; the worker gathers the batch into U9's one
+         * selection. Marks win, but only the ones in this folder. */
+        if (action == UI_ACTION_COMPRESS) {
+            if (!ui_state_writes_allowed(state)) {
+                set_status(state, "FONT UNAVAILABLE");
+                return;
+            }
+            const char *sources[UI_CLIP_MAX];
+            int types[UI_CLIP_MAX];
+            uint64_t sizes[UI_CLIP_MAX];
+            int known[UI_CLIP_MAX];
+            int source_count = 0;
+            char cursor_path[PATH_MAX_LEN];
+
+            if (pane->mark_count > 0) {
+                if (pane->mark_count > UI_CLIP_MAX) {
+                    set_status(state, "TOO MANY ITEMS");
+                    return;
+                }
+                for (int i = 0; i < pane->mark_count; ++i) {
+                    if (!mark_in_folder(pane, &pane->marks[i])) {
+                        set_status(state, "SAME FOLDER ONLY");
+                        return;
+                    }
+                    sources[source_count] = pane->marks[i].path.text;
+                    types[source_count] = pane->marks[i].type;
+                    sizes[source_count] = pane->marks[i].size;
+                    known[source_count] = pane->marks[i].size_known;
+                    source_count++;
+                }
+            } else {
+                const UiRow *row = selected_row(state, state->active_pane);
+                if (row == NULL ||
+                    (row->type != UI_ROW_FILE && row->type != UI_ROW_DIR)) {
+                    set_status(state, "NO SELECTION");
+                    return;
+                }
+                if (!join_path(state->active_pane, pane, row->name,
+                               cursor_path, sizeof(cursor_path))) {
+                    set_status(state, "PATH TOO LONG");
+                    return;
+                }
+                sources[0] = cursor_path;
+                types[0] = row->type;
+                sizes[0] = row->size;
+                known[0] = row->size_known;
+                source_count = 1;
+            }
+
+            state->batch_seq++;
+            for (int i = 0; i < source_count; ++i) {
+                UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
+                if (c == NULL) {
+                    set_status(state, "COMMAND LIMIT");
+                    break;
+                }
+                stamp_batch(state, c, i, source_count);
+                c->action = action;
+                c->pane = state->active_pane;
+                c->source_type = types[i];
+                c->total = sizes[i];
+                c->total_known = known[i];
+                fmt_copy(c->path, sizeof(c->path), sources[i]);
+                fmt_copy(c->path2, sizeof(c->path2), pane->path);
+            }
+            leave_screen(state);
+            return;
+        }
+
         /* D106/D107: COPY arms from either pane; MOVE arms only from a local
          * pane. Nothing is touched until PASTE, after the user has navigated
          * to the destination folder. The marked set wins; with no marks the
@@ -2693,12 +3160,72 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
     }
 }
 
+static void handle_password_key(UiState *state, const UiStateEvent *event,
+                                UiCommand *out, int max, int *count)
+{
+    UiPassword *password = &state->password;
+
+    switch (event->key) {
+    case UI_KEY_CROSS: {
+        /* One field: Cross is the only way into the value and there is no
+         * second field for the d-pad to reach. */
+        if (password->ime_open)
+            return;
+        if (state->text.unavailable) {
+            state->text.unavailable = 0;
+            password_footer(state);
+        }
+        UiCommand *c = emit(out, max, count, UI_CMD_OPEN_IME);
+        if (c != NULL) {
+            c->field = UI_FIELD_ARCHIVE_PASSWORD;
+            c->index = 1; /* masked */
+            c->value = UI_PASSWORD_MAX;
+            fmt_copy(c->title, sizeof(c->title), "ARCHIVE PASSWORD");
+            fmt_copy(c->text, sizeof(c->text), password->value);
+        }
+        state->text.open = 1;
+        state->text.field = UI_FIELD_ARCHIVE_PASSWORD;
+        state->text.masked = 1;
+        state->text.max = UI_PASSWORD_MAX;
+        fmt_copy(state->text.title, sizeof(state->text.title),
+                 "ARCHIVE PASSWORD");
+        fmt_copy(state->text.value, sizeof(state->text.value),
+                 password->value);
+        password->ime_open = 1;
+        return;
+    }
+    case UI_KEY_CIRCLE: {
+        /* R25: Circle cancels the read. The worker ends the paused job with
+         * no wrapper; the footer and the dock keep the required word. */
+        UiCommand *c = emit(out, max, count, UI_CMD_PASSWORD_CANCEL);
+        if (c != NULL) {
+            c->prompt_id = password->token;
+            c->value = (int)password->origin;
+            c->pane = password->pane;
+            fmt_copy(c->path, sizeof(c->path), password->path);
+        }
+        ui_state_password_close(state);
+        set_status(state, "PASSWORD REQUIRED");
+        return;
+    }
+    default:
+        /* No d-pad, no Square, no Start: nothing else starts a read. */
+        return;
+    }
+}
+
 static void handle_key(UiState *state, const UiStateEvent *event,
                        UiCommand *out, int max, int *count)
 {
     if (state->text.unavailable && event->key == UI_KEY_CIRCLE) {
+        if (state->screen != UI_SCREEN_PASSWORD) {
+            state->text.unavailable = 0;
+            return;
+        }
+        /* The password card's own Circle remains the cancel: clear the
+         * notice here and let the screen handler emit the command. */
         state->text.unavailable = 0;
-        return;
+        password_footer(state);
     }
     switch (state->screen) {
     case UI_SCREEN_WORKSPACE:
@@ -2718,6 +3245,9 @@ static void handle_key(UiState *state, const UiStateEvent *event,
         return;
     case UI_SCREEN_CONFIRM:
         handle_confirm_key(state, event, out, max, count);
+        return;
+    case UI_SCREEN_PASSWORD:
+        handle_password_key(state, event, out, max, count);
         return;
     default:
         return;
@@ -3048,6 +3578,12 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     case UI_EVT_SESSION_LOST: {
         int held_remote_clip = ui_state_clip_is_remote(state);
+        /* U11/R25: a remote preview's passphrase dies with its session; a
+         * local extraction keeps its prompt and waits for the next key. */
+        if (state->screen == UI_SCREEN_PASSWORD && state->password.remote) {
+            ui_state_password_close(state);
+            set_status(state, "CONNECTION LOST");
+        }
         /* R19: a lost session closes the card so the pane's own
          * X RECONNECT stays reachable. The session is gone, so no cancel is
          * sent; the worker dropped the transfer with the connection. */
@@ -3251,6 +3787,12 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         lane->elapsed_ms = event->elapsed_ms;
         lane->elapsed_known = event->elapsed_known;
         set_lane_queue(state, lane, event);
+        /* R10/R21: the terminal carries the attempted count; the done dock
+         * reports it even when the last progress event was a step behind. */
+        if (event->item_index > 0)
+            lane->item_index = event->item_index;
+        if (event->item_total > 0)
+            lane->item_total = event->item_total;
         lane_terminal(state, lane);
         break;
     }
@@ -3380,6 +3922,11 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         state->confirm.prompt_id = event->prompt_id;
         state->confirm.items = event->items;
         state->confirm.item_count = event->item_count;
+        /* A request that names every item leaves the true total zero; the
+         * archive conflict is the one kind whose list can be capped. */
+        state->confirm.item_total = event->item_total > event->item_count
+                                        ? event->item_total
+                                        : event->item_count;
         state->confirm.existing_count = event->existing_count;
         /* The request's own context line, e.g. the folder a duplicate paste
          * would fill (R16). A kind without one keeps the empty fallback. */
@@ -3387,7 +3934,84 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             fmt_copy(state->confirm.context, sizeof(state->confirm.context),
                      event->text);
         break;
+    case UI_EVT_PASSWORD_REQUIRED:
+        /* U11/R25: the worker is paused; the card owns the next answer. A
+         * zero token is malformed and cannot be matched by any submit. */
+        if (event->prompt_id == 0)
+            break;
+        ui_state_password_open(
+            state, event->prompt_id,
+            event->value == UI_PASSWORD_ORIGIN_PREVIEW
+                ? UI_PASSWORD_ORIGIN_PREVIEW
+                : UI_PASSWORD_ORIGIN_EXTRACT,
+            event->pane >= 0 && event->pane < UI_PANE_COUNT
+                ? (UiPane)event->pane
+                : UI_PANE_LOCAL,
+            event->path, event->text, event->remote, !event->ok);
+        set_status(state, event->ok ? "PASSWORD REQUIRED" : "WRONG PASSWORD");
+        break;
     case UI_EVT_IME_RESULT:
+        /* A late archive-password result whose card is gone is discarded:
+         * the site editor's field switch must never see field id 100. */
+        if (state->text.field == UI_FIELD_ARCHIVE_PASSWORD &&
+            state->screen != UI_SCREEN_PASSWORD) {
+            state->text.open = 0;
+            break;
+        }
+        /* The password card routes by screen and by its own field id before
+         * any other IME field can claim the result. A stray site-editor result
+         * that lands while the card is open matches neither and is ignored. */
+        if (state->screen == UI_SCREEN_PASSWORD) {
+            UiPassword *password = &state->password;
+            if (state->text.field != UI_FIELD_ARCHIVE_PASSWORD) {
+                /* A stray result for another surface cannot write an editor
+                 * field behind the card. */
+                state->text.open = 0;
+                break;
+            }
+            state->text.open = 0;
+            password->ime_open = 0;
+            if (!event->ok) {
+                /* R25: an IME cancel keeps the field and the card. */
+                password_footer(state);
+                secret_zero(state->text.value, sizeof(state->text.value));
+                break;
+            }
+            size_t len = strlen(event->text);
+            if (len > UI_PASSWORD_MAX) {
+                password->error_kind = UI_PASSWORD_ERROR_TOO_LONG;
+                fmt_copy(password->error, sizeof(password->error),
+                         "PASSWORD TOO LONG");
+                secret_zero(state->text.value, sizeof(state->text.value));
+                break;
+            }
+            if (len == 0) {
+                /* An empty value is never handed to libarchive; it means the
+                 * user cleared the field, not that there is no password. */
+                password->wrong = 0;
+                password_footer(state);
+                secret_zero(state->text.value, sizeof(state->text.value));
+                break;
+            }
+            fmt_copy(password->value, sizeof(password->value), event->text);
+            password->len = len;
+            UiCommand *submit =
+                emit(out, max, &count, UI_CMD_PASSWORD_SUBMIT);
+            if (submit != NULL) {
+                submit->prompt_id = password->token;
+                submit->value = (int)password->origin;
+                submit->pane = password->pane;
+                fmt_copy(submit->path, sizeof(submit->path), password->path);
+                fmt_copy(submit->text, sizeof(submit->text), password->value);
+                /* The title is chrome; the value never enters it. */
+                submit->title[0] = '\0';
+            }
+            /* The card closes to its origin while the worker validates; a
+             * wrong value reopens it with WRONG PASSWORD. */
+            secret_zero(state->text.value, sizeof(state->text.value));
+            ui_state_password_close(state);
+            break;
+        }
         if (state->pending_action_valid) {
             state->pending_action_valid = 0;
             if (event->ok) {
@@ -3490,6 +4114,23 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         state->editor.field = UI_FIELD_NAME;
         break;
     case UI_EVT_IME_UNAVAILABLE:
+        if (state->text.field == UI_FIELD_ARCHIVE_PASSWORD &&
+            state->screen != UI_SCREEN_PASSWORD) {
+            state->text.open = 0;
+            break;
+        }
+        if (state->screen == UI_SCREEN_PASSWORD &&
+            state->text.field == UI_FIELD_ARCHIVE_PASSWORD) {
+            /* R25: the read stays paused and no extraction starts; the card
+             * footer names the missing system surface. */
+            state->text.open = 0;
+            state->text.unavailable = 1;
+            state->password.ime_open = 0;
+            state->password.error_kind = UI_PASSWORD_ERROR_IME_UNAVAILABLE;
+            fmt_copy(state->password.error, sizeof(state->password.error),
+                     "TEXT ENTRY UNAVAILABLE");
+            break;
+        }
         state->text.open = 0;
         state->text.unavailable = 1;
         state->pending_action_valid = 0;

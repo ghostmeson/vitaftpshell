@@ -27,15 +27,20 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b110.vpk`, 1,451,250
+- **Current product artifact:** `vitaftpshell-v01.00-b116.vpk`, 1,611,268
   bytes, SHA-256
-  `a8e194b28038910183d375b66fec6f06b417d151f397fcafdd13c7a85bcd2f6b`.
-- **Previous product artifact:** `vitaftpshell-v01.00-b109.vpk`, 1,450,096
+  `01e701db852fa2d2c9b4c06b4c793f160cb8a5053e7eecf86a1a5014df87fdab`.
+- **Previous product artifact:** `vitaftpshell-v01.00-b115.vpk`, 1,611,127
   bytes, SHA-256
-  `25ec118dd66e81d6980abe81659ca8bb9bfbf596787e8e7dd1dba65ef7ba57fb`.
-  The b110 build pruned it from `build/`; the source and hash stay recorded.
+  `4d245b3ab91b01566e55a5e376898936f2c13c88657072f4abd85b91e9723a07`.
+  The b116 build pruned it from `build/`; the source and hash stay recorded,
+  and b114 (1,611,077 bytes,
+  `50387111f1703c488ae20bcc1fd1efcd7c09b600cae703628f593d20dee28610`) is the
+  archive build before it.
+  b113 was an intermediate archive build superseded by b114 and pruned; b112 is
+  the earlier two-zone build.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
-  product build. Its source was reverted; `BUILD_NUMBER` is 110.
+  product build. Its source was reverted; `BUILD_NUMBER` is 116.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -72,13 +77,61 @@ passes.
 ## Two-zone UI type (b112, host)
 
 The two-zone pass lands in units U1 through U5 of the
-[two-zone type plan](plans/2026-12-02-2132-feat-two-zone-type-plan.md). It
+[two-zone type plan](plans/archive/2026-12-02-2132-feat-two-zone-type-plan.md). It
 supersedes D115's one-size rule with D121; the b106 row below records the
 superseded pass. The host suites pass; M36/M38 run in the D95 freeze pass.
 
 | Build | Symptom | Cause | Fix | Evidence | Status |
 |---|---|---|---|---|---|
 | b112 | **The one-size UI flattened the fixed chrome.** | D115 put every string on PVF 18; the server `ON` no longer dominated its readouts, the dock state word no longer separated from its subject, and the confirm title and item list looked alike. | D121 splits the type by role: the fixed chrome returns to the 5x7 stencil at the 5.0/3.0/2.0/1.5/1.5 ladder with the wordmark at 4.0; the panes, the card body, and user-typed names stay PVF 18; runtime replies fall back per string; the HERO inversion band retires; the role table owns face and size; the literal manifest guard fails closed and checks the full stencil alphabet. | 27 host suites, ASan, TSan, the 69-state preview, the text-size guard, the semantic pin, the docs gate, the link gate, and the b112 build; the ce-code-review receipt (6 primary findings: 4 applied, 1 rejected, 1 plan-pinned and unapplied); host run | `HOST b112` |
+
+## Archive extraction and ZIP creation (b114, host)
+
+The local archive pass lands in the twelve units of the
+[archive plan](plans/archive/2026-12-03-0915-feat-archive-extract-zip-create-plan.md).
+D122 records the feature; D123 records the AES stop condition. The archive
+console rows M45-M56 are PENDING; the project stays `building`.
+
+| Build | Symptom | Cause | Fix | Evidence | Status |
+|---|---|---|---|---|---|
+| b114 | **The 3.0 confirm warning touched the choice focus outline.** | The shell body put the choices at 360 while the warning kept its 336 row. | Move the 40 px choice row to 366 in the frame's bottom inset; keep CANCEL first and every label unchanged. | `test_render_screens`, the 84-state preview | `HOST b114` |
+| b114 | **A held sidecar could be hidden by the archive target claim.** | `reserve_claim_target` checked only the target, then added both sidecars without a conflict test. | Check the target and both sidecars before adding any claim; release leaves none of a refused claim. | `test_reserve` | `HOST b114` |
+| b114 | **A 10-line preview lost its last line.** | `app.c` still computed `scroll_max` from the old 11-line window after the shell body became nine lines (eight with the footer). | Use nine lines, eight when the truncated footer takes a row, and share the body-derived window. | `test_render_screens`, `test_uistate`, preview | `HOST b114` |
+| b114 | **Single-file gzip/bzip2/zstd extraction was refused.** | `archive_scan_open` never enabled libarchive's raw format. | Enable raw for the scan only; the card stays strict; the stream writes the stem file and no report. | `test_decode`, `test_integration` | `HOST b114` |
+| b114 | **A raw stream was skipped at the wrapper parent, and a plain file looked like a raw entry.** | The write pass required every target's parent under the wrapper; the raw scan accepted any file as one `data` entry. | Skip the parent ensure for a stream; refuse a lone raw `data` entry for a non-archive name (`NOT AN ARCHIVE`), and call a compressed tar fallback `CORRUPT ARCHIVE`. | `test_integration` | `HOST b114` |
+| b114 | **AES password creation and decryption do not work on the console.** | VitaSDK 3.8.9's `archive_cryptor` stubs `pbkdf2_sha1`/`aes_ctr_*`; no mbedcrypto is linked. | D123: `SET PASSWORD` refuses `ENCRYPTION UNAVAILABLE`; the one-field prompt serves ZipCrypto; AES reads fail visibly. The host AES writer/reader tests still pass. | host AES tests; static libarchive disassembly; console rows M46-M47, M49-M50 PENDING | `HOST b114` / console PENDING |
+
+## Code review fixes (b115, host)
+
+The full eight-lens `ce-code-review` run `20261203-200028-80bb2c90` returned
+`Ready with fixes`. The confirmed findings are applied in `b207599`/b115; the
+four rejected findings and the three unapplied P3 items are recorded in
+[`VERIFICATION.md`](VERIFICATION.md) and the review artifact.
+
+| Build | Symptom | Cause | Fix | Evidence | Status |
+|---|---|---|---|---|---|
+| b115 | **Extraction ran at about 1 MiB/s.** | The archive step budget was one 8 KiB chunk and the worker slept 8 ms after every step. | Raise the archive step budget to 64 KiB, keep the 8 KiB read chunk and per-chunk cancel, and grow the cancel fixture/fake cap so a mid-entry temp is still proven. | `test_integration` cancel test; stack gate; host | `HOST b115` |
+| b115 | **The overwrite prompt under-reported a large replacement.** | The true total was copied from the 16-name prompt list; free space summed only those 16. | Keep the true `replace_count`/`replace_bytes`, render `N OF M FILES WOULD BE REPLACED`, and use the true bytes in the preflight. | >16-collision test; `test_render_screens`; host | `HOST b115` |
+| b115 | **A recovered `.vftp.old` was replaced without TARGET EXISTS.** | The target preflight stat'd only the target; `ftp_temp_open` recovered the aside later. | Treat a lone aside beside a missing target as an existing target so the confirm is asked; CANCEL leaves the aside. | `test_integration` recovered-aside test; host | `HOST b115` |
+| b115 | **A multi-entry archive renamed `.gz` was treated as a stream and ended success.** | Stream mode was chosen from the filename; the lone-raw-entry guard was skipped for streams. | Accept STREAM only for exactly one raw `data` FILE with unknown size; otherwise refuse before the wrapper. | `test_integration` multi-entry `.gz` refusal; genuine `.gz`/`.bz2`; host | `HOST b115` |
+| b115 | **EXTRACT refused an ISO the card extracts.** | `row_is_archive` accepted the archive icon and non-pkg package, not `FILE_ICON_DISC`. | Accept `FILE_ICON_DISC` for ISO; `.pkg` stays out. | `test_uistate` `.iso`/`.pkg`; host | `HOST b115` |
+| b115 | **Password footer color keyed off the rendered string.** | `strcmp(error, "PASSWORD REQUIRED")`. | Add `UiPasswordError` and switch on it; keep the same colors and strings. | `test_uistate`/`test_render_screens` footer states; host | `HOST b115` |
+| b115 | **Archive extension and password-stop knowledge was duplicated.** | Three private suffix loops and four copies of the password ladder. | One `archive_name_classify` suffix helper and one archive password-outcome helper. | `test_archive_plan`/`test_integration`; host | `HOST b115` |
+| b115 | **The stream test skipped exactly the failure it should catch.** | It returned success on `NOT AN ARCHIVE`. | Remove both skip branches and assert the stem output unconditionally. | `test_integration`; host | `HOST b115` |
+| b115 | **Dead slot-policy helpers and an untagged Vita locale claim.** | `archive_wrapper_slot`/`archive_creation_slot` had no caller; the writer's "C" locale sentence lacked `[C]`. | Delete the helpers and `test_slots`; tag the claim and list it. | `test_archive_plan`; docs gate; host | `HOST b115` |
+
+**Unapplied P3 (recorded, not fixed):** #18 the created-wrapper cleanup when a
+cancel leaves an implicit parent directory; #19 the `UI_FIELD_ARCHIVE_PASSWORD`
+cast sentinel; #20 the `UI_PASSWORD_MAX`/`WORKER_PASSWORD_MAX` static assert.
+The console rows M45-M56 remain PENDING and `verified` is not claimed.
+
+## CI fix (b116, host)
+
+| Build | Symptom | Cause | Fix | Evidence | Status |
+|---|---|---|---|---|---|
+| b116 | **A failing sink close reported a successful archive on Ubuntu CI.** | libarchive may invoke the client close itself and still return OK; `close_sink` remembered only that the sink had closed, not that it failed. | Remember the failed close and return it from later `close_sink` calls; keep the existing `test_decode` failing-sink case as the regression. | `test_decode` on macOS and the GitHub Ubuntu run; host | `HOST b116` |
+| b116 | **The TSan ordering build failed to link.** | The narrowed handoff build listed `uistate.c` but not the `archive_plan.c`/`fsop_plan.c` sources its new archive calls need. | Add both policy sources to that build; the negative ordering check, the threaded app, and the threaded transfer then pass. | `./tools/test/tsan.sh`; host | `HOST b116` |
+| b116 | **Ubuntu's LeakSanitizer reported 268 KB from a failed ZIP data write.** | libarchive frees its zlib deflate state only in `archive_write_zip_finish_entry`; a client write failure turns the archive fatal and `archive_write_zip_free` never calls `deflateEnd`. | Add a one-frame `deflateInit2_` suppression, with the library defect and the reachability argument recorded in the file; leak detection stays on for every other allocation. | `./tools/test/asan.sh`; host | `HOST b116` |
 
 ## UI type and assets (b106, host)
 
@@ -542,7 +595,10 @@ here so they do not live only in a review report.
   rest await the b72 console run.
 - **Remaining `[C]` claims:** `select` over SceNet, IME masked text, the
   128 KiB pthread stack acceptance, `ur0:`/`uma0:` free space (now reported
-  unknown), the per-session data ports (D92), and the reply-line cap.
+  unknown), the per-session data ports (D92), the reply-line cap, the ZipCrypto
+  read path and the AES refusal on the console (D123), the Vita `"C"` locale
+  replacing non-ASCII bytes in ZIP names, and the archive large-job rows
+  (M45-M56).
 
 ## Method for the next session
 

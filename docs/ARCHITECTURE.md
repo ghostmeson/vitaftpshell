@@ -26,13 +26,13 @@ place.
 
 | Layer | Path | Responsibility | Constructs | May include |
 |---|---|---|---|---|
-| Policy | `src/core/` | Protocol state machines, replies, listings, paths and risk, site book, store, log events, transfer queue, file-operation planner, input reducer, UI state | no | C standard library |
+| Policy | `src/core/` | Protocol state machines, replies, listings, paths and risk, site book, store, log events, transfer queue, file-operation planner, archive path/naming/skip policy, input reducer, UI state | no | C standard library |
 | Ports | `src/platform/*.h` | Plain-C contracts for net, filesystem, input, text entry, clock, log | no | C standard library |
 | Adapters | `src/platform/psp2_*.c` | SceNet, sceIo, SceCtrl, IME, clock, session log | no | `psp2/*` |
-| Decode | `src/decode/` | Image/text decoders behind a plain-C contract, the libarchive reader over a random-access byte source, and the decode caps | no | the codec headers: `png.h`, `jpeglib.h`, `turbojpeg.h`, `webp/*`, `archive.h` |
+| Decode | `src/decode/` | Image/text decoders behind a plain-C contract, the libarchive streaming reader and ZIP writer over caller byte callbacks, and the decode caps | no | the codec headers: `png.h`, `jpeglib.h`, `turbojpeg.h`, `webp/*`, `archive.h` |
 | Renderer | `src/gfx/` | Theme, the D121 two-zone role table (stencil chrome and PVF reading), the 5x7 wordmark/fallback stencil, 16x16 1-bit icon masks, rectangles, lines, clipping, the one image slot; `vita2d` only in `draw.c` | no | `vita2d.h` in `draw.c` only |
 | Presentation | `src/ui/` | Draws `UiState` and maps input to commands; returns nothing | no | core, gfx |
-| Runtime | `src/app/` | Frame loop, worker thread, command and event rings, snapshot handoff | no | core, ports, decode, ui, gfx |
+| Runtime | `src/app/` | Frame loop, worker thread, command and event rings, snapshot handoff, the heap archive extraction/creation jobs, and the local-lane arbiter | no | core, ports, decode, ui, gfx |
 | Composition | `src/main.c` | Constructs the adapters, starts the runtime, owns shutdown | yes | everything below |
 
 `main()` is the only composition root. `src/app/` runs what `main()` built and
@@ -51,9 +51,11 @@ handle crosses inward.
   invalid. Errors are plain enums, not `SceNet` codes. The aggregate wait exists so
   no file outside `psp2_net.c` names `select`.
 - **`FsPort`** — list one directory entry per call against an open handle, stat,
-  open, read, write, sync, close, create a directory, remove a directory, rename,
-  remove a file, read free space, and report whether a rename replaces an existing
-  target. Free space is "known" or "unknown", never zero for unknown.
+  open, read, read at an absolute offset, write, sync, close, create a directory,
+  remove a directory, rename, remove a file, read free space, and report whether
+  a rename replaces an existing target. Free space is "known" or "unknown", never
+  zero for unknown. `read_at` owns the archive reader's random access and never
+  mixes with `read` on one handle (D119).
 - **`InputPort`** — the pressed-edge set and the stick position.
 - **`TextInputPort`** — open the system IME with a title, initial text, password
   flag, and maximum length; report open, cancelled, unavailable, or a UTF-8
@@ -498,7 +500,7 @@ the runtime per-string fallback, and the PVF-failure switch.
 `src/gfx/font_spleen.c` and its BDF generator stay host-only for the preview
 stand-in; the stencil table stays for the fixed chrome, the wordmark, the
 launcher-art generator, and the failure fallback. The plan is
-[`plans/2026-12-02-2132-feat-two-zone-type-plan.md`](plans/2026-12-02-2132-feat-two-zone-type-plan.md);
+[`plans/archive/2026-12-02-2132-feat-two-zone-type-plan.md`](plans/archive/2026-12-02-2132-feat-two-zone-type-plan.md);
 the host evidence is in [`VERIFICATION.md`](VERIFICATION.md), and the console
 rows are PENDING.
 
@@ -515,6 +517,23 @@ a 128 KiB mirror, a 5 MB gate, and one reserved spool slot under the app data
 folder (D120); the spool is removed on close, rebind, cancel, failure, session
 loss, and at launch. `src/ui/preview.c` draws every `UiPreviewState`; the
 workspace keeps the card between the panes and the dock.
+
+The archive write path adds one job family and one shared surface (D122). The
+decode layer exposes a forward streaming reader with a full stored path, an
+encrypted flag, a chunk read, and a cancel predicate, plus a ZIP writer over a
+caller sink; `archive.h` and `archive_write.h` stay plain C, and only
+`src/decode/` includes `archive.h`. The core owns path screening, wrapper/stem
+derivation, the single-root collapse, creation naming, the case-folded
+collision key, the skip rows, and the report row writer; it never reads a codec
+header. `src/app/worker.c` owns one heap `ArchiveJob` and one `CreateJob`, each
+with one terminal and a pump called from `worker_step`; each holds the local
+lane through `worker_local_begin/end`, registers a read-tree claim on every
+source folder and a write claim on the target, and logs `LOGEV_LOG`, not a
+transfer-done record. The preview, password, and confirm surfaces draw in one
+`src/ui/card.c` shell. The password table is worker-owned and keyed by canonical
+local path (or site plus remote path); only the one-field ZipCrypto read prompt
+is built, because the current VitaSDK libarchive stubs the AES cryptor (D123).
+The archive rows stay PENDING until a console pass.
 
 The host preview links the same `src/ui/` code against a software `vita2d` shim,
 so a rendered state is the shipped composition, not a copy. Under D121 the type

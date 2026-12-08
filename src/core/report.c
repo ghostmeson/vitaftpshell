@@ -11,6 +11,11 @@
 #define REPORT_PENDING_DEFAULT "NOT ATTEMPTED"
 #define REPORT_UNVERIFIED "NOT VERIFIED"
 #define REPORT_ESCAPE_CHUNK 128
+#define ARCHIVE_REPORT_HEADER "vitaFTPShell extraction report"
+#define ARCHIVE_REPORT_COMPLETE "extraction complete - nothing is missing"
+#define ARCHIVE_REPORT_PARTIAL "extraction finished with skipped entries"
+#define ARCHIVE_REPORT_STOPPED "extraction cancelled before it completed"
+#define ARCHIVE_REPORT_FAILED "extraction stopped before it completed"
 
 static size_t text_len(const char *text)
 {
@@ -399,9 +404,12 @@ static int write_body(FsPort *fs, FsFile *file, const char *report_folder,
     return write_rows(fs, file, report_folder, plan, request);
 }
 
-static XferReportResult write_report(FsPort *fs, const char *report_folder,
-                                     const char *target, const XferPlan *plan,
-                                     const XferReportRequest *request)
+/* One writer tail for both reports: a caller fills `body` through the same
+ * temp, sync, close, and aside commit (KTD9, KTD12). */
+typedef int (*ReportBody)(FsPort *fs, FsFile *file, const void *ctx);
+
+static XferReportResult commit_text_file(FsPort *fs, const char *target,
+                                         ReportBody body, const void *ctx)
 {
     char temp[PATH_MAX_LEN];
     if (!sidecar_path(temp, sizeof(temp), target, ".tmp"))
@@ -415,7 +423,7 @@ static XferReportResult write_report(FsPort *fs, const char *report_folder,
         return opened == FS_DENIED ? XFER_REPORT_REFUSED
                                    : XFER_REPORT_FAILED;
 
-    int ok = write_body(fs, file, report_folder, plan, request);
+    int ok = body(fs, file, ctx);
     if (ok && fs->sync(fs->ctx, file) != FS_OK)
         ok = 0;
     if (fs->close(fs->ctx, file) != FS_OK)
@@ -425,6 +433,30 @@ static XferReportResult write_report(FsPort *fs, const char *report_folder,
         return XFER_REPORT_FAILED;
     }
     return replace_file(fs, temp, target);
+}
+
+typedef struct {
+    const char *report_folder;
+    const XferPlan *plan;
+    const XferReportRequest *request;
+} XferBodyContext;
+
+static int xfer_body(FsPort *fs, FsFile *file, const void *ctx)
+{
+    const XferBodyContext *body = ctx;
+    return write_body(fs, file, body->report_folder, body->plan,
+                      body->request);
+}
+
+static XferReportResult write_report(FsPort *fs, const char *report_folder,
+                                     const char *target, const XferPlan *plan,
+                                     const XferReportRequest *request)
+{
+    XferBodyContext context;
+    context.report_folder = report_folder;
+    context.plan = plan;
+    context.request = request;
+    return commit_text_file(fs, target, xfer_body, &context);
 }
 
 XferReportResult xfer_report_write(FsPort *fs, const char *report_folder,
@@ -448,3 +480,136 @@ XferReportResult xfer_report_write(FsPort *fs, const char *report_folder,
         snprintf(chosen_path, chosen_cap, "%s", target);
     return result;
 }
+
+/* --- extraction report (KTD12) ------------------------------------------ */
+
+typedef struct {
+    const ArchiveReportRequest *request;
+    const ArchiveSkipList *rows;
+} ArchiveBodyContext;
+
+static int archive_body(FsPort *fs, FsFile *file, const void *ctx)
+{
+    const ArchiveBodyContext *body = ctx;
+    const ArchiveReportRequest *request = body->request;
+    const ArchiveSkipList *rows = body->rows;
+    int total = rows != NULL ? rows->total : 0;
+    int count = rows != NULL ? rows->count : 0;
+    char line[48];
+
+    if (!write_text(fs, file, ARCHIVE_REPORT_HEADER "\n"))
+        return 0;
+    if (!write_text(fs, file, "archive: ") ||
+        !write_escaped(fs, file,
+                       request->subject != NULL ? request->subject : "") ||
+        !write_text(fs, file, "\n"))
+        return 0;
+
+    snprintf(line, sizeof(line), "skipped: %d\n\n", total);
+    if (!write_text(fs, file, line))
+        return 0;
+
+    for (int i = 0; i < count; ++i) {
+        const ArchiveSkipRow *row = &rows->rows[i];
+        if (!write_text(fs, file, "SKIPPED ") ||
+            !write_escaped(fs, file, row->path) ||
+            !write_text(fs, file, " - ") ||
+            !write_escaped(fs, file, row->reason) ||
+            !write_text(fs, file, "\n"))
+            return 0;
+    }
+
+    int more = rows != NULL ? archive_skip_list_more(rows) : 0;
+    if (more > 0) {
+        char tail[32];
+        if (!archive_skip_tail(tail, sizeof(tail), more) ||
+            !write_text(fs, file, tail) || !write_text(fs, file, "\n"))
+            return 0;
+    }
+
+    if (total == 0) {
+        const char *outcome = request->complete
+                                  ? ARCHIVE_REPORT_COMPLETE
+                                  : (request->cancelled
+                                         ? ARCHIVE_REPORT_STOPPED
+                                         : (request->failed
+                                                ? ARCHIVE_REPORT_FAILED
+                                                : ARCHIVE_REPORT_PARTIAL));
+        return write_text(fs, file, outcome) && write_text(fs, file, "\n");
+    }
+    return 1;
+}
+
+/* A candidate is taken when the name or either sidecar the writer consumes
+ * beside it already exists. An unreadable name is taken too: the report is
+ * never worth risking a file the job did not write (R7). */
+static int archive_name_taken(FsPort *fs, const char *candidate)
+{
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    FsResult found = fs->stat(fs->ctx, candidate, &entry);
+    if (found == FS_OK)
+        return 1;
+    if (found != FS_NOT_FOUND)
+        return 1;
+
+    static const char *const suffixes[] = {".tmp", ".old"};
+    for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); ++i) {
+        char side[PATH_MAX_LEN];
+        if (!sidecar_path(side, sizeof(side), candidate, suffixes[i]))
+            return 1;
+        memset(&entry, 0, sizeof(entry));
+        found = fs->stat(fs->ctx, side, &entry);
+        if (found != FS_NOT_FOUND)
+            return 1;
+    }
+    return 0;
+}
+
+static XferReportResult archive_choose_target(FsPort *fs,
+                                              const char *report_folder,
+                                              char *target)
+{
+    if (report_folder == NULL || report_folder[0] == '\0' ||
+        strcmp(report_folder, "*") == 0)
+        return XFER_REPORT_REFUSED;
+
+    for (int i = 1; i <= XFER_REPORT_FREE_MAX; ++i) {
+        char candidate[PATH_MAX_LEN];
+        XferReportResult made =
+            candidate_path(report_folder, i, candidate, sizeof(candidate));
+        if (made != XFER_REPORT_OK)
+            return made;
+        if (archive_name_taken(fs, candidate))
+            continue;
+        memcpy(target, candidate, text_len(candidate) + 1);
+        return XFER_REPORT_OK;
+    }
+    return XFER_REPORT_REFUSED;
+}
+
+XferReportResult archive_report_write(FsPort *fs, const char *report_folder,
+                                      const ArchiveReportRequest *request,
+                                      const ArchiveSkipList *rows,
+                                      char *chosen_path, size_t chosen_cap)
+{
+    if (chosen_path != NULL && chosen_cap > 0)
+        chosen_path[0] = '\0';
+    if (fs == NULL || request == NULL)
+        return XFER_REPORT_FAILED;
+
+    char target[PATH_MAX_LEN];
+    XferReportResult result =
+        archive_choose_target(fs, report_folder, target);
+    if (result != XFER_REPORT_OK)
+        return result;
+
+    ArchiveBodyContext context;
+    context.request = request;
+    context.rows = rows;
+    result = commit_text_file(fs, target, archive_body, &context);
+    if (result == XFER_REPORT_OK && chosen_path != NULL && chosen_cap > 0)
+        snprintf(chosen_path, chosen_cap, "%s", target);
+    return result;
+}
+

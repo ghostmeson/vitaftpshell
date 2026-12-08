@@ -10,6 +10,7 @@
 #include "gfx/draw.h"
 #include "gfx/layout.h"
 #include "gfx/theme.h"
+#include "ui/card.h"
 #include "ui/render.h"
 #include "vita2d.h"
 
@@ -137,12 +138,10 @@ static int layout_is_inside(void)
 
 static const char *s_out_dir;
 
-static void save_state(const char *name, const UiState *state)
+static void save_frame(const char *name)
 {
     char path[1024];
-    preview_clear();
-    preview_trace_reset();
-    ui_render(state);
+
     if (preview_draw_calls() == 0) {
         fprintf(stderr, "preview: %s drew nothing\n", name);
         return;
@@ -154,6 +153,14 @@ static void save_state(const char *name, const UiState *state)
     }
     s_files++;
     printf("preview: %s (%d draw calls)\n", path, preview_draw_calls());
+}
+
+static void save_state(const char *name, const UiState *state)
+{
+    preview_clear();
+    preview_trace_reset();
+    ui_render(state);
+    save_frame(name);
 }
 
 static UiRow s_rows[16];
@@ -773,6 +780,39 @@ static void actions_states(void)
     state.panes[UI_PANE_REMOTE].selected = 5;
     ui_actions_prepare(&state);
     save_state("actions-remote-armed", &state);
+
+    /* U10/R1: the whole-archive row reads the cursor archive. */
+    base(&state);
+    state.screen = UI_SCREEN_ACTIONS;
+    state.active_pane = UI_PANE_LOCAL;
+    state.panes[UI_PANE_LOCAL].selected = 6; /* EMACS-29.4.TAR.XZ */
+    ui_actions_prepare(&state);
+    state.actions.selected = UI_ACTION_EXTRACT;
+    save_state("actions-local-archive", &state);
+
+    /* U10/R13: the marks name the set and the derived ZIP is the target. */
+    base(&state);
+    state.screen = UI_SCREEN_ACTIONS;
+    state.active_pane = UI_PANE_LOCAL;
+    state.panes[UI_PANE_LOCAL].selected = 6;
+    state.panes[UI_PANE_LOCAL].mark_count = 2;
+    snprintf(s_local_marks[0].path.text, sizeof(s_local_marks[0].path.text),
+             "ux0:data/README");
+    s_local_marks[0].size = 2458;
+    s_local_marks[0].size_known = 1;
+    snprintf(s_local_marks[1].path.text, sizeof(s_local_marks[1].path.text),
+             "ux0:data/EMACS-29.4.TAR.XZ");
+    s_local_marks[1].size = 124465971;
+    s_local_marks[1].size_known = 1;
+    state.panes[UI_PANE_LOCAL].marked_bytes = 124468429;
+    state.panes[UI_PANE_LOCAL].marked_bytes_known = 1;
+    ui_actions_prepare(&state);
+    state.actions.selected = UI_ACTION_COMPRESS;
+    save_state("actions-local-compress", &state);
+
+    /* U10/R1: EXTRACT still names the cursor archive with the set armed. */
+    state.actions.selected = UI_ACTION_EXTRACT;
+    save_state("actions-local-extract-marks", &state);
 }
 
 static UiConfirmItem s_confirm_items[12];
@@ -865,6 +905,37 @@ static void confirm_states(void)
     confirm_state(&state, UI_CONFIRM_DELETE_SITE, "DELETE SITE", "HOME NAS",
                   "THIS CANNOT BE UNDONE.");
     save_state("confirm-delete-site", &state);
+
+    confirm_state(&state, UI_CONFIRM_ARCHIVE_CONFLICT, "FILES ALREADY EXIST",
+                  "game", "THE REPLACED FILES CANNOT BE RESTORED.");
+    state.confirm.items = s_confirm_items;
+    state.confirm.item_count = 2;
+    s_confirm_items[0].name = "ux0:data/game/readme.txt";
+    s_confirm_items[0].size = 1229;
+    s_confirm_items[0].size_known = 1;
+    s_confirm_items[1].name = "ux0:data/game/data.bin";
+    s_confirm_items[1].size = 4096;
+    s_confirm_items[1].size_known = 1;
+    state.confirm.choices[0] = UI_CHOICE_CANCEL;
+    state.confirm.choices[1] = UI_CHOICE_SKIP;
+    state.confirm.choices[2] = UI_CHOICE_OVERWRITE;
+    state.confirm.choice_count = 3;
+    save_state("confirm-archive-conflict", &state);
+
+    confirm_state(&state, UI_CONFIRM_ARCHIVE_TARGET, "TARGET EXISTS",
+                  "ux0:data/game.zip", "");
+    state.confirm.choices[0] = UI_CHOICE_CANCEL;
+    state.confirm.choices[1] = UI_CHOICE_OVERWRITE;
+    state.confirm.choices[2] = UI_CHOICE_SAVE_DUPLICATE;
+    state.confirm.choice_count = 3;
+    save_state("confirm-archive-target", &state);
+
+    confirm_state(&state, UI_CONFIRM_ARCHIVE_PASSWORD, "PASSWORD",
+                  "ux0:data/game.zip", "");
+    state.confirm.choices[0] = UI_CHOICE_NO_PASSWORD;
+    state.confirm.choices[1] = UI_CHOICE_SET_PASSWORD;
+    state.confirm.choice_count = 2;
+    save_state("confirm-archive-password", &state);
 }
 
 static void textentry_state(void)
@@ -879,6 +950,64 @@ static void textentry_state(void)
     state.editor.password_set = 1;
     state.text.unavailable = 1;
     save_state("text-entry-unavailable", &state);
+}
+
+/* U11/R25-R37: the one-field archive read prompt. */
+static void pv_setup(UiState *state, UiPreviewState preview_state,
+                     const char *name, UiRowType type, uint64_t size,
+                     int size_known);
+static void pv_entry(int i, const char *name, int is_dir, uint64_t size,
+                     int size_known);
+static void pv_entries(UiState *state, int count, int total);
+
+static void password_state_base(UiState *state, int wrong, const char *error)
+{
+    base(state);
+    state->screen = UI_SCREEN_PASSWORD;
+    state->return_screen = UI_SCREEN_WORKSPACE;
+    state->password.origin = UI_PASSWORD_ORIGIN_EXTRACT;
+    state->password.pane = UI_PANE_LOCAL;
+    state->password.token = 1;
+    state->password.wrong = wrong;
+    snprintf(state->password.archive, sizeof(state->password.archive),
+             "ZIPCRYPTO.ZIP");
+    snprintf(state->password.path, sizeof(state->password.path),
+             "ux0:data/zipcrypto.zip");
+    snprintf(state->password.error, sizeof(state->password.error), "%s",
+             error);
+}
+
+static void password_states(void)
+{
+    UiState state;
+
+    password_state_base(&state, 0, "PASSWORD REQUIRED");
+    save_state("password-required", &state);
+
+    password_state_base(&state, 1, "WRONG PASSWORD");
+    save_state("password-wrong", &state);
+
+    password_state_base(&state, 0, "TEXT ENTRY UNAVAILABLE");
+    state.text.unavailable = 1;
+    save_state("password-ime-unavailable", &state);
+
+    /* The preview origin: the card stays behind the prompt. */
+    pv_setup(&state, UI_PREVIEW_ARCHIVE_ROOT, "ZIPCRYPTO.ZIP", UI_ROW_FILE,
+             217, 1);
+    state.screen = UI_SCREEN_PASSWORD;
+    state.return_screen = UI_SCREEN_WORKSPACE;
+    state.password.origin = UI_PASSWORD_ORIGIN_PREVIEW;
+    state.password.pane = UI_PANE_LOCAL;
+    state.password.token = 2;
+    snprintf(state.password.archive, sizeof(state.password.archive),
+             "ZIPCRYPTO.ZIP");
+    snprintf(state.password.path, sizeof(state.password.path),
+             "ux0:data/zipcrypto.zip");
+    snprintf(state.password.error, sizeof(state.password.error),
+             "PASSWORD REQUIRED");
+    pv_entry(0, "secret.txt", 0, 19, 1);
+    pv_entries(&state, 1, 1);
+    save_state("password-preview-required", &state);
 }
 
 /* --- Preview card (U7) ---------------------------------------------------- */
@@ -977,6 +1106,12 @@ static void preview_states(void)
     pv_setup(&state, UI_PREVIEW_DECODING, "PHOTO.JPG", UI_ROW_FILE, 4821130, 1);
     save_state("preview-decoding", &state);
 
+    pv_setup(&state, UI_PREVIEW_DECODING,
+             "THIS-NAME-IS-VERY-LONG-AND-WILL-BE-TRUNCATED-BECAUSE-THE-BAND-"
+             "ONLY-HAS-THE-WIDTH-LEFT-BY-THE-FACTS.TXT",
+             UI_ROW_FILE, 4821130, 1);
+    save_state("preview-long-name", &state);
+
     pv_setup(&state, UI_PREVIEW_READING, "INBOX", UI_ROW_DIR, 0, 0);
     save_state("preview-reading", &state);
 
@@ -989,7 +1124,7 @@ static void preview_states(void)
             "THE PREFIX ARRIVES WHILE THE FILE DOWNLOADS.\n"
             "THE STICK SCROLLS ONLY WHEN IT OVERFLOWS.\n"
             "CIRCLE CANCELS THE FETCH AND CLOSES.\n");
-    state.preview.scroll_max = 2;
+    state.preview.scroll_max = 0;
     save_state("preview-fetching-text", &state);
 
     pv_setup(&state, UI_PREVIEW_FETCHING_IMAGE, "PHOTO.JPG", UI_ROW_FILE,
@@ -1005,7 +1140,7 @@ static void preview_states(void)
     pv_setup(&state, UI_PREVIEW_TRUNCATED, "EMACS-29.4.TAR.XZ", UI_ROW_FILE,
              0, 0);
     pv_text(&state, LINES);
-    state.preview.scroll_max = 4;
+    state.preview.scroll_max = 3;
     save_state("preview-truncated", &state);
 
     pv_setup(&state, UI_PREVIEW_IMAGE, "PHOTO.JPG", UI_ROW_FILE, 4821130, 1);
@@ -1036,12 +1171,12 @@ static void preview_states(void)
 
     pv_setup(&state, UI_PREVIEW_TEXT, "README", UI_ROW_FILE, 2458, 1);
     pv_text(&state, LINES);
-    state.preview.scroll_max = 4;
+    state.preview.scroll_max = 3;
     save_state("preview-text", &state);
 
     pv_setup(&state, UI_PREVIEW_HEX, "DATA.BIN", UI_ROW_FILE, 256, 1);
     pv_hex(&state);
-    state.preview.scroll_max = 12;
+    state.preview.scroll_max = 7;
     save_state("preview-hex", &state);
 
     pv_setup(&state, UI_PREVIEW_EMPTY, "EMPTY.TXT", UI_ROW_FILE, 0, 1);
@@ -1120,6 +1255,65 @@ static void preview_states(void)
     snprintf(state.preview.reason, sizeof(state.preview.reason),
              "THE SERVER CLOSED THE DATA CONNECTION");
     save_state("preview-failure", &state);
+
+    /* R2: an unsafe row is a failure card and keeps the two-key legend. */
+    pv_setup(&state, UI_PREVIEW_FAILURE, "A/B", UI_ROW_FILE, 0, 0);
+    snprintf(state.preview.reason, sizeof(state.preview.reason),
+             "UNSAFE NAME");
+    save_state("preview-unsafe", &state);
+
+    /* R2: the key is state-based, so a remote archive card shows it and the
+     * dock names the refusal; pressing it does not extract a remote path. */
+    pv_setup(&state, UI_PREVIEW_ARCHIVE_ROOT, "GAME.VPK", UI_ROW_FILE, 303202,
+             1);
+    state.preview.pane = UI_PANE_REMOTE;
+    snprintf(state.preview.folder, sizeof(state.preview.folder), "/GNU/");
+    snprintf(state.preview.path, sizeof(state.preview.path), "/GNU/GAME.VPK");
+    pv_entry(0, "EBOOT.BIN", 0, 4096, 1);
+    pv_entry(1, "SCE_SYS/", 1, 0, 0);
+    pv_entries(&state, 2, 2);
+    snprintf(state.status, sizeof(state.status), "DOWNLOAD FIRST");
+    save_state("preview-archive-remote", &state);
+}
+
+/* The shared shell at both settled rects. A flat stand-in field is painted
+ * first so the offset shadow is visible; these are component proofs, not
+ * product screens. */
+static void card_shell_states(void)
+{
+    unsigned n = 0;
+    const LayoutRect *r;
+    Rect card;
+
+    preview_clear();
+    preview_trace_reset();
+    draw_rect(0, 0, (float)LAYOUT_SCREEN_W, (float)LAYOUT_SCREEN_H, C_HAIR);
+    draw_rect(18, 76, 456, 352, C_PANEL);
+    draw_rect(486, 76, 456, 352, C_PANEL);
+    r = layout_regions(LAYOUT_PREVIEW, &n);
+    if (r != NULL && n > 0) {
+        card.x = (float)r[0].x;
+        card.y = (float)r[0].y;
+        card.w = (float)r[0].w;
+        card.h = (float)r[0].h;
+        (void)ui_card_draw(card, "PREVIEW", TEXT_TITLE, "O", "CLOSE");
+    }
+    save_frame("card-shell-preview");
+
+    preview_clear();
+    preview_trace_reset();
+    draw_rect(0, 0, (float)LAYOUT_SCREEN_W, (float)LAYOUT_SCREEN_H, C_HAIR);
+    draw_rect(18, 76, 456, 352, C_PANEL);
+    draw_rect(486, 76, 456, 352, C_PANEL);
+    r = layout_regions(LAYOUT_CONFIRM, &n);
+    if (r != NULL && n > 0) {
+        card.x = (float)r[0].x;
+        card.y = (float)r[0].y;
+        card.w = (float)r[0].w;
+        card.h = (float)r[0].h;
+        (void)ui_card_draw(card, "DELETE 3 ITEMS", TEXT_EMPHASIS, NULL, NULL);
+    }
+    save_frame("card-shell-confirm");
 }
 
 int main(int argc, char **argv)
@@ -1146,7 +1340,9 @@ int main(int argc, char **argv)
     actions_states();
     confirm_states();
     textentry_state();
+    password_states();
     preview_states();
+    card_shell_states();
 
     if (s_files == 0) {
         fprintf(stderr, "preview: no states rendered\n");

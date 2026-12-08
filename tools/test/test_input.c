@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "core/input.h"
+#include "core/uistate.h"
 
 static int s_failures;
 
@@ -173,6 +174,86 @@ static void test_small_buffer(void)
     CHECK(events[0].key == UI_KEY_CROSS);
 }
 
+static void test_square_card_extract(void)
+{
+    static UiState ui;
+    static UiMark marks[UI_PANE_COUNT][4];
+    static UiRow rows[] = {
+        {.name = "..", .type = UI_ROW_UP},
+        {.name = "GAME.ZIP", .type = UI_ROW_FILE, .size = 303202,
+         .size_known = 1},
+    };
+    static UiPreviewEntry entries[2];
+    UiMark *view_marks[UI_PANE_COUNT] = {marks[0], marks[1], marks[2]};
+    int caps[UI_PANE_COUNT] = {4, 4, 4};
+    UiCommand commands[4];
+    UiStateEvent event;
+    InputRepeat repeat;
+    UiInputEvent events[4];
+    InputState in;
+    int count;
+
+    memset(&ui, 0, sizeof(ui));
+    memset(marks, 0, sizeof(marks));
+    ui_state_init(&ui, view_marks, caps);
+    snprintf(ui.panes[UI_PANE_LOCAL].path,
+             sizeof(ui.panes[UI_PANE_LOCAL].path), "ux0:data");
+    ui_state_set_rows(&ui, UI_PANE_LOCAL, rows, 2, 0);
+    ui.panes[UI_PANE_LOCAL].selected = 1;
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_KEY;
+    event.key = UI_KEY_CROSS;
+    count = ui_state_handle(&ui, &event, commands, 4);
+    if (count != 1 || commands[0].type != UI_CMD_PREVIEW_BEGIN) {
+        fprintf(stderr, "test_input: card bind failed\n");
+        s_failures++;
+        return;
+    }
+
+    memset(entries, 0, sizeof(entries));
+    snprintf(entries[0].name, sizeof(entries[0].name), "DOCS/");
+    entries[0].is_dir = 1;
+    entries[0].flat_index = 7;
+    snprintf(entries[1].name, sizeof(entries[1].name), "README.TXT");
+    entries[1].size = 512;
+    entries[1].size_known = 1;
+    entries[1].flat_index = 9;
+    UiPreviewPayload payload;
+    memset(&payload, 0, sizeof(payload));
+    payload.entries = entries;
+    payload.entry_count = 2;
+    payload.entry_total = 2;
+    ui_state_set_preview_payload(&ui, &payload);
+    ui.preview.state = UI_PREVIEW_ARCHIVE_ROOT;
+    ui.preview.entry_count = 2;
+    ui.preview.entry_selected = 1;
+
+    /* The real Square edge becomes the card's extraction key: the card closes,
+     * nothing is marked, and the command carries the flat index. */
+    input_repeat_init(&repeat);
+    in = state(INPUT_BIT(INPUT_SQUARE), INPUT_BIT(INPUT_SQUARE), 0);
+    if (input_repeat_poll(&repeat, &in, 0, events, 4) != 1 ||
+        events[0].kind != UI_INPUT_KEY || events[0].key != UI_KEY_SQUARE) {
+        fprintf(stderr, "test_input: Square edge missing\n");
+        s_failures++;
+        return;
+    }
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_KEY;
+    event.key = events[0].key;
+    count = ui_state_handle(&ui, &event, commands, 4);
+    CHECK(ui.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(ui_state_mark_count(&ui, UI_PANE_LOCAL) == 0);
+    CHECK(count == 2);
+    CHECK(commands[0].type == UI_CMD_PREVIEW_CANCEL);
+    CHECK(commands[1].type == UI_CMD_ARCHIVE_EXTRACT);
+    CHECK(commands[1].index == 9);
+    CHECK(commands[1].value == 0);
+    CHECK(strcmp(commands[1].path, "ux0:data/GAME.ZIP") == 0);
+}
+
 int main(void)
 {
     test_mapping();
@@ -180,6 +261,7 @@ int main(void)
     test_stick();
     test_change_direction();
     test_small_buffer();
+    test_square_card_extract();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_input: %d failure(s)\n", s_failures);

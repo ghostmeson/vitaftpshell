@@ -61,22 +61,24 @@ hardware screenshot.*
 <!-- status:begin -->
 `building`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
 client, a local file manager over every mounted user volume, and an anonymous
-read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The seven screens, the
+read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The eight screens, the
 app/worker runtime, and the six Vita adapters are implemented, and the host
 suites pass. The local workspace, the cross-pane folder transfer — recursive
 download and upload, the verified move, the report, and the per-folder
-read-only state — the remote clipboard, the two-zone UI type pass (D121), and
-the preview card (D116-D120) are host-complete, and the earlier review fixes
-are applied. The console matrix covers M36-M44 at the one pass that runs at v1
-code freeze (D95); the preview ships after that pass, so the project is
-`building`, not `verified`.
+read-only state — the remote clipboard, the two-zone UI type pass (D121), the
+preview card (D116-D120), and local archive extraction and ZIP creation
+(D122/D123) are host-complete, and the earlier review fixes are applied. The
+console matrix covers M36-M44 at the one pass that runs at v1 code freeze
+(D95); the preview and archive rows stay PENDING and the project is `building`,
+not `verified`. AES password creation and AES decryption are refused on the
+current VitaSDK libarchive; ZipCrypto reading is the password path.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
 <!-- status:end -->
 
 Every behavior on this page is implemented and covered by the host suites or
-the build-time guards. The 44-row console matrix (37 `PENDING`, 7 `PART`,
+the build-time guards. The 56-row console matrix (49 `PENDING`, 7 `PART`,
 0 `PASS`) is the remaining evidence gate. A host pass is never reported as a
 hardware result. See [`docs/VERIFICATION.md`](docs/VERIFICATION.md) for the
 row-by-row record.
@@ -413,7 +415,7 @@ The policy, presentation, and graphics layers run without VitaSDK:
 ```
 
 The runner compiles the real core, screens, and runtime against fake network,
-filesystem, input, IME, clock, and log ports. The 25 host suites cover reply and
+filesystem, input, IME, clock, and log ports. The 28 host suites cover reply and
 listing parsing, path and protection rules, the transfer queue, the transfer
 plan, the local planner and executor, the server, the input reducer, the
 handoff rings, the real app/worker integration, and the rendered draw calls at

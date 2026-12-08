@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "core/path.h"
 #include "platform/fs.h"
 
 /*
@@ -36,7 +37,15 @@ typedef enum {
     ARCHIVE_OK = 0,
     ARCHIVE_UNSUPPORTED,
     ARCHIVE_TOO_LARGE,
-    ARCHIVE_FAILED
+    ARCHIVE_FAILED,
+    /* The scan reached the end of the archive; no entry was returned. */
+    ARCHIVE_END,
+    /* A ZIP entry is encrypted and no passphrase was supplied. */
+    ARCHIVE_PASSWORD_REQUIRED,
+    /* A passphrase was supplied and the encrypted entry refused it. */
+    ARCHIVE_PASSWORD_WRONG,
+    /* The format is encrypted in a way this build cannot decrypt (R27). */
+    ARCHIVE_ENCRYPTION_UNSUPPORTED
 } ArchiveResult;
 
 typedef struct {
@@ -46,7 +55,48 @@ typedef struct {
     int size_known;
 } ArchiveEntry;
 
+typedef enum {
+    ARCHIVE_STREAM_FILE = 0,
+    ARCHIVE_STREAM_DIR,
+    ARCHIVE_STREAM_LINK,
+    ARCHIVE_STREAM_OTHER
+} ArchiveStreamKind;
+
+/*
+ * One forward-scan header. The job reader must not reuse the card's
+ * FS_NAME_MAX row: a stored path may be longer than one component, and R7
+ * screens the whole path. `path_len` is the stored length before any
+ * truncation, so a path of PATH_MAX_LEN or more is still recognisable as too
+ * long even though `path` holds only a prefix. The caller owns the record; the
+ * scan overwrites it on the next call, so a path kept beyond that call must be
+ * copied.
+ */
+typedef struct {
+    char path[PATH_MAX_LEN];
+    size_t path_len;
+    ArchiveStreamKind kind;
+    uint64_t size;
+    int size_known;
+    int encrypted;
+} ArchiveStreamEntry;
+
+/*
+ * The header pass totals, accumulated as entries are returned. `declared_size`
+ * sums the known sizes of regular files only (a directory or link consumes no
+ * extracted bytes) and saturates at UINT64_MAX; `single_root` is set when every
+ * entry lives under one shared top-level directory, or is that directory's own
+ * entry, which is the collapse condition R4 describes. It is a raw stored-path
+ * hint: the core still screens each path before it joins anything.
+ */
+typedef struct {
+    uint64_t declared_size;
+    int entries;
+    int single_root;
+    int encrypted;
+} ArchiveScanTotals;
+
 typedef struct ArchiveReader ArchiveReader;
+typedef struct ArchiveScan ArchiveScan;
 
 /*
  * Validate that the source is an archive this build can read. `*reason` is a
@@ -76,5 +126,55 @@ ArchiveResult archive_read_entry(ArchiveReader *reader, int index,
                                  int *too_large, const char **reason);
 
 void archive_close(ArchiveReader *reader);
+
+/*
+ * The streaming reader (KTD3, U4). A scan is a forward iterator over stored
+ * headers with a chunked body read. It is deliberately separate from the
+ * card's random-access reader: no entry is truncated to a card field and no
+ * preview cap applies (R8). Open validates the container like archive_open;
+ * `*out` is NULL on every failure. `cancelled` may be NULL; when it returns
+ * nonzero the read callback stops the stream and the scan reports
+ * ARCHIVE_FAILED with the CANCELLED reason (KTD11).
+ *
+ * Raw format is enabled for the scan only, so a lone gzip, bzip2, or zstd
+ * stream is one entry (R4). libarchive names that entry `data` and leaves its
+ * size unknown; the job uses the archive's stem and streams to EOF. The card
+ * reader does not enable raw and keeps its stricter format list.
+ */
+ArchiveResult archive_scan_open(const ArchiveIo *io,
+                                int (*cancelled)(void *ctx), void *cancel_ctx,
+                                ArchiveScan **out, const char **reason);
+
+/*
+ * Supply or clear the passphrase. An empty string is treated as no passphrase
+ * and is never handed to libarchive. Any call restarts the iterator from the
+ * first header on the next archive_scan_next; the previous copy is zeroed.
+ */
+ArchiveResult archive_scan_set_passphrase(ArchiveScan *scan,
+                                          const char *passphrase,
+                                          const char **reason);
+
+/*
+ * Advance to the next stored header. Returns ARCHIVE_END at the end. A failed
+ * entry body does not necessarily end the scan: for a ZIP, the next call
+ * resynchronises and returns the following entry. A stream-compressed TAR
+ * cannot resynchronise, so its read failure becomes the scan's terminal
+ * result and a later call only reports the end.
+ */
+ArchiveResult archive_scan_next(ArchiveScan *scan, ArchiveStreamEntry *entry,
+                                const char **reason);
+
+/*
+ * Read the current entry's body into `buf`; *got == 0 marks its end. The caller
+ * loops until *got is zero. A corrupt or encrypted body is reported here
+ * without advancing to the next entry, so the caller can record the reason and
+ * then call archive_scan_next.
+ */
+ArchiveResult archive_scan_read(ArchiveScan *scan, void *buf, size_t cap,
+                                size_t *got, const char **reason);
+
+void archive_scan_totals(const ArchiveScan *scan, ArchiveScanTotals *out);
+
+void archive_scan_close(ArchiveScan *scan);
 
 #endif

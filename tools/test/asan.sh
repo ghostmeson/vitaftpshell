@@ -11,6 +11,10 @@ mkdir -p "$OUT"
 # The decode layer's codec flags (U5).
 source "$ROOT/tools/test/codec_flags.sh"
 
+# libarchive's ZIP error path drops its deflate state without deflateEnd;
+# lsan.supp records the one library allocation this run must ignore.
+export LSAN_OPTIONS="suppressions=$ROOT/tools/test/lsan.supp${LSAN_OPTIONS:+:$LSAN_OPTIONS}"
+
 build_and_run() {
   local src="$1"
   local name

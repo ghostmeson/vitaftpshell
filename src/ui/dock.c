@@ -209,6 +209,10 @@ static const char *direction_word(XferDirection direction)
         return "RENAME";
     case XFER_DIR_LOCAL_MKDIR:
         return "NEW FOLDER";
+    case XFER_DIR_LOCAL_EXTRACT:
+        return "EXTRACT";
+    case XFER_DIR_LOCAL_COMPRESS:
+        return "COMPRESS";
     case XFER_DIR_SERVER_DOWNLOAD:
         return "DOWNLOAD";
     case XFER_DIR_SERVER_UPLOAD:
@@ -239,6 +243,10 @@ static const char *direction_done_word(XferDirection direction)
         return "RENAMED";
     case XFER_DIR_LOCAL_MKDIR:
         return "FOLDER CREATED";
+    case XFER_DIR_LOCAL_EXTRACT:
+        return "EXTRACTED";
+    case XFER_DIR_LOCAL_COMPRESS:
+        return "COMPRESSED";
     case XFER_DIR_PREVIEW:
         return "PREVIEWED";
     default:
@@ -425,7 +433,10 @@ static void done_dock(const UiDock *d, DockPanel *p)
     static char line[192];
     static char rate[40];
     static char skipped_text[32];
+    static char index_text[32];
 
+    int archive = d->direction == XFER_DIR_LOCAL_EXTRACT ||
+                  d->direction == XFER_DIR_LOCAL_COMPRESS;
     int batch = d->item_total > 1;
     int done = d->item_index;
     int failed = d->failed;
@@ -477,10 +488,23 @@ static void done_dock(const UiDock *d, DockPanel *p)
     p->progress = 1.0f;
     p->bar_color = C_YELLOW;
 
-    if (batch && skipped > 0) {
+    /* R10/R21: an archive job always reports n OF m, even for one entry. A
+     * skipped count keeps its own slot so it cannot hide the count. */
+    if ((batch || archive) && d->item_index > 0 && d->item_total > 0) {
+        snprintf(index_text, sizeof(index_text), "%d OF %d", d->item_index,
+                 d->item_total);
+        p->right_a = index_text;
+        p->right_a_color = C_DIM;
+    }
+    if (skipped > 0) {
         snprintf(skipped_text, sizeof(skipped_text), "%d SKIPPED", skipped);
-        p->right_a = skipped_text;
-        p->right_a_color = C_YELLOW;
+        if (batch || archive) {
+            p->right_b = skipped_text;
+            p->right_b_color = C_YELLOW;
+        } else {
+            p->right_a = skipped_text;
+            p->right_a_color = C_YELLOW;
+        }
     }
 
     char size[32];
@@ -516,9 +540,13 @@ static void failed_dock(const UiDock *d, DockPanel *p)
      * stays, so the dock keeps the operation word in yellow and puts the
      * reason on line three instead of claiming nothing was kept (D89). A
      * folder job that copied some entries before failing keeps them too, so a
-     * partial folder terminal is never `FAILED` / `NO PARTIAL KEPT`. */
+     * partial folder terminal is never `FAILED` / `NO PARTIAL KEPT`. An
+     * extraction keeps every completed entry, so its failure with a completed
+     * count is partial too (R6). */
     int folder_partial = d->phase_known && d->item_index > 0;
-    int kept = folder_partial ||
+    int extract_partial = d->direction == XFER_DIR_LOCAL_EXTRACT &&
+                          d->item_index > 0;
+    int kept = folder_partial || extract_partial ||
                (d->file_kept && (d->direction == XFER_DIR_DOWNLOAD ||
                                  d->direction == XFER_DIR_SERVER_DOWNLOAD));
     p->word = kept ? (d->move ? "MOVED" : direction_done_word(d->direction))

@@ -36,12 +36,19 @@ static void test_categories(void)
     expect("song.mp3", UI_ROW_FILE, 0, FILE_ICON_AUDIO);
     expect("movie.mp4", UI_ROW_FILE, 0, FILE_ICON_VIDEO);
     expect("bundle.tar.gz", UI_ROW_FILE, 0, FILE_ICON_ARCHIVE);
+    /* R32: the ZIP family shares the archive mark; ISO keeps its disc. */
+    expect("bundle.jar", UI_ROW_FILE, 0, FILE_ICON_ARCHIVE);
+    expect("comic.cbz", UI_ROW_FILE, 0, FILE_ICON_ARCHIVE);
+    expect("book.epub", UI_ROW_FILE, 0, FILE_ICON_ARCHIVE);
+    expect("bundle.zipx", UI_ROW_FILE, 0, FILE_ICON_ARCHIVE);
+    expect("bundle.lha", UI_ROW_FILE, 0, FILE_ICON_ARCHIVE);
     expect("main.c", UI_ROW_FILE, 0, FILE_ICON_CODE);
     expect("app.self", UI_ROW_FILE, 0, FILE_ICON_BINARY);
     expect("plugin.skprx", UI_ROW_FILE, 0, FILE_ICON_PLUGIN);
     expect("app.vpk", UI_ROW_FILE, 0, FILE_ICON_PACKAGE);
     expect("rom.gba", UI_ROW_FILE, 0, FILE_ICON_GAME);
     expect("game.iso", UI_ROW_FILE, 0, FILE_ICON_DISC);
+    expect("app.pkg", UI_ROW_FILE, 0, FILE_ICON_PACKAGE);
     expect("setup.exe", UI_ROW_FILE, 0, FILE_ICON_EXE);
     expect("README", UI_ROW_FILE, 0, FILE_ICON_GENERIC);
     expect("README.xyz", UI_ROW_FILE, 0, FILE_ICON_UNKNOWN);

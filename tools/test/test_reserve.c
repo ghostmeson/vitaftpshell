@@ -152,6 +152,127 @@ static void test_blocker(void)
     CHECK(strcmp(blocker, "ux0:data/a.bin") == 0);
 }
 
+/*
+ * U7/R29: an archive source folder takes a read-tree claim. It conflicts with a
+ * write anywhere inside it, another read (including a server listing) stays
+ * allowed, and the caller's own child claims are excluded.
+ */
+static void test_read_tree(void)
+{
+    reset();
+    CHECK(reserve_claim_tree(s_reserve, RESERVE_LANE_LOCAL, RESERVE_READ_TREE,
+                             "ux0:data/src", NULL, 0));
+
+    /* A server write inside the claimed tree conflicts. */
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/src/a.bin"));
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/src/sub/a.bin"));
+    CHECK(conflicts(RESERVE_TREE, "ux0:data/src/sub"));
+
+    /* Another read is not a conflict: a PC may still list or read. */
+    CHECK(!conflicts(RESERVE_READ, "ux0:data/src/a.bin"));
+    CHECK(!conflicts(RESERVE_READ, "ux0:data/src"));
+    CHECK(!conflicts(RESERVE_READ, "ux0:data"));
+    CHECK(!conflicts(RESERVE_READ_TREE, "ux0:data/src"));
+    CHECK(!conflicts(RESERVE_READ_TREE, "ux0:data/src/sub"));
+
+    /* A tree write to an ancestor would move the claimed tree. */
+    CHECK(conflicts(RESERVE_TREE, "ux0:data"));
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/src"));
+
+    /* The caller's own lane is excluded so its target write can sit inside. */
+    CHECK(!reserve_conflict_excluding(s_reserve, RESERVE_LANE_LOCAL,
+                                      RESERVE_WRITE, "ux0:data/src/out.bin",
+                                      NULL, 0));
+}
+
+/*
+ * U7/R29: the archive target is a write claim on the file and both sidecars.
+ * A server write to the source folder conflicts, while a sibling in the same
+ * output folder stays free.
+ */
+static void test_archive_claims(void)
+{
+    reset();
+    CHECK(reserve_claim_tree(s_reserve, RESERVE_LANE_LOCAL, RESERVE_READ_TREE,
+                             "ux0:data/src", NULL, 0));
+    CHECK(reserve_claim_target(s_reserve, RESERVE_LANE_LOCAL,
+                               "ux0:data/out/game.zip", NULL, 0));
+
+    /* A server write inside the source conflicts. */
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/src/a.bin"));
+    /* The target and either sidecar conflict. */
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/out/game.zip"));
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/out/game.zip.vftp.part"));
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/out/game.zip.vftp.old"));
+    /* A sibling in the output folder is unrelated. */
+    CHECK(!conflicts(RESERVE_WRITE, "ux0:data/out/readme.txt"));
+    CHECK(!conflicts(RESERVE_WRITE, "ux0:data/out/other.zip"));
+
+    /* An extraction wrapper is a write tree: a server write inside it
+     * conflicts, while a sibling under the wrapper's parent stays free. */
+    reset();
+    CHECK(reserve_claim_tree(s_reserve, RESERVE_LANE_LOCAL, RESERVE_TREE,
+                             "ux0:data/out/game", NULL, 0));
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/out/game/readme.txt"));
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/out/game/sub/a.bin"));
+    CHECK(!conflicts(RESERVE_WRITE, "ux0:data/out/other.zip"));
+    CHECK(!reserve_conflict_excluding(s_reserve, RESERVE_LANE_LOCAL,
+                                      RESERVE_WRITE,
+                                      "ux0:data/out/game/readme.txt", NULL, 0));
+
+    /* The caller's own child write is excluded, so a tree claim can be taken
+     * after the lane already holds a path inside it (and vice versa). */
+    reset();
+    CHECK(reserve_add(s_reserve, RESERVE_LANE_LOCAL, RESERVE_WRITE,
+                      "ux0:data/out/game.zip"));
+    CHECK(reserve_claim_tree(s_reserve, RESERVE_LANE_LOCAL, RESERVE_READ_TREE,
+                             "ux0:data/out", NULL, 0));
+    CHECK(reserve_claim_target(s_reserve, RESERVE_LANE_LOCAL,
+                               "ux0:data/out/game.zip", NULL, 0));
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/out/game.zip"));
+
+    /* A claim from another lane is still refused, naming the holder. */
+    reset();
+    CHECK(reserve_add(s_reserve, RESERVE_LANE_NETWORK, RESERVE_WRITE,
+                      "ux0:data/src/a.bin"));
+    char blocker[PATH_MAX_LEN];
+    CHECK(!reserve_claim_tree(s_reserve, RESERVE_LANE_LOCAL, RESERVE_READ_TREE,
+                              "ux0:data/src", blocker, sizeof(blocker)));
+    CHECK(strcmp(blocker, "ux0:data/src/a.bin") == 0);
+
+    /* A held sidecar refuses the whole target claim, and the target is not
+     * left half-claimed. */
+    reset();
+    CHECK(reserve_add(s_reserve, RESERVE_LANE_NETWORK, RESERVE_WRITE,
+                      "ux0:data/out/game.zip.vftp.part"));
+    CHECK(!reserve_claim_target(s_reserve, RESERVE_LANE_LOCAL,
+                                "ux0:data/out/game.zip", blocker,
+                                sizeof(blocker)));
+    CHECK(strcmp(blocker, "ux0:data/out/game.zip.vftp.part") == 0);
+    /* Once the network sidecar is released, nothing of the refused local
+     * target claim remains. */
+    reserve_release(s_reserve, RESERVE_LANE_NETWORK);
+    CHECK(!conflicts(RESERVE_WRITE, "ux0:data/out/game.zip"));
+    CHECK(!conflicts(RESERVE_WRITE, "ux0:data/out/game.zip.vftp.part"));
+}
+
+/* U7: one terminal releases every claim the job took. */
+static void test_claim_release(void)
+{
+    reset();
+    CHECK(reserve_claim_tree(s_reserve, RESERVE_LANE_LOCAL, RESERVE_READ_TREE,
+                             "ux0:data/src", NULL, 0));
+    CHECK(reserve_claim_target(s_reserve, RESERVE_LANE_LOCAL,
+                               "ux0:data/out/game.zip", NULL, 0));
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/src/a.bin"));
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/out/game.zip"));
+
+    reserve_release(s_reserve, RESERVE_LANE_LOCAL);
+    CHECK(!conflicts(RESERVE_WRITE, "ux0:data/src/a.bin"));
+    CHECK(!conflicts(RESERVE_WRITE, "ux0:data/out/game.zip"));
+    CHECK(!conflicts(RESERVE_WRITE, "ux0:data/out/game.zip.vftp.part"));
+}
+
 int main(void)
 {
     s_reserve = reserve_create();
@@ -166,6 +287,9 @@ int main(void)
     test_release();
     test_release_reclaims_arena();
     test_blocker();
+    test_read_tree();
+    test_archive_claims();
+    test_claim_release();
 
     reserve_destroy(s_reserve);
     if (s_failures != 0) {

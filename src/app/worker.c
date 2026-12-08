@@ -6,9 +6,11 @@
 #include <string.h>
 
 #include "core/cause.h"
+#include "core/fileicon.h"
 #include "core/fmt.h"
 #include "core/ftp/ftp.h"
 #include "core/ftp/limits.h"
+#include "core/archive_plan.h"
 #include "core/fsop_plan.h"
 #include "core/fsop_run.h"
 #include "core/logev.h"
@@ -18,10 +20,12 @@
 #include "core/reserve.h"
 #include "core/store.h"
 #include "decode/archive.h"
+#include "decode/archive_write.h"
 #include "decode/decode.h"
 #include "gfx/draw.h"
 #include "gfx/layout.h"
 #include "gfx/type.h"
+#include "ui/preview.h"
 
 #ifndef VFTPSHELL_VERSION
 #define VFTPSHELL_VERSION "dev"
@@ -60,7 +64,12 @@ typedef enum {
     PENDING_REMOTE_WAIT,
     PENDING_FOLDER_CONFLICT,
     PENDING_FOLDER_MOVE,
-    PENDING_FOLDER_BUSY
+    PENDING_FOLDER_BUSY,
+    PENDING_ARCHIVE_CONFLICT,
+    /* U9: the creation job's two questions are answered by kind, so a stale
+     * card cannot answer the other one. */
+    PENDING_CREATE_TARGET,
+    PENDING_CREATE_PASSWORD
 } PendingKind;
 
 /* What a preflight parent-listing refresh did. The caller must tell them apart:
@@ -262,18 +271,18 @@ typedef enum {
     PREVIEW_STAGE_DOWNLOAD,  /* RETR is running into the spool */
     PREVIEW_STAGE_CANCEL_WAIT, /* the client is aborting; clean on terminal */
     PREVIEW_STAGE_PEEK,      /* our own remote listing is running */
-    PREVIEW_STAGE_DONE       /* the card's content is published */
+    PREVIEW_STAGE_DONE,      /* the card's content is published */
+    PREVIEW_STAGE_PASSWORD   /* U11: an encrypted entry waits for a value */
 } PreviewStage;
 
 /* Snapshot buffers published to the lane. The writer may free one only when
  * neither slot references it, so a slow reader never draws freed bytes. */
 #define PREVIEW_SNAPSHOT_MAX 4
-/* A conservative visible-line count for the card body: the stick legend
- * appears only when the body really scrolls (R22). */
-#define PREVIEW_VISIBLE_LINES 11
-/* The card's 14 px body inset, repeated here because the worker wraps text
- * against the same body the renderer draws (LAYOUT_PREVIEW is 924 px). */
-#define PREVIEW_TEXT_INSET_PX 28
+/* Fallbacks only when the settled layout is unavailable; a zero width would
+ * erase the wrapped text. The live values come from layout_card_body. */
+#define PREVIEW_FALLBACK_BODY_W 880
+#define PREVIEW_FALLBACK_CONTENT_H 207
+#define PREVIEW_FALLBACK_VISIBLE_LINES 9
 #define PREVIEW_SWEEP_BATCH 16
 #define PREVIEW_SWEEP_PASSES 4
 
@@ -311,6 +320,9 @@ typedef struct {
     /* The local file's bytes, and the probe of either source. */
     unsigned char *mirror; /* PREVIEW_MIRROR_BYTES, heap */
     unsigned char *scratch; /* PREVIEW_PROBE_BYTES, heap */
+    /* The ISO volume-descriptor sector, read once at PREVIEW_ISO_PROBE_OFFSET
+     * for a local `.iso` candidate (KTD13). */
+    unsigned char *sector; /* PREVIEW_PROBE_BYTES, heap */
     size_t mirror_len;
     /* The remote folder peek's own sink (KTD11). */
     int peek_outstanding;
@@ -323,6 +335,7 @@ typedef struct {
     int archive_open;
     FsFile *archive_file;
     ArchiveReader *archive;
+    uint64_t archive_size;
     ArchiveEntry *archive_rows;
     int archive_row_count;
     char archive_dir[PATH_MAX_LEN];
@@ -330,10 +343,50 @@ typedef struct {
     UiPreviewEntry *level_rows;
     int *level_map;
     int level_count;
+    /* U11/R25: the paused encrypted entry. `password_flat` is the archive's
+     * flat row index from the level map; the token ties the answer to this
+     * request, and a wrong value re-requests under a new token. */
+    int awaiting_password;
+    unsigned password_token;
+    int password_flat;
     /* The published snapshots the writer still owns. */
     const void *snapshots[PREVIEW_SNAPSHOT_MAX];
     int snapshot_count;
 } Preview;
+
+/*
+ * U7: the local lane's one owner (KTD7). The union makes the single-owner rule
+ * a compile-time shape: a running FsOpRun, a plan waiting on a reservation, and
+ * the archive job (U8/U9) can never occupy the lane together. The kind says
+ * which pointer is live, so a cancel or a terminal never frees the wrong one.
+ */
+typedef struct {
+    LocalJobKind kind;
+    union {
+        FsOpRun *run;
+        FsOpPlan *waiting;
+        void *job;
+    } owner;
+} LocalLane;
+
+/* U8: the extraction job is defined beside its pump, after the local lane's
+ * helpers. The Worker only holds the pointer. */
+typedef struct ArchiveJob ArchiveJob;
+/* U9: the creation job is heap-owned for the same reason: its selection, DFS
+ * frames, and writer state are too large for the worker thread's stack. */
+typedef struct CreateJob CreateJob;
+
+/* KTD6/R25: one remembered archive password. `value` keeps its NUL so the
+ * archive reader's setter can take it as a C string; `len` excludes it. A
+ * local key is stored canonical and compared case-insensitively; a remote
+ * preview's site-plus-path key is stored verbatim and compared exactly. */
+typedef struct {
+    int used;
+    int folded;
+    char path[PATH_MAX_LEN];
+    unsigned char value[WORKER_PASSWORD_MAX + 1];
+    size_t len;
+} WorkerPassword;
 
 struct Worker {
     WorkerPorts ports;
@@ -402,6 +455,13 @@ struct Worker {
     PendingWork pending;
     int pending_command_count;
     UiCommand pending_commands[64];
+    /* U10/R13: the UI sends one COMPRESS command per source in one batch; the
+     * job begins once the last arrives. The paths are copied because the
+     * command slot is transient and U9 takes a source array. */
+    int compress_count;
+    unsigned compress_batch_id;
+    char compress_sources[UI_CLIP_MAX][PATH_MAX_LEN];
+    const char *compress_ptrs[UI_CLIP_MAX];
     /* U5: one marked set's transfer commands, gathered until its last mark.
      * A set with a folder becomes one folder job; a pure file set keeps one
      * queue item per command. */
@@ -420,7 +480,7 @@ struct Worker {
     int local_cancel_seen;
     /* The resumable local job (U25): the run, its owned plan, and the command
      * that started it survive across worker steps. */
-    FsOpRun *local_run;
+    LocalLane local_lane;
     FsOpPlan *local_plan;
     UiCommand local_run_command;
     uint64_t local_run_started_ms;
@@ -431,7 +491,6 @@ struct Worker {
     /* U26: reservations between the lanes, and the item waiting on one. */
     Reserve *reserve;
     UiCommand busy_command;
-    FsOpPlan *busy_plan;
     char busy_blocker[PATH_MAX_LEN];
     int busy_waiting;
     unsigned prompt_seq;
@@ -493,6 +552,15 @@ struct Worker {
     int folder_last_skipped;
 
     Preview *preview; /* U8: the one card job, NULL before create */
+    ArchiveJob *archive_job; /* U8: the one extraction job, NULL when idle */
+    CreateJob *create_job;   /* U9: the one creation job, NULL when idle */
+    WorkerPassword passwords[WORKER_PASSWORD_SLOTS];
+    int password_next;
+    /* U11/R25: the token source for the one-field prompt and whether an
+     * extraction is paused on it (the local lane owns a job that needs no
+     * worker step until an answer arrives). */
+    unsigned password_seq;
+    int archive_password_wait;
 
     char last_error[160];
     unsigned log_lost_seen;
@@ -532,12 +600,35 @@ static void folder_job_pump(Worker *worker) __attribute__((noinline));
 static void folder_job_end(Worker *worker, int ok, int cancelled,
                            const char *detail, OpCause cause, OpStage stage,
                            XferPhase phase);
+/* U8: the extraction job's one pump and its heap release. The pump runs from
+ * worker_step before the queue, and the terminal frees the job after its one
+ * event. Both are separate symbols so the stack gate can measure them (U12). */
+static void archive_job_pump(Worker *worker) __attribute__((noinline));
+static void archive_job_terminal(Worker *worker, ArchiveJob *job, int ok,
+                                 int cancelled, const char *detail,
+                                 OpCause cause, OpStage stage)
+    __attribute__((noinline));
+static void archive_job_free(Worker *worker, ArchiveJob *job);
+static void archive_job_request_password(Worker *worker, ArchiveJob *job,
+                                         int wrong);
+/* U9: the creation job's pump and terminal. The pump runs from worker_step
+ * before the queue, like the extraction pump; the terminal frees the job
+ * after its one event. Both stay separate symbols for the stack gate (U12). */
+static void create_job_pump(Worker *worker) __attribute__((noinline));
+static void create_job_terminal(Worker *worker, CreateJob *job, int ok,
+                                int cancelled, const char *detail,
+                                OpCause cause, OpStage stage)
+    __attribute__((noinline));
+static void create_job_free(Worker *worker, CreateJob *job);
 /* U8: the card job. The pump runs from worker_step, and the client event
  * handlers claim their own events before the pane collectors. */
-static void preview_pump(Worker *worker) __attribute__((noinline));
-static void preview_command(Worker *worker, const UiCommand *command);
+static void preview_pump(Worker *worker) __attribute__((noinline));static void preview_command(Worker *worker, const UiCommand *command);
 static void preview_abort(Worker *worker);
 static int preview_owns_lane(const Worker *worker);
+static int preview_body_rect(LayoutRect *body);
+static size_t preview_body_width(void);
+static void preview_image_bounds(int *width, int *height);
+static int preview_visible_lines(void);
 static int preview_listing_begin(Worker *worker, const FtpClientEvent *event);
 static int preview_listing_row(Worker *worker, const FtpClientEvent *event);
 static int preview_listing_end(Worker *worker, const FtpClientEvent *event);
@@ -558,6 +649,88 @@ static int folder_job_client_done(Worker *worker,
 static uint64_t now_ms(Worker *worker)
 {
     return worker->ports.clock->now_ms(worker->ports.clock->ctx);
+}
+
+/* U7: one predicate for "the local lane is occupied" and one for "a running
+ * local job zeroes the network wait". The kind is the only truth; no call site
+ * tests the owner pointers directly. */
+static int local_lane_busy(const Worker *worker)
+{
+    return worker != NULL && worker->local_lane.kind != LOCAL_JOB_NONE;
+}
+
+static int local_lane_running(const Worker *worker)
+{
+    if (worker == NULL)
+        return 0;
+    switch (worker->local_lane.kind) {
+    case LOCAL_JOB_RUN:
+    case LOCAL_JOB_EXTRACT:
+    case LOCAL_JOB_COMPRESS:
+        return 1;
+    case LOCAL_JOB_NONE:
+    case LOCAL_JOB_WAIT:
+    default:
+        return 0;
+    }
+}
+
+static void local_lane_clear(Worker *worker)
+{
+    worker->local_lane.kind = LOCAL_JOB_NONE;
+    worker->local_lane.owner.job = NULL;
+}
+
+/* Drop a plan that is only waiting on a reservation. The union means this must
+ * never run while the lane's owner is the FsOpRun or an archive job. */
+static void local_wait_drop(Worker *worker)
+{
+    if (worker->local_lane.kind != LOCAL_JOB_WAIT)
+        return;
+    FsOpPlan *plan = worker->local_lane.owner.waiting;
+    local_lane_clear(worker);
+    worker->busy_waiting = 0;
+    free(plan);
+}
+
+LocalJobKind worker_local_kind(const Worker *worker)
+{
+    return worker != NULL ? worker->local_lane.kind : LOCAL_JOB_NONE;
+}
+
+int worker_local_busy(const Worker *worker)
+{
+    return local_lane_busy(worker);
+}
+
+int worker_local_cancel_pending(const Worker *worker)
+{
+    return worker != NULL && worker->local_cancel_requested != 0;
+}
+
+unsigned worker_local_net_wait_ms(const Worker *worker)
+{
+    /* A paused extraction is waiting for a person, not for a local slice;
+     * sleeping the normal network tick keeps the worker from spinning. */
+    if (worker != NULL && worker->archive_password_wait)
+        return (unsigned)WORKER_NET_WAIT_MS;
+    return local_lane_running(worker) ? 0u : (unsigned)WORKER_NET_WAIT_MS;
+}
+
+int worker_local_archive_direction(const Worker *worker, XferDirection *out)
+{
+    if (worker == NULL || out == NULL)
+        return 0;
+    switch (worker->local_lane.kind) {
+    case LOCAL_JOB_EXTRACT:
+        *out = XFER_DIR_LOCAL_EXTRACT;
+        return 1;
+    case LOCAL_JOB_COMPRESS:
+        *out = XFER_DIR_LOCAL_COMPRESS;
+        return 1;
+    default:
+        return 0;
+    }
 }
 
 /*
@@ -873,6 +1046,32 @@ static void reload_views_showing(Worker *worker, const char *folder)
     }
 }
 
+/* U8/U9: an archive terminal rewrote the whole wrapper, so a view showing the
+ * wrapper and every view inside it are stale. A view showing the parent is not:
+ * only the wrapper's own row changed there, and the caller names that folder
+ * separately. FsOpRun keeps its exact-folder reload above. */
+static void reload_views_under(Worker *worker, const char *folder)
+{
+    for (int n = 0; n < local_view_count(); ++n) {
+        UiPane view = local_view_at(n);
+        const char *path = worker->local_path[view];
+        if (strcmp(path, "*") == 0)
+            continue;
+        if (path_ci_equal(path, folder) || path_is_ancestor(folder, path))
+            worker_list_local(worker, view, path);
+    }
+}
+
+void worker_local_reload_tree(Worker *worker, const char *folder)
+{
+    if (worker == NULL || folder == NULL || folder[0] == '\0')
+        return;
+    Path canonical;
+    if (path_canonicalize(folder, &canonical) != PATH_OK)
+        return;
+    reload_views_under(worker, canonical.text);
+}
+
 /* One terminal, then one reload for each affected view and none for the rest
  * (R9, KTD7). A view is reloaded at most once because the view loop owns the
  * outer pass. */
@@ -947,9 +1146,7 @@ static void local_batch_cancel(Worker *worker)
     worker->batch_execute_index = 0;
     worker->batch_preflight_count = 0;
     worker->batch_executing = 0;
-    free(worker->busy_plan);
-    worker->busy_plan = NULL;
-    worker->busy_waiting = 0;
+    local_wait_drop(worker);
 }
 
 static void local_batch_flush(Worker *worker)
@@ -957,7 +1154,7 @@ static void local_batch_flush(Worker *worker)
     LocalBatch *batch = &worker->local_batch;
     if (!batch->active || worker->pending.valid ||
         worker->pending_command_count > 0 || worker->batch_executing ||
-        worker->local_run != NULL || worker->busy_plan != NULL)
+        local_lane_busy(worker))
         return;
     if (now_ms(worker) - batch->last_ms < WORKER_BATCH_IDLE_MS)
         return;
@@ -1017,9 +1214,11 @@ static void prompt_item_add(Worker *worker, const char *path, uint64_t size,
 /* One request builder for both local questions, so the duplicate and the
  * mixed conflict carry the same item record (KTD6). A prompt never names more
  * items than its view holds: a 64-item paste must not claim 64 in a 16-item
- * list (R16, R19). */
+ * list (R16, R19). `total` is the true count the capped list stands for; it is
+ * never smaller than the number of names. */
 static void request_prompt(Worker *worker, UiConfirmKind kind, UiPane pane,
-                           const char *context, int count, int existing_count)
+                           const char *context, int count, int total,
+                           int existing_count)
 {
     HandoffConfirm request;
     memset(&request, 0, sizeof(request));
@@ -1030,9 +1229,12 @@ static void request_prompt(Worker *worker, UiConfirmKind kind, UiPane pane,
              context != NULL ? context : "");
     if (count > WORKER_CONFIRM_ITEMS)
         count = WORKER_CONFIRM_ITEMS;
+    if (total < count)
+        total = count;
     if (existing_count > count)
         existing_count = count;
     request.item_count = count;
+    request.item_total = total;
     request.existing_count = existing_count;
     for (int i = 0; i < count; ++i) {
         request.items[i].size = worker->prompt_items[i].size;
@@ -1060,7 +1262,7 @@ static void local_batch_advance(Worker *worker)
     LocalBatch *batch = &worker->local_batch;
     if (!batch->active || !worker->batch_executing)
         return;
-    if (worker->local_run != NULL || worker->busy_plan != NULL)
+    if (local_lane_busy(worker))
         return;
     if (worker->pending.valid || worker->pending_command_count > 0)
         return;
@@ -1083,7 +1285,7 @@ static void local_batch_advance(Worker *worker)
      * could execute (busy slot, bad name, plan refused). Count it so the
      * terminal reports the batch honestly. A pending prompt records the item
      * when it is answered. */
-    if (worker->local_run != NULL)
+    if (worker->local_lane.kind == LOCAL_JOB_RUN)
         return;
     if (batch->active && !worker->pending.valid &&
         before == batch->done + batch->skipped + batch->failed +
@@ -1146,7 +1348,7 @@ static void local_batch_preflight(Worker *worker)
         }
         if (worker->prompt_count > 0) {
             request_prompt(worker, UI_CONFIRM_DUPLICATE, pane, destination,
-                           worker->prompt_count, 0);
+                           worker->prompt_count, worker->prompt_count, 0);
             worker->pending.valid = 1;
             worker->pending.kind = PENDING_BATCH_CONFLICT;
             worker->pending.conflict = FSOP_CONFLICT_DUPLICATE;
@@ -1174,7 +1376,8 @@ static void local_batch_preflight(Worker *worker)
 
     request_prompt(worker, UI_CONFIRM_CONFLICT, pane,
                    ui_action_context(worker->batch_preflight[0].action),
-                   worker->prompt_count, existing_count);
+                   worker->prompt_count, worker->prompt_count,
+                   existing_count);
 
     worker->pending.valid = 1;
     worker->pending.kind = PENDING_BATCH_CONFLICT;
@@ -1425,6 +1628,24 @@ static void log_detail(Worker *worker, LogEvent kind, const char *detail)
     LogRecord record;
     logev_init(&record, kind);
     record.detail = detail;
+    (void)logev_emit(worker->ports.log, now_ms(worker), &record);
+}
+
+/*
+ * R33: an archive terminal is a local job, not a transfer. This is its one log
+ * record; it is never LOGEV_TRANSFER_DONE, so the completion metric (built from
+ * that record) does not count it. U8/U9 call this once at their terminal.
+ */
+void worker_local_log_archive(Worker *worker, const char *path,
+                              const char *detail)
+{
+    if (worker == NULL || worker->ports.log == NULL)
+        return;
+    LogRecord record;
+    logev_init(&record, LOGEV_LOG);
+    record.path = path;
+    record.detail = detail != NULL ? detail : "archive done";
+    record.cls = "app";
     (void)logev_emit(worker->ports.log, now_ms(worker), &record);
 }
 
@@ -2348,7 +2569,7 @@ static void folder_job_request_conflict(Worker *worker)
     char context[128];
     snprintf(context, sizeof(context), "%d EXISTING", plan->conflicts.count);
     request_prompt(worker, UI_CONFIRM_CONFLICT, job->origin, context, named,
-                   named);
+                   named, named);
     job->conflict_asked = 1;
     job->stage = FOLDER_STAGE_CONFLICT;
     worker->pending.valid = 1;
@@ -2369,7 +2590,8 @@ static void folder_job_request_move(Worker *worker)
     }
     char context[128];
     snprintf(context, sizeof(context), "%d ENTRIES", job->entry_total);
-    request_prompt(worker, UI_CONFIRM_MOVE, job->origin, context, named, 0);
+    request_prompt(worker, UI_CONFIRM_MOVE, job->origin, context, named, named,
+                   0);
     job->move_asked = 1;
     job->stage = FOLDER_STAGE_MOVE_CONFIRM;
     worker->pending.valid = 1;
@@ -2466,7 +2688,7 @@ static int folder_job_reserve_pump(Worker *worker)
                         ? ui_pane_remote_view()
                         : job->origin;
                 request_prompt(worker, UI_CONFIRM_PATH_BUSY, prompt_pane,
-                               blocker, 0, 0);
+                               blocker, 0, 0, 0);
                 worker->pending.valid = 1;
                 worker->pending.kind = PENDING_FOLDER_BUSY;
                 job->busy_prompt = 1;
@@ -4326,7 +4548,7 @@ static void request_local_conflict(Worker *worker, const UiCommand *command,
     /* The count is the number of names the prompt can show, so a folder full
      * of collisions never claims more than its 16-item view (R19, KTD6). */
     request_prompt(worker, UI_CONFIRM_CONFLICT, local_view(command),
-                   ui_action_context(command->action), named, named);
+                   ui_action_context(command->action), named, named, named);
 
     worker->pending.valid = 1;
     worker->pending.kind = PENDING_LOCAL_CONFLICT;
@@ -4480,6 +4702,45 @@ static void release_local_reservations(Worker *worker)
     reserve_release(worker->reserve, RESERVE_LANE_LOCAL);
 }
 
+/*
+ * U7: the archive jobs' lane entry. FsOpRun and the waiting plan take the lane
+ * from inside the worker; this is the only way in for U8/U9. The caller claims
+ * its source trees and target after the lane is held, so a second job cannot
+ * interleave a claim with this job's.
+ */
+int worker_local_begin(Worker *worker, LocalJobKind kind, void *owner)
+{
+    if (worker == NULL)
+        return 0;
+    if (kind != LOCAL_JOB_EXTRACT && kind != LOCAL_JOB_COMPRESS)
+        return 0;
+    if (local_lane_busy(worker))
+        return 0;
+
+    worker->local_lane.kind = kind;
+    worker->local_lane.owner.job = owner;
+    worker->local_cancel_requested = 0;
+    worker->local_cancel_seen = 0;
+    worker->local_batch_cancel_requested = 0;
+    return 1;
+}
+
+/*
+ * U7: one terminal releases the lane and every claim it took. Safe when the
+ * lane is already idle, so a shutdown path can call it unconditionally. The
+ * owner pointer is the job's to free; the lane never dereferences it.
+ */
+void worker_local_end(Worker *worker)
+{
+    if (worker == NULL || worker->local_lane.kind == LOCAL_JOB_NONE)
+        return;
+    release_local_reservations(worker);
+    local_lane_clear(worker);
+    worker->local_cancel_requested = 0;
+    worker->local_cancel_seen = 0;
+    worker->local_batch_cancel_requested = 0;
+}
+
 static ReserveKind step_source_kind(FsOpStepKind kind)
 {
     switch (kind) {
@@ -4561,7 +4822,8 @@ static void request_path_busy(Worker *worker, const UiCommand *command,
     request.pane = local_view(command);
     confirm_request(worker, &request);
     worker->busy_command = *command;
-    worker->busy_plan = plan;
+    worker->local_lane.kind = LOCAL_JOB_WAIT;
+    worker->local_lane.owner.waiting = plan;
     fmt_copy(worker->busy_blocker, sizeof(worker->busy_blocker), blocker);
     worker->busy_waiting = 0;
     worker->pending.valid = 1;
@@ -4591,7 +4853,8 @@ static void request_network_path_busy(Worker *worker, const XferItem *item,
 
 static void emit_local_progress(Worker *worker)
 {
-    const FsOpProgress *progress = fsop_run_progress(worker->local_run);
+    const FsOpProgress *progress =
+        fsop_run_progress(worker->local_lane.owner.run);
     if (progress == NULL || progress->bytes_done == worker->local_run_last_bytes)
         return;
     worker->local_run_last_bytes = progress->bytes_done;
@@ -4689,7 +4952,8 @@ static void record_local_changes(Worker *worker, const UiCommand *command,
  * command. Mirrors the blocking tail the old run_plan had. */
 static void finish_local_run(Worker *worker, FsOpRunResult result)
 {
-    const FsOpProgress *live = fsop_run_progress(worker->local_run);
+    const FsOpProgress *live =
+        fsop_run_progress(worker->local_lane.owner.run);
     FsOpProgress progress = *live;
     UiCommand command = worker->local_run_command;
     FsOpPlan *plan = worker->local_plan;
@@ -4742,12 +5006,10 @@ static void finish_local_run(Worker *worker, FsOpRunResult result)
         local_batch_complete(worker);
     }
 
-    release_local_reservations(worker);
-    fsop_run_destroy(worker->local_run);
-    worker->local_run = NULL;
+    FsOpRun *run = worker->local_lane.owner.run;
+    worker_local_end(worker);
+    fsop_run_destroy(run);
     worker->local_plan = NULL;
-    worker->local_cancel_requested = 0;
-    worker->local_cancel_seen = 0;
     free(plan);
 }
 
@@ -4755,58 +5017,3389 @@ static void finish_local_run(Worker *worker, FsOpRunResult result)
  * queue tick again on the next frame. */
 static void local_run_pump(Worker *worker)
 {
-    if (worker->local_run == NULL)
+    if (worker->local_lane.kind != LOCAL_JOB_RUN)
         return;
 
+    FsOpRun *run = worker->local_lane.owner.run;
     uint64_t start = now_ms(worker);
     FsOpRunResult result = FSOP_RUN_FAILED;
     for (int i = 0; i < WORKER_LOCAL_STEPS_MAX; ++i) {
-        result = fsop_run_step(worker->local_run, worker->ports.fs,
+        result = fsop_run_step(run, worker->ports.fs,
                                WORKER_LOCAL_BYTES_PER_STEP,
                                local_cancel_requested, worker);
-        if (fsop_run_finished(worker->local_run))
+        if (fsop_run_finished(run))
             break;
         if (now_ms(worker) - start >= WORKER_LOCAL_SLICE_MS)
             break;
     }
 
-    if (fsop_run_finished(worker->local_run)) {
+    if (fsop_run_finished(run)) {
         finish_local_run(worker, result);
         return;
     }
     emit_local_progress(worker);
 }
 
+/* --- extraction job (U8) ------------------------------------------------ */
+
+/*
+ * KTD2: one heap-owned streaming job. The scan index is bounded (KTD11); a
+ * header past the index is skipped and reported as INDEX FULL rather than
+ * written without duplicate and collision knowledge. The 8 KiB chunk is the
+ * unit of cancel latency: the dock cancel is observed between chunks, and the
+ * 64 KiB step budget matches creation, so a long entry cannot spend the whole
+ * frame in one pass while a queued cancel waits. The fake filesystem's 256 KiB
+ * file ceiling lets a host test cancel inside a long entry across two worker
+ * steps.
+ */
+#define WORKER_ARCHIVE_ENTRIES_MAX 4096
+#define WORKER_ARCHIVE_SCAN_PER_STEP 64
+#define WORKER_ARCHIVE_CHUNK_BYTES (8u * 1024u)
+#define WORKER_ARCHIVE_BYTES_PER_STEP (64u * 1024u)
+#define WORKER_ARCHIVE_SPACE_CHECK_BYTES (256u * 1024u)
+#define WORKER_ARCHIVE_SPACE_MARGIN (256u * 1024u)
+#define WORKER_ARCHIVE_REPORT_MAX (PATH_MAX_LEN * 2 + 8)
+
+typedef enum {
+    ARCHIVE_STAGE_OPEN = 0,
+    ARCHIVE_STAGE_SCAN,
+    ARCHIVE_STAGE_PROMPT,
+    ARCHIVE_STAGE_WRITE,
+    ARCHIVE_STAGE_REPORT,
+    ARCHIVE_STAGE_TERMINAL,
+    /* U11/R25: an encrypted entry paused the scan before the wrapper exists.
+     * The answer arrives as a command carrying this job's token. */
+    ARCHIVE_STAGE_WAIT_PASSWORD
+} ArchiveStage;
+
+struct ArchiveJob {
+    ArchiveStage stage;
+    FsPort *fs;
+    UiPane pane;
+    char archive[PATH_MAX_LEN];
+    char folder[PATH_MAX_LEN];
+    char wrapper[PATH_MAX_LEN];
+    int stream;
+    int whole;
+    int row_index;
+    int depth;
+
+    char *passphrase;
+    size_t passphrase_len;
+    int password_checked;
+    /* U11/R25: a paused scan and the token the UI's answer must echo. A value
+     * supplied by the UI is re-requested when wrong; one supplied by the
+     * direct host hook still terminals, so the test entry point keeps its
+     * one-shot contract. */
+    int awaiting_password;
+    unsigned password_token;
+    /* The direct host hook supplies one value and expects a wrong one to
+     * terminal; a remembered value or the card's value re-requests instead. */
+    int password_direct;
+
+    FsFile *src;
+    uint64_t src_size;
+    ArchiveScan *scan;
+    int scan_done;
+    int scan_partial;
+    int validating;
+
+    ArchiveScanEntry *entries;
+    char (*paths)[PATH_MAX_LEN];
+    int entry_count;
+    int entry_cap;
+    int scan_recorded;
+    int scan_overflow;
+    unsigned char *duplicate;
+    ArchiveScanSummary summary;
+    int single_root;
+    char select_prefix[PATH_MAX_LEN];
+    size_t select_prefix_len;
+    int select_is_dir;
+    int selection_done;
+
+    int total;
+    int attempted;
+    int completed;
+    uint64_t bytes_done;
+    uint64_t bytes_total;
+    int bytes_known;
+
+    /* The true replacement total and the stat'd bytes it replaces, uncapped;
+     * the prompt's 16-row list stores only the first WORKER_CONFIRM_ITEMS
+     * names (R5). */
+    int replace_count;
+    uint64_t replace_bytes;
+    int skip_all;
+    int overwrite_all;
+    int wrapper_created;
+    int wrapper_merged;
+    int target_claimed;
+    int write_started;
+    int prepared;
+    ArchiveScan *wscan;
+    int write_ordinal;
+    FtpTempWrite temp;
+    int in_entry;
+    uint64_t entry_size;
+    int entry_size_known;
+    uint64_t entry_written;
+    uint64_t entry_next_space;
+    char entry_path[PATH_MAX_LEN];
+    char entry_target[PATH_MAX_LEN];
+    int entry_encrypted;
+
+    ArchiveSkipList skips;
+    int report_done;
+    char report_path[PATH_MAX_LEN];
+
+    unsigned char *chunk;
+
+    int report_ok;
+    int report_cancelled;
+    char detail[160];
+    OpCause cause;
+    OpStage stage_reason;
+    uint64_t start_ms;
+
+    int terminal;
+};
+
+static void worker_zero(void *data, size_t len)
+{
+    volatile unsigned char *p = data;
+    while (len > 0) {
+        *p++ = 0;
+        len--;
+    }
+}
+
+/* --- session password memory (KTD6/R25-R28) ----------------------------- */
+
+/* A local archive is keyed by its canonical path and folds case like the
+ * console. A remote preview passes its own site-plus-path key, which is kept
+ * verbatim: a remote namespace is case-sensitive and must not collide. */
+static int password_key(const char *input, char *out, size_t cap, int *folded)
+{
+    if (input == NULL || out == NULL || cap == 0 || folded == NULL)
+        return 0;
+    Path canonical;
+    if (path_canonicalize(input, &canonical) == PATH_OK) {
+        fmt_copy(out, cap, canonical.text);
+        *folded = 1;
+        return 1;
+    }
+    size_t len = strlen(input);
+    if (len == 0 || len >= cap)
+        return 0;
+    memcpy(out, input, len + 1);
+    *folded = 0;
+    return 1;
+}
+
+static int password_find(Worker *worker, const char *key, int folded)
+{
+    for (int i = 0; i < WORKER_PASSWORD_SLOTS; ++i) {
+        if (!worker->passwords[i].used ||
+            worker->passwords[i].folded != folded)
+            continue;
+        if (folded ? path_ci_equal(worker->passwords[i].path, key)
+                   : strcmp(worker->passwords[i].path, key) == 0)
+            return i;
+    }
+    return -1;
+}
+
+int worker_password_lookup(Worker *worker, const char *archive_path, char *out,
+                           size_t cap)
+{
+    if (out != NULL && cap > 0)
+        out[0] = '\0';
+    if (worker == NULL || archive_path == NULL || out == NULL || cap == 0)
+        return 0;
+
+    char key[PATH_MAX_LEN];
+    int folded = 0;
+    if (!password_key(archive_path, key, sizeof(key), &folded))
+        return 0;
+    int slot = password_find(worker, key, folded);
+    if (slot < 0)
+        return 0;
+    WorkerPassword *entry = &worker->passwords[slot];
+    if (entry->len + 1 > cap)
+        return 0;
+    memcpy(out, entry->value, entry->len);
+    out[entry->len] = '\0';
+    return 1;
+}
+
+void worker_password_remember(Worker *worker, const char *archive_path,
+                              const char *password, size_t len)
+{
+    if (worker == NULL || archive_path == NULL || password == NULL ||
+        len == 0 || len > WORKER_PASSWORD_MAX)
+        return;
+
+    char key[PATH_MAX_LEN];
+    int folded = 0;
+    if (!password_key(archive_path, key, sizeof(key), &folded))
+        return;
+
+    int slot = password_find(worker, key, folded);
+    if (slot < 0) {
+        for (int i = 0; i < WORKER_PASSWORD_SLOTS && slot < 0; ++i) {
+            if (!worker->passwords[i].used)
+                slot = i;
+        }
+    }
+    if (slot < 0) {
+        slot = worker->password_next % WORKER_PASSWORD_SLOTS;
+        worker->password_next++;
+    }
+
+    WorkerPassword *entry = &worker->passwords[slot];
+    worker_zero(entry, sizeof(*entry));
+    entry->used = 1;
+    entry->folded = folded;
+    fmt_copy(entry->path, sizeof(entry->path), key);
+    memcpy(entry->value, password, len);
+    entry->value[len] = '\0';
+    entry->len = len;
+}
+
+void worker_password_clear(Worker *worker, const char *archive_path)
+{
+    if (worker == NULL || archive_path == NULL)
+        return;
+    char key[PATH_MAX_LEN];
+    int folded = 0;
+    if (!password_key(archive_path, key, sizeof(key), &folded))
+        return;
+    int slot = password_find(worker, key, folded);
+    if (slot < 0)
+        return;
+    worker_zero(&worker->passwords[slot], sizeof(worker->passwords[slot]));
+}
+
+void worker_password_clear_all(Worker *worker)
+{
+    if (worker == NULL)
+        return;
+    for (int i = 0; i < WORKER_PASSWORD_SLOTS; ++i)
+        worker_zero(&worker->passwords[i], sizeof(worker->passwords[i]));
+    worker->password_next = 0;
+}
+
+/* --- extraction helpers ------------------------------------------------- */
+
+/* The job must see a cancel the app queued while a long chunk is running, so
+ * it peeks the local cancel lane as well as reading the latch the executor
+ * uses. Consuming the press is the executor's own rule: a cancel belongs to
+ * the live local job and cannot replay against the next one. */
+static int archive_job_cancelled(Worker *worker)
+{
+    if (worker == NULL)
+        return 0;
+    if (worker_local_cancel_pending(worker))
+        return 1;
+    if (local_cancel_requested(worker)) {
+        /* The executor consumes the press once. Latch it so a scan read that
+         * already saw the callback cannot turn the same cancel into a corrupt
+         * entry, and the next chunk check still sees it. */
+        worker->local_cancel_requested = 1;
+        return 1;
+    }
+    return 0;
+}
+
+/* The scan callback has a void context; the job passes the Worker it began
+ * under, so the scan sees the same dock cancel the pump does. */
+static int archive_job_scan_cancelled(void *ctx)
+{
+    return archive_job_cancelled(ctx);
+}
+
+static int archive_job_read_at(void *ctx, uint64_t offset, void *buf,
+                               size_t cap, size_t *got)
+{
+    ArchiveJob *job = ctx;
+    if (job == NULL || job->fs == NULL || job->src == NULL || got == NULL)
+        return -1;
+    *got = 0;
+    FsResult result =
+        job->fs->read_at(job->fs->ctx, job->src, offset, buf, cap, got);
+    if (result == FS_OK || result == FS_END)
+        return 0;
+    return -1;
+}
+
+static int archive_job_scan_open(Worker *worker, ArchiveJob *job,
+                                 ArchiveScan **out)
+{
+    ArchiveIo io;
+    memset(&io, 0, sizeof(io));
+    io.ctx = job;
+    io.read_at = archive_job_read_at;
+    io.size = job->src_size;
+
+    const char *reason = NULL;
+    ArchiveScan *scan = NULL;
+    ArchiveResult result = archive_scan_open(
+        &io, archive_job_scan_cancelled, worker, &scan, &reason);
+    if (result != ARCHIVE_OK) {
+        (void)reason;
+        /* R27/D123: an encrypted container this build cannot decrypt names
+         * that fact, never the generic corrupt-archive word. */
+        if (result == ARCHIVE_ENCRYPTION_UNSUPPORTED) {
+            fmt_copy(job->detail, sizeof(job->detail),
+                     "ENCRYPTED - UNSUPPORTED");
+            job->cause = OP_CAUSE_APP;
+            job->stage_reason = OP_STAGE_DATA;
+            return 0;
+        }
+        /* R1's word for a file the reader cannot open as an archive. */
+        fmt_copy(job->detail, sizeof(job->detail),
+                 result == ARCHIVE_UNSUPPORTED ? "NOT AN ARCHIVE"
+                                               : "CORRUPT ARCHIVE");
+        job->cause = result == ARCHIVE_UNSUPPORTED ? OP_CAUSE_APP
+                                                   : OP_CAUSE_STORAGE;
+        job->stage_reason = OP_STAGE_DATA;
+        return 0;
+    }
+    if (job->passphrase != NULL) {
+        result = archive_scan_set_passphrase(scan, job->passphrase, &reason);
+        if (result != ARCHIVE_OK) {
+            archive_scan_close(scan);
+            fmt_copy(job->detail, sizeof(job->detail), "CORRUPT ARCHIVE");
+            job->cause = OP_CAUSE_STORAGE;
+            job->stage_reason = OP_STAGE_DATA;
+            return 0;
+        }
+    }
+    *out = scan;
+    return 1;
+}
+
+static void archive_job_skip(ArchiveJob *job, const char *path,
+                             const char *reason)
+{
+    archive_skip_list_add(&job->skips, path, reason);
+}
+
+static int archive_job_ci_prefix(const char *text, const char *prefix,
+                                 size_t len)
+{
+    for (size_t i = 0; i < len; ++i) {
+        if (lower_char(text[i]) != lower_char(prefix[i]))
+            return 0;
+    }
+    return 1;
+}
+
+/* The card level says how many components the focused row's parent has; the
+ * stored path must therefore have depth + 1. This is what makes a stale flat
+ * index a refusal instead of a silent extraction of another row. */
+static int archive_job_path_depth(const char *path, size_t len)
+{
+    int depth = 0;
+    int in_component = 0;
+    for (size_t i = 0; i < len; ++i) {
+        if (path[i] == '/') {
+            in_component = 0;
+        } else if (!in_component) {
+            in_component = 1;
+            depth++;
+        }
+    }
+    return depth;
+}
+
+/* The single-root prefix is stripped before the join (R4). The root dir's own
+ * header becomes the wrapper, so its relative path is empty and it is never
+ * counted as an attempted directory. */
+static void archive_job_relative(const ArchiveJob *job, const char *path,
+                                 size_t len, const char **out, size_t *out_len)
+{
+    *out = path;
+    *out_len = len;
+    if (!job->single_root || job->summary.root_len == 0)
+        return;
+    size_t root = job->summary.root_len;
+    if (len <= root || path[root] != '/')
+        return;
+    if (!archive_job_ci_prefix(path, job->summary.root, root))
+        return;
+    *out = path + root + 1;
+    *out_len = len - root - 1;
+}
+
+static int archive_job_selected(const ArchiveJob *job, const char *path,
+                                size_t len)
+{
+    if (job->stream || job->whole || !job->selection_done)
+        return 1;
+    if (!job->select_is_dir)
+        return len == job->select_prefix_len &&
+               memcmp(path, job->select_prefix, len) == 0;
+    if (len < job->select_prefix_len)
+        return 0;
+    if (memcmp(path, job->select_prefix, job->select_prefix_len) != 0)
+        return 0;
+    return len == job->select_prefix_len || path[job->select_prefix_len] == '/';
+}
+
+static int archive_job_eligible(const ArchiveJob *job, const char *path,
+                                size_t len, ArchiveEntryKind kind)
+{
+    if (kind != ARCHIVE_ENTRY_FILE && kind != ARCHIVE_ENTRY_DIR)
+        return 0;
+    /* R4: a stream's output is the stem file, so the stored name is metadata
+     * and cannot disqualify the one output. */
+    if (job->stream)
+        return 1;
+    if (!archive_job_selected(job, path, len))
+        return 0;
+    if (archive_path_screen(path, len) != ARCHIVE_PATH_OK)
+        return 0;
+    const char *relative = NULL;
+    size_t relative_len = 0;
+    archive_job_relative(job, path, len, &relative, &relative_len);
+    return relative_len > 0;
+}
+
+static int archive_job_free_bytes(Worker *worker, const char *path,
+                                  uint64_t *out)
+{
+    FsFreeSpace space;
+    memset(&space, 0, sizeof(space));
+    if (worker->ports.fs->free_space(worker->ports.fs->ctx, path, &space) !=
+            FS_OK ||
+        !space.known)
+        return 0;
+    *out = space.bytes;
+    return 1;
+}
+
+static int archive_job_mkdir_one(Worker *worker, const char *dir)
+{
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    FsResult found = worker->ports.fs->stat(worker->ports.fs->ctx, dir, &entry);
+    if (found == FS_OK)
+        return entry.type == FS_ENTRY_DIR;
+    if (found != FS_NOT_FOUND)
+        return 0;
+
+    FsResult made = worker->ports.fs->mkdir(worker->ports.fs->ctx, dir);
+    if (made == FS_OK)
+        return 1;
+    if (made != FS_EXISTS)
+        return 0;
+    memset(&entry, 0, sizeof(entry));
+    return worker->ports.fs->stat(worker->ports.fs->ctx, dir, &entry) == FS_OK &&
+           entry.type == FS_ENTRY_DIR;
+}
+
+/* Create every component between the wrapper and `dir`, in order. An archive
+ * may store a child before its directory header, so a file's parent cannot
+ * assume the header already made it. */
+static int archive_job_ensure_dir(Worker *worker, const char *dir)
+{
+    ArchiveJob *job = worker->archive_job;
+    if (job == NULL || dir == NULL)
+        return 0;
+    if (path_ci_equal(dir, job->wrapper))
+        return 1;
+    if (!path_is_ancestor(job->wrapper, dir))
+        return 0;
+
+    char work[PATH_MAX_LEN];
+    fmt_copy(work, sizeof(work), dir);
+    size_t base = strlen(job->wrapper);
+    for (size_t i = base; work[i] != '\0'; ++i) {
+        if (work[i] != '/')
+            continue;
+        work[i] = '\0';
+        int ok = archive_job_mkdir_one(worker, work);
+        work[i] = '/';
+        if (!ok)
+            return 0;
+    }
+    return archive_job_mkdir_one(worker, work);
+}
+
+static void archive_job_emit_progress(Worker *worker, ArchiveJob *job)
+{
+    HandoffEvent event;
+    event_init(&event, HANDOFF_EVT_PROGRESS);
+    event.direction = XFER_DIR_LOCAL_EXTRACT;
+    event.direction_known = 1;
+    event.bytes = job->bytes_done;
+    event.total = job->bytes_total;
+    event.total_known = job->bytes_known;
+    event.item_index = job->attempted;
+    event.item_total = job->total;
+    uint64_t elapsed = now_ms(worker) - job->start_ms;
+    event.elapsed_ms = elapsed;
+    event.elapsed_known = elapsed > 0;
+    if (elapsed > 0) {
+        event.rate = job->bytes_done * 1000u / elapsed;
+        event.rate_known = 1;
+    }
+    fmt_copy(event.path, sizeof(event.path), job->archive);
+    emit(worker, &event);
+}
+
+static void archive_job_free(Worker *worker, ArchiveJob *job)
+{
+    if (job == NULL)
+        return;
+    if (job->wscan != NULL)
+        archive_scan_close(job->wscan);
+    if (job->scan != NULL)
+        archive_scan_close(job->scan);
+    if (job->temp.open)
+        ftp_temp_abort(job->fs, &job->temp);
+    else if (job->temp.file != NULL)
+        job->fs->close(job->fs->ctx, job->temp.file);
+    if (job->src != NULL)
+        job->fs->close(job->fs->ctx, job->src);
+    if (job->passphrase != NULL) {
+        worker_zero(job->passphrase, job->passphrase_len + 1);
+        free(job->passphrase);
+    }
+    free(job->entries);
+    free(job->paths);
+    free(job->duplicate);
+    free(job->chunk);
+    archive_skip_list_free(&job->skips);
+
+    if (worker != NULL) {
+        if (worker->archive_job == job) {
+            worker->archive_job = NULL;
+            worker->archive_password_wait = 0;
+        }
+        if (worker->pending.valid &&
+            worker->pending.kind == PENDING_ARCHIVE_CONFLICT) {
+            worker->pending.valid = 0;
+            worker->pending.kind = PENDING_NONE;
+        }
+    }
+    memset(job, 0, sizeof(*job));
+    free(job);
+}
+
+static void archive_job_terminal(Worker *worker, ArchiveJob *job, int ok,
+                                 int cancelled, const char *detail,
+                                 OpCause cause, OpStage stage)
+{
+    if (job == NULL || job->terminal)
+        return;
+    job->terminal = 1;
+    job->stage = ARCHIVE_STAGE_TERMINAL;
+
+    /* R6: the cancel terminal names its counts, and the app's dock already
+     * draws a cancel from the CANCELLED event; a failure and a success keep
+     * the transfer-done event. */
+    char cancel_text[64];
+    if (cancelled) {
+        snprintf(cancel_text, sizeof(cancel_text), "CANCELLED %d OF %d",
+                 job->attempted, job->total);
+        detail = cancel_text;
+    }
+    if (detail != NULL && detail != job->detail)
+        fmt_copy(job->detail, sizeof(job->detail), detail);
+
+    HandoffEvent done;
+    event_init(&done, cancelled ? HANDOFF_EVT_TRANSFER_CANCELLED
+                                : HANDOFF_EVT_TRANSFER_DONE);
+    done.ok = ok && !cancelled;
+    done.direction = XFER_DIR_LOCAL_EXTRACT;
+    done.direction_known = 1;
+    done.cause = cause;
+    done.stage = stage;
+    done.item_index = job->attempted;
+    done.item_total = job->total;
+    done.bytes = job->bytes_done;
+    done.total = job->bytes_total;
+    done.total_known = job->bytes_known;
+    done.batch_skipped = job->skips.total;
+    done.batch_cancelled = cancelled ? 1 : 0;
+    done.batch_failed = ok || cancelled ? 0 : 1;
+    done.notice = job->skips.total > 0;
+    uint64_t elapsed = now_ms(worker) - job->start_ms;
+    done.elapsed_ms = elapsed;
+    done.elapsed_known = elapsed > 0;
+    if (elapsed > 0) {
+        done.rate = job->bytes_done * 1000u / elapsed;
+        done.rate_known = 1;
+    }
+    fmt_copy(done.path, sizeof(done.path), job->archive);
+    fmt_copy(done.detail, sizeof(done.detail), job->detail);
+    emit(worker, &done);
+
+    worker_local_log_archive(worker, job->archive, job->detail);
+    if (job->folder[0] != '\0') {
+        /* R20: the writes changed the volume, so the pane's free readout is a
+         * claim about the past. */
+        volume_free_invalidate(worker, job->folder);
+        worker_local_reload_tree(worker, job->folder);
+    }
+    worker_local_end(worker);
+    archive_job_free(worker, job);
+}
+
+/* A completed write pass (success, cancel, or a storage stop) writes the skip
+ * report before its terminal. A stream has no report, and a refusal before
+ * the wrapper existed reports nothing: there was nothing to list. */
+static void archive_job_finish(Worker *worker, ArchiveJob *job, int ok,
+                               int cancelled, const char *detail,
+                               OpCause cause, OpStage stage)
+{
+    if (job == NULL || job->terminal)
+        return;
+    if (!job->write_started || job->stream) {
+        archive_job_terminal(worker, job, ok, cancelled, detail, cause, stage);
+        return;
+    }
+    job->report_ok = ok;
+    job->report_cancelled = cancelled;
+    if (detail != NULL && detail != job->detail)
+        fmt_copy(job->detail, sizeof(job->detail), detail);
+    job->cause = cause;
+    job->stage_reason = stage;
+    job->stage = ARCHIVE_STAGE_REPORT;
+    job->report_done = 0;
+}
+
+/* --- the scan pass ------------------------------------------------------ */
+
+static void archive_job_open_step(Worker *worker, ArchiveJob *job)
+{
+    if (archive_job_cancelled(worker)) {
+        archive_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                             OP_STAGE_COMMAND);
+        return;
+    }
+
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    FsResult found =
+        worker->ports.fs->stat(worker->ports.fs->ctx, job->archive, &entry);
+    if (found != FS_OK || entry.type != FS_ENTRY_FILE || !entry.size_known ||
+        entry.size == 0) {
+        archive_job_terminal(worker, job, 0, 0, "NOT AN ARCHIVE",
+                             OP_CAUSE_APP, OP_STAGE_PLAN);
+        return;
+    }
+
+    FsFile *file = NULL;
+    found = worker->ports.fs->open(worker->ports.fs->ctx, job->archive,
+                                   FS_OPEN_READ, &file);
+    if (found != FS_OK || file == NULL) {
+        archive_job_terminal(worker, job, 0, 0,
+                             found == FS_DENIED ? "DENIED" : "NOT AN ARCHIVE",
+                             OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+    job->src = file;
+    job->src_size = entry.size;
+
+    if (!archive_job_scan_open(worker, job, &job->scan)) {
+        if (archive_job_cancelled(worker))
+            archive_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                                 OP_STAGE_COMMAND);
+        else
+            archive_job_terminal(worker, job, 0, 0, job->detail, job->cause,
+                                 job->stage_reason);
+        return;
+    }
+    job->stage = ARCHIVE_STAGE_SCAN;
+}
+
+/* The one mapping from the reader's password results. A scan or validation
+ * may ask again while the UI owns the value; the write pass and the direct
+ * host hook only terminal, so a value accepted by the scan is never silently
+ * re-requested mid-tree (R25-R27). The terminal detail is left in the job for
+ * the caller's own terminal, which keeps the scan and write tails distinct. */
+typedef enum {
+    ARCHIVE_PASSWORD_OTHER = 0,
+    ARCHIVE_PASSWORD_ASKED,
+    ARCHIVE_PASSWORD_TERMINAL
+} ArchivePasswordOutcome;
+
+static ArchivePasswordOutcome archive_job_password_outcome(
+    Worker *worker, ArchiveJob *job, ArchiveResult result, int may_ask)
+{
+    int wrong = result == ARCHIVE_PASSWORD_WRONG;
+    if (result == ARCHIVE_PASSWORD_REQUIRED || wrong) {
+        if (archive_name_classify(job->archive) ==
+            ARCHIVE_NAME_UNDECRYPTABLE) {
+            fmt_copy(job->detail, sizeof(job->detail),
+                     "ENCRYPTED - UNSUPPORTED");
+            job->cause = OP_CAUSE_APP;
+            job->stage_reason = OP_STAGE_DATA;
+            return ARCHIVE_PASSWORD_TERMINAL;
+        }
+        if (may_ask) {
+            /* A remembered value that the reader still calls required is as
+             * wrong as an explicit rejection; the card says so either way. */
+            archive_job_request_password(worker, job,
+                                         wrong || job->passphrase != NULL);
+            return ARCHIVE_PASSWORD_ASKED;
+        }
+        worker_password_clear(worker, job->archive);
+        fmt_copy(job->detail, sizeof(job->detail),
+                 wrong ? "WRONG PASSWORD" : "PASSWORD REQUIRED");
+        job->cause = OP_CAUSE_APP;
+        job->stage_reason = OP_STAGE_DATA;
+        return ARCHIVE_PASSWORD_TERMINAL;
+    }
+    if (result == ARCHIVE_ENCRYPTION_UNSUPPORTED) {
+        fmt_copy(job->detail, sizeof(job->detail), "ENCRYPTED - UNSUPPORTED");
+        job->cause = OP_CAUSE_APP;
+        job->stage_reason = OP_STAGE_DATA;
+        return ARCHIVE_PASSWORD_TERMINAL;
+    }
+    return ARCHIVE_PASSWORD_OTHER;
+}
+
+/* One encrypted entry is read to the discard buffer before the wrapper exists
+ * (R26). A wrong or missing passphrase therefore leaves no tree. */
+static int archive_job_validate_chunk(Worker *worker, ArchiveJob *job)
+{
+    size_t got = 0;
+    ArchiveResult result = archive_scan_read(
+        job->scan, job->chunk, WORKER_ARCHIVE_CHUNK_BYTES, &got, NULL);
+    if (result == ARCHIVE_OK && got > 0)
+        return 1;
+    if (result == ARCHIVE_OK) {
+        job->password_checked = 1;
+        job->validating = 0;
+        if (job->passphrase != NULL)
+            worker_password_remember(worker, job->archive, job->passphrase,
+                                     job->passphrase_len);
+        return 1;
+    }
+    job->validating = 0;
+    if (archive_job_cancelled(worker)) {
+        archive_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                             OP_STAGE_COMMAND);
+        return 0;
+    }
+    ArchivePasswordOutcome password = archive_job_password_outcome(
+        worker, job, result, !job->password_direct);
+    if (password == ARCHIVE_PASSWORD_TERMINAL) {
+        archive_job_terminal(worker, job, 0, 0, job->detail, job->cause,
+                             job->stage_reason);
+        return 0;
+    }
+    if (password == ARCHIVE_PASSWORD_ASKED)
+        return 0;
+    /* A corrupt encrypted body cannot prove the password; the write pass will
+     * report the entry. Do not remember a value that was never accepted. */
+    job->password_checked = 1;
+    job->scan_partial = 1;
+    return 1;
+}
+
+/* Resolve a file entry to the target the write pass would use, or 0 when the
+ * entry is not one the collision probe considers. */
+static int archive_job_collision_target(ArchiveJob *job, int index, Path *out)
+{
+    const ArchiveScanEntry *entry = &job->entries[index];
+    if (entry->kind != ARCHIVE_ENTRY_FILE)
+        return 0;
+    if (archive_path_screen(entry->path, entry->path_len) != ARCHIVE_PATH_OK)
+        return 0;
+
+    const char *relative = NULL;
+    size_t relative_len = 0;
+    archive_job_relative(job, entry->path, entry->path_len, &relative,
+                         &relative_len);
+    if (relative_len == 0)
+        return 0;
+    return archive_path_target(job->wrapper, relative, relative_len, out) ==
+           ARCHIVE_PATH_OK;
+}
+
+/* The first file header for a stored path owns its target. A duplicate mark
+ * can also follow a directory header of the same name, which never owns a
+ * file target; that file still needs its own look at the disk. */
+static int archive_job_earlier_file_copy(const ArchiveJob *job, int index)
+{
+    for (int j = 0; j < index; ++j) {
+        if (job->entries[j].kind != ARCHIVE_ENTRY_FILE)
+            continue;
+        if (archive_collision_same(job->entries[j].path,
+                                   job->entries[j].path_len,
+                                   job->entries[index].path,
+                                   job->entries[index].path_len))
+            return 1;
+    }
+    return 0;
+}
+
+/* A later file header for the same stored path replaces the first copy with
+ * its own bytes even when nothing exists on disk yet. */
+static int archive_job_later_file_copy(const ArchiveJob *job, int index)
+{
+    for (int j = index + 1; j < job->entry_count; ++j) {
+        if (job->duplicate == NULL || !job->duplicate[j] ||
+            job->entries[j].kind != ARCHIVE_ENTRY_FILE)
+            continue;
+        if (archive_collision_same(job->entries[index].path,
+                                   job->entries[index].path_len,
+                                   job->entries[j].path,
+                                   job->entries[j].path_len))
+            return 1;
+    }
+    return 0;
+}
+
+/* Count one unique replacement while storing at most the prompt's 16 names. */
+static void archive_job_note_replacement(Worker *worker, ArchiveJob *job,
+                                         const Path *target, uint64_t size,
+                                         int size_known)
+{
+    for (int i = 0; i < worker->prompt_count; ++i) {
+        if (path_ci_equal(worker->prompt_items[i].path.text, target->text))
+            return;
+    }
+    job->replace_count++;
+    if (size_known) {
+        if (UINT64_MAX - job->replace_bytes < size)
+            job->replace_bytes = UINT64_MAX;
+        else
+            job->replace_bytes += size;
+    }
+    if (job->replace_count <= WORKER_CONFIRM_ITEMS)
+        prompt_item_add(worker, target->text, size, size_known, 0);
+}
+
+static void archive_job_scan_step(Worker *worker, ArchiveJob *job)
+{
+    if (job->awaiting_password)
+        return;
+    if (job->validating) {
+        (void)archive_job_validate_chunk(worker, job);
+        return;
+    }
+
+    for (int i = 0; i < WORKER_ARCHIVE_SCAN_PER_STEP; ++i) {
+        if (archive_job_cancelled(worker)) {
+            archive_job_terminal(worker, job, 0, 1, "CANCELLED",
+                                 OP_CAUSE_USER, OP_STAGE_COMMAND);
+            return;
+        }
+
+        ArchiveStreamEntry entry;
+        ArchiveResult result = archive_scan_next(job->scan, &entry, NULL);
+        if (result == ARCHIVE_END) {
+            job->scan_done = 1;
+            break;
+        }
+        if (result != ARCHIVE_OK) {
+            if (archive_job_cancelled(worker)) {
+                archive_job_terminal(worker, job, 0, 1, "CANCELLED",
+                                     OP_CAUSE_USER, OP_STAGE_COMMAND);
+                return;
+            }
+            ArchivePasswordOutcome password = archive_job_password_outcome(
+                worker, job, result, !job->password_direct);
+            if (password == ARCHIVE_PASSWORD_TERMINAL) {
+                archive_job_terminal(worker, job, 0, 0, job->detail,
+                                     job->cause, job->stage_reason);
+                return;
+            }
+            if (password == ARCHIVE_PASSWORD_ASKED)
+                return;
+            if (result == ARCHIVE_UNSUPPORTED) {
+                archive_job_terminal(worker, job, 0, 0,
+                                     "UNSUPPORTED COMPRESSION", OP_CAUSE_APP,
+                                     OP_STAGE_DATA);
+                return;
+            }
+            /* A stream that cannot resynchronise, or a header failure after
+             * some entries: keep what was read and let the write pass decide.
+             * The entries already returned are still usable. */
+            job->scan_partial = 1;
+            job->scan_done = 1;
+            break;
+        }
+
+        if (job->entry_count < job->entry_cap) {
+            ArchiveScanEntry *copy = &job->entries[job->entry_count];
+            size_t len = entry.path_len;
+            if (len >= PATH_MAX_LEN)
+                len = PATH_MAX_LEN - 1;
+            memcpy(job->paths[job->entry_count], entry.path, len);
+            job->paths[job->entry_count][len] = '\0';
+            copy->path = job->paths[job->entry_count];
+            copy->path_len = entry.path_len;
+            switch (entry.kind) {
+            case ARCHIVE_STREAM_FILE:
+                copy->kind = ARCHIVE_ENTRY_FILE;
+                break;
+            case ARCHIVE_STREAM_DIR:
+                copy->kind = ARCHIVE_ENTRY_DIR;
+                break;
+            case ARCHIVE_STREAM_LINK:
+                copy->kind = ARCHIVE_ENTRY_LINK;
+                break;
+            case ARCHIVE_STREAM_OTHER:
+            default:
+                copy->kind = ARCHIVE_ENTRY_OTHER;
+                break;
+            }
+            copy->size = entry.size;
+            copy->size_known = entry.size_known;
+            copy->encrypted = entry.encrypted;
+            job->entry_count++;
+        } else {
+            job->scan_overflow = 1;
+        }
+
+        if (entry.encrypted && !job->password_checked) {
+            if (job->passphrase == NULL) {
+                /* R27: an encrypted 7z/RAR is refused without a prompt. R25:
+                 * a ZIP pauses instead of failing; the wrapper does not exist
+                 * yet. */
+                if (archive_name_classify(job->archive) ==
+                    ARCHIVE_NAME_UNDECRYPTABLE) {
+                    archive_job_terminal(worker, job, 0, 0,
+                                         "ENCRYPTED - UNSUPPORTED",
+                                         OP_CAUSE_APP, OP_STAGE_DATA);
+                    return;
+                }
+                archive_job_request_password(worker, job, 0);
+                return;
+            }
+            job->validating = 1;
+            return;
+        }
+    }
+
+    if (!job->scan_done)
+        return;
+
+    archive_scan_close(job->scan);
+    job->scan = NULL;
+    job->scan_recorded = job->entry_count;
+
+    if (archive_job_cancelled(worker)) {
+        archive_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                             OP_STAGE_COMMAND);
+        return;
+    }
+    if (job->scan_partial && job->entry_count == 0) {
+        archive_job_terminal(worker, job, 0, 0, "CORRUPT ARCHIVE",
+                             OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+    if (job->entry_count == 0 && !job->scan_overflow) {
+        archive_job_terminal(worker, job, 0, 0, "EMPTY ARCHIVE", OP_CAUSE_APP,
+                             OP_STAGE_PLAN);
+        return;
+    }
+
+    /* The stream/stem decision comes before the card selection: a stream's
+     * output is the stem file and its stored name never names a path (R4). */
+    Path destination;
+    ArchiveContainerKind container = ARCHIVE_CONTAINER_WRAPPER;
+    ArchiveStemResult stem =
+        archive_destination(job->archive, &destination, &container);
+    if (stem != ARCHIVE_STEM_OK) {
+        archive_job_terminal(worker, job, 0, 0, archive_stem_reason(stem),
+                             OP_CAUSE_APP, OP_STAGE_PLAN);
+        return;
+    }
+    job->stream = container == ARCHIVE_CONTAINER_STREAM;
+    fmt_copy(job->wrapper, sizeof(job->wrapper), destination.text);
+
+    /* The scan enables libarchive's raw format, so a single-file compressor
+     * arrives as a lone `data` entry with no declared size. The suffix alone
+     * is not proof: a ZIP renamed `.gz` lists its own entries, and accepting
+     * the first one as the stream output would extract one entry and call it
+     * success (R4). A plain file is not an archive, and a compressed tar that
+     * fell back to raw is corrupt. A recognised container's own `data` entry
+     * is untouched. */
+    int raw_data_entry = job->entry_count == 1 &&
+                         job->entries[0].kind == ARCHIVE_ENTRY_FILE &&
+                         job->entries[0].path_len == 4 &&
+                         memcmp(job->entries[0].path, "data", 4) == 0 &&
+                         !job->entries[0].size_known;
+    if (job->stream && !raw_data_entry) {
+        int tar =
+            archive_name_classify(job->archive) == ARCHIVE_NAME_COMPRESSED_TAR;
+        archive_job_terminal(worker, job, 0, 0,
+                             tar ? "CORRUPT ARCHIVE" : "NOT AN ARCHIVE",
+                             tar ? OP_CAUSE_STORAGE : OP_CAUSE_APP,
+                             tar ? OP_STAGE_DATA : OP_STAGE_PLAN);
+        return;
+    }
+    if (!job->stream && raw_data_entry) {
+        FileIcon icon = file_icon_for(last_name(job->archive), UI_ROW_FILE, 0);
+        if (archive_name_classify(job->archive) ==
+            ARCHIVE_NAME_COMPRESSED_TAR) {
+            archive_job_terminal(worker, job, 0, 0, "CORRUPT ARCHIVE",
+                                 OP_CAUSE_STORAGE, OP_STAGE_DATA);
+            return;
+        }
+        if (icon != FILE_ICON_ARCHIVE && icon != FILE_ICON_PACKAGE &&
+            icon != FILE_ICON_DISC) {
+            archive_job_terminal(worker, job, 0, 0, "NOT AN ARCHIVE",
+                                 OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+    }
+
+    /* KTD8: the card's flat index resolves to a full stored path here, before
+     * the index is compacted to the selection. A stale index refuses instead
+     * of silently extracting another row. */
+    if (!job->whole && !job->stream) {
+        if (job->row_index < 0 || job->row_index >= job->entry_count) {
+            archive_job_terminal(worker, job, 0, 0, "ENTRY NOT FOUND",
+                                 OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+        const ArchiveScanEntry *selected = &job->entries[job->row_index];
+        if (archive_path_screen(selected->path, selected->path_len) !=
+                ARCHIVE_PATH_OK ||
+            archive_job_path_depth(selected->path, selected->path_len) !=
+                job->depth + 1) {
+            archive_job_terminal(worker, job, 0, 0, "ENTRY NOT FOUND",
+                                 OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+        size_t len = selected->path_len;
+        if (len >= sizeof(job->select_prefix))
+            len = sizeof(job->select_prefix) - 1;
+        memcpy(job->select_prefix, selected->path, len);
+        job->select_prefix[len] = '\0';
+        while (len > 0 && job->select_prefix[len - 1] == '/')
+            job->select_prefix[--len] = '\0';
+        job->select_prefix_len = len;
+        job->select_is_dir = selected->kind == ARCHIVE_ENTRY_DIR;
+        job->selection_done = 1;
+    }
+
+    if (job->selection_done) {
+        int kept = 0;
+        for (int i = 0; i < job->entry_count; ++i) {
+            if (archive_job_selected(job, job->entries[i].path,
+                                     job->entries[i].path_len))
+                job->entries[kept++] = job->entries[i];
+        }
+        job->entry_count = kept;
+        if (job->entry_count == 0) {
+            archive_job_terminal(worker, job, 0, 0, "ENTRY NOT FOUND",
+                                 OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+    }
+
+    archive_scan_summary(job->entries, job->entry_count, &job->summary);
+    job->single_root = !job->stream &&
+                       job->summary.layout == ARCHIVE_LAYOUT_SINGLE_ROOT;
+
+    /* This one stat is also the collision preflight's first answer. When the
+     * wrapper is not an existing directory no child target can exist, so the
+     * per-entry probe below is skipped entirely (a fresh extraction asks no
+     * question it already knows the answer to). */
+    FsEntry wrapper_entry;
+    memset(&wrapper_entry, 0, sizeof(wrapper_entry));
+    FsResult wrapper_found = worker->ports.fs->stat(
+        worker->ports.fs->ctx, job->wrapper, &wrapper_entry);
+    int wrapper_is_dir = !job->stream && wrapper_found == FS_OK &&
+                         wrapper_entry.type == FS_ENTRY_DIR;
+    if (!job->stream && wrapper_found == FS_OK &&
+        wrapper_entry.type != FS_ENTRY_DIR) {
+        archive_job_terminal(worker, job, 0, 0, "NAME IN USE",
+                             OP_CAUSE_APP, OP_STAGE_PLAN);
+        return;
+    }
+
+    job->total = 0;
+    for (int i = 0; i < job->entry_count; ++i) {
+        if (archive_job_eligible(job, job->entries[i].path,
+                                 job->entries[i].path_len,
+                                 job->entries[i].kind))
+            job->total++;
+    }
+    job->bytes_total = job->summary.declared_bytes;
+    job->bytes_known = !job->summary.any_unknown;
+
+    free(job->duplicate);
+    job->duplicate = NULL;
+    if (job->entry_count > 0) {
+        job->duplicate = calloc((size_t)job->entry_count, 1);
+        if (job->duplicate != NULL)
+            (void)archive_scan_duplicate_marks(job->entries, job->entry_count,
+                                               job->duplicate);
+    }
+    int duplicate_any = 0;
+    for (int i = 0; job->duplicate != NULL && i < job->entry_count; ++i) {
+        if (job->duplicate[i]) {
+            duplicate_any = 1;
+            break;
+        }
+    }
+
+    /* The one collision answer (R5). Only a regular file replacing a regular
+     * file is a replacement; a type mismatch is skipped by the write pass.
+     * Every unique target is counted while only the first WORKER_CONFIRM_ITEMS
+     * names are stored, so a 16-row list never claims to be the whole truth
+     * (R5, R19). The later copy of a duplicate stored path is skipped here:
+     * the first copy already owns that target and decides whether it counts. */
+    worker->prompt_count = 0;
+    job->replace_count = 0;
+    job->replace_bytes = 0;
+    if (job->stream) {
+        if (wrapper_found == FS_OK &&
+            wrapper_entry.type == FS_ENTRY_FILE) {
+            job->replace_count = 1;
+            if (wrapper_entry.size_known)
+                job->replace_bytes = wrapper_entry.size;
+            prompt_item_add(worker, job->wrapper, wrapper_entry.size,
+                            wrapper_entry.size_known, 0);
+        }
+    } else if (wrapper_is_dir) {
+        for (int i = 0; i < job->entry_count; ++i) {
+            if (job->duplicate != NULL && job->duplicate[i] &&
+                archive_job_earlier_file_copy(job, i))
+                continue;
+            Path target;
+            if (!archive_job_collision_target(job, i, &target))
+                continue;
+
+            FsEntry existing;
+            memset(&existing, 0, sizeof(existing));
+            FsResult found = worker->ports.fs->stat(
+                worker->ports.fs->ctx, target.text, &existing);
+            int replace = found == FS_OK &&
+                          existing.type == FS_ENTRY_FILE;
+            if (!replace && duplicate_any)
+                replace = archive_job_later_file_copy(job, i);
+            if (!replace)
+                continue;
+            archive_job_note_replacement(worker, job, &target, existing.size,
+                                         found == FS_OK &&
+                                             existing.size_known);
+        }
+    } else if (duplicate_any) {
+        /* The wrapper cannot hold a child, so nothing on disk can be replaced
+         * here; only the archive's own later copy can replace a file this job
+         * creates. No stat is needed for that answer. */
+        for (int i = 0; i < job->entry_count; ++i) {
+            if (job->duplicate[i] && archive_job_earlier_file_copy(job, i))
+                continue;
+            Path target;
+            if (!archive_job_collision_target(job, i, &target))
+                continue;
+            if (!archive_job_later_file_copy(job, i))
+                continue;
+            archive_job_note_replacement(worker, job, &target, 0, 0);
+        }
+    }
+
+    archive_job_emit_progress(worker, job);
+    if (job->replace_count > 0) {
+        request_prompt(worker, UI_CONFIRM_ARCHIVE_CONFLICT, job->pane,
+                       last_name(job->wrapper), worker->prompt_count,
+                       job->replace_count, 0);
+        worker->pending.valid = 1;
+        worker->pending.kind = PENDING_ARCHIVE_CONFLICT;
+        job->stage = ARCHIVE_STAGE_PROMPT;
+        return;
+    }
+    job->stage = ARCHIVE_STAGE_WRITE;
+}
+
+/* --- the write pass ----------------------------------------------------- */
+
+static void archive_job_prepare(Worker *worker, ArchiveJob *job)
+{
+    if (job->prepared)
+        return;
+    if (archive_job_cancelled(worker)) {
+        archive_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                             OP_STAGE_COMMAND);
+        return;
+    }
+
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    FsResult found = worker->ports.fs->stat(worker->ports.fs->ctx,
+                                            job->wrapper, &entry);
+    if (job->stream) {
+        if (found == FS_OK && entry.type == FS_ENTRY_DIR) {
+            archive_job_terminal(worker, job, 0, 0, "NAME IN USE",
+                                 OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+    } else if (found == FS_OK && entry.type != FS_ENTRY_DIR) {
+        archive_job_terminal(worker, job, 0, 0, "NAME IN USE", OP_CAUSE_APP,
+                             OP_STAGE_PLAN);
+        return;
+    }
+
+    if (!job->target_claimed) {
+        char blocker[PATH_MAX_LEN];
+        int claimed = job->stream
+                          ? reserve_claim_target(worker->reserve,
+                                                 RESERVE_LANE_LOCAL,
+                                                 job->wrapper, blocker,
+                                                 sizeof(blocker))
+                          : reserve_claim_tree(worker->reserve,
+                                               RESERVE_LANE_LOCAL, RESERVE_TREE,
+                                               job->wrapper, blocker,
+                                               sizeof(blocker));
+        if (!claimed) {
+            log_detail(worker, LOGEV_LOG, "extract target held");
+            archive_job_terminal(worker, job, 0, 0, "PATH IN USE",
+                                 OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+        job->target_claimed = 1;
+    }
+
+    /* R9: the declared sum is a lower bound when any size is unknown. The
+     * replaced files' stat'd sizes are added because the preflight is about
+     * the bytes this job can consume, not the bytes it frees. The sum is the
+     * scan's true total, not the 16 names the prompt could show. */
+    uint64_t need = job->summary.declared_bytes;
+    if (need > UINT64_MAX - WORKER_ARCHIVE_SPACE_MARGIN)
+        need = UINT64_MAX;
+    else
+        need += WORKER_ARCHIVE_SPACE_MARGIN;
+    if (!job->skip_all && job->replace_bytes > 0) {
+        if (need > UINT64_MAX - job->replace_bytes)
+            need = UINT64_MAX;
+        else
+            need += job->replace_bytes;
+    }
+
+    uint64_t free_bytes = 0;
+    if (archive_job_free_bytes(worker, job->wrapper, &free_bytes) &&
+        need > free_bytes) {
+        char shortfall[32];
+        fmt_size(shortfall, sizeof(shortfall), need - free_bytes, 1);
+        char text[96];
+        snprintf(text, sizeof(text), "NOT ENOUGH SPACE - %s SHORT", shortfall);
+        archive_job_terminal(worker, job, 0, 0, text, OP_CAUSE_STORAGE,
+                             OP_STAGE_PLAN);
+        return;
+    }
+
+    if (!job->stream) {
+        found = worker->ports.fs->stat(worker->ports.fs->ctx, job->wrapper,
+                                       &entry);
+        if (found == FS_OK && entry.type == FS_ENTRY_DIR) {
+            job->wrapper_merged = 1;
+        } else if (found == FS_OK) {
+            archive_job_terminal(worker, job, 0, 0, "NAME IN USE",
+                                 OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        } else {
+            FsResult made = worker->ports.fs->mkdir(worker->ports.fs->ctx,
+                                                    job->wrapper);
+            if (made == FS_OK) {
+                job->wrapper_created = 1;
+            } else if (made == FS_EXISTS) {
+                memset(&entry, 0, sizeof(entry));
+                if (worker->ports.fs->stat(worker->ports.fs->ctx, job->wrapper,
+                                           &entry) == FS_OK &&
+                    entry.type == FS_ENTRY_DIR) {
+                    job->wrapper_merged = 1;
+                } else {
+                    archive_job_terminal(worker, job, 0, 0, "NAME IN USE",
+                                         OP_CAUSE_APP, OP_STAGE_PLAN);
+                    return;
+                }
+            } else {
+                archive_job_terminal(worker, job, 0, 0, "STORAGE ERROR",
+                                     OP_CAUSE_STORAGE, OP_STAGE_WRITE);
+                return;
+            }
+        }
+    }
+
+    /* From here the wrapper may exist because this job made it: a later
+     * failure must take the REPORT tail, which removes an empty wrapper and
+     * writes the skip report beside the archive (R6). */
+    job->write_started = 1;
+
+    if (!archive_job_scan_open(worker, job, &job->wscan)) {
+        if (archive_job_cancelled(worker))
+            archive_job_finish(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                               OP_STAGE_COMMAND);
+        else
+            archive_job_finish(worker, job, 0, 0, job->detail, job->cause,
+                               job->stage_reason);
+        return;
+    }
+
+    job->prepared = 1;
+    archive_job_emit_progress(worker, job);
+}
+
+static void archive_job_entry_abort(ArchiveJob *job)
+{
+    if (job->temp.open)
+        ftp_temp_abort(job->fs, &job->temp);
+    if (job->entry_written <= job->bytes_done)
+        job->bytes_done -= job->entry_written;
+    job->entry_written = 0;
+    job->in_entry = 0;
+}
+
+static void archive_job_entry_finish(Worker *worker, ArchiveJob *job)
+{
+    if (job->entry_size_known && job->entry_written != job->entry_size) {
+        char path[PATH_MAX_LEN];
+        fmt_copy(path, sizeof(path), job->entry_path);
+        archive_job_entry_abort(job);
+        if (archive_name_classify(job->archive) == ARCHIVE_NAME_ZIP) {
+            archive_job_skip(job, path, "SHORT READ");
+            return;
+        }
+        archive_job_finish(worker, job, 0, 0, "CORRUPT ENTRY",
+                           OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+
+    FsEntry existing;
+    memset(&existing, 0, sizeof(existing));
+    int exists = job->fs->stat(job->fs->ctx, job->entry_target, &existing) ==
+                 FS_OK;
+    if (exists && existing.type == FS_ENTRY_DIR) {
+        archive_job_entry_abort(job);
+        archive_job_skip(job, job->entry_path, "TYPE MISMATCH");
+        return;
+    }
+    if (exists && (job->skip_all || !job->overwrite_all)) {
+        archive_job_entry_abort(job);
+        archive_job_skip(job, job->entry_path, "EXISTS");
+        return;
+    }
+
+    FtpCommitStep step = FTP_COMMIT_OK;
+    FsResult committed = ftp_temp_finish(job->fs, &job->temp, &step);
+    if (committed != FS_OK) {
+        if (job->entry_written <= job->bytes_done)
+            job->bytes_done -= job->entry_written;
+        job->entry_written = 0;
+        job->in_entry = 0;
+        archive_job_finish(worker, job, 0, 0, "WRITE FAILED",
+                           OP_CAUSE_STORAGE, OP_STAGE_COMMIT);
+        return;
+    }
+    if (job->temp.sync_failed)
+        log_detail(worker, LOGEV_LOG, "extract sync skipped");
+    job->completed++;
+    job->entry_written = 0;
+    job->in_entry = 0;
+    archive_job_emit_progress(worker, job);
+}
+
+static void archive_job_entry_error(Worker *worker, ArchiveJob *job,
+                                    ArchiveResult result, const char *reason)
+{
+    char path[PATH_MAX_LEN];
+    fmt_copy(path, sizeof(path), job->entry_path);
+    archive_job_entry_abort(job);
+
+    if (archive_job_cancelled(worker)) {
+        archive_job_finish(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                           OP_STAGE_COMMAND);
+        return;
+    }
+    /* R25/R26: a wrong value after the tree exists never reopens the prompt;
+     * the job stops with the reason the reader gave. */
+    ArchivePasswordOutcome password =
+        archive_job_password_outcome(worker, job, result, 0);
+    if (password == ARCHIVE_PASSWORD_TERMINAL) {
+        archive_job_finish(worker, job, 0, 0, job->detail, job->cause,
+                           job->stage_reason);
+        return;
+    }
+    if (result == ARCHIVE_UNSUPPORTED) {
+        if (archive_name_classify(job->archive) == ARCHIVE_NAME_ZIP)
+            archive_job_skip(job, path, "UNSUPPORTED COMPRESSION");
+        else
+            archive_job_finish(worker, job, 0, 0, "UNSUPPORTED COMPRESSION",
+                               OP_CAUSE_APP, OP_STAGE_DATA);
+        return;
+    }
+
+    /* An encrypted entry that could not be decrypted is not a corrupt entry;
+     * skipping it would present a silently incomplete extraction (R25/R26).
+     * The AES stop condition keeps this terminal on the Vita. */
+    if (job->entry_encrypted) {
+        archive_job_finish(worker, job, 0, 0, "ENCRYPTED - UNSUPPORTED",
+                           OP_CAUSE_APP, OP_STAGE_DATA);
+        return;
+    }
+
+    /* A ZIP can resynchronise at the next header, so one bad entry is a skip.
+     * A stream-compressed tar cannot, and the job stops with what completed. */
+    if (archive_name_classify(job->archive) == ARCHIVE_NAME_ZIP) {
+        archive_job_skip(job, path, "CORRUPT ENTRY");
+        return;
+    }
+    (void)reason;
+    archive_job_finish(worker, job, 0, 0, "CORRUPT ENTRY", OP_CAUSE_STORAGE,
+                       OP_STAGE_DATA);
+}
+
+static void archive_job_entry_chunk(Worker *worker, ArchiveJob *job)
+{
+    if (archive_job_cancelled(worker)) {
+        archive_job_entry_abort(job);
+        archive_job_finish(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                           OP_STAGE_COMMAND);
+        return;
+    }
+
+    if (job->entry_size_known &&
+        job->entry_written >= job->entry_next_space) {
+        uint64_t free_bytes = 0;
+        if (archive_job_free_bytes(worker, job->wrapper, &free_bytes) &&
+            job->entry_size > job->entry_written &&
+            free_bytes < job->entry_size - job->entry_written) {
+            archive_job_entry_abort(job);
+            archive_job_finish(worker, job, 0, 0, "NO SPACE",
+                               OP_CAUSE_STORAGE, OP_STAGE_WRITE);
+            return;
+        }
+        job->entry_next_space += WORKER_ARCHIVE_SPACE_CHECK_BYTES;
+    }
+
+    const char *reason = NULL;
+    size_t got = 0;
+    ArchiveResult result = archive_scan_read(
+        job->wscan, job->chunk, WORKER_ARCHIVE_CHUNK_BYTES, &got, &reason);
+    if (result != ARCHIVE_OK) {
+        archive_job_entry_error(worker, job, result, reason);
+        return;
+    }    if (got == 0) {
+        archive_job_entry_finish(worker, job);
+        return;
+    }
+
+    size_t offset = 0;
+    while (offset < got) {
+        if (archive_job_cancelled(worker)) {
+            archive_job_entry_abort(job);
+            archive_job_finish(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                               OP_STAGE_COMMAND);
+            return;
+        }
+        size_t written = 0;
+        FsResult wrote = job->fs->write(job->fs->ctx, job->temp.file,
+                                        job->chunk + offset, got - offset,
+                                        &written);
+        if (wrote == FS_NO_SPACE) {
+            archive_job_entry_abort(job);
+            archive_job_finish(worker, job, 0, 0, "NO SPACE",
+                               OP_CAUSE_STORAGE, OP_STAGE_WRITE);
+            return;
+        }
+        if (wrote != FS_OK || written == 0) {
+            archive_job_entry_abort(job);
+            archive_job_finish(worker, job, 0, 0, "WRITE FAILED",
+                               OP_CAUSE_STORAGE, OP_STAGE_WRITE);
+            return;
+        }
+        offset += written;
+        job->entry_written += written;
+        job->bytes_done += written;
+    }
+    archive_job_emit_progress(worker, job);
+}
+
+static void archive_job_dir_entry(Worker *worker, ArchiveJob *job,
+                                  const char *relative, size_t relative_len)
+{
+    Path target;
+    if (archive_path_target(job->wrapper, relative, relative_len, &target) !=
+        ARCHIVE_PATH_OK) {
+        archive_job_skip(job, relative, "INVALID PATH");
+        return;
+    }
+
+    job->attempted++;
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    FsResult found =
+        worker->ports.fs->stat(worker->ports.fs->ctx, target.text, &entry);
+    if (found == FS_OK) {
+        if (entry.type == FS_ENTRY_DIR) {
+            job->completed++;
+        } else {
+            archive_job_skip(job, relative, "TYPE MISMATCH");
+        }
+        archive_job_emit_progress(worker, job);
+        return;
+    }
+
+    Path parent;
+    if (path_parent(target.text, &parent) == PATH_OK &&
+        !archive_job_ensure_dir(worker, parent.text)) {
+        archive_job_skip(job, relative, "TYPE MISMATCH");
+        archive_job_emit_progress(worker, job);
+        return;
+    }
+
+    FsResult made = worker->ports.fs->mkdir(worker->ports.fs->ctx, target.text);
+    if (made == FS_OK) {
+        job->completed++;
+    } else if (made == FS_EXISTS) {
+        memset(&entry, 0, sizeof(entry));
+        if (worker->ports.fs->stat(worker->ports.fs->ctx, target.text,
+                                   &entry) == FS_OK &&
+            entry.type == FS_ENTRY_DIR)
+            job->completed++;
+        else
+            archive_job_skip(job, relative, "TYPE MISMATCH");
+    } else {
+        archive_job_skip(job, relative, "MKDIR FAILED");
+    }
+    archive_job_emit_progress(worker, job);
+}
+
+/* Write one entry until it commits or the step's byte budget is spent. Each
+ * 8 KiB chunk checks the queued dock cancel, so a long entry cannot hide one
+ * behind a whole-file pass (R6); small entries cost one step. */
+static void archive_job_entry_run(Worker *worker, ArchiveJob *job)
+{
+    uint64_t budget = 0;
+    while (job->in_entry && budget < WORKER_ARCHIVE_BYTES_PER_STEP) {
+        uint64_t before = job->entry_written;
+        archive_job_entry_chunk(worker, job);
+        if (worker->archive_job != job)
+            return; /* the terminal freed the job */
+        if (!job->in_entry)
+            return;
+        if (job->entry_written <= before)
+            return; /* no progress: do not spin on the same chunk */
+        budget += job->entry_written - before;
+    }
+}
+
+static void archive_job_write_step(Worker *worker, ArchiveJob *job)
+{
+    if (!job->prepared) {
+        archive_job_prepare(worker, job);
+        return;
+    }
+    if (job->in_entry) {
+        archive_job_entry_run(worker, job);
+        return;
+    }
+    if (archive_job_cancelled(worker)) {
+        archive_job_finish(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                           OP_STAGE_COMMAND);
+        return;
+    }
+
+    ArchiveStreamEntry entry;
+    ArchiveResult result = archive_scan_next(job->wscan, &entry, NULL);
+    if (result == ARCHIVE_END) {
+        archive_scan_close(job->wscan);
+        job->wscan = NULL;
+        char detail[64];
+        snprintf(detail, sizeof(detail), "EXTRACTED %d OF %d", job->attempted,
+                 job->total);
+        archive_job_finish(worker, job, 1, 0, detail, OP_CAUSE_APP,
+                           OP_STAGE_COMMIT);
+        return;
+    }
+    if (result != ARCHIVE_OK) {
+        if (archive_job_cancelled(worker)) {
+            archive_job_finish(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                               OP_STAGE_COMMAND);
+            return;
+        }
+        ArchivePasswordOutcome password =
+            archive_job_password_outcome(worker, job, result, 0);
+        if (password == ARCHIVE_PASSWORD_TERMINAL) {
+            archive_job_finish(worker, job, 0, 0, job->detail, job->cause,
+                               job->stage_reason);
+            return;
+        }
+        if (result == ARCHIVE_UNSUPPORTED) {
+            archive_job_finish(worker, job, 0, 0, "UNSUPPORTED COMPRESSION",
+                               OP_CAUSE_APP, OP_STAGE_DATA);
+            return;
+        }
+        archive_job_finish(worker, job, 0, 0, "CORRUPT ARCHIVE",
+                           OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+
+    job->write_ordinal++;
+    if (job->scan_overflow && job->write_ordinal > job->scan_recorded) {
+        archive_job_skip(job, entry.path, "INDEX FULL");
+        return;
+    }
+    if (!archive_job_selected(job, entry.path, entry.path_len))
+        return;
+
+    if (!job->stream) {
+        ArchivePathResult screen =
+            archive_path_screen(entry.path, entry.path_len);
+        if (screen != ARCHIVE_PATH_OK) {
+            archive_job_skip(job, entry.path, archive_path_reason(screen));
+            return;
+        }
+    }
+    if (entry.kind == ARCHIVE_STREAM_LINK) {
+        archive_job_skip(job, entry.path, "LINK");
+        return;
+    }
+    if (entry.kind == ARCHIVE_STREAM_OTHER) {
+        archive_job_skip(job, entry.path, "UNSUPPORTED TYPE");
+        return;
+    }
+    if (job->stream && entry.kind == ARCHIVE_STREAM_DIR) {
+        archive_job_skip(job, entry.path, "UNSUPPORTED TYPE");
+        return;
+    }
+
+    Path target;
+    if (job->stream) {
+        /* R4: the stream's output is the archive's stem, never the stored
+         * name; the name is metadata for a single-file decompressor. */
+        fmt_copy(target.text, sizeof(target.text), job->wrapper);
+    } else {
+        const char *relative = NULL;
+        size_t relative_len = 0;
+        archive_job_relative(job, entry.path, entry.path_len, &relative,
+                             &relative_len);
+        if (relative_len == 0) {
+            /* The collapsed root directory is the wrapper itself. */
+            return;
+        }
+        if (entry.kind == ARCHIVE_STREAM_DIR) {
+            archive_job_dir_entry(worker, job, relative, relative_len);
+            return;
+        }
+        if (archive_path_target(job->wrapper, relative, relative_len,
+                                &target) != ARCHIVE_PATH_OK) {
+            archive_job_skip(job, entry.path, "INVALID PATH");
+            return;
+        }
+    }
+
+    job->attempted++;
+    FsEntry existing;
+    memset(&existing, 0, sizeof(existing));
+    int exists =
+        worker->ports.fs->stat(worker->ports.fs->ctx, target.text, &existing) ==
+        FS_OK;
+    if (exists && existing.type == FS_ENTRY_DIR) {
+        archive_job_skip(job, entry.path, "TYPE MISMATCH");
+        return;
+    }
+    if (exists && (job->skip_all || !job->overwrite_all)) {
+        archive_job_skip(job, entry.path, "EXISTS");
+        return;
+    }
+
+    /* A wrapper target's parent must exist under the wrapper; a stream's
+     * target is a file in the archive's own folder, whose parent already
+     * exists and is deliberately outside the wrapper. */
+    Path parent;
+    if (!job->stream && path_parent(target.text, &parent) == PATH_OK &&
+        !path_ci_equal(parent.text, job->wrapper) &&
+        !archive_job_ensure_dir(worker, parent.text)) {
+        archive_job_skip(job, entry.path, "TYPE MISMATCH");
+        return;
+    }
+
+    /* R9: re-check at the entry boundary against this entry's declared size.
+     * Unknown free space and unknown size both skip the check; the write's
+     * NO SPACE return is the bound. */
+    if (entry.size_known) {
+        uint64_t free_bytes = 0;
+        if (archive_job_free_bytes(worker, job->wrapper, &free_bytes) &&
+            entry.size > free_bytes) {
+            archive_job_finish(worker, job, 0, 0, "NO SPACE",
+                               OP_CAUSE_STORAGE, OP_STAGE_WRITE);
+            return;
+        }
+    }
+
+    FsResult opened =
+        ftp_temp_open(job->fs, target.text, &job->temp);
+    if (opened != FS_OK) {
+        if (opened == FS_NO_SPACE) {
+            archive_job_finish(worker, job, 0, 0, "NO SPACE",
+                               OP_CAUSE_STORAGE, OP_STAGE_WRITE);
+        } else if (opened == FS_INVALID) {
+            archive_job_skip(job, entry.path, "TYPE MISMATCH");
+        } else if (opened == FS_DENIED) {
+            archive_job_finish(worker, job, 0, 0, "DENIED",
+                               OP_CAUSE_STORAGE, OP_STAGE_WRITE);
+        } else {
+            archive_job_finish(worker, job, 0, 0, "WRITE FAILED",
+                               OP_CAUSE_STORAGE, OP_STAGE_WRITE);
+        }
+        return;
+    }
+
+    fmt_copy(job->entry_path, sizeof(job->entry_path), entry.path);
+    fmt_copy(job->entry_target, sizeof(job->entry_target), target.text);
+    job->entry_size = entry.size;
+    job->entry_size_known = entry.size_known;
+    job->entry_encrypted = entry.encrypted;
+    job->entry_written = 0;
+    job->entry_next_space = WORKER_ARCHIVE_SPACE_CHECK_BYTES;
+    job->in_entry = 1;
+    archive_job_emit_progress(worker, job);
+
+    /* A step starts at most one entry. Small entries finish inside the byte
+     * budget; a long one stops at the budget so the dock cancel is observed
+     * before another chunk (R6). */
+    archive_job_entry_run(worker, job);
+}
+
+/* --- the report tail ---------------------------------------------------- */
+
+static void archive_job_report_step(Worker *worker, ArchiveJob *job)
+{
+    if (job->report_done) {
+        archive_job_terminal(worker, job, job->report_ok,
+                             job->report_cancelled, job->detail, job->cause,
+                             job->stage_reason);
+        return;
+    }
+
+    char folder[PATH_MAX_LEN];
+    fmt_copy(folder, sizeof(folder), job->folder);
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    int wrapper_exists = worker->ports.fs->stat(
+                             worker->ports.fs->ctx, job->wrapper, &entry) ==
+                             FS_OK &&
+                         entry.type == FS_ENTRY_DIR;
+    if (job->wrapper_created && job->completed == 0 && wrapper_exists) {
+        if (worker->ports.fs->rmdir(worker->ports.fs->ctx, job->wrapper) ==
+            FS_OK)
+            wrapper_exists = 0;
+    }
+    if (wrapper_exists)
+        fmt_copy(folder, sizeof(folder), job->wrapper);
+
+    char subject[WORKER_ARCHIVE_REPORT_MAX];    snprintf(subject, sizeof(subject), "%s%s%s", job->archive,
+             wrapper_exists ? " -> " : "",
+             wrapper_exists ? job->wrapper : "");
+
+    ArchiveReportRequest request;
+    memset(&request, 0, sizeof(request));
+    request.subject = subject;
+    request.complete = job->report_ok && job->skips.total == 0;
+    request.cancelled = job->report_cancelled;
+    request.failed = !job->report_ok && !job->report_cancelled;
+
+    XferReportResult result = archive_report_write(
+        worker->ports.fs, folder, &request, &job->skips, job->report_path,
+        sizeof(job->report_path));
+    if (result != XFER_REPORT_OK) {
+        size_t len = strlen(job->detail);
+        if (len + 17 < sizeof(job->detail))
+            snprintf(job->detail + len, sizeof(job->detail) - len,
+                     " - REPORT NOT SAVED");
+        log_detail(worker, LOGEV_LOG, "extraction report not saved");
+    }
+    job->report_done = 1;
+    archive_job_terminal(worker, job, job->report_ok, job->report_cancelled,
+                         job->detail, job->cause, job->stage_reason);
+}
+
+static void archive_job_pump(Worker *worker)
+{
+    if (worker == NULL || worker->archive_job == NULL)
+        return;
+    if (worker->local_lane.kind != LOCAL_JOB_EXTRACT ||
+        worker->local_lane.owner.job != worker->archive_job)
+        return;
+
+    ArchiveJob *job = worker->archive_job;
+    switch (job->stage) {
+    case ARCHIVE_STAGE_OPEN:
+        archive_job_open_step(worker, job);
+        break;
+    case ARCHIVE_STAGE_SCAN:
+        archive_job_scan_step(worker, job);
+        break;
+    case ARCHIVE_STAGE_PROMPT:
+        break;
+    case ARCHIVE_STAGE_WAIT_PASSWORD:
+        /* U11/R25: the lane stays held while the card waits. A dock cancel is
+         * still observed, so a read cannot become uncancellable. */
+        if (archive_job_cancelled(worker)) {
+            worker->archive_password_wait = 0;
+            archive_job_terminal(worker, job, 0, 1, "CANCELLED",
+                                 OP_CAUSE_USER, OP_STAGE_COMMAND);
+        }
+        break;
+    case ARCHIVE_STAGE_WRITE:
+        archive_job_write_step(worker, job);
+        break;
+    case ARCHIVE_STAGE_REPORT:
+        archive_job_report_step(worker, job);
+        break;
+    case ARCHIVE_STAGE_TERMINAL:
+        break;
+    }
+}
+
+static int archive_job_copy_password(ArchiveJob *job, const char *password,
+                                     size_t len)
+{
+    if (password == NULL || len == 0)
+        return 1;
+    if (len > WORKER_PASSWORD_MAX)
+        return 0;
+    job->passphrase = malloc(len + 1);
+    if (job->passphrase == NULL)
+        return 0;
+    memcpy(job->passphrase, password, len);
+    job->passphrase[len] = '\0';
+    job->passphrase_len = len;
+    return 1;
+}
+
+/* U11/R25: every copy the job owns is zeroed when a value is replaced or the
+ * prompt is cancelled. The scan's own copy is zeroed by the reader's setter. */
+static void archive_job_drop_password(ArchiveJob *job)
+{
+    if (job->passphrase != NULL) {
+        worker_zero(job->passphrase, job->passphrase_len + 1);
+        free(job->passphrase);
+        job->passphrase = NULL;
+    }
+    job->passphrase_len = 0;
+    job->password_direct = 0;
+}
+
+/* Pause before the wrapper exists and ask the UI for one value. The iterator
+ * restarts from the first header when the answer arrives, so every entry
+ * already collected is dropped here rather than duplicated by the re-scan. */
+static void archive_job_request_password(Worker *worker, ArchiveJob *job,
+                                         int wrong)
+{
+    if (worker == NULL || job == NULL || job->terminal)
+        return;
+
+    worker_password_clear(worker, job->archive);
+    archive_job_drop_password(job);
+    if (job->scan != NULL) {
+        const char *reason = NULL;
+        (void)archive_scan_set_passphrase(job->scan, "", &reason);
+    }
+    job->entry_count = 0;
+    job->scan_done = 0;
+    job->scan_partial = 0;
+    job->scan_overflow = 0;
+    job->validating = 0;
+    job->password_checked = 0;
+    job->awaiting_password = 1;
+
+    worker->password_seq++;
+    if (worker->password_seq == 0)
+        worker->password_seq++;
+    job->password_token = worker->password_seq;
+    job->stage = ARCHIVE_STAGE_WAIT_PASSWORD;
+    worker->archive_password_wait = 1;
+
+    HandoffEvent event;
+    event_init(&event, HANDOFF_EVT_PASSWORD_REQUIRED);
+    event.token = job->password_token;
+    event.again = wrong != 0;
+    event.password_origin = UI_PASSWORD_ORIGIN_EXTRACT;
+    event.remote = 0;
+    event.pane = job->pane;
+    event.value = job->whole ? 0 : job->row_index;
+    fmt_copy(event.path, sizeof(event.path), job->archive);
+    fmt_copy(event.detail, sizeof(event.detail), last_name(job->archive));
+    emit(worker, &event);
+}
+
+/* The extraction's answer. A stale token is ignored: another job may own the
+ * prompt by the time a slow command lands. */
+static void archive_job_answer_password(Worker *worker,
+                                        const UiCommand *command)
+{
+    ArchiveJob *job = worker->archive_job;
+    if (job == NULL || !job->awaiting_password ||
+        job->password_token != command->prompt_id)
+        return;
+
+    size_t len = strlen(command->text);
+    if (len > WORKER_PASSWORD_MAX) {
+        emit_error(worker, job->pane, "PASSWORD TOO LONG", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        archive_job_request_password(worker, job, 0);
+        return;
+    }
+    if (len == 0) {
+        /* An empty value is not a passphrase; ask again with the same job. */
+        archive_job_request_password(worker, job, 0);
+        return;
+    }
+    if (job->scan == NULL) {
+        archive_job_terminal(worker, job, 0, 0, "CORRUPT ARCHIVE",
+                             OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+
+    archive_job_drop_password(job);
+    if (!archive_job_copy_password(job, command->text, len)) {
+        emit_error(worker, job->pane, "OUT OF MEMORY", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        archive_job_request_password(worker, job, 0);
+        return;
+    }
+    job->awaiting_password = 0;
+    job->password_checked = 0;
+    job->validating = 0;
+    job->scan_done = 0;
+    job->scan_partial = 0;
+    job->scan_overflow = 0;
+    job->entry_count = 0;
+    worker->archive_password_wait = 0;
+
+    const char *reason = NULL;
+    if (archive_scan_set_passphrase(job->scan, job->passphrase, &reason) !=
+        ARCHIVE_OK) {
+        archive_job_terminal(worker, job, 0, 0, "CORRUPT ARCHIVE",
+                             OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+    job->stage = ARCHIVE_STAGE_SCAN;
+}
+
+static void archive_job_cancel_password(Worker *worker,
+                                        const UiCommand *command)
+{
+    ArchiveJob *job = worker->archive_job;
+    if (job == NULL || !job->awaiting_password ||
+        job->password_token != command->prompt_id)
+        return;
+    job->awaiting_password = 0;
+    worker->archive_password_wait = 0;
+    /* R25: Circle ends the read. The one terminal is this job's, with no
+     * wrapper created and the required word on the dock. */
+    archive_job_terminal(worker, job, 0, 1, "PASSWORD REQUIRED",
+                         OP_CAUSE_USER, OP_STAGE_COMMAND);
+}
+
+int worker_archive_extract_begin(Worker *worker,
+                                 const ArchiveExtractRequest *request)
+{
+    if (worker == NULL || request == NULL || request->archive_path == NULL)
+        return 0;
+    UiPane pane = ui_pane_is_local(request->pane) ? request->pane
+                                                  : UI_PANE_LOCAL;
+    if (!ui_pane_is_local(request->pane)) {
+        emit_error(worker, request->pane, "DOWNLOAD FIRST", OP_CAUSE_APP,
+                   OP_STAGE_COMMAND);
+        return 0;
+    }
+    if (worker->pending.valid || local_lane_busy(worker)) {
+        emit_error(worker, pane, "LOCAL JOB IN PROGRESS", OP_CAUSE_APP,
+                   OP_STAGE_COMMAND);
+        return 0;
+    }
+    if (request->password != NULL &&
+        request->password_len > WORKER_PASSWORD_MAX) {
+        emit_error(worker, pane, "PASSWORD TOO LONG", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    if (!request->whole_archive &&
+        (request->row_index < 0 || request->depth < 0)) {
+        emit_error(worker, pane, "ENTRY NOT FOUND", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+
+    Path archive;
+    if (path_canonicalize(request->archive_path, &archive) != PATH_OK) {
+        emit_error(worker, pane, "INVALID PATH", OP_CAUSE_APP, OP_STAGE_PLAN);
+        return 0;
+    }
+
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    if (worker->ports.fs->stat(worker->ports.fs->ctx, archive.text, &entry) !=
+            FS_OK ||
+        entry.type != FS_ENTRY_FILE) {
+        emit_error(worker, pane, "NOT AN ARCHIVE", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    Volume volume;
+    if (path_volume(archive.text, &volume) &&
+        path_volume_is_read_only(volume)) {
+        emit_error(worker, pane, "READ ONLY", OP_CAUSE_APP, OP_STAGE_PLAN);
+        return 0;
+    }
+
+    ArchiveJob *job = calloc(1, sizeof(*job));
+    if (job == NULL) {
+        emit_error(worker, pane, "OUT OF MEMORY", OP_CAUSE_APP, OP_STAGE_PLAN);
+        return 0;
+    }
+    job->fs = worker->ports.fs;
+    job->pane = pane;
+    job->stage = ARCHIVE_STAGE_OPEN;
+    job->row_index = request->row_index;
+    job->depth = request->depth;
+    job->whole = request->whole_archive;
+    job->start_ms = now_ms(worker);
+    fmt_copy(job->archive, sizeof(job->archive), archive.text);
+    Path parent;
+    if (path_parent(archive.text, &parent) == PATH_OK)
+        fmt_copy(job->folder, sizeof(job->folder), parent.text);
+
+    job->entries = calloc(WORKER_ARCHIVE_ENTRIES_MAX, sizeof(*job->entries));
+    job->paths = malloc((size_t)WORKER_ARCHIVE_ENTRIES_MAX * PATH_MAX_LEN);
+    job->chunk = malloc(WORKER_ARCHIVE_CHUNK_BYTES);
+    job->entry_cap = WORKER_ARCHIVE_ENTRIES_MAX;
+    if (job->entries == NULL || job->paths == NULL || job->chunk == NULL) {
+        archive_job_free(worker, job);
+        emit_error(worker, pane, "OUT OF MEMORY", OP_CAUSE_APP, OP_STAGE_PLAN);
+        return 0;
+    }
+    if (!archive_skip_list_init(&job->skips, ARCHIVE_SKIP_ROWS)) {
+        /* The list still counts skips; the report says how many are missing. */
+    }
+
+    if (request->password != NULL && request->password_len > 0) {
+        if (!archive_job_copy_password(job, request->password,
+                                       request->password_len)) {
+            archive_job_free(worker, job);
+            emit_error(worker, pane, "PASSWORD TOO LONG", OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return 0;
+        }
+        job->password_direct = 1;
+    } else {
+        char remembered[WORKER_PASSWORD_MAX + 1];
+        if (worker_password_lookup(worker, archive.text, remembered,
+                                   sizeof(remembered))) {
+            if (!archive_job_copy_password(job, remembered,
+                                           strlen(remembered))) {
+                worker_zero(remembered, sizeof(remembered));
+                archive_job_free(worker, job);
+                emit_error(worker, pane, "OUT OF MEMORY", OP_CAUSE_APP,
+                           OP_STAGE_PLAN);
+                return 0;
+            }
+        }
+        worker_zero(remembered, sizeof(remembered));
+    }
+
+    if (!worker_local_begin(worker, LOCAL_JOB_EXTRACT, job)) {
+        archive_job_free(worker, job);
+        emit_error(worker, pane, "LOCAL JOB IN PROGRESS", OP_CAUSE_APP,
+                   OP_STAGE_COMMAND);
+        return 0;
+    }
+
+    /* R29: the source is read for the whole job, so it is claimed before the
+     * first scan and released by the one terminal. The target claim waits for
+     * the scan to derive the wrapper. */
+    char blocker[PATH_MAX_LEN];
+    if (!reserve_claim_tree(worker->reserve, RESERVE_LANE_LOCAL,
+                            RESERVE_READ_TREE, job->archive, blocker,
+                            sizeof(blocker))) {
+        log_detail(worker, LOGEV_LOG, "extract source held");
+        worker_local_end(worker);
+        archive_job_free(worker, job);
+        emit_error(worker, pane, "PATH IN USE", OP_CAUSE_APP, OP_STAGE_PLAN);
+        return 0;
+    }
+    worker->archive_job = job;
+
+    HandoffEvent started;
+    event_init(&started, HANDOFF_EVT_TRANSFER_STARTED);
+    started.direction = XFER_DIR_LOCAL_EXTRACT;
+    started.direction_known = 1;
+    started.ok = 1;
+    fmt_copy(started.detail, sizeof(started.detail), last_name(job->archive));
+    fmt_copy(started.path, sizeof(started.path), job->archive);
+    emit(worker, &started);
+    return 1;
+}
+
+/* --- creation job (U9) --------------------------------------------------- */
+
+/*
+ * KTD10: one heap-owned streaming job beside the extraction job. The selection
+ * is small (the clipboard cap), the DFS frame stack is bounded, and the chunk
+ * buffer is the unit of cancel latency. The writer writes a sidecar temp and
+ * the commit is the existing aside rule; no path here opens the target
+ * directly.
+ *
+ * The walk is depth-first with one open listing handle per level, so an empty
+ * folder still gets its own header and a large folder is listed a bounded
+ * number of rows per step. All-or-nothing: the first unreadable, unsupported,
+ * changed, or short/long entry removes the temp and leaves the old target
+ * (R17, R19).
+ */
+#define WORKER_CREATE_SOURCES_MAX UI_CLIP_MAX
+/* A refused-source detail carries the leaf name; cap it so the 160-byte
+ * detail stays one line and the compiler can see the bound. */
+#define CREATE_DETAIL_NAME_MAX 96
+#define WORKER_CREATE_DEPTH 32
+#define WORKER_CREATE_CHUNK_BYTES (8u * 1024u)
+#define WORKER_CREATE_BYTES_PER_STEP (64u * 1024u)
+#define WORKER_CREATE_LIST_PER_STEP 64
+/* R20: the deflate overhead and the per-entry headers are a small fraction of
+ * the payload, but they are not zero. A fixed margin keeps a nearly-full
+ * volume from starting a job that cannot finish. Folder contents are not in
+ * the root sum, so the check is a lower bound like an unknown size. */
+#define WORKER_CREATE_SPACE_MARGIN (1u * 1024u * 1024u)
+#define WORKER_CREATE_COPY_NAMES 100
+
+typedef enum {
+    CREATE_STAGE_TARGET = 0,      /* the target conflict question is open */
+    CREATE_STAGE_PASSWORD,        /* the password question is open */
+    CREATE_STAGE_TARGET_ANSWER,   /* a choice is latched for the pump */
+    CREATE_STAGE_PASSWORD_ANSWER, /* a choice is latched for the pump */
+    CREATE_STAGE_PREFLIGHT,       /* free space, temp open, writer open */
+    CREATE_STAGE_WRITE,           /* entries are streaming */
+    CREATE_STAGE_TERMINAL
+} CreateStage;
+
+/* One folder in the DFS. `stored` is the archive prefix (no trailing slash) and
+ * `dir` is the open listing, NULL until the frame's own turn. */
+typedef struct {
+    char source[PATH_MAX_LEN];
+    char stored[PATH_MAX_LEN];
+    FsDir *dir;
+} CreateFrame;
+
+struct CreateJob {
+    CreateStage stage;
+    FsPort *fs;
+    UiPane pane;
+    char folder[PATH_MAX_LEN];
+    char target[PATH_MAX_LEN];
+    char *passphrase;
+    size_t passphrase_len;
+
+    ArchiveSelectionItem *items;
+    char (*source_paths)[PATH_MAX_LEN];
+    uint64_t *item_sizes;
+    int *item_size_known;
+    int item_count;
+    int root_index;
+
+    CreateFrame stack[WORKER_CREATE_DEPTH];
+    int depth;
+
+    ArchiveWriter *writer;
+    FtpTempWrite temp;
+    FsFile *src;
+    char file_source[PATH_MAX_LEN];
+    char entry_name[PATH_NAME_MAX];
+    uint64_t file_size;
+    int file_size_known;
+    uint64_t file_written;
+
+    unsigned char *chunk;
+    uint64_t bytes_done;
+    uint64_t bytes_total;
+    int bytes_known;
+    int attempted;
+    int total;
+
+    FsResult sink_error;
+
+    /* -1 means "no answer latched"; calloc's 0 is UI_CHOICE_CANCEL, so the
+     * begin explicitly clears both. */
+    int target_choice;
+    int password_choice;
+
+    uint64_t start_ms;
+    char detail[160];
+    int terminal;
+};
+
+static void create_job_emit_progress(Worker *worker, CreateJob *job)
+{
+    HandoffEvent event;
+    event_init(&event, HANDOFF_EVT_PROGRESS);
+    event.direction = XFER_DIR_LOCAL_COMPRESS;
+    event.direction_known = 1;
+    event.bytes = job->bytes_done;
+    event.total = job->bytes_total;
+    event.total_known = job->bytes_known;
+    event.item_index = job->attempted;
+    event.item_total = job->total;
+    uint64_t elapsed = now_ms(worker) - job->start_ms;
+    event.elapsed_ms = elapsed;
+    event.elapsed_known = elapsed > 0;
+    if (elapsed > 0) {
+        event.rate = job->bytes_done * 1000u / elapsed;
+        event.rate_known = 1;
+    }
+    fmt_copy(event.path, sizeof(event.path), job->target);
+    emit(worker, &event);
+}
+
+static void create_job_free(Worker *worker, CreateJob *job)
+{
+    if (job == NULL)
+        return;
+    if (job->src != NULL) {
+        (void)job->fs->close(job->fs->ctx, job->src);
+        job->src = NULL;
+    }
+    if (job->writer != NULL) {
+        archive_writer_abort(job->writer);
+        job->writer = NULL;
+    }
+    if (job->temp.open || job->temp.file != NULL)
+        ftp_temp_abort(job->fs, &job->temp);
+    for (int i = 0; i < job->depth; ++i) {
+        if (job->stack[i].dir != NULL)
+            job->fs->list_close(job->fs->ctx, job->stack[i].dir);
+    }
+    if (job->passphrase != NULL) {
+        worker_zero(job->passphrase, job->passphrase_len + 1);
+        free(job->passphrase);
+    }
+    free(job->items);
+    free(job->source_paths);
+    free(job->item_sizes);
+    free(job->item_size_known);
+    free(job->chunk);
+
+    if (worker != NULL) {
+        if (worker->create_job == job)
+            worker->create_job = NULL;
+        if (worker->pending.valid &&
+            (worker->pending.kind == PENDING_CREATE_TARGET ||
+             worker->pending.kind == PENDING_CREATE_PASSWORD)) {
+            worker->pending.valid = 0;
+            worker->pending.kind = PENDING_NONE;
+        }
+    }
+    memset(job, 0, sizeof(*job));
+    free(job);
+}
+
+static void create_job_terminal(Worker *worker, CreateJob *job, int ok,
+                                int cancelled, const char *detail,
+                                OpCause cause, OpStage stage)
+{
+    if (job == NULL || job->terminal)
+        return;
+    job->terminal = 1;
+    job->stage = CREATE_STAGE_TERMINAL;
+
+    char cancel_text[64];
+    if (cancelled) {
+        snprintf(cancel_text, sizeof(cancel_text), "CANCELLED %d OF %d",
+                 job->attempted, job->total);
+        detail = cancel_text;
+    }
+    if (detail != NULL)
+        fmt_copy(job->detail, sizeof(job->detail), detail);
+
+    HandoffEvent done;
+    event_init(&done, cancelled ? HANDOFF_EVT_TRANSFER_CANCELLED
+                                : HANDOFF_EVT_TRANSFER_DONE);
+    done.ok = ok && !cancelled;
+    done.direction = XFER_DIR_LOCAL_COMPRESS;
+    done.direction_known = 1;
+    done.cause = cause;
+    done.stage = stage;
+    done.item_index = job->attempted;
+    done.item_total = job->total;
+    done.bytes = job->bytes_done;
+    done.total = job->bytes_total;
+    done.total_known = job->bytes_known;
+    done.batch_cancelled = cancelled ? 1 : 0;
+    done.batch_failed = ok || cancelled ? 0 : 1;
+    uint64_t elapsed = now_ms(worker) - job->start_ms;
+    done.elapsed_ms = elapsed;
+    done.elapsed_known = elapsed > 0;
+    if (elapsed > 0) {
+        done.rate = job->bytes_done * 1000u / elapsed;
+        done.rate_known = 1;
+    }
+    fmt_copy(done.path, sizeof(done.path), job->target);
+    fmt_copy(done.detail, sizeof(done.detail), job->detail);
+    emit(worker, &done);
+
+    worker_local_log_archive(worker, job->target, job->detail);
+    if (job->folder[0] != '\0') {
+        volume_free_invalidate(worker, job->folder);
+        worker_local_reload_tree(worker, job->folder);
+    }
+    worker_local_end(worker);
+    create_job_free(worker, job);
+}
+
+static void create_job_fail(Worker *worker, CreateJob *job, const char *reason,
+                            const char *entry, OpCause cause, OpStage stage)
+{
+    char detail[160];
+    if (entry != NULL && entry[0] != '\0')
+        snprintf(detail, sizeof(detail), "%s %s", reason, entry);
+    else
+        fmt_copy(detail, sizeof(detail), reason);
+    create_job_terminal(worker, job, 0, 0, detail, cause, stage);
+}
+
+static const char *create_job_sink_reason(const CreateJob *job)
+{
+    switch (job->sink_error) {
+    case FS_NO_SPACE:
+        return "NO SPACE";
+    case FS_DENIED:
+        return "DENIED";
+    default:
+        return "WRITE FAILED";
+    }
+}
+
+/* The writer's failure vocabulary is the dock's. An AES refusal is final and
+ * keeps the UI's ENCRYPTION UNAVAILABLE word (R23); a size refusal names the
+ * entry that changed. */
+static void create_job_write_failed(Worker *worker, CreateJob *job,
+                                    ArchiveWriteResult result)
+{
+    const char *reason = "ARCHIVE FAILED";
+    OpCause cause = OP_CAUSE_STORAGE;
+    OpStage stage = OP_STAGE_DATA;
+    switch (result) {
+    case ARCHIVE_WRITE_ENCRYPTION:
+        reason = "ENCRYPTION UNAVAILABLE";
+        cause = OP_CAUSE_APP;
+        stage = OP_STAGE_PLAN;
+        break;
+    case ARCHIVE_WRITE_SIZE:
+        reason = "SIZE CHANGED";
+        break;
+    case ARCHIVE_WRITE_SINK:
+        reason = create_job_sink_reason(job);
+        break;
+    case ARCHIVE_WRITE_CLOSE:
+        reason = "CLOSE FAILED";
+        stage = OP_STAGE_COMMIT;
+        break;
+    case ARCHIVE_WRITE_INVALID:
+        reason = "INVALID ARCHIVE";
+        cause = OP_CAUSE_APP;
+        stage = OP_STAGE_PLAN;
+        break;
+    case ARCHIVE_WRITE_FAILED:
+    case ARCHIVE_WRITE_OK:
+    default:
+        break;
+    }
+    create_job_fail(worker, job, reason, job->entry_name, cause, stage);
+}
+
+/* The sink keeps the caller's handle: `ftp_temp_finish` is the one close, sync,
+ * and commit step (KTD10), so the writer must not close it here. */
+static int create_job_sink_write(void *ctx, const void *data, size_t len)
+{
+    CreateJob *job = ctx;
+    if (job == NULL || job->temp.file == NULL ||
+        (data == NULL && len != 0))
+        return -1;
+
+    const unsigned char *bytes = data;
+    size_t done = 0;
+    while (done < len) {
+        size_t wrote = 0;
+        FsResult result = job->fs->write(job->fs->ctx, job->temp.file,
+                                         bytes + done, len - done, &wrote);
+        if (result != FS_OK || wrote == 0 || wrote > len - done) {
+            job->sink_error = result != FS_OK ? result : FS_IO;
+            return -1;
+        }
+        done += wrote;
+    }
+    return 0;
+}
+
+static void create_job_prompt_target(Worker *worker, CreateJob *job)
+{
+    job->stage = CREATE_STAGE_TARGET;
+    memset(&worker->prompt_items[0], 0, sizeof(worker->prompt_items[0]));
+    fmt_copy(worker->prompt_items[0].path.text,
+             sizeof(worker->prompt_items[0].path.text), job->target);
+    request_prompt(worker, UI_CONFIRM_ARCHIVE_TARGET, job->pane, job->target, 1,
+                   1, 0);
+    worker->pending.valid = 1;
+    worker->pending.kind = PENDING_CREATE_TARGET;
+}
+
+static void create_job_prompt_password(Worker *worker, CreateJob *job)
+{
+    job->stage = CREATE_STAGE_PASSWORD;
+    request_prompt(worker, UI_CONFIRM_ARCHIVE_PASSWORD, job->pane, job->target,
+                   0, 0, 0);
+    worker->pending.valid = 1;
+    worker->pending.kind = PENDING_CREATE_PASSWORD;
+}
+
+static void create_job_after_target(Worker *worker, CreateJob *job)
+{
+    /* A host passphrase skips the question; the UI path never supplies one, so
+     * the console flow keeps the NO PASSWORD / SET PASSWORD choice (R22). */
+    if (job->passphrase != NULL) {
+        job->stage = CREATE_STAGE_PREFLIGHT;
+        return;
+    }
+    create_job_prompt_password(worker, job);
+}
+
+/* R16: KEEP BOTH is the same copy-name rule the local planner uses. The target
+ * claim moves with the name, and a candidate that is not free is never
+ * replaced. */
+static int create_job_pick_copy_name(Worker *worker, CreateJob *job)
+{
+    char name[PATH_NAME_MAX];
+    for (int n = 0; n < WORKER_CREATE_COPY_NAMES; ++n) {
+        if (!fsop_copy_name(job->target, 0, n, name, sizeof(name)))
+            break;
+        Path candidate;
+        if (path_join(job->folder, name, &candidate) != PATH_OK)
+            continue;
+        FsEntry entry;
+        memset(&entry, 0, sizeof(entry));
+        FsResult found = worker->ports.fs->stat(worker->ports.fs->ctx,
+                                                candidate.text, &entry);
+        if (found == FS_OK)
+            continue;
+        if (found != FS_NOT_FOUND)
+            continue;
+        /* R15: KEEP BOTH must not land on one of the selected sources either.
+         * The current naming makes this unreachable, but the guard keeps the
+         * rule true if the derivation changes. */
+        int is_source = 0;
+        for (int i = 0; i < job->item_count && !is_source; ++i) {
+            if (path_ci_equal(job->items[i].source, candidate.text))
+                is_source = 1;
+        }
+        if (is_source)
+            continue;
+
+        char blocker[PATH_MAX_LEN];
+        if (!reserve_claim_target(worker->reserve, RESERVE_LANE_LOCAL,
+                                  candidate.text, blocker, sizeof(blocker))) {
+            log_detail(worker, LOGEV_LOG, "compress target held");
+            create_job_fail(worker, job, "PATH IN USE", candidate.text,
+                            OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+        fmt_copy(job->target, sizeof(job->target), candidate.text);
+        return 1;
+    }
+    create_job_fail(worker, job, "NAME IN USE", job->target, OP_CAUSE_APP,
+                    OP_STAGE_PLAN);
+    return 0;
+}
+
+static void create_job_apply_target(Worker *worker, CreateJob *job)
+{
+    int choice = job->target_choice;
+    job->target_choice = -1;
+
+    if (choice == UI_CHOICE_CANCEL) {
+        create_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                            OP_STAGE_COMMAND);
+        return;
+    }
+    if (choice == UI_CHOICE_OVERWRITE) {
+        /* REPLACE changes nothing now: the aside commit swaps the old target
+         * only after the last entry and a successful close (R16). */
+        create_job_after_target(worker, job);
+        return;
+    }
+    if (choice == UI_CHOICE_SAVE_DUPLICATE) {
+        if (!create_job_pick_copy_name(worker, job))
+            return;
+        create_job_after_target(worker, job);
+        return;
+    }
+    /* An answer that is not on the prompt's table confirms nothing. */
+    create_job_prompt_target(worker, job);
+}
+
+static void create_job_apply_password(Worker *worker, CreateJob *job)
+{
+    int choice = job->password_choice;
+    job->password_choice = -1;
+
+    if (choice == UI_CHOICE_CANCEL) {
+        create_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                            OP_STAGE_COMMAND);
+        return;
+    }
+    if (choice == UI_CHOICE_NO_PASSWORD) {
+        job->stage = CREATE_STAGE_PREFLIGHT;
+        return;
+    }
+    if (choice == UI_CHOICE_SET_PASSWORD) {
+        /* R22/R23 AES stop: the current SDK cannot create AES, so SET is a
+         * refusal rather than a card. The question stays open so NO PASSWORD
+         * is still reachable; the writer is never started without a choice. */
+        emit_error(worker, job->pane, "ENCRYPTION UNAVAILABLE", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        create_job_prompt_password(worker, job);
+        return;
+    }
+    create_job_prompt_password(worker, job);
+}
+
+static void create_job_note_file(CreateJob *job, uint64_t size,
+                                 int size_known)
+{
+    job->total++;
+    if (!size_known) {
+        job->bytes_known = 0;
+        return;
+    }
+    if (UINT64_MAX - job->bytes_total < size)
+        job->bytes_total = UINT64_MAX;
+    else
+        job->bytes_total += size;
+}
+
+static int create_job_write_dir_entry(Worker *worker, CreateJob *job,
+                                      const char *stored, const char *name)
+{
+    const char *reason = NULL;
+    ArchiveWriteResult result = archive_writer_entry_begin(
+        job->writer, stored, 1, 0, 1, &reason);
+    if (result == ARCHIVE_WRITE_OK)
+        result = archive_writer_entry_end(job->writer, &reason);
+    if (result != ARCHIVE_WRITE_OK) {
+        fmt_copy(job->entry_name, sizeof(job->entry_name), name);
+        create_job_write_failed(worker, job, result);
+        return 0;
+    }
+    job->attempted++;
+    return 1;
+}
+
+static int create_job_push_dir(Worker *worker, CreateJob *job,
+                               const char *source, const char *stored,
+                               const char *name)
+{
+    if (job->depth >= WORKER_CREATE_DEPTH) {
+        create_job_fail(worker, job, "FOLDER TOO DEEP", name, OP_CAUSE_APP,
+                        OP_STAGE_PLAN);
+        return 0;
+    }
+    CreateFrame *frame = &job->stack[job->depth];
+    memset(frame, 0, sizeof(*frame));
+    fmt_copy(frame->source, sizeof(frame->source), source);
+    fmt_copy(frame->stored, sizeof(frame->stored), stored);
+    job->depth++;
+    return 1;
+}
+
+/* Begin one file entry. `index` is the selection index for a root (its begin
+ * stat is the size baseline) and -1 for a child discovered by the walk. */
+static void create_job_start_file(Worker *worker, CreateJob *job,
+                                  const char *source, const char *stored,
+                                  const char *leaf, int index)
+{
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    FsResult found = job->fs->stat(job->fs->ctx, source, &entry);
+    if (found != FS_OK) {
+        create_job_fail(worker, job, "UNREADABLE", leaf, OP_CAUSE_STORAGE,
+                        OP_STAGE_DATA);
+        return;
+    }
+    if (entry.type != FS_ENTRY_FILE) {
+        /* A selected root's derived name was typed at begin, so a type change
+         * would make that name a lie. A child was typed by the listing just
+         * above, so this is only a late change or an unsupported node. */
+        const char *reason = entry.type == FS_ENTRY_DIR ? "TYPE CHANGED"
+                                                        : "UNSUPPORTED";
+        create_job_fail(worker, job, reason, leaf,
+                        index >= 0 ? OP_CAUSE_APP : OP_CAUSE_STORAGE,
+                        OP_STAGE_DATA);
+        return;
+    }
+    if (index >= 0) {
+        /* R17: the root was stat'd at begin, before the target and password
+         * questions. A change in between is still a change during the job and
+         * would make the begin total a lie. */
+        if (job->item_size_known[index] != entry.size_known ||
+            (entry.size_known && entry.size != job->item_sizes[index])) {
+            create_job_fail(worker, job, "SIZE CHANGED", leaf,
+                            OP_CAUSE_STORAGE, OP_STAGE_DATA);
+            return;
+        }
+    }
+
+    fmt_copy(job->file_source, sizeof(job->file_source), source);
+    fmt_copy(job->entry_name, sizeof(job->entry_name), leaf);
+    job->file_size = entry.size;
+    job->file_size_known = entry.size_known;
+    job->file_written = 0;
+
+    const char *reason = NULL;
+    ArchiveWriteResult result = archive_writer_entry_begin(
+        job->writer, stored, 0, entry.size, entry.size_known, &reason);
+    if (result != ARCHIVE_WRITE_OK) {
+        create_job_write_failed(worker, job, result);
+        return;
+    }
+
+    FsFile *file = NULL;
+    found = job->fs->open(job->fs->ctx, source, FS_OPEN_READ, &file);
+    if (found != FS_OK || file == NULL) {
+        create_job_fail(worker, job,
+                        found == FS_DENIED ? "DENIED" : "UNREADABLE", leaf,
+                        OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+    job->src = file;
+}
+
+static void create_job_finish_file(Worker *worker, CreateJob *job)
+{
+    if (job->src != NULL) {
+        (void)job->fs->close(job->fs->ctx, job->src);
+        job->src = NULL;
+    }
+
+    /* R17: a short or long read against the entry-time stat, or a size (or
+     * type) that changed while the bytes streamed, fails the whole archive.
+     * A same-size content change is invisible here because the Vita stat
+     * reports no mtime (D48). */
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    FsResult found = job->fs->stat(job->fs->ctx, job->file_source, &entry);
+    const char *reason = "SIZE CHANGED";
+    int changed = 0;
+    if (found != FS_OK) {
+        changed = 1;
+    } else if (entry.type != FS_ENTRY_FILE) {
+        changed = 1;
+        reason = "TYPE CHANGED";
+    } else if (job->file_size_known) {
+        if (!entry.size_known || entry.size != job->file_size)
+            changed = 1;
+    } else if (entry.size_known && entry.size != job->file_written) {
+        changed = 1;
+    }
+    if (job->file_size_known && job->file_written != job->file_size)
+        changed = 1;
+    if (changed) {
+        create_job_fail(worker, job, reason, job->entry_name,
+                        OP_CAUSE_STORAGE, OP_STAGE_DATA);
+        return;
+    }
+
+    const char *reason_text = NULL;
+    ArchiveWriteResult result =
+        archive_writer_entry_end(job->writer, &reason_text);
+    if (result != ARCHIVE_WRITE_OK) {
+        create_job_write_failed(worker, job, result);
+        return;
+    }
+    job->attempted++;
+    create_job_emit_progress(worker, job);
+}
+
+static void create_job_write_file_chunk(Worker *worker, CreateJob *job)
+{
+    size_t budget = WORKER_CREATE_BYTES_PER_STEP;
+    while (budget > 0) {
+        if (archive_job_cancelled(worker)) {
+            create_job_terminal(worker, job, 0, 1, "CANCELLED",
+                                OP_CAUSE_USER, OP_STAGE_COMMAND);
+            return;
+        }
+
+        size_t cap = WORKER_CREATE_CHUNK_BYTES;
+        if (cap > budget)
+            cap = budget;
+        if (job->file_size_known) {
+            uint64_t left = job->file_size - job->file_written;
+            if (left == 0) {
+                /* The declared bytes are in. The re-stat inside the finish
+                 * still catches a source that grew behind the declared size. */
+                create_job_finish_file(worker, job);
+                return;
+            }
+            if (left < cap)
+                cap = (size_t)left;
+        }
+
+        size_t got = 0;
+        FsResult read = job->fs->read(job->fs->ctx, job->src, job->chunk, cap,
+                                      &got);
+        if (read == FS_END) {
+            create_job_finish_file(worker, job);
+            return;
+        }
+        if (read != FS_OK || got == 0) {
+            create_job_fail(worker, job, "UNREADABLE", job->entry_name,
+                            OP_CAUSE_STORAGE, OP_STAGE_DATA);
+            return;
+        }
+        if (got > cap)
+            got = cap;
+        if (job->file_size_known && job->file_written + got > job->file_size) {
+            create_job_fail(worker, job, "SIZE CHANGED", job->entry_name,
+                            OP_CAUSE_STORAGE, OP_STAGE_DATA);
+            return;
+        }
+
+        const char *reason = NULL;
+        ArchiveWriteResult result = archive_writer_data(job->writer,
+                                                        job->chunk, got,
+                                                        &reason);
+        if (result != ARCHIVE_WRITE_OK) {
+            create_job_write_failed(worker, job, result);
+            return;
+        }
+        job->file_written += got;
+        job->bytes_done += got;
+        budget -= got;
+    }
+    create_job_emit_progress(worker, job);
+}
+
+/* Start the next selected root. A folder gets its own header before its first
+ * child, so an empty folder is represented (R17). */
+static void create_job_start_root(Worker *worker, CreateJob *job)
+{
+    int index = job->root_index;
+    job->root_index++;
+    const ArchiveSelectionItem *item = &job->items[index];
+    const char *source = item->source;
+    const char *leaf = last_name(source);
+
+    ArchivePathResult screen = archive_path_screen(leaf, strlen(leaf));
+    if (screen != ARCHIVE_PATH_OK) {
+        create_job_fail(worker, job, archive_path_reason(screen), leaf,
+                        OP_CAUSE_APP, OP_STAGE_PLAN);
+        return;
+    }
+
+    if (item->is_dir) {
+        if (!create_job_write_dir_entry(worker, job, leaf, leaf))
+            return;
+        (void)create_job_push_dir(worker, job, source, leaf, leaf);
+        return;
+    }
+    create_job_start_file(worker, job, source, leaf, leaf, index);
+}
+
+/* One folder frame per step: open its listing, then walk up to a bounded
+ * number of rows. A file or folder start returns so a long file is written in
+ * its own step slices. */
+static void create_job_walk_frame(Worker *worker, CreateJob *job)
+{
+    CreateFrame *frame = &job->stack[job->depth - 1];
+    if (frame->dir == NULL) {
+        FsDir *dir = NULL;
+        FsResult opened =
+            job->fs->list_open(job->fs->ctx, frame->source, &dir);
+        if (opened != FS_OK || dir == NULL) {
+            create_job_fail(worker, job, "UNREADABLE",
+                            last_name(frame->source), OP_CAUSE_STORAGE,
+                            OP_STAGE_DATA);
+            return;
+        }
+        frame->dir = dir;
+        return;
+    }
+
+    for (int row = 0; row < WORKER_CREATE_LIST_PER_STEP; ++row) {
+        FsEntry entry;
+        memset(&entry, 0, sizeof(entry));
+        FsResult next =
+            job->fs->list_next(job->fs->ctx, frame->dir, &entry);
+        if (next == FS_END) {
+            (void)job->fs->list_close(job->fs->ctx, frame->dir);
+            frame->dir = NULL;
+            job->depth--;
+            memset(frame, 0, sizeof(*frame));
+            return;
+        }
+        if (next != FS_OK) {
+            (void)job->fs->list_close(job->fs->ctx, frame->dir);
+            frame->dir = NULL;
+            create_job_fail(worker, job, "UNREADABLE",
+                            last_name(frame->source), OP_CAUSE_STORAGE,
+                            OP_STAGE_DATA);
+            return;
+        }
+        if (strcmp(entry.name, ".") == 0 || strcmp(entry.name, "..") == 0)
+            continue;
+        if (!path_name_is_safe(entry.name)) {
+            create_job_fail(worker, job, "UNSAFE NAME", entry.name,
+                            OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+
+        Path child;
+        if (path_join(frame->source, entry.name, &child) != PATH_OK) {
+            create_job_fail(worker, job, "INVALID PATH", entry.name,
+                            OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+        if (strlen(frame->stored) + 1 + strlen(entry.name) >= PATH_MAX_LEN) {
+            create_job_fail(worker, job, "PATH TOO LONG", entry.name,
+                            OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+        char stored[PATH_MAX_LEN];
+        snprintf(stored, sizeof(stored), "%s/%s", frame->stored, entry.name);
+        ArchivePathResult screen = archive_path_screen(stored, strlen(stored));
+        if (screen != ARCHIVE_PATH_OK) {
+            create_job_fail(worker, job, archive_path_reason(screen),
+                            entry.name, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+
+        /* The listing row can be stale; stat decides the current type so the
+         * archive never writes a file under a directory header (or reverse). */
+        FsEntry current;
+        memset(&current, 0, sizeof(current));
+        FsResult found =
+            job->fs->stat(job->fs->ctx, child.text, &current);
+        if (found != FS_OK) {
+            create_job_fail(worker, job, "UNREADABLE", entry.name,
+                            OP_CAUSE_STORAGE, OP_STAGE_DATA);
+            return;
+        }
+        if (current.type == FS_ENTRY_DIR) {
+            job->total++;
+            if (!create_job_write_dir_entry(worker, job, stored, entry.name))
+                return;
+            (void)create_job_push_dir(worker, job, child.text, stored,
+                                      entry.name);
+            return;
+        }
+        if (current.type != FS_ENTRY_FILE) {
+            create_job_fail(worker, job, "UNSUPPORTED", entry.name,
+                            OP_CAUSE_APP, OP_STAGE_PLAN);
+            return;
+        }
+        create_job_note_file(job, current.size, current.size_known);
+        create_job_start_file(worker, job, child.text, stored, entry.name, -1);
+        return;
+    }
+}
+
+static void create_job_preflight(Worker *worker, CreateJob *job)
+{
+    if (archive_job_cancelled(worker)) {
+        create_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                            OP_STAGE_COMMAND);
+        return;
+    }
+
+    uint64_t need = WORKER_CREATE_SPACE_MARGIN;
+    for (int i = 0; i < job->item_count; ++i) {
+        if (job->items[i].is_dir)
+            continue;
+        /* R20: the begin size can be stale after a password question; stat
+         * the root again. An unknown size leaves the sum a lower bound. */
+        FsEntry current;
+        memset(&current, 0, sizeof(current));
+        if (job->fs->stat(job->fs->ctx, job->items[i].source, &current) !=
+                FS_OK ||
+            current.type != FS_ENTRY_FILE || !current.size_known)
+            continue;
+        if (UINT64_MAX - need < current.size)
+            need = UINT64_MAX;
+        else
+            need += current.size;
+    }
+    uint64_t free_bytes = 0;
+    if (archive_job_free_bytes(worker, job->folder, &free_bytes) &&
+        need > free_bytes) {
+        char shortfall[32];
+        fmt_size(shortfall, sizeof(shortfall), need - free_bytes, 1);
+        char text[96];
+        snprintf(text, sizeof(text), "NOT ENOUGH SPACE - %s SHORT", shortfall);
+        create_job_fail(worker, job, text, NULL, OP_CAUSE_STORAGE,
+                        OP_STAGE_PLAN);
+        return;
+    }
+
+    FsResult opened = ftp_temp_open(job->fs, job->target, &job->temp);
+    if (opened != FS_OK) {
+        const char *reason = opened == FS_NO_SPACE
+                                 ? "NO SPACE"
+                                 : opened == FS_DENIED
+                                       ? "DENIED"
+                                       : opened == FS_INVALID ? "NAME IN USE"
+                                                              : "STORAGE ERROR";
+        create_job_fail(worker, job, reason, NULL, OP_CAUSE_STORAGE,
+                        OP_STAGE_PLAN);
+        return;
+    }
+
+    ArchiveSink sink;
+    memset(&sink, 0, sizeof(sink));
+    sink.ctx = job;
+    sink.write = create_job_sink_write;
+    const char *reason = NULL;
+    ArchiveWriteResult result = archive_writer_open(
+        &sink, job->passphrase, job->passphrase_len, &job->writer, &reason);
+    if (result != ARCHIVE_WRITE_OK) {
+        create_job_write_failed(worker, job, result);
+        return;
+    }
+
+    job->stage = CREATE_STAGE_WRITE;
+    create_job_emit_progress(worker, job);
+}
+
+static void create_job_write_step(Worker *worker, CreateJob *job)
+{
+    if (archive_job_cancelled(worker)) {
+        create_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
+                            OP_STAGE_COMMAND);
+        return;
+    }
+    if (job->src != NULL) {
+        create_job_write_file_chunk(worker, job);
+        return;
+    }
+    if (job->depth > 0) {
+        create_job_walk_frame(worker, job);
+        return;
+    }
+    if (job->root_index < job->item_count) {
+        create_job_start_root(worker, job);
+        return;
+    }
+
+    /* Last entry done. The close is the writer's proof; the commit is the
+     * existing aside rule, so a failure leaves the old target (R18, R19). */
+    job->entry_name[0] = '\0';
+    ArchiveWriter *writer = job->writer;
+    job->writer = NULL;
+    const char *reason = NULL;
+    ArchiveWriteResult closed = archive_writer_close(writer, &reason);
+    if (closed != ARCHIVE_WRITE_OK) {
+        create_job_write_failed(worker, job, closed);
+        return;
+    }
+
+    FtpCommitStep step = FTP_COMMIT_OK;
+    FsResult committed = ftp_temp_finish(job->fs, &job->temp, &step);
+    if (committed != FS_OK) {
+        const char *text = step == FTP_COMMIT_CLOSE ? "CLOSE FAILED"
+                          : step == FTP_COMMIT_RENAME ? "COMMIT FAILED"
+                                                      : "COMMIT FAILED";
+        create_job_fail(worker, job, text, NULL, OP_CAUSE_STORAGE,
+                        OP_STAGE_COMMIT);
+        return;
+    }
+
+    if (job->passphrase != NULL) {
+        worker_password_remember(worker, job->target, job->passphrase,
+                                 job->passphrase_len);
+    } else {
+        /* R24: an unprotected archive replaced over a previously protected
+         * one must not leave the old value behind for the next open. */
+        worker_password_clear(worker, job->target);
+    }
+    char detail[64];
+    snprintf(detail, sizeof(detail), "COMPRESSED %d OF %d", job->attempted,
+             job->total);
+    create_job_terminal(worker, job, 1, 0, detail, OP_CAUSE_APP,
+                        OP_STAGE_COMMIT);
+}
+
+static void create_job_pump(Worker *worker)
+{
+    if (worker == NULL || worker->create_job == NULL)
+        return;
+    if (worker->local_lane.kind != LOCAL_JOB_COMPRESS ||
+        worker->local_lane.owner.job != worker->create_job)
+        return;
+
+    CreateJob *job = worker->create_job;
+    switch (job->stage) {
+    case CREATE_STAGE_TARGET:
+    case CREATE_STAGE_PASSWORD:
+        if (archive_job_cancelled(worker))
+            create_job_terminal(worker, job, 0, 1, "CANCELLED",
+                                OP_CAUSE_USER, OP_STAGE_COMMAND);
+        break;
+    case CREATE_STAGE_TARGET_ANSWER:
+        create_job_apply_target(worker, job);
+        break;
+    case CREATE_STAGE_PASSWORD_ANSWER:
+        create_job_apply_password(worker, job);
+        break;
+    case CREATE_STAGE_PREFLIGHT:
+        create_job_preflight(worker, job);
+        break;
+    case CREATE_STAGE_WRITE:
+        create_job_write_step(worker, job);
+        break;
+    case CREATE_STAGE_TERMINAL:
+        break;
+    }
+}
+
+int worker_archive_compress_begin(Worker *worker,
+                                  const ArchiveCompressRequest *request)
+{
+    if (worker == NULL || request == NULL)
+        return 0;
+    UiPane pane = ui_pane_is_local(request->pane) ? request->pane
+                                                  : UI_PANE_LOCAL;
+    if (!ui_pane_is_local(request->pane)) {
+        /* R13: COMPRESS is not offered on a remote pane; a caller that asks
+         * anyway is refused before it reads a remote namespace. */
+        emit_error(worker, request->pane, "DOWNLOAD FIRST", OP_CAUSE_APP,
+                   OP_STAGE_COMMAND);
+        return 0;
+    }
+    if (worker->pending.valid || local_lane_busy(worker)) {
+        emit_error(worker, pane, "LOCAL JOB IN PROGRESS", OP_CAUSE_APP,
+                   OP_STAGE_COMMAND);
+        return 0;
+    }
+    if (request->source_count <= 0 || request->sources == NULL) {
+        emit_error(worker, pane, "NOTHING SELECTED", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    if (request->source_count > WORKER_CREATE_SOURCES_MAX) {
+        emit_error(worker, pane, "TOO MANY ITEMS", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    if (request->passphrase != NULL &&
+        request->passphrase_len > WORKER_PASSWORD_MAX) {
+        emit_error(worker, pane, "PASSWORD TOO LONG", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    if (request->passphrase != NULL &&
+        memchr(request->passphrase, '\0', request->passphrase_len) != NULL) {
+        emit_error(worker, pane, "INVALID PASSWORD", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    if (request->pane_folder == NULL || request->pane_folder[0] == '\0' ||
+        strcmp(request->pane_folder, "*") == 0) {
+        emit_error(worker, pane, "INVALID PATH", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+
+    Path folder;
+    if (path_canonicalize(request->pane_folder, &folder) != PATH_OK) {
+        emit_error(worker, pane, "INVALID PATH", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    Volume volume;
+    if (path_volume(folder.text, &volume) &&
+        path_volume_is_read_only(volume)) {
+        /* R20: a read-only volume refuses before any temp exists. */
+        emit_error(worker, pane, "READ ONLY", OP_CAUSE_APP, OP_STAGE_PLAN);
+        return 0;
+    }
+
+    CreateJob *job = calloc(1, sizeof(*job));
+    if (job == NULL) {
+        emit_error(worker, pane, "OUT OF MEMORY", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    job->fs = worker->ports.fs;
+    job->pane = pane;
+    job->start_ms = now_ms(worker);
+    job->target_choice = -1;
+    job->password_choice = -1;
+    job->bytes_known = 1;
+    fmt_copy(job->folder, sizeof(job->folder), folder.text);
+
+    job->item_count = request->source_count;
+    job->items = calloc((size_t)job->item_count, sizeof(*job->items));
+    job->source_paths =
+        malloc((size_t)job->item_count * PATH_MAX_LEN);
+    job->item_sizes =
+        calloc((size_t)job->item_count, sizeof(*job->item_sizes));
+    job->item_size_known =
+        calloc((size_t)job->item_count, sizeof(*job->item_size_known));
+    job->chunk = malloc(WORKER_CREATE_CHUNK_BYTES);
+    if (job->items == NULL || job->source_paths == NULL ||
+        job->item_sizes == NULL || job->item_size_known == NULL ||
+        job->chunk == NULL) {
+        create_job_free(worker, job);
+        emit_error(worker, pane, "OUT OF MEMORY", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+
+    if (request->passphrase != NULL && request->passphrase_len > 0) {
+        job->passphrase = malloc(request->passphrase_len + 1);
+        if (job->passphrase == NULL) {
+            create_job_free(worker, job);
+            emit_error(worker, pane, "OUT OF MEMORY", OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return 0;
+        }
+        memcpy(job->passphrase, request->passphrase, request->passphrase_len);
+        job->passphrase[request->passphrase_len] = '\0';
+        job->passphrase_len = request->passphrase_len;
+    }
+
+    /* R13/R15: every source is a direct child of the pane folder and the
+     * target must not land inside a selected folder. The inside check comes
+     * first because a source that is the pane's ancestor makes the derived
+     * target a child of that source, which is the more specific refusal. */
+    for (int i = 0; i < job->item_count; ++i) {
+        const char *raw = request->sources[i];
+        if (raw == NULL || raw[0] == '\0') {
+            create_job_free(worker, job);
+            emit_error(worker, pane, "INVALID PATH", OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return 0;
+        }
+        Path source;
+        if (path_canonicalize(raw, &source) != PATH_OK) {
+            create_job_free(worker, job);
+            emit_error(worker, pane, "INVALID PATH", OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return 0;
+        }
+        FsEntry entry;
+        memset(&entry, 0, sizeof(entry));
+        FsResult found = worker->ports.fs->stat(worker->ports.fs->ctx,
+                                                source.text, &entry);
+        if (found != FS_OK) {
+            char reason[32];
+            fmt_copy(reason, sizeof(reason),
+                     found == FS_NOT_FOUND ? "NOT FOUND" : "UNREADABLE");
+            create_job_free(worker, job);
+            char detail[160];
+            snprintf(detail, sizeof(detail), "%s %.*s", reason,
+                     CREATE_DETAIL_NAME_MAX, last_name(source.text));
+            emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+        if (entry.type != FS_ENTRY_FILE && entry.type != FS_ENTRY_DIR) {
+            create_job_free(worker, job);
+            char detail[160];
+            snprintf(detail, sizeof(detail), "UNSUPPORTED %.*s",
+                     CREATE_DETAIL_NAME_MAX, last_name(source.text));
+            emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+        /* R13: the row for a volume in the ALL DRIVES root is not a selection;
+         * it is the volume itself. */
+        if (path_is_volume_root(source.text)) {
+            create_job_free(worker, job);
+            char detail[160];
+            snprintf(detail, sizeof(detail), "SAME FOLDER ONLY %.*s",
+                     CREATE_DETAIL_NAME_MAX, last_name(source.text));
+            emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+        if (entry.type == FS_ENTRY_DIR &&
+            (path_ci_equal(source.text, folder.text) ||
+             path_is_ancestor(source.text, folder.text))) {
+            create_job_free(worker, job);
+            emit_error(worker, pane, "TARGET INSIDE SELECTION", OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return 0;
+        }
+        if (!source_in_folder(source.text, folder.text)) {
+            create_job_free(worker, job);
+            char detail[160];
+            snprintf(detail, sizeof(detail), "SAME FOLDER ONLY %.*s",
+                     CREATE_DETAIL_NAME_MAX, last_name(source.text));
+            emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+        for (int j = 0; j < i; ++j) {
+            if (path_ci_equal(job->source_paths[j], source.text)) {
+                create_job_free(worker, job);
+                emit_error(worker, pane, "DUPLICATE ENTRY", OP_CAUSE_APP,
+                           OP_STAGE_PLAN);
+                return 0;
+            }
+        }
+        const char *leaf = last_name(source.text);
+        ArchivePathResult screen = archive_path_screen(leaf, strlen(leaf));
+        if (screen != ARCHIVE_PATH_OK) {
+            create_job_free(worker, job);
+            char detail[160];
+            snprintf(detail, sizeof(detail), "%s %s",
+                     archive_path_reason(screen), leaf);
+            emit_error(worker, pane, detail, OP_CAUSE_APP, OP_STAGE_PLAN);
+            return 0;
+        }
+
+        fmt_copy(job->source_paths[i], PATH_MAX_LEN, source.text);
+        job->items[i].source = job->source_paths[i];
+        job->items[i].is_dir = entry.type == FS_ENTRY_DIR;
+        job->item_sizes[i] = entry.size;
+        job->item_size_known[i] = entry.size_known;
+    }
+
+    Path target;
+    ArchiveCreateResult created = archive_creation_target(
+        folder.text, job->items, job->item_count, &target);
+    if (created != ARCHIVE_CREATE_OK) {
+        create_job_free(worker, job);
+        emit_error(worker, pane, archive_create_reason(created),
+                   OP_CAUSE_APP, OP_STAGE_PLAN);
+        return 0;
+    }
+    fmt_copy(job->target, sizeof(job->target), target.text);
+
+    if (!worker_local_begin(worker, LOCAL_JOB_COMPRESS, job)) {
+        create_job_free(worker, job);
+        emit_error(worker, pane, "LOCAL JOB IN PROGRESS", OP_CAUSE_APP,
+                   OP_STAGE_COMMAND);
+        return 0;
+    }
+
+    char blocker[PATH_MAX_LEN];
+    for (int i = 0; i < job->item_count; ++i) {
+        if (!reserve_claim_tree(worker->reserve, RESERVE_LANE_LOCAL,
+                                RESERVE_READ_TREE, job->items[i].source,
+                                blocker, sizeof(blocker))) {
+            log_detail(worker, LOGEV_LOG, "compress source held");
+            worker_local_end(worker);
+            create_job_free(worker, job);
+            emit_error(worker, pane, "PATH IN USE", OP_CAUSE_APP,
+                       OP_STAGE_PLAN);
+            return 0;
+        }
+    }
+    if (!reserve_claim_target(worker->reserve, RESERVE_LANE_LOCAL,
+                              job->target, blocker, sizeof(blocker))) {
+        log_detail(worker, LOGEV_LOG, "compress target held");
+        worker_local_end(worker);
+        create_job_free(worker, job);
+        emit_error(worker, pane, "PATH IN USE", OP_CAUSE_APP, OP_STAGE_PLAN);
+        return 0;
+    }
+
+    FsEntry existing;
+    memset(&existing, 0, sizeof(existing));
+    FsResult found = worker->ports.fs->stat(worker->ports.fs->ctx,
+                                            job->target, &existing);
+    if (found == FS_OK && existing.type != FS_ENTRY_FILE) {
+        /* R16: a directory is never replaced by a file. */
+        worker_local_end(worker);
+        create_job_free(worker, job);
+        emit_error(worker, pane, "NAME IN USE", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    if (found != FS_OK && found != FS_NOT_FOUND) {
+        worker_local_end(worker);
+        create_job_free(worker, job);
+        emit_error(worker, pane, "STORAGE ERROR", OP_CAUSE_STORAGE,
+                   OP_STAGE_PLAN);
+        return 0;
+    }
+    int target_exists = found == FS_OK;
+    if (!target_exists) {
+        /* A lone aside is a target the temp-open recovery will restore; the
+         * commit would then replace it without ever asking. Treat the aside
+         * as the existing target here so REPLACE is an explicit answer and
+         * KEEP BOTH/CANCEL leave it alone (R16). */
+        char aside[PATH_MAX_LEN];
+        if (path_sidecar_path(aside, sizeof(aside), job->target,
+                              PATH_SIDECAR_ASIDE)) {
+            memset(&existing, 0, sizeof(existing));
+            target_exists =
+                worker->ports.fs->stat(worker->ports.fs->ctx, aside,
+                                       &existing) == FS_OK;
+        }
+    }
+
+    job->total = job->item_count;
+    for (int i = 0; i < job->item_count; ++i) {
+        if (job->items[i].is_dir)
+            continue;
+        if (job->item_size_known[i]) {
+            if (UINT64_MAX - job->bytes_total < job->item_sizes[i])
+                job->bytes_total = UINT64_MAX;
+            else
+                job->bytes_total += job->item_sizes[i];
+        } else {
+            job->bytes_known = 0;
+        }
+    }
+    worker->create_job = job;
+
+    HandoffEvent started;
+    event_init(&started, HANDOFF_EVT_TRANSFER_STARTED);
+    started.direction = XFER_DIR_LOCAL_COMPRESS;
+    started.direction_known = 1;
+    started.ok = 1;
+    started.item_total = job->total;
+    started.total = job->bytes_total;
+    started.total_known = job->bytes_known;
+    fmt_copy(started.detail, sizeof(started.detail), last_name(job->target));
+    fmt_copy(started.path, sizeof(started.path), job->target);
+    emit(worker, &started);
+
+    if (target_exists)
+        create_job_prompt_target(worker, job);
+    else if (job->passphrase != NULL)
+        job->stage = CREATE_STAGE_PREFLIGHT;
+    else
+        create_job_prompt_password(worker, job);
+    return 1;
+}
+
 /* A WAIT item is head-of-line: retry its reservation every worker step. */
 static void busy_retry(Worker *worker)
 {
-    if (worker->busy_plan == NULL || !worker->busy_waiting)
+    if (worker->local_lane.kind != LOCAL_JOB_WAIT || !worker->busy_waiting)
         return;
-    if (worker->pending.valid || worker->local_run != NULL)
+    if (worker->pending.valid)
         return;
 
+    FsOpPlan *waiting = worker->local_lane.owner.waiting;
     char blocker[PATH_MAX_LEN];
-    int held =
-        reserve_local_plan(worker, worker->busy_plan, blocker, sizeof(blocker));
+    int held = reserve_local_plan(worker, waiting, blocker, sizeof(blocker));
     if (held == 0)
         return;
     if (held < 0) {
         emit_error(worker, local_view(&worker->busy_command),
                    "TOO MANY FILES TO TRACK", OP_CAUSE_APP, OP_STAGE_PLAN);
-        free(worker->busy_plan);
-        worker->busy_plan = NULL;
-        worker->busy_waiting = 0;
+        local_wait_drop(worker);
         return;
     }
 
     /* D73: the wait may have changed the destination. Rebuild the plan from
      * the command so a file that appeared during the wait asks again instead
      * of being overwritten silently. */
-    FsOpPlan *plan = worker->busy_plan;
     UiCommand command = worker->busy_command;
-    worker->busy_plan = NULL;
-    worker->busy_waiting = 0;
-    free(plan);
+    local_wait_drop(worker);
     release_local_reservations(worker);
     execute_action(worker, &command, FSOP_CONFLICT_ASK);
 }
@@ -4837,8 +8430,8 @@ static int start_local_plan(Worker *worker, const UiCommand *command,
 static int run_plan_begin(Worker *worker, const UiCommand *command,
                           FsOpPlan *plan)
 {
-    if (worker->local_run != NULL)
-        return 0; /* the lane is already running; never replace it */
+    if (local_lane_busy(worker))
+        return 0; /* the lane is already owned; never replace it */
 
     FsOpRun *run = fsop_run_create(plan);
     if (run == NULL) {
@@ -4847,7 +8440,8 @@ static int run_plan_begin(Worker *worker, const UiCommand *command,
         return 0;
     }
 
-    worker->local_run = run;
+    worker->local_lane.kind = LOCAL_JOB_RUN;
+    worker->local_lane.owner.run = run;
     worker->local_plan = plan;
     worker->local_run_command = *command;
     worker->local_run_started_ms = now_ms(worker);
@@ -5050,7 +8644,7 @@ static void execute_action(Worker *worker, const UiCommand *command,
             prompt_item_add(worker, fsop_plan_duplicate_source(plan, i),
                             source_entry.size, source_entry.size_known, 0);
         request_prompt(worker, UI_CONFIRM_DUPLICATE, issuing, destination,
-                       named, 0);
+                       named, named, 0);
         worker->pending.valid = 1;
         worker->pending.kind = PENDING_LOCAL_CONFLICT;
         worker->pending.command = *command;
@@ -5216,6 +8810,43 @@ static void handle_disconnect(Worker *worker)
               NULL, "disconnect", "app", 0, 0);
 }
 
+/* U10/R13: the COMPRESS selection crosses the command handoff one source at a
+ * time. Gather the batch and start U9's one job on its last command; the job
+ * then owns the local lane and the dock. */
+static void handle_archive_compress(Worker *worker, const UiCommand *command)
+{
+    if (command->batch_id != worker->compress_batch_id) {
+        worker->compress_batch_id = command->batch_id;
+        worker->compress_count = 0;
+    }
+    if (worker->compress_count >= UI_CLIP_MAX) {
+        worker->compress_count = 0;
+        emit_error(worker, local_view(command), "TOO MANY ITEMS",
+                   OP_CAUSE_APP, OP_STAGE_PLAN);
+        return;
+    }
+    fmt_copy(worker->compress_sources[worker->compress_count], PATH_MAX_LEN,
+             command->path);
+    worker->compress_count++;
+    if (!command->batch_last)
+        return;
+
+    const char *const *sources = worker->compress_ptrs;
+    for (int i = 0; i < worker->compress_count; ++i)
+        worker->compress_ptrs[i] = worker->compress_sources[i];
+
+    ArchiveCompressRequest request;
+    memset(&request, 0, sizeof(request));
+    request.pane = ui_pane_is_local(command->pane) ? command->pane
+                                                  : UI_PANE_LOCAL;
+    request.pane_folder = command->path2;
+    request.source_count = worker->compress_count;
+    request.sources = sources;
+    worker->compress_count = 0;
+    worker->compress_batch_id = 0;
+    (void)worker_archive_compress_begin(worker, &request);
+}
+
 static void handle_action(Worker *worker, const UiCommand *command)
 {
     UiPane issuing = local_view(command);
@@ -5224,6 +8855,24 @@ static void handle_action(Worker *worker, const UiCommand *command)
         /* Keep the command's action and move flag: the transfer bridge needs
          * them to tell a plain download from a verified move (R12, U5). */
         handle_transfer(worker, command);
+        return;
+    }
+
+    /* R1/R10: the ACTIONS row unpacks the whole cursor archive. U8 owns the
+     * non-archive, read-only, and lane checks. */
+    if (command->action == UI_ACTION_EXTRACT) {
+        ArchiveExtractRequest request;
+        memset(&request, 0, sizeof(request));
+        request.pane = command->pane;
+        request.archive_path = command->path;
+        request.whole_archive = 1;
+        (void)worker_archive_extract_begin(worker, &request);
+        return;
+    }
+
+    /* R13/R21: one ZIP from the gathered marked set or cursor. */
+    if (command->action == UI_ACTION_COMPRESS) {
+        handle_archive_compress(worker, command);
         return;
     }
 
@@ -5269,7 +8918,7 @@ static void handle_action(Worker *worker, const UiCommand *command)
 
     /* One local job at a time. A second action must not overwrite the run that
      * is still copying: the old run, its handle, and its temp would leak. */
-    if (worker->local_run != NULL || worker->busy_plan != NULL) {
+    if (local_lane_busy(worker)) {
         emit_error(worker, issuing, "LOCAL JOB IN PROGRESS", OP_CAUSE_APP,
                    OP_STAGE_TRANSFER);
         return;
@@ -6435,14 +10084,14 @@ static int preview_hex_lines(size_t len)
 static void preview_publish_text(Worker *worker, const void *text, size_t len)
 {
     int lines = preview_text_lines(text, len);
-    int scrolling = lines > PREVIEW_VISIBLE_LINES;
+    int scrolling = lines > preview_visible_lines();
     preview_publish(worker, HANDOFF_PREVIEW_TEXT, text, len, 0, 0, scrolling,
                     scrolling, 0);
 }
 
 static void preview_publish_hex(Worker *worker, const void *bytes, size_t len)
 {
-    int scrolling = preview_hex_lines(len) > PREVIEW_VISIBLE_LINES;
+    int scrolling = preview_hex_lines(len) > preview_visible_lines();
     preview_publish(worker, HANDOFF_PREVIEW_HEX, bytes, len, 0, 0, scrolling,
                     scrolling, 0);
 }
@@ -6683,6 +10332,10 @@ static void preview_reset_fields(Worker *worker)
     preview->peek_waiting = 0;
     preview->peek_count = 0;
     preview->archive_open = 0;
+    preview->archive_size = 0;
+    preview->awaiting_password = 0;
+    preview->password_token = 0;
+    preview->password_flat = 0;
     preview->archive_rows[0].name[0] = '\0';
     preview->archive_row_count = 0;
     preview->archive_dir[0] = '\0';
@@ -6714,14 +10367,51 @@ static int preview_owns_lane(const Worker *worker)
            preview->stage == PREVIEW_STAGE_PEEK;
 }
 
-static size_t preview_body_width(Worker *worker)
+static int preview_body_rect(LayoutRect *body)
 {
-    (void)worker;
     unsigned count = 0;
     const LayoutRect *regions = layout_regions(LAYOUT_PREVIEW, &count);
+
     if (regions == NULL || count == 0)
-        return 860u;
-    return (size_t)(regions[0].w - PREVIEW_TEXT_INSET_PX);
+        return 0;
+    *body = layout_card_body(regions[0]);
+    return 1;
+}
+
+static size_t preview_body_width(void)
+{
+    LayoutRect body;
+
+    if (!preview_body_rect(&body))
+        return PREVIEW_FALLBACK_BODY_W;
+    return (size_t)body.w;
+}
+
+/* The image fits the band's content area, not the whole card. */
+static void preview_image_bounds(int *width, int *height)
+{
+    LayoutRect body;
+    int content_h;
+
+    if (!preview_body_rect(&body)) {
+        *width = PREVIEW_FALLBACK_BODY_W;
+        *height = PREVIEW_FALLBACK_CONTENT_H;
+        return;
+    }
+    content_h = body.h - (int)PREVIEW_BAND_H;
+    *width = body.w;
+    *height = content_h > 0 ? content_h : 1;
+}
+
+static int preview_visible_lines(void)
+{
+    LayoutRect body;
+    int lines;
+
+    if (!preview_body_rect(&body))
+        return PREVIEW_FALLBACK_VISIBLE_LINES;
+    lines = (int)(((float)body.h - PREVIEW_BAND_H) / PREVIEW_LINE_H);
+    return lines > 0 ? lines : 1;
 }
 
 static int preview_measure(void *ctx, uint32_t codepoint)
@@ -6762,6 +10452,26 @@ static int preview_read_prefix(Worker *worker, const char *path,
     return 1;
 }
 
+/* The ISO descriptor is beyond the first probe; one absolute read answers it
+ * without reading the whole image. A failed probe only loses the archive
+ * classification, never the preview. */
+static int preview_read_sector(Worker *worker, const char *path,
+                               unsigned char *buf, size_t cap, size_t *len)
+{
+    FsFile *file = NULL;
+    *len = 0;
+    if (worker->ports.fs->open(worker->ports.fs->ctx, path, FS_OPEN_READ,
+                               &file) != FS_OK)
+        return 0;
+
+    size_t got = 0;
+    FsResult result = worker->ports.fs->read_at(
+        worker->ports.fs->ctx, file, PREVIEW_ISO_PROBE_OFFSET, buf, cap, &got);
+    worker->ports.fs->close(worker->ports.fs->ctx, file);
+    *len = got;
+    return result == FS_OK || result == FS_END;
+}
+
 static int preview_stat_size(Worker *worker, const char *path,
                              uint64_t *size, int *known)
 {
@@ -6777,13 +10487,12 @@ static int preview_stat_size(Worker *worker, const char *path,
 static void preview_decode_image(Worker *worker, const unsigned char *bytes,
                                  size_t len)
 {
-    unsigned count = 0;
-    const LayoutRect *regions = layout_regions(LAYOUT_PREVIEW, &count);
-    int max_width = regions != NULL && count > 0 ? regions[0].w : 900;
-    int max_height = regions != NULL && count > 0 ? regions[0].h : 350;
+    int max_width;
+    int max_height;
     DecodeImage image;
     const char *reason = NULL;
 
+    preview_image_bounds(&max_width, &max_height);
     if (decode_image(bytes, len, max_width, max_height, &image, &reason) !=
         DECODE_OK) {
         preview_fail(worker, reason != NULL ? reason : "IMAGE DECODE FAILED",
@@ -6822,7 +10531,7 @@ static void preview_decode_text(Worker *worker, const unsigned char *bytes,
 {
     DecodeText text;
     const char *reason = NULL;
-    int width = (int)preview_body_width(worker);
+    int width = (int)preview_body_width();
 
     memset(&text, 0, sizeof(text));
     DecodeResult result =
@@ -6945,6 +10654,7 @@ static int preview_archive_begin(Worker *worker, const char *path)
                      OP_STAGE_DATA);
         return 0;
     }
+    preview->archive_size = size;
     int archive_total = 0;
     ArchiveIo io;
     io.ctx = worker;
@@ -7022,12 +10732,242 @@ static void preview_archive_publish_level(Worker *worker)
         row->size = entry->size;
         row->size_known = entry->size_known;
         preview->level_map[count] = i;
+        /* KTD8: the card's extraction carries this flat index, never the
+         * drawn name, so a stored path over the 256-byte name field still
+         * resolves when the worker reopens the archive. */
+        row->flat_index = preview->level_map[count];
         count++;
     }
     preview->level_count = count;
     preview_publish_entries(worker, preview->level_rows, count,
                             preview->archive_depth, 1);
     preview->stage = PREVIEW_STAGE_DONE;
+}
+
+/* U11/R25: the session key for a preview's passphrase. A local archive uses
+ * its path, which the worker's table canonicalizes; a remote archive uses the
+ * live site plus the remote path, stored verbatim so a case-sensitive remote
+ * namespace cannot collide with a local one. */
+static int preview_password_key(Worker *worker, char *out, size_t cap)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || out == NULL || cap == 0)
+        return 0;
+    out[0] = '\0';
+    if (!preview->remote) {
+        fmt_copy(out, cap, preview->path);
+        return out[0] != '\0';
+    }
+    if (!worker->connecting_valid)
+        return 0;
+    const char *site = worker->connecting_site.name[0] != '\0'
+                           ? worker->connecting_site.name
+                           : worker->connecting_site.host;
+    int n = snprintf(out, cap, "%s|%s", site, preview->path);
+    return n > 0 && (size_t)n < cap;
+}
+
+/* One masked request for the card. A wrong value clears the memory before the
+ * new token is issued, so a retry cannot silently reuse the rejected one. */
+static void preview_password_request(Worker *worker, int flat, int wrong)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL)
+        return;
+
+    char key[PATH_MAX_LEN];
+    if (preview_password_key(worker, key, sizeof(key)))
+        worker_password_clear(worker, key);
+    worker_zero(key, sizeof(key));
+
+    worker->password_seq++;
+    if (worker->password_seq == 0)
+        worker->password_seq++;
+    preview->password_token = worker->password_seq;
+    preview->password_flat = flat;
+    preview->awaiting_password = 1;
+    preview->stage = PREVIEW_STAGE_PASSWORD;
+    preview->reason[0] = '\0';
+
+    HandoffEvent event;
+    event_init(&event, HANDOFF_EVT_PASSWORD_REQUIRED);
+    event.token = preview->password_token;
+    event.again = wrong != 0;
+    event.password_origin = UI_PASSWORD_ORIGIN_PREVIEW;
+    event.remote = preview->remote;
+    event.pane = preview->pane;
+    fmt_copy(event.path, sizeof(event.path), preview->path);
+    fmt_copy(event.detail, sizeof(event.detail), preview->name);
+    emit(worker, &event);
+}
+
+/* The entry's bytes are already in hand: classify and publish exactly as the
+ * random-access reader path always did. */
+static void preview_archive_publish_body(Worker *worker, const char *name,
+                                         unsigned char *bytes, size_t len)
+{
+    Preview *preview = worker->preview;
+    PreviewBytes probe;
+    probe.head = bytes;
+    probe.head_len = len;
+    probe.sector = len > PREVIEW_ISO_PROBE_OFFSET
+                       ? bytes + PREVIEW_ISO_PROBE_OFFSET
+                       : NULL;
+    probe.sector_len =
+        probe.sector != NULL ? len - PREVIEW_ISO_PROBE_OFFSET : 0;
+    PreviewKind kind = preview_classify_bytes(name, &probe);
+
+    if (kind == PREVIEW_KIND_IMAGE) {
+        int max_width;
+        int max_height;
+        DecodeImage image;
+        const char *decode_reason = NULL;
+
+        preview_image_bounds(&max_width, &max_height);
+        if (decode_image(bytes, len, max_width, max_height, &image,
+                         &decode_reason) == DECODE_OK) {
+            preview_publish_pixels(worker, image.rgba, image.width,
+                                   image.height);
+            decode_image_free(&image);
+        } else {
+            preview_fail(worker,
+                         decode_reason != NULL ? decode_reason
+                                               : "IMAGE DECODE FAILED",
+                         OP_CAUSE_APP, OP_STAGE_DATA);
+        }
+    } else if (kind == PREVIEW_KIND_TEXT) {
+        DecodeText text;
+        const char *decode_reason = NULL;
+        int width = (int)preview_body_width();
+        size_t text_len = len < PREVIEW_TEXT_MAX ? len : PREVIEW_TEXT_MAX;
+        if (decode_text(bytes, text_len, preview_measure, NULL, width, &text,
+                        &decode_reason) == DECODE_OK) {
+            preview_publish_text(worker, text.text, text.len);
+            decode_text_free(&text);
+        } else if (len == 0) {
+            preview_publish_text(worker, NULL, 0);
+        } else {
+            preview_publish_hex(worker, bytes,
+                                len < PREVIEW_PROBE_BYTES ? len
+                                                          : PREVIEW_PROBE_BYTES);
+        }
+    } else {
+        preview_publish_hex(worker, bytes,
+                            len < PREVIEW_PROBE_BYTES ? len
+                                                      : PREVIEW_PROBE_BYTES);
+    }
+    preview->stage = PREVIEW_STAGE_DONE;
+}
+
+/*
+ * U11/R25: read one entry through the streaming reader so a passphrase can be
+ * supplied. The card reader has no setter; the scan does, and it restarts the
+ * iterator itself. The entry is found by its flat archive index, the same index
+ * the level map stores, so a wrong value cannot resolve to another row.
+ */
+static ArchiveResult preview_archive_scan_entry(
+    Worker *worker, int flat, const char *passphrase, unsigned char *buf,
+    size_t cap, size_t *len, int *too_large, const char **reason)
+{
+    Preview *preview = worker->preview;
+    ArchiveIo io;
+    ArchiveScan *scan = NULL;
+    ArchiveStreamEntry entry;
+    ArchiveResult result;
+    size_t total = 0;
+    size_t got = 0;
+
+    if (len != NULL)
+        *len = 0;
+    if (too_large != NULL)
+        *too_large = 0;
+    if (preview == NULL || buf == NULL || len == NULL ||
+        !preview->archive_open || preview->archive_file == NULL)
+        return ARCHIVE_FAILED;
+
+    memset(&io, 0, sizeof(io));
+    io.ctx = worker;
+    io.read_at = preview_archive_read_at;
+    io.size = preview->archive_size;
+
+    result = archive_scan_open(&io, NULL, NULL, &scan, reason);
+    if (result != ARCHIVE_OK)
+        return result;
+    if (passphrase != NULL && passphrase[0] != '\0') {
+        result = archive_scan_set_passphrase(scan, passphrase, reason);
+        if (result != ARCHIVE_OK) {
+            archive_scan_close(scan);
+            return result;
+        }
+    }
+
+    for (int i = 0; i <= flat; ++i) {
+        result = archive_scan_next(scan, &entry, reason);
+        if (result != ARCHIVE_OK) {
+            archive_scan_close(scan);
+            return result;
+        }
+    }
+    if (entry.kind != ARCHIVE_STREAM_FILE) {
+        archive_scan_close(scan);
+        return ARCHIVE_FAILED;
+    }
+
+    if (entry.size_known && entry.size > (uint64_t)cap) {
+        if (too_large != NULL)
+            *too_large = 1;
+        archive_scan_close(scan);
+        return ARCHIVE_TOO_LARGE;
+    }
+
+    for (;;) {
+        result = archive_scan_read(scan, buf + total, cap - total, &got,
+                                   reason);
+        if (result != ARCHIVE_OK) {
+            archive_scan_close(scan);
+            return result;
+        }
+        if (got == 0)
+            break;
+        total += got;
+        if (total == cap) {
+            /* One more byte decides fit versus too large without writing past
+             * the caller's buffer. */
+            unsigned char probe = 0;
+            result = archive_scan_read(scan, &probe, 1, &got, reason);
+            if (result != ARCHIVE_OK) {
+                archive_scan_close(scan);
+                return result;
+            }
+            if (got > 0) {
+                if (too_large != NULL)
+                    *too_large = 1;
+                archive_scan_close(scan);
+                return ARCHIVE_TOO_LARGE;
+            }
+            break;
+        }
+    }
+
+    *len = total;
+    archive_scan_close(scan);
+    return ARCHIVE_OK;
+}
+
+/* A failed or unavailable entry ends the card with a visible reason. The AES
+ * stop condition (D123) lands here: the prompt is never reopened. */
+static void preview_archive_entry_fail(Worker *worker, ArchiveResult result,
+                                       int too_large, const char *reason)
+{
+    if (result == ARCHIVE_ENCRYPTION_UNSUPPORTED) {
+        preview_fail(worker, "ENCRYPTION UNAVAILABLE", OP_CAUSE_APP,
+                     OP_STAGE_DATA);
+        return;
+    }
+    preview_fail(worker,
+                 too_large ? "ENTRY TOO LARGE"
+                           : (reason != NULL ? reason : "ENTRY UNREADABLE"),
+                 too_large ? OP_CAUSE_APP : OP_CAUSE_STORAGE, OP_STAGE_DATA);
 }
 
 static void preview_archive_entry(Worker *worker, int index)
@@ -7060,63 +11000,142 @@ static void preview_archive_entry(Worker *worker, int index)
     size_t len = 0;
     int too_large = 0;
     const char *reason = NULL;
-    ArchiveResult result = archive_read_entry(
-        preview->archive, flat, bytes, PREVIEW_ENTRY_MAX, &len, &too_large,
-        &reason);
+    char key[PATH_MAX_LEN];
+    char remembered[WORKER_PASSWORD_MAX + 1];
+    int have_remembered = 0;
+
+    if (preview_password_key(worker, key, sizeof(key)))
+        have_remembered = worker_password_lookup(worker, key, remembered,
+                                                 sizeof(remembered));
+    worker_zero(key, sizeof(key));
+
+    ArchiveResult result;
+    if (have_remembered) {
+        result = preview_archive_scan_entry(worker, flat, remembered, bytes,
+                                            PREVIEW_ENTRY_MAX, &len,
+                                            &too_large, &reason);
+        worker_zero(remembered, sizeof(remembered));
+        if (result == ARCHIVE_PASSWORD_REQUIRED ||
+            result == ARCHIVE_PASSWORD_WRONG) {
+            /* R26: a remembered value the reader rejects is cleared, then the
+             * card asks again with WRONG PASSWORD. R27: a 7z/RAR encryption
+             * this build cannot use never opens the prompt. */
+            free(bytes);
+            if (preview_password_key(worker, key, sizeof(key)))
+                worker_password_clear(worker, key);
+            worker_zero(key, sizeof(key));
+            if (archive_name_classify(preview->path) ==
+                ARCHIVE_NAME_UNDECRYPTABLE) {
+                preview_fail(worker, "ENCRYPTED - UNSUPPORTED", OP_CAUSE_APP,
+                             OP_STAGE_DATA);
+                return;
+            }
+            preview_password_request(worker, flat,
+                                     result == ARCHIVE_PASSWORD_WRONG ? 1 : 0);
+            return;
+        }
+    } else {
+        result = archive_read_entry(preview->archive, flat, bytes,
+                                    PREVIEW_ENTRY_MAX, &len, &too_large,
+                                    &reason);
+        if (result == ARCHIVE_PASSWORD_REQUIRED) {
+            free(bytes);
+            if (archive_name_classify(preview->path) ==
+                ARCHIVE_NAME_UNDECRYPTABLE) {
+                preview_fail(worker, "ENCRYPTED - UNSUPPORTED", OP_CAUSE_APP,
+                             OP_STAGE_DATA);
+                return;
+            }
+            preview_password_request(worker, flat, 0);
+            return;
+        }
+    }
+
     if (result != ARCHIVE_OK) {
         free(bytes);
-        preview_fail(worker, reason != NULL ? reason : "ENTRY UNREADABLE",
-                     too_large ? OP_CAUSE_APP : OP_CAUSE_STORAGE,
+        preview_archive_entry_fail(worker, result, too_large, reason);
+        return;
+    }
+
+    preview_archive_publish_body(worker, entry->name, bytes, len);
+    free(bytes);
+    preview->awaiting_password = 0;
+}
+
+/* The preview's answer to the one-field card. */
+static void preview_password_submit(Worker *worker, const UiCommand *command)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || !preview->awaiting_password ||
+        preview->password_token != command->prompt_id)
+        return;
+    if (!preview->archive_open || preview->password_flat < 0 ||
+        preview->password_flat >= preview->archive_row_count) {
+        preview_fail(worker, "ENTRY UNREADABLE", OP_CAUSE_STORAGE,
                      OP_STAGE_DATA);
         return;
     }
 
-    PreviewKind kind = preview_classify(entry->name, bytes, len);
-    if (kind == PREVIEW_KIND_IMAGE) {
-        unsigned count = 0;
-        const LayoutRect *regions = layout_regions(LAYOUT_PREVIEW, &count);
-        int max_width = regions != NULL && count > 0 ? regions[0].w : 900;
-        int max_height = regions != NULL && count > 0 ? regions[0].h : 350;
-        DecodeImage image;
-        const char *decode_reason = NULL;
-        if (decode_image(bytes, len, max_width, max_height, &image,
-                         &decode_reason) == DECODE_OK) {
-            preview_publish_pixels(worker, image.rgba, image.width,
-                                   image.height);
-            decode_image_free(&image);
-            preview->stage = PREVIEW_STAGE_DONE;
-        } else {
-            preview_fail(worker,
-                         decode_reason != NULL ? decode_reason
-                                               : "IMAGE DECODE FAILED",
-                         OP_CAUSE_APP, OP_STAGE_DATA);
-        }
-    } else if (kind == PREVIEW_KIND_TEXT) {
-        DecodeText text;
-        const char *decode_reason = NULL;
-        int width = (int)preview_body_width(worker);
-        size_t text_len = len < PREVIEW_TEXT_MAX ? len : PREVIEW_TEXT_MAX;
-        if (decode_text(bytes, text_len, preview_measure, NULL, width, &text,
-                        &decode_reason) == DECODE_OK) {
-            preview_publish_text(worker, text.text, text.len);
-            decode_text_free(&text);
-            preview->stage = PREVIEW_STAGE_DONE;
-        } else if (len == 0) {
-            preview_publish_text(worker, NULL, 0);
-            preview->stage = PREVIEW_STAGE_DONE;
-        } else {
-            preview_publish_hex(worker, bytes,
-                                len < PREVIEW_PROBE_BYTES ? len
-                                                          : PREVIEW_PROBE_BYTES);
-            preview->stage = PREVIEW_STAGE_DONE;
-        }
-    } else {
-        preview_publish_hex(worker, bytes,
-                            len < PREVIEW_PROBE_BYTES ? len
-                                                      : PREVIEW_PROBE_BYTES);
-        preview->stage = PREVIEW_STAGE_DONE;
+    size_t pass_len = strlen(command->text);
+    if (pass_len > WORKER_PASSWORD_MAX) {
+        emit_error(worker, preview->pane, "PASSWORD TOO LONG", OP_CAUSE_APP,
+                   OP_STAGE_PLAN);
+        preview_password_request(worker, preview->password_flat, 0);
+        return;
     }
+    if (pass_len == 0) {
+        preview_password_request(worker, preview->password_flat, 0);
+        return;
+    }
+
+    ArchiveEntry *entry = &preview->archive_rows[preview->password_flat];
+    unsigned char *bytes = malloc(PREVIEW_ENTRY_MAX);
+    if (bytes == NULL) {
+        preview_fail(worker, "ENTRY TOO LARGE", OP_CAUSE_APP, OP_STAGE_DATA);
+        return;
+    }
+    size_t len = 0;
+    int too_large = 0;
+    const char *reason = NULL;
+    ArchiveResult result = preview_archive_scan_entry(
+        worker, preview->password_flat, command->text, bytes,
+        PREVIEW_ENTRY_MAX, &len, &too_large, &reason);
+    if (result == ARCHIVE_OK) {
+        char key[PATH_MAX_LEN];
+        if (preview_password_key(worker, key, sizeof(key)))
+            worker_password_remember(worker, key, command->text, pass_len);
+        worker_zero(key, sizeof(key));
+        preview_archive_publish_body(worker, entry->name, bytes, len);
+        preview->awaiting_password = 0;
+        free(bytes);
+        return;
+    }
+
     free(bytes);
+    if (result == ARCHIVE_PASSWORD_REQUIRED ||
+        result == ARCHIVE_PASSWORD_WRONG) {
+        char key[PATH_MAX_LEN];
+        if (preview_password_key(worker, key, sizeof(key)))
+            worker_password_clear(worker, key);
+        worker_zero(key, sizeof(key));
+        preview_password_request(worker, preview->password_flat,
+                                 result == ARCHIVE_PASSWORD_WRONG ? 1 : 0);
+        return;
+    }
+    preview_archive_entry_fail(worker, result, too_large, reason);
+}
+
+static void preview_password_cancel(Worker *worker,
+                                    const UiCommand *command)
+{
+    Preview *preview = worker->preview;
+    if (preview == NULL || !preview->awaiting_password ||
+        preview->password_token != command->prompt_id)
+        return;
+    preview->awaiting_password = 0;
+    /* R25: the read does not start; the card behind the prompt keeps the
+     * required word and no spool is left behind. */
+    preview_fail(worker, "PASSWORD REQUIRED", OP_CAUSE_USER, OP_STAGE_DATA);
 }
 
 /* --- folders and local files ------------------------------------------- */
@@ -7210,7 +11229,21 @@ static void preview_local_file(Worker *worker)
         return;
     }
 
-    PreviewKind kind = preview_classify(preview->name, probe, probe_len);
+    PreviewBytes bytes;
+    bytes.head = probe;
+    bytes.head_len = probe_len;
+    bytes.sector = NULL;
+    bytes.sector_len = 0;
+    if (preview_needs_iso_probe(preview->name) && preview->sector != NULL) {
+        size_t sector_len = 0;
+        if (preview_read_sector(worker, preview->path, preview->sector,
+                                PREVIEW_PROBE_BYTES, &sector_len)) {
+            bytes.sector = preview->sector;
+            bytes.sector_len = sector_len;
+        }
+    }
+
+    PreviewKind kind = preview_classify_bytes(preview->name, &bytes);
     preview->kind = kind;
     preview->classified = 1;
     switch (kind) {
@@ -7532,8 +11565,17 @@ static void preview_download_done(Worker *worker,
 
     /* The commit rename has landed; read the spool only now (KTD6). */
     if (!preview->classified) {
-        preview->kind = preview_classify(preview->name, preview->mirror,
-                                         preview->mirror_len);
+        PreviewBytes bytes;
+        bytes.head = preview->mirror;
+        bytes.head_len = preview->mirror_len;
+        bytes.sector = preview->mirror_len > PREVIEW_ISO_PROBE_OFFSET
+                           ? preview->mirror + PREVIEW_ISO_PROBE_OFFSET
+                           : NULL;
+        bytes.sector_len = bytes.sector != NULL
+                               ? preview->mirror_len -
+                                     PREVIEW_ISO_PROBE_OFFSET
+                               : 0;
+        preview->kind = preview_classify_bytes(preview->name, &bytes);
         preview->classified = 1;
     }
 
@@ -7681,13 +11723,28 @@ static void preview_client_progress(Worker *worker,
     }
 
     int complete = event->total_known && event->bytes >= event->total;
-    if (!preview->classified &&
+    /* An ISO's first 4 KiB say nothing; wait for the sector-16 signature
+     * before deciding, or the generic probe would stop a listable image at
+     * the hex cap (KTD13). */
+    int iso_wait = preview_needs_iso_probe(preview->name) && !complete &&
+                   preview->mirror_len <
+                       PREVIEW_ISO_PROBE_OFFSET + 6;
+    if (!preview->classified && !iso_wait &&
         (preview->mirror_len >= PREVIEW_PROBE_BYTES || complete)) {
         size_t probe = preview->mirror_len < PREVIEW_PROBE_BYTES
                            ? preview->mirror_len
                            : PREVIEW_PROBE_BYTES;
-        preview->kind =
-            preview_classify(preview->name, preview->mirror, probe);
+        PreviewBytes bytes;
+        bytes.head = preview->mirror;
+        bytes.head_len = probe;
+        bytes.sector = preview->mirror_len > PREVIEW_ISO_PROBE_OFFSET
+                           ? preview->mirror + PREVIEW_ISO_PROBE_OFFSET
+                           : NULL;
+        bytes.sector_len = bytes.sector != NULL
+                               ? preview->mirror_len -
+                                     PREVIEW_ISO_PROBE_OFFSET
+                               : 0;
+        preview->kind = preview_classify_bytes(preview->name, &bytes);
         preview->classified = 1;
         if (preview->kind == PREVIEW_KIND_IMAGE) {
             preview_publish_status(worker, UI_PREVIEW_FETCHING_IMAGE, NULL, 0,
@@ -7697,7 +11754,7 @@ static void preview_client_progress(Worker *worker,
                                            preview->mirror_len);
             preview_publish_status(
                 worker, UI_PREVIEW_FETCHING_TEXT, preview->mirror,
-                preview->mirror_len, 0, 0, lines > PREVIEW_VISIBLE_LINES, 0);
+                preview->mirror_len, 0, 0, lines > preview_visible_lines(), 0);
         } else if (preview->mirror_len >= PREVIEW_PROBE_BYTES) {
             preview->hex_stop = 1;
             preview->stage = PREVIEW_STAGE_CANCEL_WAIT;
@@ -7714,7 +11771,7 @@ static void preview_client_progress(Worker *worker,
         int lines = preview_text_lines(preview->mirror, preview->mirror_len);
         preview_publish_status(worker, UI_PREVIEW_FETCHING_TEXT,
                                preview->mirror, preview->mirror_len, 0, 0,
-                               lines > PREVIEW_VISIBLE_LINES, 0);
+                               lines > preview_visible_lines(), 0);
     } else if (preview->classified &&
                preview->kind == PREVIEW_KIND_IMAGE) {
         preview_publish_status(worker, UI_PREVIEW_FETCHING_IMAGE, NULL, 0, 0,
@@ -7730,7 +11787,7 @@ static void preview_client_progress(Worker *worker,
                 preview_text_lines(preview->mirror, preview->mirror_len);
             preview_publish_status(worker, UI_PREVIEW_TRUNCATED,
                                    preview->mirror, preview->mirror_len, 0, 0,
-                                   lines > PREVIEW_VISIBLE_LINES, 1);
+                                   lines > preview_visible_lines(), 1);
         } else {
             preview_publish_status(worker, UI_PREVIEW_TRUNCATED, NULL, 0, 0,
                                    0, 0, 1);
@@ -7918,6 +11975,7 @@ static void preview_cancel_internal(Worker *worker)
     preview_drop_spool(worker);
     preview->download_active = 0;
     preview->active = 0;
+    preview->awaiting_password = 0;
     preview->stage = PREVIEW_STAGE_IDLE;
     preview->mute = 0;
 }
@@ -8103,6 +12161,7 @@ static void preview_abort(Worker *worker)
     preview->peek_outstanding = 0;
     preview->peek_discard = 0;
     preview->peek_waiting = 0;
+    preview->awaiting_password = 0;
     preview->active = 0;
     preview->mute = 1;
     preview->stage = PREVIEW_STAGE_IDLE;
@@ -8438,21 +12497,29 @@ static void server_event(void *ctx, const FtpServerEvent *event)
 
 static void cancel_local_lane(Worker *worker)
 {
-    if (worker->local_run != NULL) {
+    switch (worker->local_lane.kind) {
+    case LOCAL_JOB_RUN:
         worker->local_cancel_requested = 1;
         worker->local_batch_cancel_requested = 1;
         return;
+    case LOCAL_JOB_EXTRACT:
+    case LOCAL_JOB_COMPRESS:
+        /* The archive pump reads the same latch the executor does. The batch
+         * flag stays clear: an archive job has no batch terminal. */
+        worker->local_cancel_requested = 1;
+        return;
+    case LOCAL_JOB_NONE:
+    case LOCAL_JOB_WAIT:
+    default:
+        break;
     }
     if (worker->local_cancel_seen) {
         /* The executor already saw this cancel and stopped. */
         worker->local_cancel_seen = 0;
         return;
     }
-    if (worker->busy_plan != NULL) {
-        free(worker->busy_plan);
-        worker->busy_plan = NULL;
-        worker->busy_waiting = 0;
-    }
+    if (worker->local_lane.kind == LOCAL_JOB_WAIT)
+        local_wait_drop(worker);
     if (worker->local_batch.active)
         local_batch_cancel(worker);
 }
@@ -8506,8 +12573,7 @@ static void cancel_network_transfer(Worker *worker)
 /* The single-lane confirm means the lane that is running. */
 static void cancel_current_transfer(Worker *worker)
 {
-    if (worker->local_run != NULL || worker->local_batch.active ||
-        worker->busy_plan != NULL) {
+    if (local_lane_busy(worker) || worker->local_batch.active) {
         cancel_local_lane(worker);
         return;
     }
@@ -8635,6 +12701,38 @@ static void handle_command(Worker *worker, const UiCommand *command)
     case UI_CMD_PREVIEW_ENTRY:
         preview_command(worker, command);
         break;
+    case UI_CMD_ARCHIVE_EXTRACT: {
+        /* KTD8/R11: the card closed before this command; the worker reopens
+         * the archive and resolves the flat row index at the stated depth. */
+        ArchiveExtractRequest request;
+        memset(&request, 0, sizeof(request));
+        request.pane = command->pane;
+        request.archive_path = command->path;
+        request.row_index = command->index;
+        request.depth = command->value;
+        request.whole_archive = 0;
+        (void)worker_archive_extract_begin(worker, &request);
+        break;
+    }
+    case UI_CMD_PASSWORD_SUBMIT:
+        /* U11: the token decides which paused read owns the value. Only one
+         * card is drawn, but an extraction and a preview can both be paused;
+         * the token picks the owner and a stale one matches neither. */
+        if (worker->archive_job != NULL &&
+            worker->archive_job->awaiting_password &&
+            worker->archive_job->password_token == command->prompt_id)
+            archive_job_answer_password(worker, command);
+        else
+            preview_password_submit(worker, command);
+        break;
+    case UI_CMD_PASSWORD_CANCEL:
+        if (worker->archive_job != NULL &&
+            worker->archive_job->awaiting_password &&
+            worker->archive_job->password_token == command->prompt_id)
+            archive_job_cancel_password(worker, command);
+        else
+            preview_password_cancel(worker, command);
+        break;
     case UI_CMD_EDIT_SITE: {
         const Site *site = site_book_at(&worker->book,
                                         (unsigned)command->index);
@@ -8719,6 +12817,40 @@ static void handle_command(Worker *worker, const UiCommand *command)
                 }
                 break;
             }
+            case PENDING_ARCHIVE_CONFLICT: {
+                ArchiveJob *job = worker->archive_job;
+                if (job == NULL)
+                    break;
+                if (command->choice == UI_CHOICE_CANCEL) {
+                    archive_job_terminal(worker, job, 0, 1, "CANCELLED",
+                                         OP_CAUSE_USER, OP_STAGE_COMMAND);
+                } else {
+                    if (command->choice == UI_CHOICE_SKIP)
+                        job->skip_all = 1;
+                    else
+                        job->overwrite_all = 1;
+                    job->stage = ARCHIVE_STAGE_WRITE;
+                }
+                break;
+            }
+            case PENDING_CREATE_TARGET: {
+                /* Latch the answer; create_job_pump applies it from the step
+                 * frame so no filesystem work nests inside handle_action. */
+                CreateJob *job = worker->create_job;
+                if (job != NULL && job->stage == CREATE_STAGE_TARGET) {
+                    job->target_choice = (int)command->choice;
+                    job->stage = CREATE_STAGE_TARGET_ANSWER;
+                }
+                break;
+            }
+            case PENDING_CREATE_PASSWORD: {
+                CreateJob *job = worker->create_job;
+                if (job != NULL && job->stage == CREATE_STAGE_PASSWORD) {
+                    job->password_choice = (int)command->choice;
+                    job->stage = CREATE_STAGE_PASSWORD_ANSWER;
+                }
+                break;
+            }
             case PENDING_TRANSFER:
                 if (command->choice == UI_CHOICE_CANCEL) {
                     /* CANCEL ends the batch, not just the item in the prompt. */
@@ -8775,8 +12907,7 @@ static void handle_command(Worker *worker, const UiCommand *command)
                     worker->local_conflict = conflict;
                     worker->local_conflict_set = 1;
                     execute_action(worker, &pending.command, conflict);
-                    if (worker->local_run == NULL && !worker->pending.valid &&
-                        worker->busy_plan == NULL &&
+                    if (!local_lane_busy(worker) && !worker->pending.valid &&
                         worker->local_batch.active)
                         worker->local_batch.failed++;
                 }
@@ -8808,16 +12939,11 @@ static void handle_command(Worker *worker, const UiCommand *command)
                 if (command->choice == UI_CHOICE_WAIT) {
                     worker->busy_waiting = 1;
                 } else if (command->choice == UI_CHOICE_SKIP) {
-                    FsOpPlan *plan = worker->busy_plan;
                     UiCommand command_copy = worker->busy_command;
-                    worker->busy_plan = NULL;
-                    worker->busy_waiting = 0;
-                    free(plan);
+                    local_wait_drop(worker);
                     local_batch_skip_item(worker, &command_copy);
                 } else {
-                    free(worker->busy_plan);
-                    worker->busy_plan = NULL;
-                    worker->busy_waiting = 0;
+                    local_wait_drop(worker);
                     local_batch_cancel(worker);
                 }
                 break;
@@ -8925,6 +13051,7 @@ static void handle_command(Worker *worker, const UiCommand *command)
         break;
     case UI_CMD_QUIT:
         log_detail(worker, LOGEV_APP_STOP, "quit");
+        worker_password_clear_all(worker);
         __atomic_store_n(&worker->done, 1, __ATOMIC_RELEASE);
         ftp_server_stop(worker->server);
         if (worker->folder_job != NULL)
@@ -9011,6 +13138,7 @@ Worker *worker_create(const WorkerPorts *ports, Handoff *handoff)
         Preview *preview = worker->preview;
         preview->mirror = malloc(PREVIEW_MIRROR_BYTES);
         preview->scratch = malloc(PREVIEW_PROBE_BYTES);
+        preview->sector = malloc(PREVIEW_PROBE_BYTES);
         preview->peek_rows =
             malloc((size_t)WORKER_PREVIEW_ENTRIES * sizeof(UiPreviewEntry));
         preview->level_rows =
@@ -9020,11 +13148,12 @@ Worker *worker_create(const WorkerPorts *ports, Handoff *handoff)
         preview->archive_rows =
             malloc((size_t)WORKER_LIST_CAP * sizeof(ArchiveEntry));
         if (preview->mirror == NULL || preview->scratch == NULL ||
-            preview->peek_rows == NULL ||
+            preview->sector == NULL || preview->peek_rows == NULL ||
             preview->level_rows == NULL || preview->level_map == NULL ||
             preview->archive_rows == NULL) {
             free(preview->mirror);
             free(preview->scratch);
+            free(preview->sector);
             free(preview->peek_rows);
             free(preview->level_rows);
             free(preview->level_map);
@@ -9047,6 +13176,16 @@ Worker *worker_create(const WorkerPorts *ports, Handoff *handoff)
 void worker_destroy(Worker *worker)
 {
     if (worker != NULL) {
+        /* U8: an extraction still holding the lane owns a temp and a source
+         * handle; release them before the lane's union is cleared. */
+        if (worker->archive_job != NULL)
+            archive_job_free(worker, worker->archive_job);
+        /* U9: a creation still holding the lane owns a temp, a writer, and up
+         * to WORKER_CREATE_DEPTH listing handles; release them before the
+         * lane's union is cleared. */
+        if (worker->create_job != NULL)
+            create_job_free(worker, worker->create_job);
+        worker_password_clear_all(worker);
         if (worker->preview != NULL) {
             Preview *preview = worker->preview;
             preview_archive_close(worker);
@@ -9056,6 +13195,7 @@ void worker_destroy(Worker *worker)
             preview_snapshots_free(worker);
             free(preview->mirror);
             free(preview->scratch);
+            free(preview->sector);
             free(preview->peek_rows);
             free(preview->level_rows);
             free(preview->level_map);
@@ -9063,11 +13203,16 @@ void worker_destroy(Worker *worker)
             free(preview);
             worker->preview = NULL;
         }
-        fsop_run_abort(worker->local_run, worker->ports.fs);
-        fsop_run_destroy(worker->local_run);
-        free(worker->busy_plan);
+        if (worker->local_lane.kind == LOCAL_JOB_RUN) {
+            FsOpRun *run = worker->local_lane.owner.run;
+            fsop_run_abort(run, worker->ports.fs);
+            fsop_run_destroy(run);
+        } else if (worker->local_lane.kind == LOCAL_JOB_WAIT) {
+            free(worker->local_lane.owner.waiting);
+        }
+        /* U8/U9 own their archive job's heap release before this clear. */
+        local_lane_clear(worker);
         free(worker->local_plan);
-        worker->local_run = NULL;
         worker->local_plan = NULL;
         if (worker->folder_job != NULL) {
             xfer_plan_free(worker->folder_job->plan);
@@ -9196,6 +13341,9 @@ void worker_step(Worker *worker)
             break;
         log_command_received(worker, &command);
         handle_command(worker, &command);
+        /* U11/R25: the command's own stack copy is a passphrase copy too. */
+        if (command.type == UI_CMD_PASSWORD_SUBMIT)
+            worker_zero(&command, sizeof(command));
     }
 
     if (__atomic_load_n(&worker->done, __ATOMIC_ACQUIRE))
@@ -9209,10 +13357,9 @@ void worker_step(Worker *worker)
         }
     }
 
-    ftp_client_tick(worker->client,
-                    worker->local_run != NULL ? 0 : WORKER_NET_WAIT_MS);
-    ftp_server_tick(worker->server,
-                    worker->local_run != NULL ? 0 : WORKER_NET_WAIT_MS);
+    unsigned net_wait = worker_local_net_wait_ms(worker);
+    ftp_client_tick(worker->client, net_wait);
+    ftp_server_tick(worker->server, net_wait);
     /* The folder probe goes first after a connect, a navigation, or a refresh,
      * so the pane learns the write facts before the new rows are acted on. */
     remote_perm_pump(worker);
@@ -9225,6 +13372,12 @@ void worker_step(Worker *worker)
     /* U3: the job pump runs before the command pumps; while it exists both
      * return, so nothing else claims the lane. */
     folder_job_pump(worker);
+    /* U8: the extraction job owns the local lane; its pump runs before the
+     * queue so a queued network item never takes this step's local slice. */
+    archive_job_pump(worker);
+    /* U9: the creation job owns the same local lane. Its pump runs beside the
+     * extraction pump, before the queue can take this step's local slice. */
+    create_job_pump(worker);
     if (worker->refresh_remote && worker->connected &&
         !worker_walk_active(worker) && worker->folder_job == NULL &&
         !worker->transfer_active &&

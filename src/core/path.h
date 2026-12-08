@@ -104,6 +104,27 @@ int path_is_sidecar_of(const char *candidate, const char *base);
 int path_sidecar_path(char *out, size_t cap, const char *target,
                       const char *suffix);
 
+/*
+ * The archive component screen (KTD4). A stored path is split on `/` and each
+ * component is passed here with its exact length, so a NUL inside the bytes is
+ * caught rather than hidden by `strlen`. The reserved sidecar suffixes join the
+ * refusal set because the app's own recovery would otherwise claim the entry.
+ */
+typedef enum {
+    PATH_COMPONENT_OK = 0,
+    PATH_COMPONENT_EMPTY,
+    PATH_COMPONENT_DOT,
+    PATH_COMPONENT_DOTDOT,
+    PATH_COMPONENT_SEPARATOR,
+    PATH_COMPONENT_BACKSLASH,
+    PATH_COMPONENT_DRIVE,
+    PATH_COMPONENT_SIDECAR,
+    PATH_COMPONENT_TOO_LONG,
+    PATH_COMPONENT_NUL
+} PathComponentResult;
+
+PathComponentResult path_component_check(const char *name, size_t len);
+
 /* A single component from a remote listing: no `/`, `\`, `:`, or `..`. */
 int path_name_is_safe(const char *name);
 

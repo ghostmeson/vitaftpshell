@@ -12,8 +12,7 @@ unit; do not use this folder as a scratchpad.
 | Plan | Kind | Status |
 |---|---|---|
 | [`2026-11-08-1103-feat-vitaftpshell-v1-plan.md`](2026-11-08-1103-feat-vitaftpshell-v1-plan.md) | Implementation-ready unified plan | Behavior source of truth; the 2026-11-14 and 2026-11-16 correction passes applied; R22/R23 are built on the host and the console matrix is the open row |
-| [`2026-12-02-0049-feat-file-preview-panel-plan.md`](2026-12-02-0049-feat-file-preview-panel-plan.md) | Implementation-ready unified plan | Implemented on the host 2026-12-02: 24 requirements, 14 KTDs, eight units, the verification contract and the definition of done. D116-D120; 33 host suites, the 68-state preview, and the gates pass. M39-M44 remain PENDING for the D95 console pass; the preview ships after it |
-| [`2026-12-02-2132-feat-two-zone-type-plan.md`](2026-12-02-2132-feat-two-zone-type-plan.md) | Implementation-ready unified plan | Implemented on the host 2026-12-03: 7 KTDs, 5 units, the verification contract, and the definition of done. D121; the two zones, the user-typed name PVF 18 exception, the runtime per-string fallback, the literal-zone guard, and the host build. M36/M38 remain PENDING for the D95 console pass |
+| [`2026-12-03-1350-docs-github-readme-release-plan.md`](2026-12-03-1350-docs-github-readme-release-plan.md) | Implementation-ready unified plan | Future documentation and release job: the public README, the v0.1.0 release, and a tag-triggered VPK workflow from current main. Not executed on the archive branch; main-truth only |
 
 Completed plans move to [`archive/`](archive/README.md), one index row each.
 A plan is archived only after its units are absorbed by `../DECISIONS.md`,

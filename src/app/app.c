@@ -19,9 +19,11 @@
  * snapshot; the app keeps the level it last adopted so an archive entry's body
  * can still draw its breadcrumb and cursor after the listing record is gone. */
 #define APP_PREVIEW_ENTRIES WORKER_PREVIEW_ENTRIES
-/* The card body's visible line count, matching the worker's conservative
- * scroll test; the renderer clamps the drawn window to the same body. */
-#define APP_PREVIEW_VISIBLE_LINES 11
+/* The card body's visible line count, matching the shell body (207 px after
+ * the 82 px band): nine lines, eight when the truncated footer takes a row.
+ * The renderer clamps the drawn window to the same body. */
+#define APP_PREVIEW_VISIBLE_LINES 9
+#define APP_PREVIEW_VISIBLE_LINES_FOOTER 8
 
 /*
  * The b20 core shows the worker's default pthread stack at 0x4d2c (19,756
@@ -132,6 +134,18 @@ static void push_log(App *app, HandoffLogKind kind, const char *screen,
     handoff_log_push(&app->handoff, &record);
 }
 
+/* U11/R25: a passphrase copy is wiped through a volatile pointer so a later
+ * compiler cannot elide the write. */
+static void secret_zero(void *data, size_t len)
+{
+    volatile unsigned char *p = data;
+
+    while (len > 0) {
+        *p++ = 0;
+        len--;
+    }
+}
+
 /* One session-log line for a renderer-side preview failure the worker cannot
  * see (a texture upload); the worker owns every other preview cause. */
 static void preview_log_line(App *app, const char *text)
@@ -227,6 +241,10 @@ static void feed(App *app, const UiStateEvent *event)
     for (int i = 0; i < count; ++i) {
         log_command(app, &app->commands[i]);
         app_command(app, &app->commands[i]);
+        /* U11/R25: the command slot may have carried a passphrase to the IME
+         * or the worker. The worker owns its copy after the push; this slot
+         * is zeroed before the next event can reuse it. */
+        secret_zero(&app->commands[i], sizeof(app->commands[i]));
     }
 }
 
@@ -259,6 +277,10 @@ static void drain_ime(App *app)
                  : (result == IME_POLL_CANCELLED ? "cancelled" : "error"),
              0, app->state.text.masked, code, code != 0);
     feed(app, &event);
+    /* U11/R25: the IME response is a password copy too. The reducer copied what
+     * it needed before this line. */
+    secret_zero(response.text, sizeof(response.text));
+    secret_zero(event.text, sizeof(event.text));
 }
 
 static UiPane pane_for_direction(XferDirection direction)
@@ -271,6 +293,8 @@ static UiPane pane_for_direction(XferDirection direction)
     case XFER_DIR_LOCAL_DELETE:
     case XFER_DIR_LOCAL_RENAME:
     case XFER_DIR_LOCAL_MKDIR:
+    case XFER_DIR_LOCAL_EXTRACT:
+    case XFER_DIR_LOCAL_COMPRESS:
         return UI_PANE_LOCAL;
     default:
         return UI_PANE_REMOTE;
@@ -294,7 +318,7 @@ static void drain_events(App *app)
                 event.direction == XFER_DIR_DOWNLOAD ||
                 event.direction == XFER_DIR_UPLOAD ||
                 (event.direction >= XFER_DIR_LOCAL_COPY &&
-                 event.direction <= XFER_DIR_LOCAL_MKDIR) ||
+                 event.direction <= XFER_DIR_LOCAL_COMPRESS) ||
                 event.direction == XFER_DIR_SERVER_DOWNLOAD ||
                 event.direction == XFER_DIR_SERVER_UPLOAD ||
                 event.direction == XFER_DIR_PREVIEW;
@@ -511,6 +535,19 @@ static void drain_events(App *app)
             ui.edit_site = event.site;
             feed(app, &ui);
             break;
+        case HANDOFF_EVT_PASSWORD_REQUIRED:
+            /* U11/R25: the paused read asks for one masked value. The event
+             * carries no passphrase, only the request's identity. */
+            ui.kind = UI_EVT_PASSWORD_REQUIRED;
+            ui.prompt_id = event.token;
+            ui.ok = event.again ? 0 : 1;
+            ui.value = event.password_origin;
+            ui.pane = event.pane;
+            ui.remote = event.remote;
+            fmt_copy(ui.path, sizeof(ui.path), event.path);
+            fmt_copy(ui.text, sizeof(ui.text), event.detail);
+            feed(app, &ui);
+            break;
         case HANDOFF_EVT_ERROR:
             ui.kind = UI_EVT_ERROR;
             ui.pane = event.pane;
@@ -528,7 +565,8 @@ static void drain_events(App *app)
      * worker keeps pending.valid set, which froze every later action.
      */
     HandoffConfirm confirm;
-    if (app->state.screen != UI_SCREEN_CONFIRM && !app->ime_active &&
+    if (app->state.screen != UI_SCREEN_CONFIRM &&
+        app->state.screen != UI_SCREEN_PASSWORD && !app->ime_active &&
         handoff_confirm_take(&app->handoff, &confirm)) {
         app->confirm = confirm;
         for (int i = 0; i < confirm.item_count &&
@@ -547,13 +585,18 @@ static void drain_events(App *app)
         request.prompt_id = confirm.id;
         request.items = app->confirm_items;
         request.item_count = confirm.item_count;
+        request.item_total = confirm.item_total;
         request.existing_count = confirm.existing_count;
-        /* Only the duplicate prompt and the preview-size prompt carry a
-         * context line: the destination folder a paste would fill (R16), or
-         * the file and its size the card cannot show behind the panel (R14).
-         * The other kinds keep their own text, unchanged. */
+        /* The duplicate, preview-size, and archive prompts carry a context
+         * line: the destination folder a paste would fill (R16), the file and
+         * its size the card cannot show behind the panel (R14), or the wrapper
+         * or target the archive question names. The other kinds keep their own
+         * text, unchanged. */
         if (confirm.kind == UI_CONFIRM_DUPLICATE ||
-            confirm.kind == UI_CONFIRM_PREVIEW_SIZE)
+            confirm.kind == UI_CONFIRM_PREVIEW_SIZE ||
+            confirm.kind == UI_CONFIRM_ARCHIVE_CONFLICT ||
+            confirm.kind == UI_CONFIRM_ARCHIVE_TARGET ||
+            confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD)
             snprintf(request.text, sizeof(request.text), "%s",
                      confirm.context);
         feed(app, &request);
@@ -633,9 +676,9 @@ static void preview_set_scroll_max(App *app, int scrolling, int hex)
         return;
     }
     preview_payload_lines(&preview->payload, hex, &lines);
-    preview->scroll_max =
-        lines > APP_PREVIEW_VISIBLE_LINES ? lines - APP_PREVIEW_VISIBLE_LINES
-                                          : 0;
+    int visible = preview->payload.truncated ? APP_PREVIEW_VISIBLE_LINES_FOOTER
+                                             : APP_PREVIEW_VISIBLE_LINES;
+    preview->scroll_max = lines > visible ? lines - visible : 0;
     if (preview->scroll > preview->scroll_max)
         preview->scroll = preview->scroll_max;
 }
@@ -1020,6 +1063,7 @@ void app_destroy(App *app)
     /* The worker is stopped, so no writer can touch the lane while the app
      * drops its last claim and the records' snapshots. */
     preview_lane_invalidate(app);
+    ui_state_password_clear(&app->state);
     worker_destroy(app->worker);
     free(app);
 }

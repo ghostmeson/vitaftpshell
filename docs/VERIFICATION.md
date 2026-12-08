@@ -1,21 +1,67 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b112.vpk (packaged 2026-12-03)
-**SHA-256:** a6b1c23a7eec949b80150da765a3bde19c89f1371475b7c18d640ad4733e8e6d
-**ELF:** build/vitaftpshell, 2,814,480 bytes
-**Commit:** `8e048dc` on `feat/two-zone-type`
+**Build:** vitaftpshell-v01.00-b116.vpk (packaged 2026-12-08)
+**SHA-256:** 01e701db852fa2d2c9b4c06b4c793f160cb8a5053e7eecf86a1a5014df87fdab
+**ELF:** build/vitaftpshell, 3,110,572 bytes
+**Commit:** `6952336` on `feat/archive-extract-zip-create` (b116 source; the
+sink-close fix that follows the b115 review fixes in `b207599`)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
-**Date:** 2026-12-03
-**Status:** b112 is the current host-tested artifact; b101 is a throwaway
-face/size specimen the operator looked at on the PCH-1000. b77 remains the
-latest product build observed on hardware (2026-11-17). The operator report
-confirms both local panes' file operations, the ACTIONS menu, the local/remote
-switch with its state preserved, the SITES connect return, and the remote client
-and server. No row is PASS: 37 are PENDING and 7 are PART (`M5`, `M10`, `M13`,
-`M14`, `M25`, `M26`, `M27`) in 44 rows. The feature rows M28-M32, the clipboard
-row M35, the two-zone type rows M36-M38, the preview rows M39-M44, and the art
-rows M33-M34 are PENDING until the v1 code-freeze pass (D95). `imc0:` stays
+**Date:** 2026-12-08
+**Status:** b116 is the current host-tested artifact; b115 is the review-fix
+archive build, b114 the previous archive build, b112 the two-zone build, and
+b101 a throwaway face/size specimen
+the operator looked at on the PCH-1000. b77 remains the latest product build
+observed on hardware (2026-11-17). The operator report confirms both local
+panes' file operations, the ACTIONS menu, the local/remote switch with its state
+preserved, the SITES connect return, and the remote client and server. No row is
+PASS: 49 are PENDING and 7 are PART (`M5`, `M10`, `M13`, `M14`, `M25`, `M26`,
+`M27`) in 56 rows. The feature rows M28-M32, the clipboard row M35, the two-zone
+type rows M36-M38, the preview rows M39-M44, the archive rows M45-M56, and the
+art rows M33-M34 are PENDING until the v1 code-freeze pass (D95). `imc0:` stays
 BLOCKED on this console.
+
+## Archive extraction and ZIP creation (b115/b116, host)
+
+**Date:** 2026-12-08
+**Result:** 28 host suites pass, including `test_archive_plan`, `test_decode`,
+`test_integration`, `test_report`, `test_uistate`, `test_input`,
+`test_render_screens`, and `test_render_workspace`; the 84-state preview
+renders the archive/confirm/password states; the docs, text-size,
+UI-semantics, and worker-stack gates pass; the fixed chain measures 26,416 B
+inside its 64 KiB budget; the VPK is 1,611,268 bytes and the unstripped ELF is
+3,110,572 bytes. The twelve archive units are host-complete: the floating card
+shell, the streaming reader, the ZIP writer, the archive policy, the local-lane
+arbiter, extraction and creation jobs, the ACTIONS/card/dock wiring, and the
+one-field ZipCrypto read prompt. AES password creation and AES decryption are
+refused on the current VitaSDK libarchive (D123); the host AES writer/reader
+tests pass, and the console AES rows are PENDING. The archive console rows
+M45-M56 are PENDING; the project stays `building`, not `verified`.
+
+**CI follow-up:** GitHub's Ubuntu libarchive invokes the writer's client close
+and returns OK even when that close callback fails. `archive_writer_close`
+remembered only that the sink had closed, not that it failed, so `test_decode`
+observed success and CI failed on the first push. `6952336` remembers the
+failed close; the suite passes on both hosts, and the b116 gate set above is
+the result. The TSan ordering build also failed to link because its narrowed
+source list omitted `archive_plan.c` and `fsop_plan.c`; both are added, and
+`./tools/test/tsan.sh` passes all three checks. Ubuntu's LeakSanitizer then
+reported the zlib deflate buffers that libarchive drops when a client write
+fails during a ZIP entry; `tools/test/lsan.supp` suppresses that one library
+frame, and `./tools/test/asan.sh` passes with leak detection otherwise intact.
+
+**Code review:** `ce-code-review` run `20261203-200028-80bb2c90` (full depth,
+eight lenses) returned `Ready with fixes`. The 14 confirmed findings are
+applied in `b207599`/b115: the P1 extraction pacing, the P2 data-loss overwrite
+count and recovered-aside prompt, the stream-mode guard, the fast conflict
+preflight, the ISO EXTRACT recognition, the password-footer enum, the shared
+archive-name classifier and password-ladder helper, the dead slot-helper
+removal, the stream test, and the M49/[C] records. Four findings were rejected
+on inspection (#2/#6 file-size refactors, #12 root-only wrapper cleanup per R6,
+#14 the target warning per DESIGN/R16). Three P3 items remain unapplied: #18 the
+parent-directory wrapper cleanup edge, #19 the `UI_FIELD_ARCHIVE_PASSWORD` cast
+sentinel, and #20 the password-bound static assert. The cross-model peer was not
+run because the host serving family is un-attestable; the in-process adversarial
+lens covered it, and no agreement promotion was claimed.
 
 ## Preview card (b110, host)
 
@@ -78,7 +124,7 @@ is BLOCKED, never PASS. The matrix runs once on the v1 code-freeze build
 **Commit:** `8e048dc` on `feat/two-zone-type`
 
 **Scope:** the two-zone type pass in
-[`plans/2026-12-02-2132-feat-two-zone-type-plan.md`](plans/2026-12-02-2132-feat-two-zone-type-plan.md).
+[`plans/archive/2026-12-02-2132-feat-two-zone-type-plan.md`](plans/archive/2026-12-02-2132-feat-two-zone-type-plan.md).
 D121 supersedes D115's one-size rule: the fixed chrome returns to the 5x7
 stencil ladder, the panes, the card body, and user-typed names stay PVF 18,
 runtime replies fall back per string, and the HERO inversion band retires. The
@@ -591,8 +637,9 @@ freeze (D95). M17-M27 cover the surfaces the first sixteen rows did not
 exercise; M28-M32 cover the cross-pane folder transfer, the verified move, the
 report, the read-only folder state, and the nine-row ledger; M35 covers the
 remote clipboard; M33-M34 cover the launcher and LiveArea art shipped in
-`sce_sys/`. All are PENDING. A row's title names the behavior; the build it was
-observed on lives in its evidence. M24's
+`sce_sys/`; M45-M56 cover the floating card shell and local archive extraction
+and ZIP creation. All are PENDING. A row's title names the behavior; the build
+it was observed on lives in its evidence. M24's
 `imc0:` leg is BLOCKED on the PCH-1000: the test console cannot mount that
 volume, so it stays host-only evidence and is never PASS.
 
@@ -648,6 +695,18 @@ exists, the project stays `building`.
 | M42 | Archive and package | A ZIP with folders and files, a VPK, a PKG, a 7z, and an entry above 4 MiB. Passes when: the ZIP lists; Cross descends or renders; Circle ascends; the VPK lists as a ZIP; the PKG says its contents cannot be listed; the LZMA 7z reports unsupported; the over-cap entry says too large and writes nothing | pending | pending | PENDING |
 | M43 | Remote gate and spool | A 6 MB file, an unknown-size file, a transfer ahead, a short volume, and a cancel. Passes when: the confirm names the file and size with CANCEL first; CANCEL starts nothing; the unknown size truncates at 5 MB; the preview waits behind the transfer; the short volume refuses; one Circle press cancels; the spool is empty after close and after a launch | pending | pending | PENDING |
 | M44 | Card input and refusal | A file, a package, an unsafe remote name, the ALL DRIVES root, and the ACTIONS PREVIEW row. Passes when: Cross opens the file card and never transfers; a package reports the install refusal with one `CLOSE`; the unsafe name opens a metadata-only card; no card draws at ALL DRIVES; PREVIEW follows the cursor and dims on a folder, `..`, the root, and `READING`; the card legend shows only the acting keys and the dock stays visible | pending | pending | PENDING |
+| M45 | Floating card shell | The preview, a confirm, and the password card. Passes when: all three draw the same raised frame, offset shadow, 32 px title bar, hairline, and inset; the preview title reads `PREVIEW` with the current Circle keycap, the confirm title keeps EMPHASIS 3.0 with no keycap, and the password title reads `PASSWORD` with the archive name; the band, subject, facts, body, and choices stay inside the frame; no pixel lands outside the safe area; the confirm copy and choice order are unchanged; the workspace stays visible around the card | pending | pending | PENDING |
+| M46 | AES write refusal | A local selection and `COMPRESS TO ZIP`. Passes when: the password question offers `NO PASSWORD` first; `SET PASSWORD` reports `ENCRYPTION UNAVAILABLE` and creates no archive; `NO PASSWORD` writes a readable unprotected ZIP; no ZipCrypto fallback and no crash | pending | pending | PENDING |
+| M47 | AES read refusal | An AES-256 ZIP and a ZipCrypto ZIP on `ux0:`. Passes when: both list their names without a password; opening the AES entry shows `ENCRYPTION UNAVAILABLE`/`ENCRYPTED - UNSUPPORTED` and never loops the prompt; the ZipCrypto entry reaches the one-field prompt; no crash and no password in the log | pending | pending | PENDING |
+| M48 | Password read prompt and IME mask | A ZipCrypto ZIP with no remembered password. Passes when: the one-field card opens with `PASSWORD REQUIRED`; the field shows a ten-dot mask; Cross opens the system IME masked; a wrong password reopens `WRONG PASSWORD` with an empty field and clears the memory; the correct password extracts and is reused on the next read; Circle cancels with no wrapper or partial tree; the password never appears in the log or a command title | pending | pending | PENDING |
+| M49 | 1,000-entry extraction | A generated ZIP with 1,000 entries and a single root. Passes when: extraction writes the wrapper and collapses the root; the dock reports `EXTRACTED n OF m`; the report records zero skipped entries; a 1,001st unsafe entry is named in the bounded report; cancel keeps completed entries; the wrapper and source reservations release | pending | pending | PENDING |
+| M50 | 200 MB ZIP creation | A 200 MB source file on `ux0:`. Passes when: the derived target appears beside the source; the dock reports `COMPRESSED n OF m` and bytes; free space is checked before the temp; a cancel removes the temp and leaves an existing target untouched; the ZIP opens with a PC tool and its CRC matches | pending | pending | PENDING |
+| M51 | ZIP64 entry | A generated single entry above 4 GiB (or a sparse upload when no such file exists). Passes when: the writer emits the ZIP64 fields, the archive closes, and a PC tool reads the entry size; a size change during the read fails the job and removes the temp | pending | pending | PENDING |
+| M52 | Case collision and type mismatch | An archive holding two names that fold together and a file where a directory should be. Passes when: the case pair is named in the report and never silently overwrites; the file/directory mismatch is skipped and reported; the first entry stays; a case-only local collision follows the console's folded name rule | pending | pending | PENDING |
+| M53 | Archive collision prompt | An extraction over an existing wrapper with several files already present. Passes when: one `FILES ALREADY EXIST` prompt lists the files that would be replaced in the five-row viewport, with CANCEL first, SKIP ALL, and OVERWRITE ALL; SKIP ALL leaves them byte-identical; OVERWRITE ALL replaces them; CANCEL keeps only the entries already written | pending | pending | PENDING |
+| M54 | Mid-job archive cancel | A 340-entry extraction and a large creation, each cancelled from the dock. Passes when: extraction keeps the 11 completed entries, removes the current temp, and reports `CANCELLED n OF m`; creation removes the temp and leaves any existing target untouched; the source and target reservations release | pending | pending | PENDING |
+| M55 | ISO 9660 extraction | A generated ISO 9660 image. Passes when: the row keeps the disc icon and lists; extraction writes the files under the wrapper with their stored names; a corrupt image fails without a partial tree | pending | pending | PENDING |
+| M56 | LHA extraction | A generated LHA archive. Passes when: the `-lh` signature classifies it; the names and sizes list; extraction writes the files under the wrapper; a corrupt entry stops the job with completed entries kept | pending | pending | PENDING |
 
 ## Install and launch
 

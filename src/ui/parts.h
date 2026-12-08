@@ -37,9 +37,21 @@ void ui_row_select(float x, float y, float w, float h);
 void ui_center(TextRole role, const char *s, float x, float w, float y,
                uint32_t color);
 
+/* The keycap's settled shape: an 18 px frame with its label 4 px after it. */
+#define UI_KEYCAP_SIZE 18.0f
+#define UI_KEYCAP_LABEL_GAP 4.0f
+#define UI_KEYCAP_LABEL_X (UI_KEYCAP_SIZE + UI_KEYCAP_LABEL_GAP)
+
 /* An 18 px keycap and its label. `glyph` is "X", "O", "SQUARE", or "TRIANGLE".
  * Returns the x after the label. */
 float ui_keycap(const char *glyph, const char *label, float x, float y);
+
+/* A keycap and label right-aligned to `x_right` and kept at or right of
+ * `min_x`. A label too wide for the run truncates; nothing is drawn when the
+ * run cannot fit. Returns the x where the drawn run starts, or `x_right` when
+ * nothing was drawn. */
+float ui_keycap_right(const char *glyph, const char *label, float x_right,
+                      float y, float min_x);
 
 /* A right-aligned legend run, returning the x of its left edge. */
 float ui_legend_right(TextRole role, const char *text, float x_right, float y,
