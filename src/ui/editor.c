@@ -82,8 +82,8 @@ static void card_draw(const UiState *state, const LayoutRect *r)
         password = "NOT SET";
     else
         password = editor->new_site ? "SET" : "STORED";
-    font_text_role_right(TEXT_TITLE, password, 928.0f, host_y, C_WHITE,
-                         TEXT_TRACK_NONE);
+    font_text_role_right(TEXT_TITLE, password, (float)LAYOUT_RIGHT, host_y,
+                         C_WHITE, TEXT_TRACK_NONE);
 
     if (editor->error[0] != '\0') {
         font_text_role(TEXT_LABEL, editor->error, 32.0f, footer_y, C_RED,
@@ -103,7 +103,7 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     }
 
     font_text_role_right(TEXT_LABEL, editor->dirty ? "UNSAVED" : "NO CHANGES",
-                         928.0f, footer_y,
+                         (float)LAYOUT_RIGHT, footer_y,
                          editor->dirty ? C_WHITE : C_DIM, TEXT_TRACK_NONE);
 }
 
@@ -204,11 +204,11 @@ static void fields_draw(const UiState *state, const LayoutRect *r)
                           i == UI_FIELD_USERNAME) &&
                          valid;
         if (user_value)
-            font_text_role_right(TEXT_READING, value, 928.0f, y + 8.0f,
-                                 value_color, TEXT_TRACK_NONE);
+            font_text_role_right(TEXT_READING, value, (float)LAYOUT_RIGHT,
+                                 y + 8.0f, value_color, TEXT_TRACK_NONE);
         else
-            font_text_role_right(TEXT_TITLE, value, 928.0f, y + 8.0f,
-                                 value_color, TEXT_TRACK_NONE);
+            font_text_role_right(TEXT_TITLE, value, (float)LAYOUT_RIGHT,
+                                 y + 8.0f, value_color, TEXT_TRACK_NONE);
     }
 }
 

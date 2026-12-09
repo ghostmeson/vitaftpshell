@@ -81,10 +81,89 @@ static void setup(void)
     trace_reset();
 }
 
+/* KTD6/R35/AE8: a floating card fills its own frame with one opaque rectangle
+ * before it draws its title or body, so the pane text under it cannot show
+ * through. The check runs from render(), so every state a suite draws that
+ * carries a card is covered instead of one hand-picked case. */
+static void check_card_occlusion(void)
+{
+    LayoutSurface surface;
+    unsigned n = 0;
+    const LayoutRect *r;
+    LayoutRect frame;
+    int fill = -1;
+    const TraceText *first = NULL;
+
+    if (s_state.screen == UI_SCREEN_CONFIRM) {
+        surface = LAYOUT_CONFIRM;
+    } else if (s_state.screen == UI_SCREEN_PASSWORD) {
+        surface = LAYOUT_PASSWORD;
+    } else if (s_state.screen == UI_SCREEN_WORKSPACE &&
+               s_state.preview.state != UI_PREVIEW_CLOSED &&
+               s_state.preview.pane >= 0 &&
+               s_state.preview.pane < UI_PANE_COUNT &&
+               !(ui_pane_is_local(s_state.preview.pane) &&
+                 strcmp(s_state.panes[s_state.preview.pane].path, "*") == 0)) {
+        surface = LAYOUT_PREVIEW;
+    } else {
+        return;
+    }
+
+    r = layout_regions(surface, &n);
+    CHECK(r != NULL && n >= 1);
+    if (r == NULL || n < 1)
+        return;
+    frame = layout_card_frame(r[0]);
+
+    for (int i = 0; i < preview_trace_count(); ++i) {
+        PreviewTrace t;
+
+        if (!preview_trace_get(i, &t))
+            continue;
+        if (t.kind == PREVIEW_TRACE_RECT &&
+            near(t.x, (float)frame.x) && near(t.y, (float)frame.y) &&
+            near(t.w, (float)frame.w) && near(t.h, (float)frame.h) &&
+            t.color == C_PANEL) {
+            fill = i;
+            break;
+        }
+    }
+    CHECK(fill >= 0);
+
+    /* The shell's first text run after the fill is its own keycap label or
+     * title, inside the title bar. Pane text drawn before the fill is covered
+     * by the opaque frame. */
+    if (fill >= 0) {
+        for (int i = 0; i < s_trace_text_count; ++i) {
+            const TraceText *t = &s_trace_text[i];
+            float w;
+
+            if (t->seq <= fill)
+                continue;
+            w = font_width_role((TextRole)t->role, t->text, t->track);
+            if (t->x + w < (float)frame.x - 0.51f ||
+                t->x > (float)(frame.x + frame.w) + 0.51f ||
+                t->y + font_height_role((TextRole)t->role) <
+                    (float)frame.y - 0.51f ||
+                t->y > (float)(frame.y + frame.h) + 0.51f)
+                continue;
+            if (first == NULL || t->seq < first->seq)
+                first = t;
+        }
+        CHECK(first != NULL);
+        if (first != NULL) {
+            CHECK(first->y >= (float)frame.y - 0.51f);
+            CHECK(first->y <
+                  (float)frame.y + (float)LAYOUT_CARD_TITLE_H - 0.51f);
+        }
+    }
+}
+
 static void render(void)
 {
     trace_reset();
     ui_render(&s_state);
+    check_card_occlusion();
 }
 
 static void arm_clip(UiClipOrigin origin, const char *path)

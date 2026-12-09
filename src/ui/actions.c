@@ -440,7 +440,8 @@ static void target_draw(const UiState *state, const LayoutRect *r)
             hero_count(count, "MARKED");
             char total[32];
             fmt_size(total, sizeof(total), bytes, known);
-            font_text_role_right(TEXT_LABEL, total, 928.0f, 169.0f, C_WHITE, TEXT_TRACK_NONE);
+            font_text_role_right(TEXT_LABEL, total, (float)LAYOUT_RIGHT,
+                                 169.0f, C_WHITE, TEXT_TRACK_NONE);
         } else {
             const char *name = last_segment(actions->compress_path);
             char fitted[PATH_NAME_MAX + 4];
@@ -462,7 +463,8 @@ static void target_draw(const UiState *state, const LayoutRect *r)
         hero_count(count, "MARKED");
         char total[32];
         fmt_size(total, sizeof(total), bytes, known);
-        font_text_role_right(TEXT_LABEL, total, 928.0f, 169.0f, C_WHITE, TEXT_TRACK_NONE);
+        font_text_role_right(TEXT_LABEL, total, (float)LAYOUT_RIGHT, 169.0f,
+                             C_WHITE, TEXT_TRACK_NONE);
     } else {
         const char *name = last_segment(actions->path);
         char fitted[PATH_NAME_MAX + 4];
@@ -491,8 +493,11 @@ static void target_draw(const UiState *state, const LayoutRect *r)
                                                      : actions->dest)));
     float dest_x = 596.0f + font_width_role(TEXT_LABEL, "DESTINATION", TEXT_TRACK_NONE) + 8.0f;
     char fitted_destination[PATH_MAX_LEN + 4];
-    font_fit_role(TEXT_READING, destination, 928.0f - dest_x, fitted_destination, sizeof(fitted_destination), TEXT_TRACK_NONE);
-    font_text_role_right(TEXT_READING, fitted_destination, 928.0f, 224.0f, C_CYAN, TEXT_TRACK_NONE);
+    font_fit_role(TEXT_READING, destination, (float)LAYOUT_RIGHT - dest_x,
+                  fitted_destination, sizeof(fitted_destination),
+                  TEXT_TRACK_NONE);
+    font_text_role_right(TEXT_READING, fitted_destination,
+                         (float)LAYOUT_RIGHT, 224.0f, C_CYAN, TEXT_TRACK_NONE);
 
     /* R14: the action name, its consequence, and its note are one block on the
      * same 18 px line stride. The consequence wraps at a space rather than
