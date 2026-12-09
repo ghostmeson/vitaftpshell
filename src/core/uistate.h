@@ -478,11 +478,13 @@ typedef enum {
 } UiTextEditorRow;
 
 /*
- * U6/KTD1: the bounded window the worker publishes and the app copies at the
- * frame boundary. These bounds match the handoff record; the handoff header
- * derives its macros from them so the two cannot drift.
+ * U6/KTD1, U8/R34: the bounded window the worker publishes and the app copies
+ * at the frame boundary. These bounds match the handoff record; the handoff
+ * header derives its macros from them so the two cannot drift. The viewport is
+ * fifteen rows: at the 22 px pitch the last row's bottom clears the 428 floor
+ * by 22 px.
  */
-#define UI_TEXTEDITOR_LINES 16
+#define UI_TEXTEDITOR_LINES 15
 #define UI_TEXTEDITOR_LINE_MAX 192
 #define UI_TEXTEDITOR_MATCHES 8
 

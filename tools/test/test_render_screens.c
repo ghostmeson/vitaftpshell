@@ -2973,6 +2973,42 @@ static void render_texteditor(UiTextEditorState state, UiTextEditorSave save,
     s_state.texteditor.message[0] = '\0';
 }
 
+/* U8/R34: every editor legend key is a keycap plate, including the shoulders
+ * and the stick, so the plate proves the key and the label sits 4 px after it. */
+static float editor_legend_key(const char *glyph, const char *label, float x)
+{
+    float plate = ui_keycap_plate_width(glyph);
+    float label_x = x + plate + UI_KEYCAP_LABEL_GAP;
+
+    CHECK(trace_has_rect(x, (float)LAYOUT_LEGEND_Y, plate, UI_KEYCAP_SIZE,
+                         C_HAIR));
+    CHECK(trace_has_rect(x + 1.0f, (float)LAYOUT_LEGEND_Y + 1.0f, plate - 2.0f,
+                         UI_KEYCAP_SIZE - 2.0f, C_FIELD));
+    if (strcmp(glyph, "TRIANGLE") != 0 && strcmp(glyph, "SQUARE") != 0)
+        CHECK(trace_has_text_role(glyph, TEXT_SMALL));
+    CHECK(legend_label_at(label, label_x));
+    return label_x + font_width_role(TEXT_SMALL, label, TEXT_TRACK_NONE) +
+           18.0f;
+}
+
+static void check_editor_legend(const char *shoulder, int rail)
+{
+    float x = (float)LAYOUT_MARGIN;
+
+    CHECK(legend_labels_all_keyed());
+    if (rail) {
+        x = editor_legend_key("X", "RUN", x);
+        x = editor_legend_key("TRIANGLE", "LINES", x);
+        (void)editor_legend_key("O", "BACK", x);
+        return;
+    }
+    x = editor_legend_key("X", "EDIT", x);
+    x = editor_legend_key("TRIANGLE", "RAIL", x);
+    x = editor_legend_key("O", "CLOSE", x);
+    x = editor_legend_key("L/R", shoulder, x);
+    (void)editor_legend_key("STICK", "PAN", x);
+}
+
 static void test_texteditor(void)
 {
     setup();
@@ -2980,17 +3016,33 @@ static void test_texteditor(void)
                       UI_TEXTEDITOR_ROW_FIND);
     render();
 
-    /* Header: the path, the cursor line, and the dirty word. */
-    CHECK(trace_text_at_face("ux0:data/NOTES.TXT", 18.0f, 30.0f,
+    /* KTD4/R34: the header keeps the path, the position, and the dirty word,
+     * on the shared two-line grid at the 928 right edge. */
+    CHECK(trace_text_at_face("ux0:data/NOTES.TXT", 18.0f, 22.0f,
                              FONT_SYSTEM));
-    CHECK(trace_text_at_color("ux0:data/NOTES.TXT", 18.0f, 30.0f, C_CYAN));
-    CHECK(trace_text_at("LINE 3 OF 20", 18.0f, 52.0f));
-    CHECK(trace_text_at_color("LINE 3 OF 20", 18.0f, 52.0f, C_DIM));
-    CHECK(trace_text_right("UNSAVED", 942.0f, 30.0f, TEXT_TITLE, C_WHITE));
+    CHECK(trace_text_at_color("ux0:data/NOTES.TXT", 18.0f, 22.0f, C_CYAN));
+    CHECK(trace_text_at("LINE 3 OF 20", 18.0f, 46.0f));
+    CHECK(trace_text_at_color("LINE 3 OF 20", 18.0f, 46.0f, C_DIM));
+    CHECK(trace_text_right("UNSAVED", (float)LAYOUT_RIGHT, 22.0f, TEXT_TITLE,
+                           C_WHITE));
+    CHECK(LAYOUT_RIGHT == 928);
 
     /* The settled 700 x 352 line list and the 212 px rail. */
     CHECK(trace_has_rect(18.0f, 76.0f, 700.0f, 352.0f, C_PANEL));
     CHECK(trace_has_rect(730.0f, 76.0f, 212.0f, 352.0f, C_PANEL));
+
+    /* R1/R34: the screen header is the list's heading, so the list draws no
+     * strip and no rule of its own and starts at the region top. */
+    CHECK(!trace_has_rect(32.0f, 76.0f, 672.0f, 22.0f, 0x0AFFFFFFu));
+    CHECK(!trace_has_rect(32.0f, 104.0f, 672.0f, 1.0f, C_RULE));
+    CHECK(!trace_has_rect(32.0f, 127.0f, 672.0f, 1.0f, C_RULE));
+
+    /* AE1: fifteen rows at the 22 px pitch from 76; the fifteenth bottom is
+     * 406, which clears the 428 floor by 22 px. */
+    CHECK(UI_TEXTEDITOR_LINES == 15);
+    CHECK(76.0f + (float)UI_TEXTEDITOR_LINES * 22.0f == 406.0f);
+    CHECK(76.0f + 352.0f - (76.0f + (float)UI_TEXTEDITOR_LINES * 22.0f) ==
+          22.0f);
 
     /* Line numbers in the 44 px gutter; the cursor row is the cyan slab. */
     CHECK(trace_text_right("2", 60.0f, 82.0f, TEXT_LABEL, C_DIM));
@@ -2998,6 +3050,14 @@ static void test_texteditor(void)
     CHECK(trace_text_right("4", 60.0f, 126.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_has_rect(62.0f, 98.0f, 656.0f, 22.0f, C_CYAN));
     CHECK(!trace_has_rect(62.0f, 76.0f, 656.0f, 22.0f, C_CYAN));
+
+    /* The fifteenth row is the last one drawn; with first_line 1 it is
+     * document line 16, whose text sits on the 402 baseline. */
+    CHECK(trace_text_right("16", 60.0f, 390.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_at_face("OSCAR", 70.0f,
+                             402.0f - font_ascent_role(TEXT_READING),
+                             FONT_SYSTEM));
+    CHECK(!trace_has_text("PAPA"));
 
     /* The sliced text starts at 70 and stays inside the body. */
     CHECK(trace_has_text("ALPHA"));
@@ -3020,44 +3080,46 @@ static void test_texteditor(void)
                                          TEXT_TRACK_NONE),
                          2.0f, C_YELLOW));
 
-    /* The rail: COMMANDS and six 30 px rows. */
-    CHECK(trace_text_at("COMMANDS", 742.0f, 84.0f));
-    CHECK(trace_text_at_color("COMMANDS", 742.0f, 84.0f, C_CYAN));
-    CHECK(trace_text_at("FIND", 742.0f, 118.0f));
-    CHECK(trace_text_at("REPLACE", 742.0f, 148.0f));
-    CHECK(trace_text_at("SAVE", 742.0f, 178.0f));
-    CHECK(trace_text_at("REVERT", 742.0f, 208.0f));
-    CHECK(trace_text_at("INSERT", 742.0f, 238.0f));
-    CHECK(trace_text_at("DELETE", 742.0f, 268.0f));
+    /* R1/R34: the rail takes the compact band at the 14 px inset, so its
+     * strip runs 744..928, its rule closes at 104, and the six 30 px rows
+     * start at the returned body top of 105. */
+    CHECK(trace_has_rect(744.0f, 76.0f, 184.0f, 22.0f, 0x0AFFFFFFu));
+    CHECK(trace_has_rect(744.0f, 104.0f, 184.0f, 1.0f, C_RULE));
+    CHECK(trace_text_at("COMMANDS", 744.0f, 80.0f));
+    CHECK(trace_text_at_color("COMMANDS", 744.0f, 80.0f, C_CYAN));
+    CHECK(trace_text_at("FIND", 744.0f, 111.0f));
+    CHECK(trace_text_at("REPLACE", 744.0f, 141.0f));
+    CHECK(trace_text_at("SAVE", 744.0f, 171.0f));
+    CHECK(trace_text_at("REVERT", 744.0f, 201.0f));
+    CHECK(trace_text_at("INSERT", 744.0f, 231.0f));
+    CHECK(trace_text_at("DELETE", 744.0f, 261.0f));
+    CHECK(105.0f + 6.0f * 30.0f <= 428.0f);
 
     /* The shared dock names the editor and its save state. */
     CHECK(trace_has_text("EDITING"));
     CHECK(trace_has_text("NOTES.TXT"));
     CHECK(trace_has_text("X TO EDIT"));
 
-    /* The line-list legend. */
-    CHECK(trace_text_at("EDIT", 40.0f, 512.0f));
-    CHECK(legend_label_at("RAIL", 18.0f + 22.0f +
-                                      font_width_role(TEXT_SMALL, "EDIT",
-                                                      TEXT_TRACK_NONE) +
-                                      18.0f + 22.0f));
+    /* R20/R34: every key in the line-list legend is a plate, including L/R
+     * and STICK; no key is bare text. */
+    check_editor_legend("PAGE", 0);
 
     /* The rail focus draws its slab and swaps the legend. */
     render_texteditor(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 1,
                       UI_TEXTEDITOR_ROW_SAVE);
     render();
-    CHECK(trace_has_rect(731.0f, 172.0f, 210.0f, 30.0f, C_CYAN));
+    CHECK(trace_has_rect(731.0f, 165.0f, 210.0f, 30.0f, C_CYAN));
     CHECK(trace_has_text_color("SAVE", C_FIELD));
-    CHECK(trace_text_at("RUN", 40.0f, 512.0f));
-    CHECK(trace_text_at("BACK",
-                        18.0f + 22.0f +
-                            font_width_role(TEXT_SMALL, "RUN", TEXT_TRACK_NONE) +
-                            18.0f + 22.0f +
-                            font_width_role(TEXT_SMALL, "LINES",
-                                            TEXT_TRACK_NONE) +
-                            18.0f + 22.0f,
-                        512.0f));
-    CHECK(trace_text_right("UNSAVED", 942.0f, 30.0f, TEXT_TITLE, C_DIM));
+    check_editor_legend(NULL, 1);
+    CHECK(trace_text_right("UNSAVED", (float)LAYOUT_RIGHT, 22.0f, TEXT_TITLE,
+                           C_DIM));
+
+    /* A held find relabels the shoulder key MATCH, still as a keycap. */
+    s_state.texteditor.rail_focus = 0;
+    s_state.texteditor.find_active = 1;
+    render();
+    check_editor_legend("MATCH", 0);
+    s_state.texteditor.find_active = 0;
 
     /* An overlong cursor line marks itself (the stencil arrow); a save
      * makes the dock SAVING. */
@@ -3090,8 +3152,52 @@ static void test_texteditor(void)
     render_texteditor(UI_TEXTEDITOR_SESSION_LOST, UI_TEXTEDITOR_SAVE_NONE, 1,
                       0, UI_TEXTEDITOR_ROW_FIND);
     render();
-    CHECK(trace_text_right("SESSION LOST", 942.0f, 52.0f, TEXT_TITLE, C_RED));
+    CHECK(trace_text_right("SESSION LOST", (float)LAYOUT_RIGHT, 46.0f,
+                           TEXT_TITLE, C_RED));
     CHECK(trace_has_text("BRAVO"));
+}
+
+/* R34: the FIND, REPLACE, and dirty-close cards inherit U7's shell, so their
+ * option row and labels stay inside the 320 px card's body. */
+static void check_editor_card_options(void)
+{
+    unsigned n = 0;
+    const LayoutRect *r = layout_regions(LAYOUT_CONFIRM, &n);
+    LayoutRect body;
+    int slabs = 0;
+
+    CHECK(r != NULL && n == 1);
+    if (r == NULL || n < 1)
+        return;
+    CHECK(r[0].h == 320);
+    body = layout_card_body(r[0]);
+
+    for (int i = 0; i < preview_trace_count(); ++i) {
+        PreviewTrace t;
+
+        if (!preview_trace_get(i, &t))
+            continue;
+        if (t.kind != PREVIEW_TRACE_RECT || !near(t.y, 364.0f) ||
+            !near(t.h, 40.0f))
+            continue;
+        CHECK(t.x >= (float)body.x - 0.51f);
+        CHECK(t.x + t.w <= (float)(body.x + body.w) + 0.51f);
+        CHECK(t.y >= (float)body.y - 0.51f);
+        CHECK(t.y + t.h <= (float)(body.y + body.h) + 0.51f);
+        slabs++;
+    }
+    CHECK(slabs >= 2);
+
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        const TraceText *t = &s_trace_text[i];
+        float w;
+
+        if (t->y < 364.0f - 0.51f || t->y > 404.0f + 0.51f)
+            continue;
+        w = font_width_role((TextRole)t->role, t->text, TEXT_TRACK_NONE);
+        CHECK(t->x >= (float)body.x - 0.51f);
+        CHECK(t->x + w <= (float)(body.x + body.w) + 0.51f);
+    }
 }
 
 /* The editor's field-focus cards and the close card share the one shell; the
@@ -3112,6 +3218,7 @@ static void test_texteditor_cards(void)
     confirm->choice_focus = -1;
     render();
     check_confirm_shell("FIND");
+    check_editor_card_options();
     CHECK(trace_has_text("TERM"));
     CHECK(trace_has_text("<EMPTY>"));
     CHECK(trace_has_text("MATCH CASE"));
@@ -3129,6 +3236,7 @@ static void test_texteditor_cards(void)
     confirm->choice_count = 3;
     render();
     check_confirm_shell("REPLACE");
+    check_editor_card_options();
     CHECK(trace_has_text("TERM"));
     CHECK(trace_has_text("REPLACE WITH"));
     CHECK(trace_has_text("ALPHA"));
@@ -3144,6 +3252,7 @@ static void test_texteditor_cards(void)
     confirm->choice_count = 3;
     render();
     check_confirm_shell("CLOSE EDITOR");
+    check_editor_card_options();
     CHECK(trace_has_text("SAVE"));
     CHECK(trace_has_text("DISCARD"));
 }

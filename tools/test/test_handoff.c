@@ -729,6 +729,15 @@ static void test_texteditor_lane(void)
 {
     handoff_init(&s_handoff);
 
+    /* U8/R34: the view, the lane record, and the worker's publish loop share
+     * one fifteen-slice bound, so the page step and the drawn window agree. */
+    CHECK(UI_TEXTEDITOR_LINES == 15);
+    CHECK(HANDOFF_TEXTEDITOR_LINES == 15);
+    {
+        HandoffTextEditor cap;
+        CHECK(sizeof(cap.lines) / sizeof(cap.lines[0]) == 15);
+    }
+
     HandoffTextEditor editor;
     memset(&editor, 0, sizeof(editor));
     editor.state = UI_TEXTEDITOR_OPEN;
@@ -770,6 +779,27 @@ static void test_texteditor_lane(void)
 
     handoff_texteditor_invalidate(&s_handoff);
     CHECK(handoff_texteditor_adopt(&s_handoff, &out) == 0);
+
+    /* A full window round-trips all fifteen slices and reports the fifteen
+     * the worker published. */
+    handoff_init(&s_handoff);
+    memset(&editor, 0, sizeof(editor));
+    editor.state = UI_TEXTEDITOR_OPEN;
+    editor.line_count = 16;
+    editor.cursor_line = 0;
+    for (int i = 0; i < HANDOFF_TEXTEDITOR_LINES; ++i) {
+        snprintf(editor.lines[i].text, sizeof(editor.lines[i].text), "LINE %d",
+                 i);
+        editor.lines[i].len = (uint16_t)strlen(editor.lines[i].text);
+    }
+    editor.line_count_visible = HANDOFF_TEXTEDITOR_LINES;
+    slot = handoff_texteditor_begin(&s_handoff);
+    CHECK(slot >= 0);
+    CHECK(handoff_texteditor_publish(&s_handoff, slot, &editor) == 1);
+    CHECK(handoff_texteditor_adopt(&s_handoff, &out) == 1);
+    CHECK(out.line_count_visible == 15);
+    CHECK(strcmp(out.lines[14].text, "LINE 14") == 0);
+    handoff_texteditor_release(&s_handoff);
 
     /* Both slots held is the one no-slot state; the lane counts the loss. */
     handoff_init(&s_handoff);
