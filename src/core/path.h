@@ -27,6 +27,11 @@
  */
 #define PATH_APP_DATA_DIR "ux0:data/vitaFTPShell"
 #define PATH_INSTALL_DIR PATH_APP_DATA_DIR "/install"
+/* The editor's private tree: the remote backups and the transient spool. The
+ * server is denied every access, like the installer staging leaf (KTD4). */
+#define PATH_EDITOR_DIR PATH_APP_DATA_DIR "/editor"
+#define PATH_EDITOR_BACKUP_DIR PATH_EDITOR_DIR "/backups"
+#define PATH_EDITOR_SPOOL_DIR PATH_EDITOR_DIR "/spool"
 
 typedef enum {
     VOLUME_UX0 = 0,
@@ -125,11 +130,16 @@ void path_set_install_alias(const char *target);
  * here, and every listing can recognise them here. */
 #define PATH_SIDECAR_TEMP ".vftp.part"
 #define PATH_SIDECAR_ASIDE ".vftp.old"
+/* The editor's pre-edit copy. It is a reserved sidecar: the app's own backup
+ * write is the only creator, the server never sees it, and a local rename from
+ * it restores the original (KTD4). */
+#define PATH_SUFFIX_BKP ".vtps.bkp"
 
 typedef enum {
     PATH_SIDECAR_NONE = 0,
     PATH_SIDECAR_PART,
-    PATH_SIDECAR_OLD
+    PATH_SIDECAR_OLD,
+    PATH_SIDECAR_BKP
 } PathSidecarKind;
 
 PathSidecarKind path_sidecar_kind(const char *path);

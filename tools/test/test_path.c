@@ -258,12 +258,60 @@ static void test_sidecar_names(void)
                             PATH_SIDECAR_TEMP));
     CHECK(strcmp(out, "ux0:data/A.BIN.vftp.part") == 0);
 
+    /* The editor's pre-edit copy is a reserved sidecar with its own rules. */
+    CHECK(path_sidecar_kind("ux0:data/A.TXT.VTPS.BKP") == PATH_SIDECAR_BKP);
+    CHECK(path_is_sidecar_of("ux0:data/A.TXT.vtps.bkp", "ux0:data/A.TXT"));
+    CHECK(!path_is_sidecar_of("ux0:data/B.TXT.vtps.bkp", "ux0:data/A.TXT"));
+    CHECK(path_sidecar_path(out, sizeof(out), "ux0:data/A.TXT",
+                            PATH_SUFFIX_BKP));
+    CHECK(strcmp(out, "ux0:data/A.TXT.vtps.bkp") == 0);
+    CHECK(path_check_write("ux0:data/A.TXT.vtps.bkp", 0, NULL) ==
+          PATH_DENIED);
+    CHECK(path_check_read("ux0:data/A.TXT.vtps.bkp", 0, NULL) == PATH_OK);
+    CHECK(path_check_read("ux0:data/A.TXT.vtps.bkp", 1, NULL) == PATH_DENIED);
+    CHECK(path_check_delete("ux0:data/A.TXT.vtps.bkp", 0, NULL) == PATH_OK);
+    CHECK(path_check_delete("ux0:data/A.TXT.vtps.bkp", 1, NULL) ==
+          PATH_DENIED);
+    /* A local rename from the backup restores it; a rename to the backup is
+     * refused, and the server may do neither. */
+    CHECK(path_check_rename("ux0:data/A.TXT.vtps.bkp", "ux0:data/A.TXT", 0,
+                            NULL) == PATH_OK);
+    CHECK(path_check_rename("ux0:data/A.TXT", "ux0:data/A.TXT.vtps.bkp", 0,
+                            NULL) == PATH_DENIED);
+    CHECK(path_check_rename("ux0:data/A.TXT.vtps.bkp", "ux0:data/A.TXT", 1,
+                            NULL) == PATH_DENIED);
+
     /* The app never creates a name its own recovery would claim. */
     CHECK(path_check_write("ux0:data/A.BIN.vftp.part", 0, NULL) ==
           PATH_DENIED);
     CHECK(path_check_write("ux0:data/A.BIN.vftp.old", 1, NULL) ==
           PATH_DENIED);
     CHECK(path_check_write("ux0:data/A.BIN", 0, NULL) == PATH_OK);
+}
+
+static void test_editor_private(void)
+{
+    PathRisk risk = PATH_RISK_NORMAL;
+
+    path_clear_install_target();
+
+    /* KTD4: the editor leaf is private to the server at every depth. */
+    CHECK(path_check_read(PATH_EDITOR_DIR, 1, &risk) == PATH_DENIED);
+    CHECK(path_check_read(PATH_EDITOR_DIR "/backups/x", 1, &risk) ==
+          PATH_DENIED);
+    CHECK(path_check_write(PATH_EDITOR_DIR "/spool/x", 1, &risk) ==
+          PATH_DENIED);
+    CHECK(path_check_delete(PATH_EDITOR_DIR, 1, &risk) == PATH_DENIED);
+    CHECK(path_check_rename(PATH_EDITOR_DIR, "ux0:data/other", 1, &risk) ==
+          PATH_DENIED);
+    CHECK(path_check_rename("ux0:data/other", PATH_EDITOR_DIR "/x", 1,
+                            &risk) == PATH_DENIED);
+
+    /* The local manager owns the tree and can clean it up. */
+    CHECK(path_check_read(PATH_EDITOR_DIR "/backups/x", 0, &risk) == PATH_OK);
+    CHECK(path_check_write(PATH_EDITOR_DIR "/spool/x", 0, &risk) == PATH_OK);
+    CHECK(path_check_delete(PATH_EDITOR_DIR "/backups/x", 0, &risk) ==
+          PATH_OK);
 }
 
 /* The reservation module consumes these; one rule, one owner. */
@@ -348,7 +396,14 @@ static void test_install_denial(void)
 
     path_clear_install_target();
     CHECK(path_check_read("ux0:app/TESTTITLE/eboot.bin", 1, &risk) == PATH_OK);
-    CHECK(path_check_delete(PATH_APP_DATA_DIR, 1, &risk) == PATH_OK);
+    /* KTD4: the app data root stays private to the server in every state, not
+     * only while a job runs. Moving it would expose the editor leaf. */
+    CHECK(path_check_delete(PATH_APP_DATA_DIR, 1, &risk) == PATH_DENIED);
+    CHECK(path_check_rename(PATH_APP_DATA_DIR, "ux0:data/other", 1, &risk) ==
+          PATH_DENIED);
+    CHECK(path_check_rename("ux0:data/other", PATH_APP_DATA_DIR, 1, &risk) ==
+          PATH_DENIED);
+    CHECK(path_check_delete(PATH_APP_DATA_DIR, 0, &risk) == PATH_OK);
 }
 
 int main(void)
@@ -363,6 +418,7 @@ int main(void)
     test_component_check();
     test_denials_and_risk();
     test_sidecar_names();
+    test_editor_private();
     test_shared_helpers();
     test_install_denial();
     test_card_alias();

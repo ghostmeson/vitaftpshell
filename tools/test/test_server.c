@@ -2033,6 +2033,10 @@ static void test_install_staging_denied(void)
     fake_fs_add_file("ux0:data/vitaFTPShell/install/sce_sys/param.sfo", 16);
     fake_fs_add_dir("ux0:data/vitaFTPShell/keep");
     fake_fs_add_file("ux0:data/vitaFTPShell/keep/note.txt", 4);
+    fake_fs_add_file("ux0:data/vitaFTPShell/keep/config.txt.vtps.bkp", 4);
+    fake_fs_add_dir("ux0:data/vitaFTPShell/editor");
+    fake_fs_add_dir("ux0:data/vitaFTPShell/editor/backups");
+    fake_fs_add_file("ux0:data/vitaFTPShell/editor/backups/x", 8);
     fake_fs_add_dir("ux0:app");
     fake_fs_add_dir("ux0:app/TESTTITLE");
     fake_fs_add_file("ux0:app/TESTTITLE/eboot.bin", 4);
@@ -2058,6 +2062,8 @@ static void test_install_staging_denied(void)
     tx[n] = '\0';
     CHECK(strstr(tx, "keep") != NULL);
     CHECK(strstr(tx, "install") == NULL);
+    CHECK(strstr(tx, "editor") == NULL);
+    CHECK(strstr(tx, "vtps.bkp") == NULL);
 
     pasv(server, &client);
     queue_data_peer();
@@ -2068,6 +2074,8 @@ static void test_install_staging_denied(void)
     tx[n] = '\0';
     CHECK(strstr(tx, "keep") != NULL);
     CHECK(strstr(tx, "install") == NULL);
+    CHECK(strstr(tx, "editor") == NULL);
+    CHECK(strstr(tx, "vtps.bkp") == NULL);
 
     /* Path mapping refuses the leaf itself and the target app folder while a
      * job is active; other app folders stay served. */
@@ -2082,6 +2090,28 @@ static void test_install_staging_denied(void)
                         "STOR /UX0:/DATA/VITAFTPSHELL/install/new.bin", 550);
     CHECK(data == NULL);
 
+    /* The editor tree is private in every state, and the backup sidecar is
+     * neither readable nor writable nor deletable. */
+    command(server, &client, "CWD /UX0:/DATA/VITAFTPSHELL/EDITOR", 550);
+    pasv(server, &client);
+    data = data_command(
+        server, &client,
+        "RETR /UX0:/DATA/VITAFTPSHELL/editor/backups/x", 550);
+    CHECK(data == NULL);
+    pasv(server, &client);
+    data = data_command(server, &client,
+                        "STOR /UX0:/DATA/VITAFTPSHELL/editor/spool/new", 550);
+    CHECK(data == NULL);
+    pasv(server, &client);
+    data = data_command(
+        server, &client,
+        "RETR /UX0:/DATA/VITAFTPSHELL/keep/config.txt.vtps.bkp", 550);
+    CHECK(data == NULL);
+    command(server, &client,
+            "DELE /UX0:/DATA/VITAFTPSHELL/keep/config.txt.vtps.bkp", 550);
+    command(server, &client,
+            "RNFR /UX0:/DATA/VITAFTPSHELL/keep/config.txt.vtps.bkp", 550);
+
     path_set_install_target("ux0:app/TESTTITLE");
     command(server, &client, "CWD /UX0:/APP/TESTTITLE", 550);
     pasv(server, &client);
@@ -2089,6 +2119,12 @@ static void test_install_staging_denied(void)
                         550);
     CHECK(data == NULL);
     path_clear_install_target();
+
+    /* KTD4: the app data root cannot be renamed or removed even with no job
+     * running, so the private editor leaf cannot be exposed by moving it. */
+    command(server, &client, "RNFR /UX0:/DATA/VITAFTPSHELL", 550);
+    command(server, &client, "DELE /UX0:/DATA/VITAFTPSHELL", 550);
+    command(server, &client, "RMD /UX0:/DATA/VITAFTPSHELL", 550);
 
     pasv(server, &client);
     queue_data_peer();
