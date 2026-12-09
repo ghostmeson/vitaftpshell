@@ -6181,6 +6181,30 @@ static void test_texteditor_close_paths(void)
     CHECK(s_command_count == 0);
     CHECK(strcmp(s_state.texteditor.message, "SAVE IN PROGRESS") == 0);
 
+    /* R30: the save stream walks the live buffer, so a running save also
+     * refuses the rail's INSERT/DELETE/REVERT and the line-list IME edit. */
+    send_texteditor_view(UI_TEXTEDITOR_SAVING, UI_TEXTEDITOR_SAVE_RUNNING, 1, 3,
+                         0, "SAVING");
+    s_state.texteditor.rail_focus = 1;
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_INSERT;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 0);
+    CHECK(command(UI_CMD_TEXTEDIT_INSERT) == NULL);
+    CHECK(strcmp(s_state.texteditor.message, "SAVE IN PROGRESS") == 0);
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_DELETE;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 0);
+    CHECK(command(UI_CMD_TEXTEDIT_DELETE) == NULL);
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_REVERT;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 0);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_NONE);
+    s_state.texteditor.rail_focus = 0;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 0);
+    CHECK(command(UI_CMD_OPEN_IME) == NULL);
+    CHECK(strcmp(s_state.texteditor.message, "SAVE IN PROGRESS") == 0);
+
     send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_QUEUED, 1, 3, 0,
                          "");
     send_key(UI_KEY_CIRCLE);

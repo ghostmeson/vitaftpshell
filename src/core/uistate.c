@@ -2166,6 +2166,10 @@ static void texteditor_run_rail(UiState *state, UiCommand *out, int max,
         }
         return;
     case UI_TEXTEDITOR_ROW_REVERT:
+        if (texteditor_save_running(editor)) {
+            texteditor_message(editor, "SAVE IN PROGRESS");
+            return;
+        }
         if (!editor->dirty) {
             texteditor_message(editor, "NO CHANGES");
             return;
@@ -2173,7 +2177,12 @@ static void texteditor_run_rail(UiState *state, UiCommand *out, int max,
         open_confirm(state, UI_CONFIRM_TEXTEDIT_REVERT);
         return;
     case UI_TEXTEDITOR_ROW_INSERT: {
-        UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_INSERT);
+        UiCommand *c;
+        if (texteditor_save_running(editor)) {
+            texteditor_message(editor, "SAVE IN PROGRESS");
+            return;
+        }
+        c = emit(out, max, count, UI_CMD_TEXTEDIT_INSERT);
         if (c != NULL)
             c->index = (int)editor->cursor_line + 1;
         editor->find_active = 0;
@@ -2181,7 +2190,12 @@ static void texteditor_run_rail(UiState *state, UiCommand *out, int max,
         return;
     }
     case UI_TEXTEDITOR_ROW_DELETE: {
-        UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_DELETE);
+        UiCommand *c;
+        if (texteditor_save_running(editor)) {
+            texteditor_message(editor, "SAVE IN PROGRESS");
+            return;
+        }
+        c = emit(out, max, count, UI_CMD_TEXTEDIT_DELETE);
         if (c != NULL)
             c->index = (int)editor->cursor_line;
         editor->find_active = 0;
@@ -2201,6 +2215,10 @@ static void texteditor_edit_line(UiState *state, UiCommand *out, int max,
     UiTextEditor *editor = &state->texteditor;
     UiCommand *c;
 
+    if (texteditor_save_running(editor)) {
+        texteditor_message(editor, "SAVE IN PROGRESS");
+        return;
+    }
     if (editor->overlong) {
         texteditor_message(editor, "LINE TOO LONG");
         return;

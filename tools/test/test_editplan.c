@@ -111,6 +111,17 @@ static void test_remote_names(void)
         CHECK(editplan_remote_temp_name(one, sizeof(one), long_leaf, 0) ==
               EDITPLAN_ERR_NAME_TOO_LONG);
     }
+
+    /* The remote listing hides the editor's own temp names (R27, M82). */
+    CHECK(editplan_remote_temp_is("note.txt.vtps.part") == 1);
+    CHECK(editplan_remote_temp_is("note.txt.vtps.part-2") == 1);
+    CHECK(editplan_remote_temp_is("note.txt.vtps.part-12") == 1);
+    CHECK(editplan_remote_temp_is("note.txt.vtps.part-x") == 0);
+    CHECK(editplan_remote_temp_is("note.txt.vtps.part-") == 0);
+    CHECK(editplan_remote_temp_is("note.txt") == 0);
+    CHECK(editplan_remote_temp_is("note.txt.part") == 0);
+    CHECK(editplan_remote_temp_is("") == 0);
+    CHECK(editplan_remote_temp_is(NULL) == 0);
 }
 
 static void test_remote_backup_path(void)

@@ -9367,6 +9367,42 @@ static void test_texteditor_local(void)
         CHECK(memcmp(body, "ONE\nTWO\n", 8) == 0);
     }
 
+    /* R30: a text change pushed after the save stream starts is refused,
+     * so the file keeps the bytes the save captured and the change is not
+     * reported saved. The stream starts at the transfer-started event. */
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 1, 0, "TWO2");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    CHECK(ed.dirty == 1);
+    {
+        HandoffEvent stale;
+        while (handoff_event_pop(app_handoff(app), &stale)) {
+        }
+    }
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    {
+        int started = 0;
+        for (int i = 0; i < 20 && !started; ++i) {
+            HandoffEvent ev;
+            worker_step(app_worker(app));
+            while (handoff_event_pop(app_handoff(app), &ev)) {
+                if (ev.kind == HANDOFF_EVT_TRANSFER_STARTED)
+                    started = 1;
+            }
+        }
+        CHECK(started);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "RACE");
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(!ed.dirty);
+    CHECK(strcmp(ed.lines[0].text, "ONE") == 0);
+    CHECK(strcmp(ed.lines[1].text, "TWO2") == 0);
+    {
+        char body[64];
+        size_t n = fake_fs_read_file("ux0:data/note.txt", body, sizeof(body));
+        CHECK(n == 9);
+        CHECK(memcmp(body, "ONE\nTWO2\n", 9) == 0);
+    }
+
     /* Cursor and pan are separate from the buffer. */
     te_push(app, UI_CMD_TEXTEDIT_CURSOR, NULL, 1, 0, NULL);
     te_push(app, UI_CMD_TEXTEDIT_PAN, NULL, 1, 2, NULL);
@@ -9439,8 +9475,8 @@ static void test_texteditor_local(void)
     {
         char body[64];
         size_t n = fake_fs_read_file("ux0:data/note.txt", body, sizeof(body));
-        CHECK(n == 10);
-        CHECK(memcmp(body, "LOCAL\nTWO\n", 10) == 0);
+        CHECK(n == 11);
+        CHECK(memcmp(body, "LOCAL\nTWO2\n", 11) == 0);
     }
     te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
     CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));

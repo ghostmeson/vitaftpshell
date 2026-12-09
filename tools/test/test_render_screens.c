@@ -2813,6 +2813,60 @@ static void test_texteditor(void)
     CHECK(trace_has_text("BRAVO"));
 }
 
+/* The editor's field-focus cards and the close card share the one shell; the
+ * body is new, so it gets its own render pass (find/replace/close). */
+static void test_texteditor_cards(void)
+{
+    setup();
+    memset(s_items, 0, sizeof(s_items));
+    s_state.screen = UI_SCREEN_CONFIRM;
+    UiConfirm *confirm = &s_state.confirm;
+
+    confirm_reset(UI_CONFIRM_TEXTEDIT_FIND, "FIND", "", "");
+    memset(&s_state.texteditor, 0, sizeof(s_state.texteditor));
+    s_state.texteditor.find_focus = 0;
+    confirm->choices[0] = UI_CHOICE_FIND;
+    confirm->choices[1] = UI_CHOICE_CANCEL;
+    confirm->choice_count = 2;
+    confirm->choice_focus = -1;
+    render();
+    check_confirm_shell("FIND");
+    CHECK(trace_has_text("TERM"));
+    CHECK(trace_has_text("<EMPTY>"));
+    CHECK(trace_has_text("MATCH CASE"));
+    CHECK(trace_has_text("OFF"));
+    CHECK(trace_has_text("FIND"));
+    CHECK(trace_has_text("CANCEL"));
+
+    confirm_reset(UI_CONFIRM_TEXTEDIT_REPLACE, "REPLACE", "", "");
+    snprintf(s_state.texteditor.find_term,
+             sizeof(s_state.texteditor.find_term), "ALPHA");
+    s_state.texteditor.match_case = 1;
+    confirm->choices[0] = UI_CHOICE_REPLACE;
+    confirm->choices[1] = UI_CHOICE_REPLACE_ALL;
+    confirm->choices[2] = UI_CHOICE_CANCEL;
+    confirm->choice_count = 3;
+    render();
+    check_confirm_shell("REPLACE");
+    CHECK(trace_has_text("TERM"));
+    CHECK(trace_has_text("REPLACE WITH"));
+    CHECK(trace_has_text("ALPHA"));
+    CHECK(trace_has_text("<EMPTY>"));
+    CHECK(trace_has_text("MATCH CASE"));
+    CHECK(trace_has_text("ON"));
+    CHECK(trace_has_text("REPLACE ALL"));
+
+    confirm_reset(UI_CONFIRM_TEXTEDIT_CLOSE, "CLOSE EDITOR", "", "");
+    confirm->choices[0] = UI_CHOICE_CANCEL;
+    confirm->choices[1] = UI_CHOICE_SAVE;
+    confirm->choices[2] = UI_CHOICE_DISCARD;
+    confirm->choice_count = 3;
+    render();
+    check_confirm_shell("CLOSE EDITOR");
+    CHECK(trace_has_text("SAVE"));
+    CHECK(trace_has_text("DISCARD"));
+}
+
 int main(void)
 {
     test_sites();
@@ -2832,6 +2886,7 @@ int main(void)
     test_archive_dock();
     test_font_failure_render();
     test_texteditor();
+    test_texteditor_cards();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_render_screens: %d failure(s)\n", s_failures);

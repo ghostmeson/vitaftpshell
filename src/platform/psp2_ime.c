@@ -120,6 +120,9 @@ static ImeBeginResult ime_begin(void *ctx, const ImeRequest *request)
                             ? SCE_IME_DIALOG_TEXTBOX_MODE_PASSWORD
                             : SCE_IME_DIALOG_TEXTBOX_MODE_DEFAULT;
     /* KTD5/R7: the editor asks for multiline so one edit can add lines. */
+    /* [C] SCE_IME_OPTION_MULTILINE and a 2,048-unit result are unverified on
+     * hardware: the dialog may reject the option or return a shorter line.
+     * M80 is the console check. */
     param.option = request->multiline ? SCE_IME_OPTION_MULTILINE : 0;
     param.title = s_title;
     param.initialText = s_initial;

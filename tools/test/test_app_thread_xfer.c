@@ -2427,6 +2427,19 @@ static void test_remote_editor(void)
     CHECK(wait_editor_saved(app, &ed, 6000));
     fake_peer_set_exists_size(script.peer, 13);
 
+    /* The OVERWRITE answer does not latch: a later external change asks
+     * again instead of overwriting silently (R26). */
+    fake_peer_set_exists_size(script.peer, 15);
+    push_editor(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "ALPHA5");
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 1000));
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_prompt(app, UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED, &ed,
+                             6000));
+    CHECK(ed.dirty == 1);
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 1, NULL);
+    CHECK(wait_editor_saved(app, &ed, 6000));
+    fake_peer_set_exists_size(script.peer, 13);
+
     push_editor(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
     CHECK(wait_editor_state(app, UI_TEXTEDITOR_CLOSED, &ed, 2000));
 

@@ -96,7 +96,12 @@ uint32_t textbuf_cursor_column(const TextBuf *buf);
 TextBufResult textbuf_cursor_set(TextBuf *buf, uint32_t line,
                                  uint32_t column);
 
+/* The edit counter and the save baseline. A save captures the counter when it
+ * starts and marks that value saved at the terminal, so an edit that lands
+ * while the save is in flight stays dirty (R30). */
+uint32_t textbuf_generation(const TextBuf *buf);
 int textbuf_dirty(const TextBuf *buf);
+void textbuf_mark_saved_at(TextBuf *buf, uint32_t generation);
 
 /* Replace one line; embedded newlines split it. A byte-identical edit does
  * not advance the generation. */

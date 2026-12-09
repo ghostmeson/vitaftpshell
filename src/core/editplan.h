@@ -91,6 +91,11 @@ EditPlanResult editplan_remote_temp_name(char *out, size_t cap,
                                          const char *remote_path,
                                          unsigned counter);
 
+/* 1 when a listing name is one of the editor's remote save temps, so the
+ * remote pane can hide it (R27, M82). Matches `<leaf>.vtps.part` and
+ * `<leaf>.vtps.part-<digits>`. */
+int editplan_remote_temp_is(const char *name);
+
 /* Create the private editor tree. FS_EXISTS is success. */
 FsResult editplan_ensure_dirs(FsPort *fs);
 

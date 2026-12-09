@@ -282,6 +282,18 @@ static void test_edit_split(void)
     CHECK(textbuf_edit_line(buf, 2, "two", 3) == TEXTBUF_OK);
     CHECK(!textbuf_dirty(buf));
 
+    /* A save captures the generation when it starts; an edit after that
+     * stays dirty even though the save completes (R30). */
+    {
+        uint32_t captured = textbuf_generation(buf);
+        CHECK(textbuf_edit_line(buf, 2, "changed", 7) == TEXTBUF_OK);
+        textbuf_mark_saved_at(buf, captured);
+        CHECK(textbuf_dirty(buf) == 1);
+        /* Marking the current generation is what a clean save does. */
+        textbuf_mark_saved_at(buf, textbuf_generation(buf));
+        CHECK(!textbuf_dirty(buf));
+    }
+
     /* A CR-only input splits on CR and keeps CR terminators. */
     textbuf_free(buf);
     buf = open_bytes("a\rb\rc", 5, &r);
@@ -294,6 +306,42 @@ static void test_edit_split(void)
         CHECK(textbuf_line_terminator(buf, 2) == TEXTBUF_TERM_CR);
         textbuf_free(buf);
     }
+}
+
+/* R30 defence: a writer that outlived a shrinking edit stops at the end of
+ * the line list instead of indexing past it. */
+static void test_serialize_shrunk(void)
+{
+    TextBufResult r;
+    TextBuf *buf = open_bytes("one\ntwo\nthree\nfour\n", 19, &r);
+    TextBufWriter writer;
+    char chunk[8];
+    size_t got = 0;
+
+    CHECK(r == TEXTBUF_OK && buf != NULL);
+    if (buf == NULL)
+        return;
+
+    textbuf_serialize_begin(&writer);
+    CHECK(textbuf_serialize_next(buf, &writer, chunk, sizeof(chunk), &got) ==
+          TEXTBUF_OK);
+    CHECK(got > 0);
+    /* Advance the writer to the last line, then shrink the buffer under it. */
+    while (textbuf_serialize_next(buf, &writer, chunk, sizeof(chunk), &got) ==
+               TEXTBUF_OK &&
+           got > 0) {
+        if (writer.line >= 3)
+            break;
+    }
+    CHECK(writer.line >= 3);
+    while (textbuf_line_count(buf) > 1)
+        CHECK(textbuf_delete_line(buf, textbuf_line_count(buf) - 1) ==
+              TEXTBUF_OK);
+    CHECK(textbuf_serialize_next(buf, &writer, chunk, sizeof(chunk), &got) ==
+          TEXTBUF_OK);
+    CHECK(got == 0);
+
+    textbuf_free(buf);
 }
 
 static void test_insert_delete(void)
@@ -546,6 +594,7 @@ int main(void)
     test_open_refusals();
     test_limits_and_overlong();
     test_edit_split();
+    test_serialize_shrunk();
     test_insert_delete();
     test_find();
     test_line_matches();

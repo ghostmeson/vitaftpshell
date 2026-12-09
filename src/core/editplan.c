@@ -212,6 +212,32 @@ EditPlanResult editplan_remote_temp_name(char *out, size_t cap,
     return EDITPLAN_OK;
 }
 
+int editplan_remote_temp_is(const char *name)
+{
+    size_t len;
+    size_t part = strlen(EDITPLAN_REMOTE_PART);
+    const char *p;
+
+    if (name == NULL)
+        return 0;
+    len = strlen(name);
+    if (len < part)
+        return 0;
+    if (strcmp(name + len - part, EDITPLAN_REMOTE_PART) == 0)
+        return 1;
+    p = strstr(name, EDITPLAN_REMOTE_PART "-");
+    if (p == NULL)
+        return 0;
+    p += part + 1;
+    if (*p == '\0')
+        return 0;
+    for (; *p != '\0'; p++) {
+        if (*p < '0' || *p > '9')
+            return 0;
+    }
+    return 1;
+}
+
 FsResult editplan_ensure_dirs(FsPort *fs)
 {
     static const char *const dirs[] = {
@@ -230,9 +256,9 @@ FsResult editplan_ensure_dirs(FsPort *fs)
     return FS_OK;
 }
 
-static FsResult stream_to_temp(FsPort *fs, const char *target,
-                               EditPlanNextFn next, void *ctx,
-                               FtpCommitStep *step)
+FsResult editplan_save_local(FsPort *fs, const char *target,
+                             EditPlanNextFn next, void *ctx,
+                             FtpCommitStep *step)
 {
     char *buffer;
     FtpTempWrite temp;
@@ -283,13 +309,6 @@ abort:
 
     free(buffer);
     return r;
-}
-
-FsResult editplan_save_local(FsPort *fs, const char *target,
-                             EditPlanNextFn next, void *ctx,
-                             FtpCommitStep *step)
-{
-    return stream_to_temp(fs, target, next, ctx, step);
 }
 
 typedef struct {
@@ -345,7 +364,7 @@ FsResult editplan_write_file(FsPort *fs, const char *target, const void *data,
     ctx.data = data;
     ctx.len = len;
     ctx.offset = 0;
-    return stream_to_temp(fs, target, backup_next, &ctx, NULL);
+    return editplan_save_local(fs, target, backup_next, &ctx, NULL);
 }
 
 FsResult editplan_write_backup(FsPort *fs, const char *target,
@@ -387,7 +406,7 @@ FsResult editplan_write_backup(FsPort *fs, const char *target,
     ctx.len = len;
     ctx.offset = 0;
 
-    return stream_to_temp(fs, backup, backup_next, &ctx, NULL);
+    return editplan_save_local(fs, backup, backup_next, &ctx, NULL);
 }
 
 FsResult editplan_copy_file(FsPort *fs, const char *source,
@@ -406,7 +425,7 @@ FsResult editplan_copy_file(FsPort *fs, const char *source,
     if (r != FS_OK)
         return r;
 
-    r = stream_to_temp(fs, target, copy_next, &ctx, NULL);
+    r = editplan_save_local(fs, target, copy_next, &ctx, NULL);
 
     close_result = fs->close(fs->ctx, ctx.file);
     if (r == FS_OK)

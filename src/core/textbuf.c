@@ -550,6 +550,11 @@ int textbuf_dirty(const TextBuf *buf)
     return buf->generation != buf->saved_generation;
 }
 
+uint32_t textbuf_generation(const TextBuf *buf)
+{
+    return buf == NULL ? 0u : buf->generation;
+}
+
 static void update_final_newline(TextBuf *buf)
 {
     buf->final_newline =
@@ -1167,6 +1172,13 @@ TextBufResult textbuf_serialize_next(const TextBuf *buf, TextBufWriter *writer,
             *out_len = 3;
             return TEXTBUF_OK;
         }
+        /* A writer that outlived a shrinking edit must stop, not index past
+         * the line array (defence in depth for the R30 mutation guard). */
+        if (writer->line >= buf->count) {
+            writer->phase = 4;
+            *out_len = 0;
+            return TEXTBUF_OK;
+        }
         if (writer->phase == 1) {
             TextBufLine *line = &buf->lines[writer->line];
             if (writer->offset < line->len) {
@@ -1255,6 +1267,14 @@ void textbuf_mark_saved(TextBuf *buf)
 {
     if (buf != NULL)
         buf->saved_generation = buf->generation;
+}
+
+/* Mark the baseline a save captured, not the buffer's current state: an edit
+ * applied while the save streamed is not part of that write and stays dirty. */
+void textbuf_mark_saved_at(TextBuf *buf, uint32_t generation)
+{
+    if (buf != NULL)
+        buf->saved_generation = generation;
 }
 
 TextBufResult textbuf_revert(TextBuf *buf)
