@@ -11,6 +11,11 @@
 #include "ui/dock.h"
 #include "ui/parts.h"
 
+/* The hero card's content inset and row pitch: both on the shared 4 px scale,
+ * measured from the band's body so the block stays balanced (R15). */
+#define CARD_INSET 8.0f
+#define CARD_ROW_PITCH 24.0f
+
 static const char *field_labels[UI_FIELD_COUNT] = {
     "NAME", "HOST", "PORT", "ANONYMOUS", "USERNAME", "PASSWORD",
 };
@@ -22,8 +27,15 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     Rect card = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(card, 1, C_CYAN);
 
-    font_text_role(TEXT_TITLE, "SITE PREVIEW", 32.0f, 86.0f, C_DIM,
-                   TEXT_TRACK_TITLE);
+    /* R12: the preview card takes the compact band like the selected-site
+     * card, and keeps the 28 px chamfer as its only hero marker. */
+    UiBand band = {"SITE PREVIEW", C_DIM, NULL, 0, NULL, 0, NULL, 0, 0};
+    Rect body = ui_band(card, &band);
+
+    float name_y = body.y + CARD_INSET;
+    float host_y = name_y + CARD_ROW_PITCH;
+    float footer_y = body.y + body.h - CARD_INSET -
+                     font_height_role(TEXT_LABEL);
 
     char name[128];
     int named = editor->name[0] != '\0';
@@ -34,10 +46,10 @@ static void card_draw(const UiState *state, const LayoutRect *r)
         snprintf(name, sizeof(name), "NEW SITE");
     }
     if (named)
-        font_text_role(TEXT_READING, name, 32.0f, 104.0f, C_WHITE,
+        font_text_role(TEXT_READING, name, 32.0f, name_y, C_WHITE,
                        TEXT_TRACK_NONE);
     else
-        font_text_role(TEXT_TITLE, name, 32.0f, 104.0f, C_DIM,
+        font_text_role(TEXT_TITLE, name, 32.0f, name_y, C_DIM,
                        TEXT_TRACK_NONE);
 
     char host[320];
@@ -50,18 +62,18 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     if (hosted) {
         font_fit_role(TEXT_READING, host, 540.0f, fitted_host,
                       sizeof(fitted_host), TEXT_TRACK_NONE);
-        font_text_role(TEXT_READING, fitted_host, 32.0f, 128.0f, C_CYAN,
+        font_text_role(TEXT_READING, fitted_host, 32.0f, host_y, C_CYAN,
                        TEXT_TRACK_NONE);
     } else {
-        font_text_role(TEXT_TITLE, "--", 32.0f, 128.0f, C_CYAN,
+        font_text_role(TEXT_TITLE, "--", 32.0f, host_y, C_CYAN,
                        TEXT_TRACK_NONE);
     }
 
-    font_text_role(TEXT_TITLE, "LOGIN", 600.0f, 104.0f, C_DIM,
+    font_text_role(TEXT_TITLE, "LOGIN", 600.0f, name_y, C_DIM,
                    TEXT_TRACK_NONE);
-    ui_login_value(editor->username, editor->anonymous);
+    ui_login_value(editor->username, editor->anonymous, name_y);
 
-    font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, 134.0f, C_DIM,
+    font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, host_y, C_DIM,
                    TEXT_TRACK_NONE);
     const char *password;
     if (editor->anonymous)
@@ -70,28 +82,28 @@ static void card_draw(const UiState *state, const LayoutRect *r)
         password = "NOT SET";
     else
         password = editor->new_site ? "SET" : "STORED";
-    font_text_role_right(TEXT_TITLE, password, 928.0f, 134.0f, C_WHITE,
+    font_text_role_right(TEXT_TITLE, password, 928.0f, host_y, C_WHITE,
                          TEXT_TRACK_NONE);
 
     if (editor->error[0] != '\0') {
-        font_text_role(TEXT_LABEL, editor->error, 32.0f, 160.0f, C_RED,
+        font_text_role(TEXT_LABEL, editor->error, 32.0f, footer_y, C_RED,
                        TEXT_TRACK_NONE);
     } else if (!editor->anonymous && editor->dirty && editor->password_set) {
         font_text_role(TEXT_LABEL, "PASSWORDS ARE STORED UNENCRYPTED", 32.0f,
-                       160.0f, C_RED, TEXT_TRACK_NONE);
+                       footer_y, C_RED, TEXT_TRACK_NONE);
     } else if (!editor->anonymous && !editor->password_set) {
-        font_text_role(TEXT_LABEL, "NO PASSWORD STORED", 32.0f, 160.0f, C_DIM,
+        font_text_role(TEXT_LABEL, "NO PASSWORD STORED", 32.0f, footer_y, C_DIM,
                        TEXT_TRACK_NONE);
     } else if (editor->anonymous) {
-        font_text_role(TEXT_LABEL, "NO PASSWORD STORED", 32.0f, 160.0f, C_DIM,
+        font_text_role(TEXT_LABEL, "NO PASSWORD STORED", 32.0f, footer_y, C_DIM,
                        TEXT_TRACK_NONE);
     } else {
         font_text_role(TEXT_LABEL, "PASSWORDS ARE STORED UNENCRYPTED", 32.0f,
-                       160.0f, C_DIM, TEXT_TRACK_NONE);
+                       footer_y, C_DIM, TEXT_TRACK_NONE);
     }
 
     font_text_role_right(TEXT_LABEL, editor->dirty ? "UNSAVED" : "NO CHANGES",
-                         928.0f, 160.0f,
+                         928.0f, footer_y,
                          editor->dirty ? C_WHITE : C_DIM, TEXT_TRACK_NONE);
 }
 
@@ -162,16 +174,16 @@ static void fields_draw(const UiState *state, const LayoutRect *r)
         0,
         0,
     };
-    (void)ui_band(panel, &title_band);
+    Rect body = ui_band(panel, &title_band);
 
     for (int i = 0; i < UI_FIELD_COUNT; ++i) {
-        float y = 246.0f + (float)i * 30.0f;
+        float y = body.y + (float)i * (float)LAYOUT_ROW_H;
         int focused = editor->field == i;
         int error = focused && editor->error[0] != '\0';
 
         if (focused) {
-            ui_wash(26.0f, y, 902.0f, 30.0f, 0.06f);
-            draw_rect(26.0f, y, 2.0f, 30.0f, C_WHITE);
+            ui_wash(26.0f, y, 902.0f, (float)LAYOUT_ROW_H, 0.06f);
+            draw_rect(26.0f, y, 2.0f, (float)LAYOUT_ROW_H, C_WHITE);
         }
 
         uint32_t label_color = error ? C_RED : (focused ? C_WHITE : C_DIM);
@@ -220,12 +232,14 @@ static void dock_editor(const UiState *state)
     dock_badge_draw(state);
 }
 
-static void legend_draw(void)
+static void legend_draw(const UiEditor *editor)
 {
     float x = (float)LAYOUT_MARGIN;
     x = ui_keycap("X", "EDIT FIELD", x, 510.0f);
-    x = ui_keycap("SQUARE", "SAVE", x, 510.0f);
-    (void)ui_keycap("O", "CANCEL", x, 510.0f);
+    /* R16: a clean editor has nothing to save, so the key is not offered. */
+    if (editor->dirty)
+        x = ui_keycap("SQUARE", "SAVE", x, 510.0f);
+    (void)ui_keycap("O", editor->dirty ? "CANCEL" : "CLOSE", x, 510.0f);
 }
 
 void editor_draw(const UiState *state)
@@ -241,5 +255,5 @@ void editor_draw(const UiState *state)
     card_draw(state, &r[1]);
     fields_draw(state, &r[2]);
     dock_editor(state);
-    legend_draw();
+    legend_draw(&state->editor);
 }

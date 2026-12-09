@@ -271,21 +271,21 @@ void ui_header_identity(const char *host, int port)
                    TEXT_TRACK_NONE);
 }
 
-void ui_login_value(const char *username, int anonymous)
+void ui_login_value(const char *username, int anonymous, float y)
 {
     if (anonymous) {
-        font_text_role_right(TEXT_TITLE, "ANONYMOUS", 928.0f, 104.0f,
-                             C_WHITE, TEXT_TRACK_NONE);
+        font_text_role_right(TEXT_TITLE, "ANONYMOUS", 928.0f, y, C_WHITE,
+                             TEXT_TRACK_NONE);
         return;
     }
     if (username != NULL && username[0] != '\0') {
         char fitted[128];
         font_fit_role(TEXT_READING, username, 328.0f, fitted, sizeof(fitted),
                       TEXT_TRACK_NONE);
-        font_text_role_right(TEXT_READING, fitted, 928.0f, 104.0f, C_WHITE,
+        font_text_role_right(TEXT_READING, fitted, 928.0f, y, C_WHITE,
                              TEXT_TRACK_NONE);
         return;
     }
-    font_text_role_right(TEXT_TITLE, "--", 928.0f, 104.0f, C_WHITE,
+    font_text_role_right(TEXT_TITLE, "--", 928.0f, y, C_WHITE,
                          TEXT_TRACK_NONE);
 }

@@ -160,16 +160,15 @@ src/ui/editor.c	role	TEXT_READING	fitted_host	1
 src/ui/editor.c	role	TEXT_READING	host	1
 src/ui/editor.c	role	TEXT_READING	name	1
 src/ui/editor.c	role	TEXT_READING	value	1
-src/ui/editor.c	role	TEXT_SMALL	"CANCEL"	1
 src/ui/editor.c	role	TEXT_SMALL	"EDIT FIELD"	1
 src/ui/editor.c	role	TEXT_SMALL	"O"	1
 src/ui/editor.c	role	TEXT_SMALL	"SAVE"	1
 src/ui/editor.c	role	TEXT_SMALL	"SQUARE"	1
 src/ui/editor.c	role	TEXT_SMALL	"X"	1
+src/ui/editor.c	role	TEXT_SMALL	editor->dirty ? "CANCEL" : "CLOSE"	1
 src/ui/editor.c	role	TEXT_TITLE	"--"	1
 src/ui/editor.c	role	TEXT_TITLE	"LOGIN"	1
 src/ui/editor.c	role	TEXT_TITLE	"PASSWORD"	1
-src/ui/editor.c	role	TEXT_TITLE	"SITE PREVIEW"	1
 src/ui/editor.c	role	TEXT_TITLE	field_labels[i]	1
 src/ui/editor.c	role	TEXT_TITLE	name	1
 src/ui/editor.c	role	TEXT_TITLE	password	1
@@ -297,7 +296,6 @@ src/ui/sites.c	role	TEXT_LABEL	"CONNECTING..."	1
 src/ui/sites.c	role	TEXT_LABEL	"NO PASSWORD STORED"	1
 src/ui/sites.c	role	TEXT_LABEL	"PASSWORDS ARE STORED UNENCRYPTED"	1
 src/ui/sites.c	role	TEXT_LABEL	"SQUARE TO EDIT"	1
-src/ui/sites.c	role	TEXT_LABEL	"TRIANGLE TO ADD A SITE"	1
 src/ui/sites.c	role	TEXT_LABEL	badge	1
 src/ui/sites.c	role	TEXT_READING	fitted_host	1
 src/ui/sites.c	role	TEXT_READING	fitted_host	2
@@ -318,12 +316,14 @@ src/ui/sites.c	role	TEXT_SMALL	"SERVER"	1
 src/ui/sites.c	role	TEXT_SMALL	"SQUARE"	1
 src/ui/sites.c	role	TEXT_SMALL	"START"	1
 src/ui/sites.c	role	TEXT_SMALL	"TRIANGLE"	1
+src/ui/sites.c	role	TEXT_SMALL	"TRIANGLE"	2
 src/ui/sites.c	role	TEXT_SMALL	"X"	1
+src/ui/sites.c	role	TEXT_SMALL	hint	1
+src/ui/sites.c	role	TEXT_SMALL	hint	2
 src/ui/sites.c	role	TEXT_TITLE	"LOGIN"	1
 src/ui/sites.c	role	TEXT_TITLE	"NO SITES"	1
 src/ui/sites.c	role	TEXT_TITLE	"PASSWORD"	1
 src/ui/sites.c	role	TEXT_TITLE	"SAVE UNAVAILABLE"	1
-src/ui/sites.c	role	TEXT_TITLE	"SELECTED SITE"	1
 src/ui/sites.c	role	TEXT_TITLE	site->anonymous ? "NOT NEEDED" : (site->password_set ? "STORED" : "NOT SET")	1
 src/ui/sites.c	runtime	TEXT_LABEL	footer	1
 src/ui/texteditor.c	role	TEXT_LABEL	line	1

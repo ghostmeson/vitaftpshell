@@ -88,7 +88,7 @@ void ui_lines(TextRole role, const char *const *lines, int count, float x,
 void ui_header_identity(const char *host, int port);
 
 /* The SITES and SITE EDITOR login value: ANONYMOUS or -- on TITLE, a username
- * on READING, right-aligned at 928 on the LOGIN row. */
-void ui_login_value(const char *username, int anonymous);
+ * on READING, right-aligned at 928 on the `y` row. */
+void ui_login_value(const char *username, int anonymous, float y);
 
 #endif

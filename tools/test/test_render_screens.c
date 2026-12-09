@@ -124,33 +124,46 @@ static void test_sites(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 924.0f, 110.0f, C_PANEL));
     CHECK(trace_has_rect(18.0f, 198.0f, 924.0f, 230.0f, C_PANEL));
     CHECK(trace_text_at("SITES", 18.0f, 42.0f));
-    CHECK(trace_text_at("SELECTED SITE", 32.0f, 86.0f));
-    CHECK(trace_has_text_role("SELECTED SITE", TEXT_TITLE));
-    CHECK(trace_text_at("HOME NAS", 32.0f, 104.0f));
+
+    /* R12/R26: the hero card takes the compact band, its site name is the
+     * subject line, and the redundant SELECTED SITE heading is gone. */
+    CHECK(!trace_has_text("SELECTED SITE"));
+    CHECK(trace_has_rect(32.0f, 76.0f, 896.0f, 22.0f, 0x0AFFFFFFu));
+    CHECK(trace_has_rect(32.0f, 104.0f, 896.0f, 1.0f, C_RULE));
+    CHECK(trace_text_at("HOME NAS", 32.0f, 113.0f));
     CHECK(trace_has_text_role("HOME NAS", TEXT_READING));
-    CHECK(trace_text_at_face("192.168.1.20:2121", 32.0f, 125.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("192.168.1.20:2121", 32.0f, 137.0f, FONT_SYSTEM));
     CHECK(trace_has_text_role("ftp.gnu.org:21", TEXT_READING));
-    CHECK(trace_text_at("LOGIN", 600.0f, 104.0f));
+    CHECK(trace_text_at("LOGIN", 600.0f, 113.0f));
     CHECK(trace_has_text_role("LOGIN", TEXT_TITLE));
-    CHECK(trace_text_at("PASSWORD", 600.0f, 134.0f));
-    CHECK(trace_text_right("user", 928.0f, 104.0f, TEXT_READING, C_WHITE));
-    CHECK(trace_text_right("STORED", 928.0f, 134.0f, TEXT_TITLE, C_WHITE));
-    CHECK(trace_text_at("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 160.0f));
-    CHECK(trace_text_right("SQUARE TO EDIT", 928.0f, 160.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_at("PASSWORD", 600.0f, 137.0f));
+    CHECK(trace_text_right("user", 928.0f, 113.0f, TEXT_READING, C_WHITE));
+    CHECK(trace_text_right("STORED", 928.0f, 137.0f, TEXT_TITLE, C_WHITE));
+    CHECK(trace_text_at("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 167.5f));
+    CHECK(trace_text_right("SQUARE TO EDIT", 928.0f, 167.5f, TEXT_LABEL,
+                           C_DIM));
+
+    /* R15: the first and last content lines share one inset from the body top
+     * and the card bottom. */
+    CHECK(near(113.0f - (76.0f + (float)LAYOUT_BAND_COMPACT_H),
+               186.0f - (167.5f + font_height_role(TEXT_LABEL))));
+
     CHECK(trace_text_at("ALL SITES", 32.0f, 202.0f));
     CHECK(trace_text_right("3 SAVED", 928.0f, 202.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_has_rect(32.0f, 226.0f, 896.0f, 1.0f, C_RULE));
-    CHECK(trace_text_at("FTP.GNU.ORG", 50.0f, 254.0f));
-    CHECK(trace_text_at_face("ftp.gnu.org:21", 318.0f, 254.5f, FONT_SYSTEM));
-    CHECK(trace_text_at_face("192.168.1.20:2121", 318.0f, 284.5f, FONT_SYSTEM));
-    CHECK(trace_text_right("LOGIN", 928.0f, 287.5f, TEXT_LABEL, C_FIELD));
-    CHECK(!trace_has_rect_at(936.0f, 246.0f, C_HAIR));
+    CHECK(trace_text_at("FTP.GNU.ORG", 50.0f, 235.0f));
+    CHECK(trace_text_at("ARCHIVE",
+                        50.0f, 235.0f + 2.0f * (float)LAYOUT_ROW_H));
+    CHECK(trace_text_at_face("ftp.gnu.org:21", 318.0f, 235.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("192.168.1.20:2121", 318.0f, 267.5f, FONT_SYSTEM));
+    CHECK(trace_text_right("LOGIN", 928.0f, 270.5f, TEXT_LABEL, C_FIELD));
+    CHECK(!trace_has_rect_at(936.0f, 227.0f, C_HAIR));
 
     s_state.sites.rows[1].anonymous = 1;
     s_state.sites.rows[1].password_set = 0;
     render();
-    CHECK(trace_text_at("NO PASSWORD STORED", 32.0f, 160.0f));
-    CHECK(trace_text_right("NOT NEEDED", 928.0f, 134.0f, TEXT_TITLE, C_WHITE));
+    CHECK(trace_text_at("NO PASSWORD STORED", 32.0f, 167.5f));
+    CHECK(trace_text_right("NOT NEEDED", 928.0f, 137.0f, TEXT_TITLE, C_WHITE));
 
     s_state.sites.login_failed = 1;
     snprintf(s_state.sites.reply, sizeof(s_state.sites.reply),
@@ -189,10 +202,32 @@ static void test_sites(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 924.0f, 352.0f, C_PANEL));
     CHECK(trace_text_at("ALL SITES", 32.0f, 80.0f));
     CHECK(trace_text_right("0 SAVED", 928.0f, 80.0f, TEXT_LABEL, C_DIM));
-    CHECK(trace_text_at_face("NO SITES",
-                             18.0f + (924.0f - font_width_role(TEXT_TITLE, "NO SITES", TEXT_TRACK_NONE)) * 0.5f,
-                             222.0f, FONT_STENCIL));
-    CHECK(trace_has_text("TRIANGLE TO ADD A SITE"));
+    {
+        float body_y = 76.0f + (float)LAYOUT_BAND_COMPACT_H;
+        float body_h = 352.0f - (float)LAYOUT_BAND_COMPACT_H;
+        float block_h = font_height_role(TEXT_TITLE) + 8.0f + UI_KEYCAP_SIZE;
+        float y = body_y + (body_h - block_h) * 0.5f;
+        float hint_y = y + font_height_role(TEXT_TITLE) + 8.0f;
+        float hint_w = ui_keycap_plate_width("TRIANGLE") +
+                       UI_KEYCAP_LABEL_GAP +
+                       font_width_role(TEXT_SMALL, "ADD YOUR FIRST SITE",
+                                       TEXT_TRACK_NONE);
+        float hint_x = 18.0f + (924.0f - hint_w) * 0.5f;
+
+        CHECK(trace_text_at_face("NO SITES",
+                                 18.0f + (924.0f - font_width_role(TEXT_TITLE,
+                                  "NO SITES", TEXT_TRACK_NONE)) * 0.5f,
+                                 y, FONT_STENCIL));
+        /* R29: the empty state does not repeat the dock's hint, and its key
+         * draws as a keycap plate. */
+        CHECK(trace_has_text("TRIANGLE TO ADD A SITE"));
+        CHECK(trace_has_text("ADD YOUR FIRST SITE"));
+        CHECK(trace_has_rect(hint_x + 1.0f, hint_y + 1.0f, 16.0f, 16.0f,
+                             C_FIELD));
+        CHECK(trace_text_at("ADD YOUR FIRST SITE",
+                            hint_x + UI_KEYCAP_SIZE + UI_KEYCAP_LABEL_GAP,
+                            hint_y + 2.0f));
+    }
 
     setup();
     s_state.screen = UI_SCREEN_SITES;
@@ -207,15 +242,15 @@ static void test_sites(void)
     render();
     CHECK(trace_text_at_color("SAVE UNAVAILABLE", 178.0f, 202.0f, C_RED));
     CHECK(trace_text_right("7 IN MEMORY", 928.0f, 202.0f, TEXT_LABEL, C_DIM));
-    CHECK(trace_has_rect(936.0f, 246.0f, 2.0f, 180.0f, C_HAIR));
-    CHECK(trace_text_at("SITE0", 50.0f, 254.0f));
+    CHECK(trace_has_rect(936.0f, 227.0f, 2.0f, 192.0f, C_HAIR));
+    CHECK(trace_text_at("SITE0", 50.0f, 235.0f));
     CHECK(!trace_has_text("SITE6"));
 
     s_state.sites.selected = 6;
     s_state.sites.first = 1;
     render();
-    CHECK(!trace_text_at("SITE0", 50.0f, 254.0f));
-    CHECK(trace_text_at("SITE6", 50.0f, 254.0f + 5.0f * 30.0f));
+    CHECK(!trace_text_at("SITE0", 50.0f, 235.0f));
+    CHECK(trace_text_at("SITE6", 50.0f, 235.0f + 5.0f * (float)LAYOUT_ROW_H));
 }
 
 /* A connect failure that arrives after the user left SITES lands on the
@@ -253,42 +288,84 @@ static void test_editor(void)
 
     CHECK(trace_has_rect(18.0f, 76.0f, 924.0f, 110.0f, C_PANEL));
     CHECK(trace_has_rect(18.0f, 198.0f, 924.0f, 230.0f, C_PANEL));
-    CHECK(trace_text_at("SITE PREVIEW", 32.0f, 86.0f));
+    CHECK(trace_text_at("SITE PREVIEW", 32.0f, 80.0f));
     CHECK(trace_has_text_role("SITE PREVIEW", TEXT_TITLE));
-    CHECK(trace_text_at("HOME NAS", 32.0f, 104.0f));
+    CHECK(trace_has_rect(32.0f, 104.0f, 896.0f, 1.0f, C_RULE));
+    CHECK(trace_text_at("HOME NAS", 32.0f, 113.0f));
     CHECK(trace_has_text_role("HOME NAS", TEXT_READING));
-    CHECK(trace_text_at_face("192.168.1.20:2121", 32.0f, 128.0f,
+    CHECK(trace_text_at_face("192.168.1.20:2121", 32.0f, 137.0f,
                              FONT_SYSTEM));
     CHECK(trace_has_text_role_face("192.168.1.20:2121", TEXT_READING,
                                    FONT_SYSTEM));
-    CHECK(trace_text_right("SET", 928.0f, 134.0f, TEXT_TITLE, C_WHITE));
-    CHECK(trace_text_at("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 160.0f));
-    CHECK(trace_text_right("UNSAVED", 928.0f, 160.0f, TEXT_LABEL, C_WHITE));
+    CHECK(trace_text_at("LOGIN", 600.0f, 113.0f));
+    CHECK(trace_text_right("SET", 928.0f, 137.0f, TEXT_TITLE, C_WHITE));
+    CHECK(trace_text_at("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 167.5f));
+    CHECK(trace_text_right("UNSAVED", 928.0f, 167.5f, TEXT_LABEL, C_WHITE));
     CHECK(trace_text_at("SITE FIELDS", 32.0f, 202.0f));
     CHECK(trace_has_rect(32.0f, 226.0f, 896.0f, 1.0f, C_RULE));
-    CHECK(trace_text_at("NAME", 50.0f, 254.0f));
-    CHECK(trace_text_at("HOST", 50.0f, 284.0f));
-    CHECK(trace_text_at("PORT", 50.0f, 314.0f));
-    CHECK(trace_text_right_role(TEXT_TITLE, "2121", 928.0f, 314.0f, C_WHITE));
-    CHECK(trace_has_rect(26.0f, 306.0f, 2.0f, 30.0f, C_WHITE));
-    CHECK(trace_text_at_color("PORT", 50.0f, 314.0f, C_WHITE));
-    CHECK(trace_text_right_role(TEXT_TITLE, "..........", 928.0f, 404.0f, C_DIM));
+
+    /* R16: six rows on the shared pitch, and the dirty editor offers SAVE. */
+    CHECK(trace_text_at("NAME", 50.0f, 235.0f));
+    CHECK(trace_text_at("HOST",
+                        50.0f, 235.0f + 1.0f * (float)LAYOUT_ROW_H));
+    CHECK(trace_text_at("PORT",
+                        50.0f, 235.0f + 2.0f * (float)LAYOUT_ROW_H));
+    CHECK(trace_text_right_role(TEXT_TITLE, "2121", 928.0f,
+                                235.0f + 2.0f * (float)LAYOUT_ROW_H,
+                                C_WHITE));
+    CHECK(trace_has_rect(26.0f, 291.0f, 2.0f, (float)LAYOUT_ROW_H, C_WHITE));
+    CHECK(trace_text_at_color("PORT",
+                              50.0f, 235.0f + 2.0f * (float)LAYOUT_ROW_H,
+                              C_WHITE));
+    CHECK(trace_text_right_role(TEXT_TITLE, "..........", 928.0f,
+                                235.0f + 5.0f * (float)LAYOUT_ROW_H, C_DIM));
+    CHECK(trace_has_text("SAVE"));
+    CHECK(trace_has_text("CANCEL"));
+
+    /* R4: the sixth field clears the panel floor by the shared token. */
+    {
+        unsigned count = 0;
+        const LayoutRect *regions =
+            layout_regions(LAYOUT_SITE_EDITOR, &count);
+        CHECK(regions != NULL && count >= 3);
+        if (regions != NULL && count >= 3) {
+            const LayoutRect *panel = &regions[2];
+            float last_bottom = (float)(panel->y + LAYOUT_BAND_COMPACT_H) +
+                                (float)UI_FIELD_COUNT * (float)LAYOUT_ROW_H;
+            CHECK((float)(panel->y + panel->h) - last_bottom >=
+                  (float)LAYOUT_FLOOR_CLEARANCE);
+        }
+    }
+
+    /* R16: with HOST focused, only its label is white and its row is the one
+     * with the focus bar; the other labels stay dim. */
+    editor->field = UI_FIELD_HOST;
+    render();
+    CHECK(trace_text_at_color("HOST",
+                              50.0f, 235.0f + 1.0f * (float)LAYOUT_ROW_H,
+                              C_WHITE));
+    CHECK(trace_text_at_color("NAME", 50.0f, 235.0f, C_DIM));
+    CHECK(trace_count_rect_at(26.0f, 259.0f, C_WHITE) == 1);
+    CHECK(!trace_has_rect(26.0f, 227.0f, 2.0f, (float)LAYOUT_ROW_H, C_WHITE));
 
     editor->anonymous = 1;
     editor->password_set = 0;
     editor->dirty = 0;
     render();
     CHECK(trace_count_text_color("NOT USED", C_DIM) == 2);
-    CHECK(trace_text_at("NO PASSWORD STORED", 32.0f, 160.0f));
-    CHECK(trace_text_right("NO CHANGES", 928.0f, 160.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_at("NO PASSWORD STORED", 32.0f, 167.5f));
+    CHECK(trace_text_right("NO CHANGES", 928.0f, 167.5f, TEXT_LABEL, C_DIM));
+    /* R16: a clean editor does not offer SAVE. */
+    CHECK(!trace_has_text("SAVE"));
+    CHECK(trace_has_text("CLOSE"));
 
     editor->anonymous = 0;
     editor->field = UI_FIELD_NAME;
     editor->error[0] = '\0';
     snprintf(editor->error, sizeof(editor->error), "NAME IS REQUIRED");
     render();
-    CHECK(trace_text_at_color("NAME IS REQUIRED", 32.0f, 160.0f, C_RED));
-    CHECK(trace_text_at_color("NAME", 50.0f, 254.0f, C_RED));
+    CHECK(trace_text_at_color("NAME IS REQUIRED", 32.0f, 167.5f, C_RED));
+    CHECK(trace_text_at_color("NAME", 50.0f, 235.0f, C_RED));
 
     /* The reducer skips the credential rows while anonymous is on. */
     editor->anonymous = 1;
