@@ -151,3 +151,26 @@ legend while it is open. The sheets still read `[X] OPEN/SEND` and
 `△ ACTIONS TO TRANSFER`. The live layout is `../DESIGN.md` § PREVIEW.
 
 | 2026-12-09 | [TEXT EDITOR](2026-12-09-text-editor.html) | Ninth surface: line list, six-row rail, find/replace cards, dirty close, queued cancel, ACTIONS counts |
+
+**2026-12-03 README renders (host renders, source `a6716ef` plus the four
+install/drive/dock preview states):** fourteen 1920×1088 renders from
+`tools/preview/run.sh <dir> 2` for the public README. They are host renders
+through the preview shim — the reading-zone type is the Spleen stand-in, not
+the shipped PVF raster — and are not hardware screenshots. Re-render from the
+released commit before tagging a release (see `../RELEASING.md`); the UI polish
+pass regenerates this set.
+
+| 2026-12-03 | [README workspace active](2026-12-03-readme-workspace-active.png) | Host render: workspace with an active transfer dock |
+| 2026-12-03 | [README workspace two lanes](2026-12-03-readme-workspace-two-lanes.png) | Host render: both transfer lanes running |
+| 2026-12-03 | [README workspace local-local](2026-12-03-readme-workspace-local-local.png) | Host render: second local view in the right pane |
+| 2026-12-03 | [README folder-transfer conflict](2026-12-03-readme-confirm-conflict.png) | Host render: folder-transfer conflict prompt |
+| 2026-12-03 | [README preview text](2026-12-03-readme-preview-text.png) | Host render: preview card over a text file |
+| 2026-12-03 | [README remote clipboard armed](2026-12-03-readme-actions-remote-armed.png) | Host render: ACTIONS ledger with an armed remote clipboard |
+| 2026-12-03 | [README server on](2026-12-03-readme-server-on-client.png) | Host render: FTP server on with a client |
+| 2026-12-03 | [README archive compress](2026-12-03-readme-actions-local-compress.png) | Host render: COMPRESS TO ZIP on a marked set |
+| 2026-12-03 | [README archive extract card](2026-12-03-readme-preview-archive-root.png) | Host render: floating card EXTRACT over an archive listing |
+| 2026-12-03 | [README install card](2026-12-03-readme-confirm-install.png) | Host render: single VPK install confirmation, FULL permission |
+| 2026-12-03 | [README install batch](2026-12-03-readme-confirm-install-batch.png) | Host render: INSTALL ALL batch confirmation |
+| 2026-12-03 | [README full drive list](2026-12-03-readme-workspace-drives-full.png) | Host render: model-gated ALL DRIVES rows with DRIVE RO |
+| 2026-12-03 | [README install dock](2026-12-03-readme-dock-promoting.png) | Host render: install dock in PROMOTING |
+| 2026-12-03 | [README text editor](2026-12-03-readme-text-editor-dirty.png) | Host render: text editor with an edited local file and dirty marker |

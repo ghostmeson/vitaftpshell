@@ -361,6 +361,26 @@ static void workspace_states(void)
     state.dock_primary = UI_DOCK_LANE_LOCAL;
     save_state("workspace-waiting", &state);
 
+    /* U4: the install lane in its PROMOTING phase. The package utility has no
+     * byte denominator, so the phase word and the package name are the whole
+     * readout (R17, D124). */
+    base(&state);
+    state.local_shown = 1;
+    state.dock_primary = UI_DOCK_LANE_LOCAL;
+    UiDock *install_dock = &state.local_dock;
+    install_dock->active = 1;
+    install_dock->state = UI_DOCK_ACTIVE;
+    install_dock->direction = XFER_DIR_LOCAL_INSTALL;
+    snprintf(install_dock->name, sizeof(install_dock->name), "GAME.VPK");
+    install_dock->item_index = 2;
+    install_dock->item_total = 5;
+    install_dock->done = 1024;
+    install_dock->total = 4096;
+    install_dock->total_known = 1;
+    install_dock->phase = XFER_PHASE_VERIFY;
+    install_dock->phase_known = 1;
+    save_state("dock-promoting", &state);
+
     base(&state);
     state.active_pane = UI_PANE_LOCAL;
     state.panes[UI_PANE_LOCAL].empty = 1;
@@ -479,6 +499,28 @@ static void icon_rail_states(void)
              sizeof(state.panes[UI_PANE_REMOTE].path), "/GNU/");
     state.panes[UI_PANE_REMOTE].selected = 1;
     save_state("workspace-icons-drives", &state);
+
+    /* U4: the ALL DRIVES root the README names. The mounted rows for this
+     * PCH-1000 are the original seven-mount set minus imc0:, which the model
+     * does not expose (D125), and no ".." row belongs at the virtual root.
+     * gro0: and app0: read DRIVE RO; savedata0: never appears. os0: and vs0:
+     * stay out while their visibility is unverified. */
+    base(&state);
+    state.active_pane = UI_PANE_LOCAL;
+    row(10, "ux0:", UI_ROW_VOLUME, 0, 0, 0);
+    row(11, "ur0:", UI_ROW_VOLUME, 0, 0, 0);
+    row(12, "uma0:", UI_ROW_VOLUME, 0, 0, 0);
+    row(13, "gro0:", UI_ROW_VOLUME, 0, 0, 0);
+    row(14, "grw0:", UI_ROW_VOLUME, 0, 0, 0);
+    row(15, "app0:", UI_ROW_VOLUME, 0, 0, 0);
+    s_rows[13].readonly = 1;
+    s_rows[15].readonly = 1;
+    ui_state_set_rows(&state, UI_PANE_LOCAL, s_rows + 10, 6, 0);
+    snprintf(state.panes[UI_PANE_LOCAL].path,
+             sizeof(state.panes[UI_PANE_LOCAL].path), "*");
+    state.panes[UI_PANE_LOCAL].free_known = 0;
+    state.panes[UI_PANE_LOCAL].selected = 0;
+    save_state("workspace-drives-full", &state);
 
     base(&state);
     state.active_pane = UI_PANE_LOCAL;
@@ -936,6 +978,59 @@ static void confirm_states(void)
     state.confirm.choices[1] = UI_CHOICE_SET_PASSWORD;
     state.confirm.choice_count = 2;
     save_state("confirm-archive-password", &state);
+
+    /* U4: the single VPK install card (R38, D124). The package facts fill the
+     * two four-row columns and FULL draws red beside its diamond. */
+    {
+        static InstallInfo info;
+        memset(&info, 0, sizeof(info));
+        snprintf(info.title, sizeof(info.title), "Vita FTP Shell");
+        snprintf(info.title_id, sizeof(info.title_id), "VFTPSHELL");
+        snprintf(info.version, sizeof(info.version), "01.00");
+        snprintf(info.category, sizeof(info.category), "gd");
+        snprintf(info.source, sizeof(info.source), "ux0:data/GAME.VPK");
+        info.unpacked_size = 1258291;
+        info.unpacked_known = 1;
+        info.permission = INSTALL_PERM_FULL;
+        info.state = INSTALL_STATE_NEW;
+        confirm_state(&state, UI_CONFIRM_INSTALL, "INSTALL PACKAGE",
+                      info.title, "");
+        state.confirm.install_items = &info;
+        state.confirm.install_count = 1;
+        state.confirm.choices[0] = UI_CHOICE_CANCEL;
+        state.confirm.choices[1] = UI_CHOICE_INSTALL;
+        save_state("confirm-install", &state);
+    }
+
+    /* U4: the marked-batch card: the count, up to sixteen names, the FULL
+     * marks, and the FULL count in the body summary (R38). */
+    {
+        static InstallInfo batch[2];
+        memset(batch, 0, sizeof(batch));
+        snprintf(batch[0].title, sizeof(batch[0].title), "Vita FTP Shell");
+        batch[0].permission = INSTALL_PERM_FULL;
+        snprintf(batch[1].title, sizeof(batch[1].title), "Second Package");
+        batch[1].permission = INSTALL_PERM_STANDARD;
+        confirm_state(&state, UI_CONFIRM_INSTALL, "INSTALL 2 PACKAGES",
+                      "2 MARKED PACKAGES", "");
+        UiConfirm *c = &state.confirm;
+        c->install_items = batch;
+        c->install_count = 2;
+        c->install_full_count = 1;
+        snprintf(c->local_names[0], sizeof(c->local_names[0]), "%s",
+                 batch[0].title);
+        snprintf(c->local_names[1], sizeof(c->local_names[1]), "%s",
+                 batch[1].title);
+        c->local_items[0].name = c->local_names[0];
+        c->local_items[0].full = 1;
+        c->local_items[1].name = c->local_names[1];
+        c->items = c->local_items;
+        c->item_count = 2;
+        c->item_total = 2;
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_INSTALL_ALL;
+        save_state("confirm-install-batch", &state);
+    }
 }
 
 static void textentry_state(void)
