@@ -94,6 +94,10 @@ EditPlanResult editplan_remote_temp_name(char *out, size_t cap,
 /* Create the private editor tree. FS_EXISTS is success. */
 FsResult editplan_ensure_dirs(FsPort *fs);
 
+/* Write one buffer through the same atomic temp-sync-rename path. */
+FsResult editplan_write_file(FsPort *fs, const char *target, const void *data,
+                             size_t len);
+
 /* Write the pre-edit copy from the checkpoint. A missing original or a path
  * outside the backup scope skips with *skipped = 1. */
 FsResult editplan_write_backup(FsPort *fs, const char *target,

@@ -346,6 +346,18 @@ static int copy_next(void *ctx, char *out, size_t cap, size_t *len)
     return 1;
 }
 
+FsResult editplan_write_file(FsPort *fs, const char *target, const void *data,
+                             size_t len)
+{
+    BackupCtx ctx;
+    if (fs == NULL || target == NULL || (len > 0 && data == NULL))
+        return FS_INVALID;
+    ctx.data = data;
+    ctx.len = len;
+    ctx.offset = 0;
+    return stream_to_temp(fs, target, backup_next, &ctx, NULL);
+}
+
 FsResult editplan_write_backup(FsPort *fs, const char *target,
                                const void *data, size_t len, int *skipped)
 {
