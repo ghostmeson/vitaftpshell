@@ -23,7 +23,9 @@ the remote clipboard, the two-zone UI type pass (D121), the preview card
 (D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
 installation (D124), the 17-row model-gated drive list (D125), and the shared
 power hold (D126) are host-complete, and the earlier review fixes are applied.
-The console matrix covers M36-M73 at the one pass that runs at v1 code freeze
+The power hold now initializes the shell-event system before the first
+PS-button lock (D127); the console still proves the button behavior. The
+console matrix covers M36-M73 at the one pass that runs at v1 code freeze
 (D95); the preview, archive, install, drive, and power rows stay PENDING and the
 project is `building`, not `verified`. M24's `imc0:` row is N/A on the PCH-1000;
 the PCH-2000 row is future hardware. AES password creation and AES decryption

@@ -1,13 +1,14 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b116.vpk (packaged 2026-12-08)
-**SHA-256:** 01e701db852fa2d2c9b4c06b4c793f160cb8a5053e7eecf86a1a5014df87fdab
-**ELF:** build/vitaftpshell, 3,110,572 bytes
-**Commit:** `6952336` on `feat/archive-extract-zip-create` (b116 source; the
-sink-close fix that follows the b115 review fixes in `b207599`)
+**Build:** vitaftpshell-v01.00-b124.vpk (packaged 2026-12-09)
+**SHA-256:** 88dc2696ee2519b87f88ac55f0acceb3d149a4d9e79481c412ea93d840a77c6c
+**ELF:** build/vitaftpshell, 3,149,548 bytes
+**Commit:** `6165ff4` plus the D127 working tree on
+`fix/power-hold-shell-events` (b124 source; the power-hold shell-event fix)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
-**Date:** 2026-12-08
-**Status:** b123 is the current host-tested artifact; b116 is the last archive
+**Date:** 2026-12-09
+**Status:** b124 is the current host-tested artifact; it adds the power-hold
+shell-event setup (D127). b123 is the parity artifact, b116 the last archive
 build, b115 the review-fix archive build, b114 the previous archive build, b112
 the two-zone build, and b101 a throwaway face/size specimen the operator looked
 at on the PCH-1000. b77 remains the latest product build observed on hardware
@@ -20,6 +21,31 @@ the preview rows M39-M44, the archive rows M45-M56, the art rows M33-M34, and
 the VitaShell-parity rows M57-M73 are PENDING until the v1 code-freeze pass
 (D95). M24's `imc0:` row is N/A on this PCH-1000; the PCH-2000 row is future
 hardware.
+
+## Power hold shell events (b124, host)
+
+**Date:** 2026-12-09
+**Result:** b123 took `sceShellUtilLock(PS_BTN)` in `psp2_power.c` without ever
+calling `sceShellUtilInitEvents(0)`. The b123 ELF imports `sceShellUtilLock`,
+`sceShellUtilUnlock`, and `sceKernelPowerTick` but not
+`sceShellUtilInitEvents`; the lock return was discarded, so the failure was
+silent. VitaShell (`init.c`), pkgi, h-encore, and Vita_plex all initialize the
+shell events before their first lock. Without the setup the lock is inert, and
+a short power press enters standby and suspends the whole process with the FTP
+server and every job in it. The ten-second `DISABLE_AUTO_SUSPEND` tick only
+cancels the idle timer.
+
+The fix adds `PowerPort.init`, which calls `sceShellUtilInitEvents(0)` once;
+`app_create` runs it before the worker thread starts and writes one session-log
+line when it fails. The adapter never locks before the setup succeeds, checks
+every lock/unlock return, and keeps the auto-suspend tick running when only the
+button lock is unavailable. `tools/test/check_power_init.py` guards the source
+sequence because the adapter cannot run in the host suites; `test_ports` covers
+the init contract and the failed-init path, and `test_power_init_on_start`
+covers the app's one-time call. `./tools/test/run.sh`, `./tools/test/asan.sh`,
+and `./tools/test/tsan.sh` pass. The console rows M67, M68, and M70 remain
+PENDING: the power-press behavior and the screen-off continuation are hardware
+facts (D95, D127).
 
 ## VitaShell parity: install, drives, and power (b123, host)
 

@@ -304,6 +304,14 @@ static void test_power(void)
     fake_power_reset();
     PowerPort *power = fake_power_port();
 
+    /* D127: the shell-event setup runs once before the first lock. A lock
+     * taken without it is inert on the console (b123). */
+    CHECK(fake_power_inits() == 0);
+    CHECK(power->init(power->ctx) == 1);
+    CHECK(fake_power_inits() == 1);
+    CHECK(power->init(power->ctx) == 1);
+    CHECK(fake_power_inits() == 1);
+
     CHECK(!fake_power_held());
     power->tick(power->ctx);
     CHECK(fake_power_ticks() == 0);
@@ -327,6 +335,27 @@ static void test_power(void)
     /* A release with no hold is a no-op. */
     power->set_hold(power->ctx, 0);
     CHECK(fake_power_unlocks() == 1);
+}
+
+static void test_power_init_failure(void)
+{
+    fake_power_reset();
+    fake_power_set_init_ok(0);
+    PowerPort *power = fake_power_port();
+
+    CHECK(power->init(power->ctx) == 0);
+    CHECK(fake_power_inits() == 1);
+
+    /* No lock, but the auto-suspend tick still renews: the two mechanisms
+     * fail independently. */
+    power->set_hold(power->ctx, 1);
+    CHECK(!fake_power_held());
+    CHECK(fake_power_locks() == 0);
+    power->tick(power->ctx);
+    CHECK(fake_power_ticks() == 1);
+
+    power->set_hold(power->ctx, 0);
+    CHECK(fake_power_unlocks() == 0);
 }
 
 static void test_promoter(void)
@@ -425,6 +454,7 @@ int main(void)
     test_rename_capability();
     test_clock();
     test_power();
+    test_power_init_failure();
     test_promoter();
     test_log();
     test_ime();

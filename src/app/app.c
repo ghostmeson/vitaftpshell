@@ -979,6 +979,19 @@ App *app_create(const AppPorts *ports, int worker_thread)
     }
     worker_start(app->worker);
 
+    /* D127: SceShellUtil events must be initialized before the adapter's
+     * first PS-button lock, or the lock is inert and a short power press
+     * suspends the whole process (b123). The app owns the one-time sequence
+     * so a failure is a session-log fact; the auto-suspend tick is
+     * independent and still renews. */
+    if (ports->power->init(ports->power->ctx) != 1) {
+        static const char line[] =
+            "power: shell events unavailable; PS-button hold disabled";
+        if (ports->log != NULL && ports->log->append != NULL)
+            (void)ports->log->append(ports->log->ctx, line,
+                                     sizeof(line) - 1);
+    }
+
     UiMark *marks[UI_PANE_COUNT] = {app->local_marks, app->remote_marks,
                                     app->local_right_marks};
     int caps[UI_PANE_COUNT] = {APP_MARK_CAP, APP_MARK_CAP, APP_MARK_CAP};

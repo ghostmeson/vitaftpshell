@@ -68,6 +68,12 @@ fi
 
 echo "layering guard: OK"
 
+# The Vita power adapter cannot run in the host suites, so its shell-event
+# sequence is a source gate: `sceShellUtilInitEvents(0)` must run before the
+# first `sceShellUtilLock`, or the PS-button lock is inert (D127).
+python3 "$ROOT/tools/test/check_power_init.py" --self-test
+python3 "$ROOT/tools/test/check_power_init.py" "$ROOT/src/platform/psp2_power.c"
+
 # The stack gate's own parser: a missing or malformed depth must fail, not pass
 # vacuously. This needs no Vita toolchain.
 python3 "$ROOT/tools/check_worker_stack.py" --self-test

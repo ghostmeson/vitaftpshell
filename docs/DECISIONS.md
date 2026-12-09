@@ -3401,3 +3401,39 @@ and the single-power-press behavior. The host suite proves the state machine and
 the fake port calls, not the platform behavior. The release gate is unchanged:
 zero `app`-class install failures and 95 % completion over attempts that were
 neither cancelled nor network-interrupted (D33).
+
+## D127. The power adapter initializes SceShellUtil events before the first lock
+
+**Date:** 2026-12-09
+**Status:** accepted; supplies the setup step D126 assumed.
+
+**Context:** b123 shipped the shared power hold with `sceShellUtilLock(PS_BTN)`
+but never called `sceShellUtilInitEvents(0)`. Every working reference does the
+setup first: VitaShell calls it in `init.c` before `powerLock()`, and pkgi,
+h-encore, and Vita_plex do the same. Without it the lock is inert, and the
+adapter discarded the return code, so the failure was silent. On the console a
+short power press entered standby and suspended the whole process, stopping the
+FTP server, transfers, archives, copies, and installs — the behavior the hold
+exists to prevent. The ten-second `DISABLE_AUTO_SUSPEND` tick only cancels the
+idle timer; it cannot answer the button.
+
+**Decision:**
+
+1. **One-time setup is a port member.** `PowerPort.init(ctx)` calls
+   `sceShellUtilInitEvents(0)` once and returns 1 when the hold can be applied.
+   The adapter also calls it lazily and never takes the PS-button lock before
+   it succeeds.
+2. **The app runs it before the worker thread starts.** `app_create` calls
+   `init` after `worker_start` has created the data folder and before
+   `app_start` creates the thread. A failure writes one session-log line.
+3. **The tick survives a failed lock.** The adapter tracks the requested hold
+   and the applied lock separately, so a failed shell lock still renews the
+   auto-suspend tick.
+4. **The sequence is guarded on the host.** `tools/test/check_power_init.py`
+   fails when `psp2_power.c` locks before `sceShellUtilInitEvents(0)`, because
+   the adapter cannot run in the host suites. `test_ports` and the integration
+   start test own the port contract.
+
+**Consequences:** M68/M70 remain the console proof of the button behavior, so
+the b124 fix stays `PENDING` until that run. The OLED-off and dimming timers
+stay enabled, the long press stays unhandled, and no third thread is added.

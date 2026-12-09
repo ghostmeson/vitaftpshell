@@ -6920,6 +6920,9 @@ static int harness_worker_start(ArchiveHarness *harness)
     ports.log = fake_log_port();
     ports.power = fake_power_port();
     ports.promoter = fake_promoter_port();
+    /* D127: this harness builds the worker directly, so it initializes the
+     * power port the way app_create does. */
+    CHECK(ports.power->init(ports.power->ctx) == 1);
     harness->worker = worker_create(&ports, harness->handoff);
     CHECK(harness->worker != NULL);
     if (harness->worker == NULL) {
@@ -9057,6 +9060,53 @@ static void test_password_7z_refused(void)
     app_destroy(app);
 }
 
+/* D127: the app initializes SceShellUtil events once before the worker can
+ * take a hold. On b123 the adapter locked without this setup, so the lock was
+ * inert and the power button suspended the whole process. */
+static void test_power_init_on_start(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+
+    CHECK(fake_power_inits() == 1);
+
+    app_destroy(app);
+}
+
+/* D127: a refused shell-event setup disables the hold but must leave a
+ * session-log fact; the auto-suspend tick still runs. */
+static void test_power_init_failure_log(void)
+{
+    fake_net_reset();
+    fake_fs_reset();
+    fake_clock_reset();
+    fake_input_reset();
+    fake_ime_reset();
+    fake_log_reset();
+    fake_power_reset();
+    fake_promoter_reset();
+
+    fake_fs_add_dir("ux0:");
+    fake_fs_add_dir("ux0:data");
+    fake_power_set_init_ok(0);
+
+    App *app = start_app();
+    if (app == NULL)
+        return;
+
+    CHECK(fake_power_inits() == 1);
+    int logged = 0;
+    for (unsigned i = 0; i < fake_log_count(); ++i) {
+        if (strstr(fake_log_line(i), "power: shell events unavailable") != NULL)
+            logged = 1;
+    }
+    CHECK(logged);
+    CHECK(!fake_power_held());
+
+    app_destroy(app);
+}
+
 /* U11/R45-R48: the server is a holder too, and its stop keeps the hold until
  * the machine reports OFF. */
 static void test_power_hold_server(void)
@@ -9211,6 +9261,8 @@ int main(void)
     test_app_listing_slot_held();
     test_third_local_view_at_start();
     test_full_drive_list();
+    test_power_init_on_start();
+    test_power_init_failure_log();
     test_power_hold_server();
     test_power_hold_shared();
     test_power_hold_install();
