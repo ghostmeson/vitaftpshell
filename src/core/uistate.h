@@ -24,7 +24,10 @@
  * without copying every row through the UI.
  */
 
-#define UI_ROWS_VISIBLE 10
+/* R3/R4: the pane's drawn window and the reducer's scroll step are one value.
+ * Nine 32 px rows clear the 352 px pane's floor by 12 px after the 52 px band;
+ * the tenth row scrolls. */
+#define UI_ROWS_VISIBLE 9
 /* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest a file
  * row's left local ledger shows eleven rows (seven visible), the right local
  * view twelve, and the remote ledger twelve; while a set is armed all three

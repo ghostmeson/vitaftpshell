@@ -288,11 +288,11 @@ static void test_stick_selection(void)
 
     send_stick(5);
     CHECK(s_state.panes[UI_PANE_LOCAL].selected == 11);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 2);
+    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 3);
 
     send_stick(-5);
     CHECK(s_state.panes[UI_PANE_LOCAL].selected == 6);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 2);
+    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 3);
 
     /* A step above the window moves the view back with the cursor. */
     send_stick(-5);
@@ -317,14 +317,14 @@ static void test_stick_wrap(void)
 
     send_stick(-5);
     CHECK(s_state.panes[UI_PANE_LOCAL].selected == 38);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 29);
+    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 30);
 
     /* Up on the first row wraps to the last; Down on the last wraps back. */
     s_state.panes[UI_PANE_LOCAL].selected = 0;
     s_state.panes[UI_PANE_LOCAL].scroll = 0;
     send_key(UI_KEY_UP);
     CHECK(s_state.panes[UI_PANE_LOCAL].selected == 39);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 30);
+    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 31);
 
     send_key(UI_KEY_DOWN);
     CHECK(s_state.panes[UI_PANE_LOCAL].selected == 0);

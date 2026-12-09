@@ -331,20 +331,22 @@ static void rows_draw(const UiState *state, UiPane pane, const Rect *body)
     if (p->rows == NULL || p->row_count <= 0)
         return;
 
+    /* R3/R4: the drawn window is UI_ROWS_VISIBLE, the same value the reducer
+     * scrolls by, so the last visible row stays clear of the pane floor. */
     int shown = 0;
     for (int i = p->scroll;
-         i < p->row_count && shown < LAYOUT_ROWS_VISIBLE; ++i, ++shown)
+         i < p->row_count && shown < UI_ROWS_VISIBLE; ++i, ++shown)
         row_draw(state, pane, body, i);
 
-    if (p->row_count > LAYOUT_ROWS_VISIBLE) {
+    if (p->row_count > UI_ROWS_VISIBLE) {
         float track_y = (float)body->y;
         float track_h =
-            (float)LAYOUT_ROWS_VISIBLE * (float)LAYOUT_ROW_H;
-        float thumb = track_h * (float)LAYOUT_ROWS_VISIBLE /
+            (float)UI_ROWS_VISIBLE * (float)LAYOUT_ROW_H;
+        float thumb = track_h * (float)UI_ROWS_VISIBLE /
                       (float)p->row_count;
         if (thumb < 24.0f)
             thumb = 24.0f;
-        float max_scroll = (float)(p->row_count - LAYOUT_ROWS_VISIBLE);
+        float max_scroll = (float)(p->row_count - UI_ROWS_VISIBLE);
         float pos = (track_h - thumb) * (float)p->scroll /
                     (max_scroll > 0.0f ? max_scroll : 1.0f);
         draw_rect((float)(body->x + body->w) - 6.0f, track_y, 2.0f, track_h,

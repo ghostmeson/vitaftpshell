@@ -95,7 +95,7 @@ static void render(void)
     ui_render(&s_state);
 }
 
-static void test_ten_rows_and_scroll(void)
+static void test_nine_rows_and_scroll(void)
 {
     setup();
     for (int i = 0; i < 12; ++i) {
@@ -108,19 +108,50 @@ static void test_ten_rows_and_scroll(void)
     s_state.panes[UI_PANE_LOCAL].scroll = 0;
     render();
 
-    /* Ten rows at the shared pitch from the band's body top y+52; the name's
-     * draw origin is y+8.5. The count falls to nine in U3. */
+    /* Nine rows at the shared pitch from the band's body top y+52; the name's
+     * draw origin is y+8.5 (R3). The tenth row scrolls. */
     CHECK(trace_text_at("F00", 60.0f, 136.5f));
     CHECK(trace_text_at_face("F00", 60.0f, 136.5f, FONT_SYSTEM));
     CHECK(trace_text_at("F07", 60.0f, 136.5f + 7.0f * (float)LAYOUT_ROW_H));
     CHECK(trace_text_at("F08", 60.0f, 136.5f + 8.0f * (float)LAYOUT_ROW_H));
+    CHECK(!trace_has_text("F09"));
     CHECK(!trace_has_text("F10"));
+
+    /* R4: the ninth row's bottom clears the pane floor by the shared token,
+     * and the drawn window is the reducer's one scroll step. */
+    {
+        unsigned count = 0;
+        const LayoutRect *regions =
+            layout_regions(LAYOUT_WORKSPACE, &count);
+        CHECK(regions != NULL && count >= 3);
+        if (regions != NULL && count >= 3) {
+            const LayoutRect *pane = &regions[1];
+            float last_bottom = (float)(pane->y + LAYOUT_BAND_H) +
+                                (float)UI_ROWS_VISIBLE *
+                                    (float)LAYOUT_ROW_H;
+            CHECK(UI_ROWS_VISIBLE == 9);
+            CHECK((float)(pane->y + pane->h) - last_bottom >=
+                  (float)LAYOUT_FLOOR_CLEARANCE);
+        }
+    }
+
+    /* The overflow draws the scrollbar: track over the nine-row window, thumb
+     * at the top for scroll 0. */
+    CHECK(trace_has_rect(468.0f, 128.0f, 2.0f,
+                         (float)UI_ROWS_VISIBLE * (float)LAYOUT_ROW_H,
+                         C_HAIR));
+    CHECK(trace_has_rect(468.0f, 128.0f, 2.0f, 216.0f, C_DIM));
 
     s_state.panes[UI_PANE_LOCAL].scroll = 2;
     render();
     CHECK(trace_text_at("F02", 60.0f, 136.5f));
     CHECK(trace_text_at("F09", 60.0f, 136.5f + 7.0f * (float)LAYOUT_ROW_H));
+    CHECK(trace_text_at("F10", 60.0f, 136.5f + 8.0f * (float)LAYOUT_ROW_H));
     CHECK(!trace_text_at("F00", 60.0f, 136.5f));
+    CHECK(!trace_has_text("F11"));
+
+    /* Three steps of headroom: the thumb sits two thirds down the track. */
+    CHECK(trace_has_rect(468.0f, 176.0f, 2.0f, 216.0f, C_DIM));
 }
 
 /* A kept aside names itself instead of showing a size (D81). */
@@ -215,6 +246,19 @@ static void test_risk_mark(void)
     CHECK(trace_has_rect_within(48.0f, 163.0f, 10.0f, 10.0f, C_FIELD));
     CHECK(trace_text_at("BOOT_CONFIG.TXT", 60.0f, 168.5f));
     CHECK(!trace_has_rect_within(49.0f, 132.0f, 8.0f, 8.0f, C_RED));
+}
+
+/* R21: the dock's third line is the runtime runs at y 483 plus the
+ * reading-face badge name on the same baseline (traced 3 px higher). */
+static int dock_line3_run_count(void)
+{
+    int n = 0;
+
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (near(s_trace_text[i].y, 483.0f) || near(s_trace_text[i].y, 480.0f))
+            n++;
+    }
+    return n;
 }
 
 static void test_dock_states(void)
@@ -400,18 +444,16 @@ static void test_dock_states(void)
     CHECK(trace_has_text("LOCAL 1/2"));
     CHECK(trace_has_text_color("LOCAL 1/2", C_CYAN));
     CHECK(trace_has_text_face("LOCAL 1/2", FONT_STENCIL));
-    CHECK(trace_has_text("LOCAL.BIN"));
-    CHECK(trace_has_text_color("LOCAL.BIN", C_CYAN));
-    CHECK(trace_has_text_face("LOCAL.BIN", FONT_SYSTEM));
+    /* R21: both lanes run, so the badge keeps its count and drops the local
+     * filename; the network lane already owns the subject. The line goes from
+     * five runs (bytes, percent, rate, count, name) to four. */
+    CHECK(!trace_has_text("LOCAL.BIN"));
     {
-        float name_w = font_width_role(TEXT_READING, "LOCAL.BIN",
-                                       TEXT_TRACK_NONE);
         float prefix_w = font_width_role(TEXT_LABEL, "LOCAL 1/2",
                                         TEXT_TRACK_NONE);
-        CHECK(trace_text_at("LOCAL.BIN", 928.0f - name_w, 480.0f));
-        CHECK(trace_text_at("LOCAL 1/2",
-                            928.0f - name_w - 8.0f - prefix_w, 483.0f));
+        CHECK(trace_text_at("LOCAL 1/2", 928.0f - prefix_w, 483.0f));
     }
+    CHECK(dock_line3_run_count() == 4);
 
     /* The local lane alone takes the full dock. */
     s_state.dock.active = 0;
@@ -988,7 +1030,7 @@ static void test_reading_cjk(void)
 
 int main(void)
 {
-    test_ten_rows_and_scroll();
+    test_nine_rows_and_scroll();
     test_truncation_and_value();
     test_reading_face_paths();
     test_reading_cjk();

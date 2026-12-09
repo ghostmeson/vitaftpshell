@@ -617,8 +617,8 @@ static int local_terminal_visible(const UiDock *d)
            d->state == UI_DOCK_FAILED;
 }
 
-static void badge_fill(const UiDock *d, char *prefix, size_t prefix_cap,
-                       char *name, size_t name_cap)
+static void badge_fill(const UiDock *d, int both_active, char *prefix,
+                       size_t prefix_cap, char *name, size_t name_cap)
 {
     prefix[0] = '\0';
     if (name != NULL && name_cap > 0)
@@ -645,7 +645,9 @@ static void badge_fill(const UiDock *d, char *prefix, size_t prefix_cap,
                  d->item_total);
     else
         snprintf(prefix, prefix_cap, "LOCAL");
-    if (name != NULL && name_cap > 0)
+    /* R21: with both lanes active the network lane owns the subject, so the
+     * badge keeps its count and drops the local filename. */
+    if (!both_active && name != NULL && name_cap > 0)
         font_fit_role(TEXT_READING, d->name, 160.0f, name, name_cap,
                       TEXT_TRACK_NONE);
 }
@@ -693,8 +695,10 @@ void dock_draw(const UiState *state)
                      local_terminal_visible(&state->local_dock);
     if (state->local_shown && !local_full &&
         local_terminal_visible(&state->local_dock)) {
-        badge_fill(&state->local_dock, badge, sizeof(badge), badge_name,
-                   sizeof(badge_name));
+        /* R21: both lanes running means the badge gives up its filename. */
+        int both_active = state->dock.active && state->local_dock.active;
+        badge_fill(&state->local_dock, both_active, badge, sizeof(badge),
+                   badge_name, sizeof(badge_name));
         p.badge = badge;
         p.badge_name = badge_name;
         p.badge_color = badge_color(&state->local_dock);
@@ -716,6 +720,8 @@ void dock_badge_draw(const UiState *state)
 
     static char badge[256];
     static char badge_name[128];
-    badge_fill(d, badge, sizeof(badge), badge_name, sizeof(badge_name));
+    int both_active = state->dock.active && d->active;
+    badge_fill(d, both_active, badge, sizeof(badge), badge_name,
+               sizeof(badge_name));
     badge_draw_parts(badge, badge_name, badge_color(d));
 }
