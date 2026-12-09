@@ -91,6 +91,7 @@ UI_FONT_ALLOWED = {
     "font_height_role",
     "font_ascent_role",
     "font_fit_role",
+    "font_wrap_role",
     "font_wordmark",
     "font_text_runtime",
     "font_text_runtime_right",

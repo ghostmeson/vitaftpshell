@@ -28,12 +28,13 @@
  * Nine 32 px rows clear the 352 px pane's floor by 12 px after the 52 px band;
  * the tenth row scrolls. */
 #define UI_ROWS_VISIBLE 9
-/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest a file
- * row's left local ledger shows eleven rows (seven visible), the right local
- * view twelve, and the remote ledger twelve; while a set is armed all three
- * scroll (thirteen on the left local pane, fourteen on the right local view,
- * thirteen remote). The multi-VPK INSTALL ALL variant adds one more row. */
-#define UI_ACTIONS_VISIBLE 7
+/* KTD5: the action panel's whole-row fit at its 30 px single-line pitch. Ten
+ * rows draw and scroll in place. At rest a folder's left local ledger is ten
+ * rows, a text file adds EDIT for eleven; the right local view adds its switch
+ * and the remote ledger carries twelve on a file. While a set is armed all
+ * three scroll (thirteen on the left local pane, fourteen on the right local
+ * view, thirteen remote). The multi-VPK INSTALL ALL variant adds one row. */
+#define UI_ACTIONS_VISIBLE 10
 #define UI_SITES_VISIBLE 6
 #define UI_CONFIRM_VIEW 5
 #define UI_CONFIRM_MAX 64

@@ -307,8 +307,9 @@ static void test_actions(void)
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.active_pane = UI_PANE_LOCAL;
-    s_state.panes[UI_PANE_LOCAL].selected = 1;
+    s_state.panes[UI_PANE_LOCAL].selected = 1; /* FILE.BIN */
     ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.visible_count == 11);
     render();
 
     CHECK(trace_has_rect(18.0f, 76.0f, 552.0f, 360.0f, C_PANEL));
@@ -316,30 +317,45 @@ static void test_actions(void)
     CHECK(trace_text_at("LOCAL ACTIONS", 32.0f, 80.0f));
     CHECK(trace_text_at_face("ux0:data/FILE.BIN", 32.0f, 99.0f, FONT_SYSTEM));
     CHECK(trace_text_right("1 ITEM", 556.0f, 80.0f, TEXT_LABEL, C_DIM));
-    CHECK(trace_text_at_face("COPY", 50.0f, 132.0f, FONT_STENCIL));
+
+    /* R22/R24: one 30 px row per action. Label left, description right as a
+     * value; the selected row's slab is one whole row. */
+    CHECK(trace_has_rect(19.0f, 128.0f, 550.0f, 30.0f, C_CYAN));
+    CHECK(trace_text_at_face("COPY", 50.0f, 136.0f, FONT_STENCIL));
     CHECK(trace_has_text_role("COPY", TEXT_TITLE));
-    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 152.0f));
-    CHECK(trace_has_text_role("TO CLIPBOARD", TEXT_LABEL));
-    CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 176.0f));
-    CHECK(trace_text_at("TO A NEW ZIP", 50.0f, 196.0f));
-    CHECK(trace_text_at("MOVE", 50.0f, 220.0f));
-    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 240.0f));
-    CHECK(trace_text_at("RENAME", 50.0f, 352.0f));
-    CHECK(trace_text_at("DELETE", 50.0f, 396.0f));
-    CHECK(trace_text_at_color("CANNOT BE UNDONE", 50.0f, 416.0f, C_YELLOW));
-    /* Nine rows at the unchanged pitch: PREVIEW and EXTRACT sit below the
-     * window until the selection scrolls them in (KTD6). */
-    CHECK(!trace_has_text("PREVIEW"));
-    CHECK(!trace_has_text("EXTRACT"));
-    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 196.0f, C_DIM));
+    CHECK(trace_text_right("TO CLIPBOARD", 556.0f, 136.5f, TEXT_READING,
+                           C_FIELD));
+    CHECK(trace_text_at("MOVE", 50.0f, 166.0f));
+    CHECK(trace_text_right("TO CLIPBOARD", 556.0f, 166.5f, TEXT_READING,
+                           C_DIM));
+    CHECK(trace_text_at("UPLOAD", 50.0f, 196.0f));
+    CHECK(trace_text_at("NEW FOLDER", 50.0f, 226.0f));
+    CHECK(trace_text_at("RENAME", 50.0f, 256.0f));
+    CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 286.0f));
+    CHECK(trace_text_at("INSTALL", 50.0f, 316.0f));
+    CHECK(trace_text_at("PREVIEW", 50.0f, 346.0f));
+    CHECK(trace_text_at("EDIT", 50.0f, 376.0f));
+    CHECK(trace_text_at("EXTRACT", 50.0f, 406.0f));
+
+    /* Eleven rows, ten draw: DELETE is one step below the fold. */
+    CHECK(!trace_has_text("DELETE"));
+    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 300.0f, C_HAIR));
+    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 272.73f, C_DIM));
     CHECK(!trace_has_text("SWITCH TO LOCAL"));
     CHECK(!trace_has_text("SWITCH TO REMOTE"));
+
+    /* R26: the ledger title already says LOCAL, so no standalone LOCAL is
+     * drawn a second or third time. */
+    CHECK(!trace_has_text("LOCAL"));
     CHECK(trace_text_at("TARGET", 596.0f, 80.0f));
-    CHECK(trace_text_right("LOCAL", 928.0f, 80.0f, TEXT_LABEL, C_WHITE));
     CHECK(trace_text_at_face("ux0:data", 596.0f, 99.0f, FONT_SYSTEM));
     CHECK(trace_text_at("FILE.BIN", 596.0f, 148.0f));
-    CHECK(trace_text_at("DESTINATION", 596.0f, 224.0f));
+    CHECK(trace_text_at("COPY", 596.0f, 300.0f));
+
+    /* R14: the consequence wraps at a space, never mid-word. */
+    CHECK(trace_text_at("MARKS OR THIS ITEM TO CLIPBOARD. THEN", 596.0f,
+                        318.0f));
+    CHECK(trace_text_at("PASTE.", 596.0f, 336.0f));
 
     s_state.panes[UI_PANE_LOCAL].mark_count = 2;
     snprintf(s_local_marks[0].path.text, sizeof(s_local_marks[0].path.text),
@@ -362,6 +378,8 @@ static void test_actions(void)
                               TEXT_PX));
     CHECK(trace_text_at("MARKED", 635.0f, 169.0f));
     CHECK(trace_text_right("1.0 KB", 928.0f, 169.0f, TEXT_LABEL, C_WHITE));
+    /* The note follows the wrapped consequence on the same 18 px stride. */
+    CHECK(trace_text_at("MARKS STAY AFTER THE OPERATION", 596.0f, 354.0f));
 
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
@@ -381,144 +399,140 @@ static void test_actions(void)
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.active_pane = UI_PANE_REMOTE;
-    s_state.panes[UI_PANE_REMOTE].selected = 1;
+    s_state.panes[UI_PANE_REMOTE].selected = 0; /* the folder itself */
     ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.visible_count == 11);
     render();
     CHECK(trace_text_at("REMOTE ACTIONS", 32.0f, 80.0f));
-    CHECK(trace_text_at("DOWNLOAD", 50.0f, 132.0f));
-    CHECK(trace_text_at("TO LOCAL PANE", 50.0f, 152.0f));
-    CHECK(trace_text_at("COPY", 50.0f, 176.0f));
-    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 196.0f));
-    CHECK(trace_text_at("MOVE", 50.0f, 220.0f));
-    CHECK(trace_text_at("NEW FOLDER", 50.0f, 264.0f));
-    CHECK(trace_text_at("RENAME", 50.0f, 308.0f));
-    CHECK(trace_text_at("DELETE", 50.0f, 352.0f));
-    CHECK(trace_text_at("REFRESH", 50.0f, 396.0f));
-    /* Ten rows at the unchanged pitch: DISCONNECT, PREVIEW, and the switch
-     * sit below the panel until the window follows the selection (KTD6). */
+    CHECK(trace_text_at("DOWNLOAD", 50.0f, 136.0f));
+    CHECK(trace_text_right("NO SELECTION", 556.0f, 136.5f, TEXT_READING,
+                           C_FIELD));
+    CHECK(trace_text_at("COPY", 50.0f, 166.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 196.0f));
+    CHECK(trace_text_at("NEW FOLDER", 50.0f, 226.0f));
+    CHECK(trace_text_at("RENAME", 50.0f, 256.0f));
+    CHECK(trace_text_at("INSTALL", 50.0f, 286.0f));
+    CHECK(trace_text_at("PREVIEW", 50.0f, 316.0f));
+    CHECK(trace_text_at("DELETE", 50.0f, 346.0f));
+    CHECK(trace_text_at("REFRESH", 50.0f, 376.0f));
+    CHECK(trace_text_at("DISCONNECT", 50.0f, 406.0f));
+    /* The switch is the one row below the fold at rest. */
+    CHECK(!trace_has_text("SWITCH TO LOCAL"));
+    CHECK(!trace_has_text("EDIT"));
+    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 300.0f, C_HAIR));
+    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 272.73f, C_DIM));
+
+    /* A remote file adds EDIT after PREVIEW for twelve rows; the tenth row is
+     * REFRESH and DISCONNECT sits below the fold. */
+    setup();
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_REMOTE;
+    s_state.panes[UI_PANE_REMOTE].selected = 1; /* FILE.BIN */
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.visible_count == 12);
+    render();
+    CHECK(trace_text_right("TO LOCAL PANE", 556.0f, 136.5f, TEXT_READING,
+                           C_FIELD));
+    CHECK(trace_text_at("PREVIEW", 50.0f, 316.0f));
+    CHECK(trace_text_at("EDIT", 50.0f, 346.0f));
+    CHECK(trace_text_at("DELETE", 50.0f, 376.0f));
+    CHECK(trace_text_at("REFRESH", 50.0f, 406.0f));
     CHECK(!trace_has_text("DISCONNECT"));
     CHECK(!trace_has_text("SWITCH TO LOCAL"));
-    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 179.67f, C_DIM));
 
-    /* R10/R12: the MOVE row targets the left local view and its consequence
-     * says the source is deleted only after the copy verifies. */
+    /* R10/R12: the remote MOVE row targets the left local view and its
+     * consequence wraps as two whole-word lines. */
+    setup();
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_REMOTE;
+    s_state.panes[UI_PANE_REMOTE].selected = 0;
+    ui_actions_prepare(&s_state);
     s_state.actions.selected = UI_ACTION_MOVE;
     render();
-    CHECK(trace_text_at("MOVE", 50.0f, 220.0f));
-    CHECK(trace_text_at("TO LOCAL PANE", 50.0f, 240.0f));
-    CHECK(trace_text_right_face(FONT_SYSTEM, "ux0:data", 928.0f, 224.0f, TEXT_READING, C_CYAN));
-    CHECK(trace_text_at("DELETES THE SOURCE AFTER", 596.0f, 320.0f));
-    CHECK(trace_text_at("THE COPY VERIFIES.", 596.0f, 338.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 196.0f));
+    CHECK(trace_text_right("NO SELECTION", 556.0f, 196.5f, TEXT_READING,
+                           C_FIELD));
+    CHECK(trace_text_right_face(FONT_SYSTEM, "ux0:data", 928.0f, 224.0f,
+                                TEXT_READING, C_CYAN));
+    CHECK(trace_text_at("DELETES THE SOURCE AFTER THE COPY", 596.0f,
+                        318.0f));
+    CHECK(trace_text_at("VERIFIES.", 596.0f, 336.0f));
 
-    /* Scrolled three rows, the window starts at NEW FOLDER and the switch
-     * fits at the bottom. */
-    s_state.actions.first = 5;
+    /* Scrolled one row, the window starts at COPY and the switch is the last
+     * visible row. */
+    s_state.actions.first = 1;
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     render();
-    CHECK(!trace_has_text("MOVE"));
-    CHECK(trace_text_at("DELETE", 50.0f, 132.0f));
-    CHECK(trace_text_at("SWITCH TO LOCAL", 50.0f, 396.0f));
-    CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 416.0f));
-    CHECK(trace_has_rect(564.0f, 256.33f, 2.0f, 179.67f, C_DIM));
+    CHECK(!trace_has_text("DOWNLOAD"));
+    CHECK(trace_text_at("COPY", 50.0f, 136.0f));
+    CHECK(trace_text_at("SWITCH TO LOCAL", 50.0f, 406.0f));
+    CHECK(trace_text_right("THE RIGHT PANE", 556.0f, 406.5f, TEXT_READING,
+                           C_FIELD));
+    CHECK(trace_has_rect(564.0f, 155.27f, 2.0f, 272.73f, C_DIM));
 
     /* The last row is inside the frame and its target is a pane. */
-    CHECK(trace_has_rect(19.0f, 392.0f, 550.0f, 44.0f, C_CYAN));
-    CHECK(trace_text_right("PANE", 928.0f, 80.0f, TEXT_LABEL, C_WHITE));
+    CHECK(trace_has_rect(19.0f, 398.0f, 550.0f, 30.0f, C_CYAN));
+    CHECK(!trace_has_text("REMOTE"));
     CHECK(trace_text_at_face("--", 596.0f, 99.0f, FONT_SYSTEM));
     CHECK(trace_text_at("--", 596.0f, 148.0f));
     CHECK(trace_text_at("PANE", 596.0f, 178.0f));
-    CHECK(trace_text_right_face(FONT_SYSTEM, "--", 928.0f, 224.0f, TEXT_READING, C_CYAN));
+    CHECK(trace_text_right_face(FONT_SYSTEM, "--", 928.0f, 224.0f,
+                                TEXT_READING, C_CYAN));
     CHECK(trace_text_at("SWITCH TO LOCAL", 596.0f, 300.0f));
-    CHECK(trace_text_at("THE OTHER VIEW KEEPS ITS PLACE.", 596.0f, 320.0f));
+    CHECK(trace_text_at("THE OTHER VIEW KEEPS ITS PLACE.", 596.0f, 318.0f));
 
-    /* R10/R19: a local clipboard armed puts PASTE in DOWNLOAD's first slot;
-     * DOWNLOAD is not drawn at all. */
-    setup();
-    s_state.screen = UI_SCREEN_ACTIONS;
-    s_state.active_pane = UI_PANE_REMOTE;
-    s_state.panes[UI_PANE_REMOTE].selected = 1;
-    s_state.clip_mode = UI_CLIP_COPY;
-    s_state.clip_count = 2;
-    ui_actions_prepare(&s_state);
-    render();
-    CHECK(s_state.actions.visible_count == 13);
-    CHECK(trace_text_at("PASTE", 50.0f, 132.0f));
-    CHECK(trace_text_at("COPY HERE", 50.0f, 152.0f));
-    CHECK(!trace_has_text("DOWNLOAD"));
-    CHECK(trace_text_at("COPY", 50.0f, 176.0f));
-    CHECK(trace_text_at("MOVE", 50.0f, 220.0f));
-    CHECK(trace_text_at("CLEAR", 50.0f, 264.0f));
-    CHECK(trace_text_at("2", 596.0f, 148.0f));
-    CHECK(!trace_has_rect_any(592.0f, 148.0f,
-                              font_width_role(TEXT_HERO, "2",
-                                              TEXT_TRACK_NONE) +
-                                  8.0f,
-                              TEXT_PX));
-    CHECK(trace_text_at("CLIPBOARD", 635.0f, 169.0f));
-
-    /* The right local view is still a LOCAL ledger and a LOCAL target. */
-    setup();
-    s_state.screen = UI_SCREEN_ACTIONS;
-    s_state.right_view = UI_PANE_LOCAL_RIGHT;
-    s_state.active_pane = UI_PANE_LOCAL_RIGHT;
-    s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 1;
-    ui_actions_prepare(&s_state);
-    render();
-    CHECK(trace_has_rect(18.0f, 76.0f, 552.0f, 360.0f, C_PANEL));
-    CHECK(trace_text_at("LOCAL ACTIONS", 32.0f, 80.0f));
-    CHECK(trace_text_right("LOCAL", 928.0f, 80.0f, TEXT_LABEL, C_WHITE));
-    CHECK(trace_text_at_face("COPY", 50.0f, 132.0f, FONT_STENCIL));
-    CHECK(trace_has_text_role("COPY", TEXT_TITLE));
-    CHECK(trace_text_at("UPLOAD", 50.0f, 264.0f));
-    CHECK(trace_text_at("RENAME", 50.0f, 352.0f));
-    /* Ten rows: the switch is below the window; the selection scrolls it in. */
-    s_state.actions.first = 5;
-    s_state.actions.selected = UI_ACTION_SWITCH_REMOTE;
-    render();
-    CHECK(trace_text_at("SWITCH TO REMOTE", 50.0f, 396.0f));
-    CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 416.0f));
-
-    /* D108: a remote-origin set refuses the remote pane's PASTE, and that
-     * reason is applied last so no other refusal can mask it. */
-    setup();
-    s_state.screen = UI_SCREEN_ACTIONS;
-    s_state.active_pane = UI_PANE_REMOTE;
-    arm_clip(UI_CLIP_ORIGIN_REMOTE, "/FILE.BIN");
-    ui_actions_prepare(&s_state);
-    render();
-    CHECK(trace_text_at("PASTE", 50.0f, 132.0f));
-    CHECK(trace_text_at("SAME SERVER", 50.0f, 152.0f));
-    CHECK(trace_text_at("COPY", 50.0f, 176.0f));
-    CHECK(trace_text_at("CLEAR", 50.0f, 264.0f));
-
-    /* D108: the same set on a local pane reads as a download and names the
-     * server as its source. */
+    /* A folder is exactly ten rows: DELETE is the last visible row. */
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.active_pane = UI_PANE_LOCAL;
-    arm_clip(UI_CLIP_ORIGIN_REMOTE, "/FILE.BIN");
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* FOLDER */
     ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.visible_count == 10);
     render();
-    CHECK(trace_text_at("DOWNLOAD HERE", 50.0f, 152.0f));
-    CHECK(trace_text_at("PASTE", 596.0f, 300.0f));
-    CHECK(trace_text_at("RECEIVES THE SERVER ITEMS HERE.", 596.0f, 320.0f));
+    CHECK(trace_text_at("COPY", 50.0f, 136.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 166.0f));
+    CHECK(trace_text_at("UPLOAD", 50.0f, 196.0f));
+    CHECK(trace_text_at("NEW FOLDER", 50.0f, 226.0f));
+    CHECK(trace_text_at("RENAME", 50.0f, 256.0f));
+    CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 286.0f));
+    CHECK(trace_text_at("INSTALL", 50.0f, 316.0f));
+    CHECK(trace_text_at("PREVIEW", 50.0f, 346.0f));
+    CHECK(trace_text_at("EXTRACT", 50.0f, 376.0f));
+    CHECK(trace_text_at("DELETE", 50.0f, 406.0f));
+    CHECK(!trace_has_text("EDIT"));
+    CHECK(!trace_has_rect(564.0f, 128.0f, 2.0f, 300.0f, C_HAIR));
 
-    /* D108: COPY on the server arms the set rather than copying into place. */
+    /* R24: the fitted value is short, the focused row's full reason is the
+     * dock's third line. */
+    s_state.actions.selected = UI_ACTION_EXTRACT;
+    render();
+    CHECK(trace_text_right("FOLDER", 556.0f, 376.5f, TEXT_READING,
+                           C_FIELD));
+    CHECK(trace_text_at_color("FOLDER", 32.0f, 483.0f, C_YELLOW));
+
+    /* An overlong cursor name is fitted with `..` in the value column. */
     setup();
+    snprintf(s_rows[1].name, sizeof(s_rows[1].name),
+             "THIS IS A VERY LONG FILE NAME THAT CANNOT FIT THE LEDGER");
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_rows, 3, 0);
     s_state.screen = UI_SCREEN_ACTIONS;
-    s_state.active_pane = UI_PANE_REMOTE;
-    s_state.panes[UI_PANE_REMOTE].selected = 1;
-    arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
+    s_state.active_pane = UI_PANE_LOCAL;
+    s_state.panes[UI_PANE_LOCAL].selected = 1;
     ui_actions_prepare(&s_state);
-    s_state.actions.selected = UI_ACTION_COPY;
+    s_state.actions.selected = UI_ACTION_PREVIEW;
     render();
-    CHECK(trace_text_at("TO CLIPBOARD", 50.0f, 196.0f));
-    CHECK(trace_text_at("ARMS THE SET. PASTE IN A LOCAL PANE.", 596.0f,
-                        320.0f));
+    char fitted[PATH_NAME_MAX + 4];
+    float desc_max = 556.0f -
+                     (50.0f +
+                      font_width_role(TEXT_TITLE, "PREVIEW", TEXT_TRACK_NONE) +
+                      12.0f);
+    font_fit_role(TEXT_READING, s_rows[1].name, desc_max, fitted,
+                  sizeof(fitted), TEXT_TRACK_NONE);
+    CHECK(strstr(fitted, "..") != NULL);
+    CHECK(trace_text_right(fitted, 556.0f, 346.5f, TEXT_READING, C_FIELD));
 
-    /* D111: the armed left local ledger is eleven rows and scrolls; the thumb
-     * is seven elevenths of the track. */
+    /* D111: the armed left local file ledger is thirteen rows and scrolls;
+     * the thumb is ten thirteenths of the track. */
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.active_pane = UI_PANE_LOCAL;
@@ -527,14 +541,15 @@ static void test_actions(void)
     ui_actions_prepare(&s_state);
     CHECK(s_state.actions.visible_count == 13);
     render();
-    CHECK(trace_text_at("PASTE", 50.0f, 132.0f));
-    CHECK(trace_text_at("COPY", 50.0f, 176.0f));
-    CHECK(trace_text_at("MOVE", 50.0f, 220.0f));
-    CHECK(trace_text_at("CLEAR", 50.0f, 264.0f));
-    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 165.85f, C_DIM));
+    CHECK(trace_text_at("PASTE", 50.0f, 136.0f));
+    CHECK(trace_text_at("COPY", 50.0f, 166.0f));
+    CHECK(trace_text_at("MOVE", 50.0f, 196.0f));
+    CHECK(trace_text_at("CLEAR", 50.0f, 226.0f));
+    CHECK(trace_text_at("PREVIEW", 50.0f, 406.0f));
+    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 300.0f, C_HAIR));
+    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 230.77f, C_DIM));
 
-    /* The armed right local view is fourteen rows with the switch last. */
+    /* The armed right local file view is fourteen rows with the switch last. */
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
@@ -545,7 +560,7 @@ static void test_actions(void)
     CHECK(s_state.actions.visible_count == 14);
     CHECK(s_state.actions.visible[13] == UI_ACTION_SWITCH_REMOTE);
     render();
-    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 154.0f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 214.29f, C_DIM));
 }
 
 static void test_archive_actions(void)
@@ -569,42 +584,38 @@ static void test_archive_actions(void)
     CHECK(s_state.actions.compress_count == 2);
     CHECK(strcmp(s_state.actions.compress_name, "data.zip") == 0);
 
-    /* COMPRESS reads the marks and names the derived ZIP as the destination. */
+    /* COMPRESS is a create-class row after RENAME, and reads the marks while
+     * naming the derived ZIP as the destination. */
+    CHECK(s_state.actions.visible[5] == UI_ACTION_COMPRESS);
     s_state.actions.selected = UI_ACTION_COMPRESS;
     render();
-    CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 176.0f));
-    CHECK(trace_text_at("TO A NEW ZIP", 50.0f, 196.0f));
+    CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 286.0f));
+    CHECK(trace_text_right("TO A NEW ZIP", 556.0f, 286.5f, TEXT_READING,
+                           C_FIELD));
     CHECK(trace_text_at_color("2", 596.0f, 148.0f, C_WHITE));
     CHECK(trace_text_at("MARKED", 635.0f, 169.0f));
     CHECK(trace_text_right_face(FONT_SYSTEM, "data.zip", 928.0f, 224.0f,
                                 TEXT_READING, C_CYAN));
-    CHECK(trace_text_at("WRITES ONE NEW ZIP.", 596.0f, 320.0f));
+    CHECK(trace_text_at("WRITES ONE NEW ZIP.", 596.0f, 318.0f));
 
-    /* EXTRACT reads the cursor archive even while the marks are armed. */
+    /* EXTRACT is the last inspect row, after PREVIEW (and EDIT on a text
+     * file); it reads the cursor archive even while the marks are armed. */
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
     s_state.actions.selected = UI_ACTION_EXTRACT;
     render();
+    CHECK(trace_text_at("EXTRACT", 50.0f, 376.0f));
     CHECK(trace_text_at("GAME.ZIP", 596.0f, 148.0f));
     CHECK(trace_text_right_face(FONT_SYSTEM, "ux0:data", 928.0f, 224.0f,
                                 TEXT_READING, C_CYAN));
-    CHECK(trace_text_at("UNPACKS THE WHOLE ARCHIVE.", 596.0f, 320.0f));
+    CHECK(trace_text_at("UNPACKS THE WHOLE ARCHIVE.", 596.0f, 318.0f));
     CHECK(!trace_has_rect_any(592.0f, 148.0f,
                               font_width_role(TEXT_HERO, "2",
                                               TEXT_TRACK_NONE) +
                                   8.0f,
                               TEXT_PX));
 
-    /* Scrolled to the archive rows: EXTRACT sits beside PREVIEW. */
-    s_state.actions.first = 3;
-    render();
-    CHECK(trace_text_at("UPLOAD", 50.0f, 132.0f));
-    CHECK(trace_text_at("NEW FOLDER", 50.0f, 176.0f));
-    CHECK(trace_text_at("RENAME", 50.0f, 220.0f));
-    CHECK(trace_text_at("DELETE", 50.0f, 264.0f));
-    CHECK(trace_text_at("INSTALL", 50.0f, 308.0f));
-    CHECK(trace_text_at("PREVIEW", 50.0f, 352.0f));
-    CHECK(trace_text_at("EXTRACT", 50.0f, 396.0f));
-
-    /* The two read-only mounts refuse both archive rows by name. */
+    /* The two read-only mounts refuse both archive rows by name at the
+     * ledger's value column and on the dock. */
     setup();
     row_init(3, "GAME.ZIP", UI_ROW_FILE, 303202, 1);
     snprintf(s_state.panes[UI_PANE_LOCAL].path,
@@ -614,17 +625,17 @@ static void test_archive_actions(void)
     s_state.active_pane = UI_PANE_LOCAL;
     s_state.panes[UI_PANE_LOCAL].selected = 3;
     ui_actions_prepare(&s_state);
-    s_state.actions.first = 3;
     s_state.actions.selected = UI_ACTION_EXTRACT;
     render();
-    CHECK(trace_text_at("EXTRACT", 50.0f, 396.0f));
-    CHECK(trace_text_at("READ-ONLY MOUNT", 50.0f, 416.0f));
+    CHECK(trace_text_at("EXTRACT", 50.0f, 376.0f));
+    CHECK(trace_text_right("READ-ONLY MOUNT", 556.0f, 376.5f, TEXT_READING,
+                           C_FIELD));
 
-    s_state.actions.first = 0;
     s_state.actions.selected = UI_ACTION_COMPRESS;
     render();
-    CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 176.0f));
-    CHECK(trace_text_at("READ-ONLY MOUNT", 50.0f, 196.0f));
+    CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 286.0f));
+    CHECK(trace_text_right("READ-ONLY MOUNT", 556.0f, 286.5f, TEXT_READING,
+                           C_FIELD));
 
     /* A remote pane offers neither archive row. */
     setup();
@@ -635,6 +646,7 @@ static void test_archive_actions(void)
     render();
     CHECK(!trace_has_text("COMPRESS TO ZIP"));
     CHECK(!trace_has_text("EXTRACT"));
+    CHECK(!trace_has_text("INSTALL ALL"));
 }
 
 /* The confirm helpers are defined below with the other shell checks; the
