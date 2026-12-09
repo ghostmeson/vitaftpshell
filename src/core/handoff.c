@@ -25,7 +25,9 @@ void handoff_init(Handoff *handoff)
     for (int pane = 0; pane < UI_PANE_COUNT; ++pane)
         handoff->listings[pane].reader_slot = -1;
     handoff->preview.reader_slot = -1;
+    handoff->texteditor.reader_slot = -1;
     pthread_mutex_init(&handoff->preview.lock, NULL);
+    pthread_mutex_init(&handoff->texteditor.lock, NULL);
     pthread_mutex_init(&handoff->install.lock, NULL);
 }
 
@@ -727,6 +729,130 @@ int handoff_preview_snapshot_live(Handoff *handoff, const void *data)
 unsigned handoff_preview_lost(const Handoff *handoff)
 {
     return handoff != NULL ? handoff->preview.lost : 0;
+}
+
+/* --- U4: the editor window lane ------------------------------------------ */
+
+int handoff_texteditor_begin(Handoff *handoff)
+{
+    int chosen = -1;
+    uint32_t oldest = UINT32_MAX;
+
+    if (handoff == NULL)
+        return -1;
+    pthread_mutex_lock(&handoff->texteditor.lock);
+    for (int i = 0; i < HANDOFF_TEXTEDITOR_SLOTS; ++i) {
+        HandoffTextEditorSlot *slot = &handoff->texteditor.slots[i];
+        if (LOAD_ACQ(&slot->held) || LOAD_ACQ(&slot->writing))
+            continue;
+        if (!LOAD_ACQ(&slot->published)) {
+            chosen = i;
+            break;
+        }
+        if (slot->generation < oldest) {
+            oldest = slot->generation;
+            chosen = i;
+        }
+    }
+    if (chosen < 0) {
+        handoff->texteditor.lost++;
+        pthread_mutex_unlock(&handoff->texteditor.lock);
+        return -1;
+    }
+    STORE_REL(&handoff->texteditor.slots[chosen].writing, 1);
+    pthread_mutex_unlock(&handoff->texteditor.lock);
+    return chosen;
+}
+
+int handoff_texteditor_publish(Handoff *handoff, int slot,
+                               const HandoffTextEditor *editor)
+{
+    HandoffTextEditorSlot *entry;
+
+    if (handoff == NULL || editor == NULL || slot < 0 ||
+        slot >= HANDOFF_TEXTEDITOR_SLOTS)
+        return 0;
+    pthread_mutex_lock(&handoff->texteditor.lock);
+    entry = &handoff->texteditor.slots[slot];
+    if (!LOAD_ACQ(&entry->writing)) {
+        pthread_mutex_unlock(&handoff->texteditor.lock);
+        return 0;
+    }
+    entry->editor = *editor;
+    entry->generation = ++handoff->texteditor.next_generation;
+    STORE_REL(&entry->published, 1);
+    STORE_REL(&entry->writing, 0);
+    pthread_mutex_unlock(&handoff->texteditor.lock);
+    return 1;
+}
+
+int handoff_texteditor_adopt(Handoff *handoff, HandoffTextEditor *out)
+{
+    int chosen = -1;
+    uint32_t newest = 0;
+
+    if (handoff == NULL)
+        return 0;
+    pthread_mutex_lock(&handoff->texteditor.lock);
+    for (int i = 0; i < HANDOFF_TEXTEDITOR_SLOTS; ++i) {
+        HandoffTextEditorSlot *slot = &handoff->texteditor.slots[i];
+        if (LOAD_ACQ(&slot->writing) || !LOAD_ACQ(&slot->published))
+            continue;
+        if (chosen < 0 || slot->generation > newest) {
+            chosen = i;
+            newest = slot->generation;
+        }
+    }
+    if (chosen < 0) {
+        pthread_mutex_unlock(&handoff->texteditor.lock);
+        return 0;
+    }
+    HandoffTextEditorSlot *slot = &handoff->texteditor.slots[chosen];
+    STORE_REL(&slot->held, 1);
+    if (handoff->texteditor.reader_slot >= 0)
+        STORE_REL(&handoff->texteditor.slots[handoff->texteditor.reader_slot].held,
+                  0);
+    handoff->texteditor.reader_slot = chosen;
+    if (out != NULL)
+        *out = slot->editor;
+    pthread_mutex_unlock(&handoff->texteditor.lock);
+    return 1;
+}
+
+void handoff_texteditor_release(Handoff *handoff)
+{
+    if (handoff == NULL)
+        return;
+    pthread_mutex_lock(&handoff->texteditor.lock);
+    if (handoff->texteditor.reader_slot >= 0) {
+        STORE_REL(
+            &handoff->texteditor.slots[handoff->texteditor.reader_slot].held,
+            0);
+        handoff->texteditor.reader_slot = -1;
+    }
+    pthread_mutex_unlock(&handoff->texteditor.lock);
+}
+
+void handoff_texteditor_invalidate(Handoff *handoff)
+{
+    if (handoff == NULL)
+        return;
+    pthread_mutex_lock(&handoff->texteditor.lock);
+    for (int i = 0; i < HANDOFF_TEXTEDITOR_SLOTS; ++i) {
+        HandoffTextEditorSlot *slot = &handoff->texteditor.slots[i];
+        memset(&slot->editor, 0, sizeof(slot->editor));
+        STORE_REL(&slot->held, 0);
+        STORE_REL(&slot->writing, 0);
+        STORE_REL(&slot->published, 0);
+    }
+    handoff->texteditor.reader_slot = -1;
+    handoff->texteditor.next_generation++;
+    pthread_mutex_unlock(&handoff->texteditor.lock);
+}
+
+unsigned handoff_texteditor_lost(const Handoff *handoff)
+{
+    return handoff != NULL ? handoff->texteditor.lost : 0;
 }
 
 /* --- U6: the install snapshot lane -------------------------------------- */

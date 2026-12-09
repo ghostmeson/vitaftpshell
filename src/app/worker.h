@@ -108,6 +108,17 @@ void worker_step(Worker *worker);
 
 int worker_quit(const Worker *worker);
 
+/*
+ * U4: the worker-owned editor job. `worker_texteditor_open` starts a local
+ * open; `worker_texteditor_command` applies one editor command; the step is
+ * public so a host test can drain a 64 KiB read without the thread. A second
+ * open is refused while the job still has a terminal to reach.
+ */
+int worker_texteditor_open(Worker *worker, const char *path, UiPane pane);
+int worker_texteditor_command(Worker *worker, const UiCommand *command);
+void worker_texteditor_step(Worker *worker);
+int worker_texteditor_active(const Worker *worker);
+
 /* U11: the combined hold, for the main loop's ten-second tick. */
 int worker_power_held(const Worker *worker);
 

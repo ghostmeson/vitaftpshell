@@ -420,6 +420,43 @@ typedef enum {
 } UiPreviewState;
 
 /*
+ * The editor's state (KTD9). A refused open stays on its origin; the screen
+ * exists only in OPEN, SAVING, and SESSION_LOST.
+ */
+typedef enum {
+    UI_TEXTEDITOR_CLOSED = 0,
+    UI_TEXTEDITOR_OPENING,
+    UI_TEXTEDITOR_QUEUED,
+    UI_TEXTEDITOR_OPEN,
+    UI_TEXTEDITOR_SAVING,
+    UI_TEXTEDITOR_SESSION_LOST,
+    UI_TEXTEDITOR_REFUSED
+} UiTextEditorState;
+
+/* The editor's save word. The dock draws SAVING/SAVED; FAILED carries its
+ * reason in the window message, and UNCONFIRMED keeps the editor dirty. */
+typedef enum {
+    UI_TEXTEDITOR_SAVE_NONE = 0,
+    UI_TEXTEDITOR_SAVE_QUEUED,
+    UI_TEXTEDITOR_SAVE_RUNNING,
+    UI_TEXTEDITOR_SAVE_SAVED,
+    UI_TEXTEDITOR_SAVE_FAILED,
+    UI_TEXTEDITOR_SAVE_UNCONFIRMED
+} UiTextEditorSave;
+
+/* The prompt the worker asks the origin or the editor to open. */
+typedef enum {
+    UI_TEXTEDITOR_PROMPT_NONE = 0,
+    UI_TEXTEDITOR_PROMPT_FILE_CHANGED,
+    UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
+    UI_TEXTEDITOR_PROMPT_SAVE_UNCONFIRMED,
+    UI_TEXTEDITOR_PROMPT_PATH_BUSY,
+    UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED,
+    UI_TEXTEDITOR_PROMPT_STATUS_UNKNOWN,
+    UI_TEXTEDITOR_PROMPT_RECONNECT
+} UiTextEditorPrompt;
+
+/*
  * The card's drawn payload (KTD2). The renderer only reads it; the worker
  * fills it from the preview lane and keeps the pointed-to buffers alive for
  * the frame. For an entry listing, the row names keep the path the archive

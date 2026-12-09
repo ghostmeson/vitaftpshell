@@ -10,6 +10,7 @@
 #include "core/cause.h"
 #include "core/install.h"
 #include "core/uiact.h"
+#include "core/textbuf.h"
 #include "core/uistate.h"
 
 /*
@@ -71,7 +72,11 @@ typedef enum {
      * UiPasswordOrigin, `remote` says the key is site plus remote path, and
      * `path`/`detail`/`pane` name the archive. The value is never in this
      * event. */
-    HANDOFF_EVT_PASSWORD_REQUIRED
+    HANDOFF_EVT_PASSWORD_REQUIRED,
+    /* U4: the editor asks its origin or screen to open a prompt. `value` is a
+     * UiTextEditorPrompt, `ok` is 0 when the prompt is a refusal, and `detail`
+     * names the reason. */
+    HANDOFF_EVT_TEXTEDIT
 } HandoffEventKind;
 
 typedef struct {
@@ -274,6 +279,62 @@ typedef struct {
     InstallInfo items[INSTALL_BATCH_MAX];
 } HandoffInstall;
 
+/* U4: the editor window record. The worker owns the document; the app copies
+ * this bounded window at the frame boundary. */
+#define HANDOFF_TEXTEDITOR_LINES 16
+#define HANDOFF_TEXTEDITOR_LINE_MAX 192
+#define HANDOFF_TEXTEDITOR_MATCHES 8
+#define HANDOFF_TEXTEDITOR_SLOTS 2
+
+typedef struct {
+    uint32_t start;
+    uint32_t end;
+} HandoffTextMatch;
+
+typedef struct {
+    char text[HANDOFF_TEXTEDITOR_LINE_MAX];
+    uint16_t len;
+    uint16_t match_count;
+    HandoffTextMatch matches[HANDOFF_TEXTEDITOR_MATCHES];
+} HandoffTextLine;
+
+typedef struct {
+    UiTextEditorState state;
+    UiTextEditorSave save;
+    UiTextEditorPrompt prompt;
+    char path[PATH_MAX_LEN];
+    uint32_t line_count;
+    uint32_t cursor_line;
+    uint32_t cursor_column;
+    uint32_t first_line;
+    uint32_t horizontal;
+    int dirty;
+    int overlong;
+    int queued_save;
+    char message[64];
+    /* The current line's full text when it fits the IME carrier, else empty. */
+    char current_line[TEXTBUF_IME_MAX];
+    uint32_t current_len;
+    int line_count_visible;
+    HandoffTextLine lines[HANDOFF_TEXTEDITOR_LINES];
+} HandoffTextEditor;
+
+typedef struct {
+    HandoffTextEditor editor;
+    uint32_t generation;
+    int published;
+    int held;
+    int writing;
+} HandoffTextEditorSlot;
+
+typedef struct {
+    HandoffTextEditorSlot slots[HANDOFF_TEXTEDITOR_SLOTS];
+    uint32_t next_generation;
+    int reader_slot;
+    unsigned lost;
+    pthread_mutex_t lock;
+} HandoffTextEditorLane;
+
 typedef struct {
     HandoffCommand commands[HANDOFF_CMD_CAP];
     uint32_t cmd_head;
@@ -305,6 +366,7 @@ typedef struct {
     HandoffListings listings[UI_PANE_COUNT];
     HandoffBulk bulk;
     HandoffPreviewLane preview;
+    HandoffTextEditorLane texteditor;
 
     HandoffLog log;
     int confirm_valid;
@@ -374,6 +436,17 @@ void handoff_preview_release(Handoff *handoff);
  * makes every earlier generation stale. */
 void handoff_preview_invalidate(Handoff *handoff);
 unsigned handoff_preview_lost(const Handoff *handoff);
+
+/* U4: the editor window lane. The writer reserves a slot, fills it, then
+ * publishes; the reader keeps one generation until it releases it at a frame
+ * boundary. */
+int handoff_texteditor_begin(Handoff *handoff);
+int handoff_texteditor_publish(Handoff *handoff, int slot,
+                               const HandoffTextEditor *editor);
+int handoff_texteditor_adopt(Handoff *handoff, HandoffTextEditor *out);
+void handoff_texteditor_release(Handoff *handoff);
+void handoff_texteditor_invalidate(Handoff *handoff);
+unsigned handoff_texteditor_lost(const Handoff *handoff);
 
 /* U6: publish or read the install snapshot. A publish replaces the previous
  * one whole; a refused preflight publishes valid 0 with its reason. */

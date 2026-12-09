@@ -9243,6 +9243,265 @@ static void test_power_hold_install(void)
     app_destroy(app);
 }
 
+/* --- U4: the local text editor job -------------------------------------- */
+
+static void te_push(App *app, UiCommandType type, const char *path, int index,
+                    int value, const char *text)
+{
+    UiCommand c;
+    memset(&c, 0, sizeof(c));
+    c.type = type;
+    c.pane = UI_PANE_LOCAL;
+    c.index = index;
+    c.value = value;
+    if (path != NULL)
+        snprintf(c.path, sizeof(c.path), "%s", path);
+    if (text != NULL)
+        snprintf(c.text, sizeof(c.text), "%s", text);
+    CHECK(handoff_command_push(app_handoff(app), &c) == 1);
+}
+
+static void te_ticks(App *app, int count)
+{
+    for (int i = 0; i < count; ++i)
+        worker_step(app_worker(app));
+}
+
+static int te_wait(App *app, UiTextEditorState want, HandoffTextEditor *out,
+                   int max)
+{
+    for (int i = 0; i < max; ++i) {
+        worker_step(app_worker(app));
+        if (handoff_texteditor_adopt(app_handoff(app), out) &&
+            out->state == want) {
+            handoff_texteditor_release(app_handoff(app));
+            return 1;
+        }
+        handoff_texteditor_release(app_handoff(app));
+    }
+    return 0;
+}
+
+static int te_wait_saved(App *app, HandoffTextEditor *out, int max)
+{
+    for (int i = 0; i < max; ++i) {
+        worker_step(app_worker(app));
+        if (handoff_texteditor_adopt(app_handoff(app), out) &&
+            out->state == UI_TEXTEDITOR_OPEN &&
+            out->save == UI_TEXTEDITOR_SAVE_SAVED) {
+            handoff_texteditor_release(app_handoff(app));
+            return 1;
+        }
+        handoff_texteditor_release(app_handoff(app));
+    }
+    return 0;
+}
+
+static int te_wait_prompt(App *app, UiTextEditorPrompt prompt,
+                          HandoffTextEditor *out, int max)
+{
+    for (int i = 0; i < max; ++i) {
+        worker_step(app_worker(app));
+        if (handoff_texteditor_adopt(app_handoff(app), out) &&
+            out->prompt == prompt) {
+            handoff_texteditor_release(app_handoff(app));
+            return 1;
+        }
+        handoff_texteditor_release(app_handoff(app));
+    }
+    return 0;
+}
+
+static int te_has_error(App *app, const char *text)
+{
+    HandoffEvent event;
+    int found = 0;
+    while (handoff_event_pop(app_handoff(app), &event)) {
+        if (event.kind == HANDOFF_EVT_ERROR &&
+            strcmp(event.detail, text) == 0)
+            found = 1;
+    }
+    return found;
+}
+
+static void test_texteditor_local(void)
+{
+    App *app = make_app_ex("ux0:data/note.txt", "one\ntwo\n", "ux0:data",
+                           "ur0:tai/config.txt", "sys\n");
+    CHECK(app != NULL);
+    if (app == NULL)
+        return;
+
+    HandoffTextEditor ed;
+
+    /* Open, edit, find, replace, save. */
+    te_push(app, UI_CMD_TEXTEDIT_OPEN, "ux0:data/note.txt", 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 50));
+    CHECK(ed.line_count == 2);
+    CHECK(ed.dirty == 0);
+    CHECK(ed.cursor_line == 0);
+    CHECK(strcmp(ed.lines[0].text, "one") == 0);
+
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "ONE");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    CHECK(ed.dirty == 1);
+    CHECK(strcmp(ed.lines[0].text, "ONE") == 0);
+
+    te_push(app, UI_CMD_TEXTEDIT_FIND, NULL, 0, 0, "two");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    CHECK(ed.cursor_line == 1);
+    CHECK(ed.cursor_column == 0);
+
+    te_push(app, UI_CMD_TEXTEDIT_REPLACE, NULL, 0, 0, "TWO");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    CHECK(strcmp(ed.lines[1].text, "TWO") == 0);
+
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(ed.dirty == 0);
+    {
+        char body[64];
+        size_t n = fake_fs_read_file("ux0:data/note.txt", body, sizeof(body));
+        CHECK(n == 8);
+        CHECK(memcmp(body, "ONE\nTWO\n", 8) == 0);
+    }
+
+    /* Cursor and pan are separate from the buffer. */
+    te_push(app, UI_CMD_TEXTEDIT_CURSOR, NULL, 1, 0, NULL);
+    te_push(app, UI_CMD_TEXTEDIT_PAN, NULL, 1, 2, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    CHECK(ed.cursor_line == 1);
+    CHECK(ed.first_line == 1);
+    CHECK(ed.horizontal == 2);
+
+    /* A local UNSAFE path gets its pre-edit copy at the first save. */
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    te_push(app, UI_CMD_TEXTEDIT_OPEN, "ur0:tai/config.txt", 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 50));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "changed");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(te_wait_saved(app, &ed, 60));
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ur0:tai/config.txt.vtps.bkp", body,
+                                     sizeof(body));
+        CHECK(n == 4);
+        CHECK(memcmp(body, "sys\n", 4) == 0);
+    }
+
+    /* A second save in the same session keeps the first opening bytes. */
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "changed2");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(te_wait_saved(app, &ed, 60));
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ur0:tai/config.txt.vtps.bkp", body,
+                                     sizeof(body));
+        CHECK(n == 4);
+        CHECK(memcmp(body, "sys\n", 4) == 0);
+    }
+
+    /* A new session replaces the backup with that session's opening bytes. */
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_OPEN, "ur0:tai/config.txt", 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 50));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "next");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(te_wait_saved(app, &ed, 60));
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ur0:tai/config.txt.vtps.bkp", body,
+                                     sizeof(body));
+        CHECK(n == 9);
+        CHECK(memcmp(body, "changed2\n", 9) == 0);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* A changed target asks before overwrite; the second SAVE accepts. */
+    te_push(app, UI_CMD_TEXTEDIT_OPEN, "ux0:data/note.txt", 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 50));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "LOCAL");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    fake_fs_seed_file("ux0:data/note.txt", "external\n", 9);
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(te_wait_prompt(app, UI_TEXTEDITOR_PROMPT_FILE_CHANGED, &ed, 60));
+    CHECK(ed.dirty == 1);
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 1, NULL);
+    CHECK(te_wait_saved(app, &ed, 60));
+    {
+        char body[64];
+        size_t n = fake_fs_read_file("ux0:data/note.txt", body, sizeof(body));
+        CHECK(n == 10);
+        CHECK(memcmp(body, "LOCAL\nTWO\n", 10) == 0);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* Refusals stay on the origin: no editor job is created. */
+    fake_fs_seed_file("ur0:tai/boot_config.txt", "x", 1);
+    te_push(app, UI_CMD_TEXTEDIT_OPEN, "ur0:tai/boot_config.txt", 0, 0, NULL);
+    te_ticks(app, 3);
+    CHECK(!worker_texteditor_active(app_worker(app)));
+    CHECK(te_has_error(app, "BOOT CONFIG DENIED"));
+
+    {
+        static const char binary[] = "a\0b";
+        fake_fs_seed_file("ux0:data/bin.dat", binary, sizeof(binary) - 1);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_OPEN, "ux0:data/bin.dat", 0, 0, NULL);
+    te_ticks(app, 5);
+    CHECK(!worker_texteditor_active(app_worker(app)));
+    CHECK(te_has_error(app, "NOT A TEXT FILE"));
+
+    te_push(app, UI_CMD_TEXTEDIT_OPEN, "ux0:data/missing.txt", 0, 0, NULL);
+    te_ticks(app, 3);
+    CHECK(!worker_texteditor_active(app_worker(app)));
+    CHECK(te_has_error(app, "NOT FOUND"));
+
+    /* A line over the IME unit cap opens with the flag set; a line over the
+     * carrier has no seed. */
+    {
+        char long_line[7001];
+        memset(long_line, 'a', sizeof(long_line));
+        long_line[sizeof(long_line) - 1] = '\0';
+        fake_fs_seed_file("ux0:data/long.txt", long_line,
+                          sizeof(long_line) - 1);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_OPEN, "ux0:data/long.txt", 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 50));
+    CHECK(ed.overlong == 1);
+    CHECK(ed.current_len == 0);
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* A failed backup refuses the save and keeps the target and buffer. */
+    te_push(app, UI_CMD_TEXTEDIT_OPEN, "ur0:tai/config.txt", 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 50));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "backupfail");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    fake_fs_fail_op(FAKE_FS_OP_WRITE, FS_IO);
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(te_wait_prompt(app, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED, &ed, 60));
+    CHECK(ed.dirty == 1);
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ur0:tai/config.txt", body, sizeof(body));
+        CHECK(n == 5);
+        CHECK(memcmp(body, "next\n", 5) == 0);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    te_ticks(app, 3);
+
+    app_destroy(app);
+}
+
 int main(void)
 {
     test_download_destination_failure();
@@ -9266,6 +9525,7 @@ int main(void)
     test_power_hold_server();
     test_power_hold_shared();
     test_power_hold_install();
+    test_texteditor_local();
     test_pch1000_drive_list();
     test_right_local_listing_keeps_left();
     test_right_local_error_on_right();

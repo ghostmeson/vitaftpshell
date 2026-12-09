@@ -24,6 +24,8 @@ typedef enum {
     RESERVE_LANE_LOCAL = 0,
     RESERVE_LANE_NETWORK,
     RESERVE_LANE_SERVER,
+    /* U4: the long-lived editor job's target, backup, and private leaf. */
+    RESERVE_LANE_EDITOR,
     RESERVE_LANE_COUNT
 } ReserveLane;
 
@@ -91,6 +93,15 @@ int reserve_claim_tree(Reserve *reserve, ReserveLane lane, ReserveKind kind,
  */
 int reserve_claim_target(Reserve *reserve, ReserveLane lane, const char *path,
                          char *blocker, size_t cap);
+
+/*
+ * U4: claim an editor target, its `.vtps.bkp` sibling, and the transfer
+ * sidecars. The editor lane is excluded from its own conflict test, so a
+ * second claim on the same target is idempotent and never blocks the job's
+ * own save.
+ */
+int reserve_claim_texteditor_target(Reserve *reserve, const char *path,
+                                    char *blocker, size_t cap);
 
 
 #endif

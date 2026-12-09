@@ -201,6 +201,23 @@ typedef enum {
     /* U11/R25: Circle on the card. The token must match the waiting job;
      * the job ends without a wrapper. */
     UI_CMD_PASSWORD_CANCEL,
+    /* U4: the text editor. Each command carries one 6 KiB string; a
+     * REPLACE sends its term through FIND first, so no command needs two. */
+    UI_CMD_TEXTEDIT_OPEN,
+    UI_CMD_TEXTEDIT_EDIT,
+    UI_CMD_TEXTEDIT_INSERT,
+    UI_CMD_TEXTEDIT_DELETE,
+    UI_CMD_TEXTEDIT_FIND,
+    UI_CMD_TEXTEDIT_REPLACE,
+    UI_CMD_TEXTEDIT_REPLACE_ALL,
+    UI_CMD_TEXTEDIT_SAVE,
+    UI_CMD_TEXTEDIT_REVERT,
+    UI_CMD_TEXTEDIT_CLOSE,
+    UI_CMD_TEXTEDIT_CANCEL_OPEN,
+    UI_CMD_TEXTEDIT_CANCEL_SAVE,
+    UI_CMD_TEXTEDIT_CURSOR,
+    UI_CMD_TEXTEDIT_PAN,
+    UI_CMD_TEXTEDIT_HOLD,
     UI_CMD_QUIT
 } UiCommandType;
 
