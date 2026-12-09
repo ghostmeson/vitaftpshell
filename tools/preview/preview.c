@@ -1279,6 +1279,110 @@ static void preview_states(void)
 /* The shared shell at both settled rects. A flat stand-in field is painted
  * first so the offset shadow is visible; these are component proofs, not
  * product screens. */
+static void texteditor_base(UiState *state)
+{
+    memset(state, 0, sizeof(*state));
+    base(state);
+    state->screen = UI_SCREEN_TEXT_EDITOR;
+    state->focus = UI_FOCUS_TEXT_EDITOR;
+    state->active_pane = UI_PANE_LOCAL;
+    state->texteditor.state = UI_TEXTEDITOR_OPEN;
+    state->texteditor.pane = UI_PANE_LOCAL;
+    state->texteditor.origin_screen = UI_SCREEN_WORKSPACE;
+    snprintf(state->texteditor.path, sizeof(state->texteditor.path),
+             "ur0:tai/config.txt");
+    state->texteditor.cursor_line = 1;
+    state->texteditor.rail_index = 2;
+    state->texteditor.view_valid = 1;
+    state->texteditor.view.generation = 1;
+    state->texteditor.view.state = UI_TEXTEDITOR_OPEN;
+    snprintf(state->texteditor.view.path, sizeof(state->texteditor.view.path),
+             "%s", state->texteditor.path);
+    state->texteditor.view.line_count = 4;
+    state->texteditor.view.cursor_line = 1;
+    state->texteditor.view.visible_lines = 4;
+    static const char *const lines[] = {
+        "# taiHEN config", "*KERNEL", "ur0:tai/plugin.skprx", "# end"};
+    for (int i = 0; i < 4; ++i) {
+        UiTextEditorLine *line = &state->texteditor.view.lines[i];
+        snprintf(line->text, sizeof(line->text), "%s", lines[i]);
+        line->len = (uint16_t)strlen(lines[i]);
+    }
+}
+
+static void texteditor_states(void)
+{
+    UiState state;
+
+    texteditor_base(&state);
+    state.texteditor.view.lines[1].match_count = 1;
+    state.texteditor.view.lines[1].matches[0].start = 1;
+    state.texteditor.view.lines[1].matches[0].end = 7;
+    state.texteditor.find_active = 1;
+    snprintf(state.texteditor.find_term, sizeof(state.texteditor.find_term),
+             "KERNEL");
+    save_state("text-editor", &state);
+
+    texteditor_base(&state);
+    state.texteditor.rail_focus = 1;
+    state.texteditor.rail_index = 2;
+    save_state("text-editor-rail", &state);
+
+    texteditor_base(&state);
+    state.texteditor.dirty = 1;
+    state.texteditor.view.dirty = 1;
+    snprintf(state.texteditor.view.message,
+             sizeof(state.texteditor.view.message), "UNSAVED");
+    save_state("text-editor-dirty", &state);
+
+    texteditor_base(&state);
+    state.texteditor.overlong = 1;
+    state.texteditor.view.overlong = 1;
+    memset(state.texteditor.view.lines[2].text, 'a',
+           sizeof(state.texteditor.view.lines[2].text) - 1);
+    state.texteditor.view.lines[2].len =
+        (uint16_t)(sizeof(state.texteditor.view.lines[2].text) - 1);
+    save_state("text-editor-overlong", &state);
+
+    texteditor_base(&state);
+    state.screen = UI_SCREEN_CONFIRM;
+    state.confirm_return = UI_SCREEN_TEXT_EDITOR;
+    confirm_state(&state, UI_CONFIRM_TEXTEDIT_FIND, "FIND", "", "");
+    state.texteditor.find_term[0] = '\0';
+    snprintf(state.texteditor.find_term, sizeof(state.texteditor.find_term),
+             "kernel");
+    state.texteditor.match_case = 0;
+    state.texteditor.find_focus = 0;
+    state.texteditor.find_slab = 0;
+    state.confirm.choice_count = 2;
+    state.confirm.choices[0] = UI_CHOICE_FIND;
+    state.confirm.choices[1] = UI_CHOICE_CANCEL;
+    save_state("text-editor-find", &state);
+
+    texteditor_base(&state);
+    state.screen = UI_SCREEN_CONFIRM;
+    state.confirm_return = UI_SCREEN_TEXT_EDITOR;
+    confirm_state(&state, UI_CONFIRM_TEXTEDIT_REPLACE, "REPLACE", "", "");
+    snprintf(state.texteditor.find_term, sizeof(state.texteditor.find_term),
+             "old.skprx");
+    snprintf(state.texteditor.replace_text,
+             sizeof(state.texteditor.replace_text), "new.skprx");
+    state.texteditor.find_focus = 1;
+    state.texteditor.find_slab = 0;
+    state.confirm.choice_count = 3;
+    state.confirm.choices[0] = UI_CHOICE_REPLACE;
+    state.confirm.choices[1] = UI_CHOICE_REPLACE_ALL;
+    state.confirm.choices[2] = UI_CHOICE_CANCEL;
+    save_state("text-editor-replace", &state);
+
+    texteditor_base(&state);
+    state.texteditor.state = UI_TEXTEDITOR_SESSION_LOST;
+    state.texteditor.view.state = UI_TEXTEDITOR_SESSION_LOST;
+    snprintf(state.texteditor.view.message,
+             sizeof(state.texteditor.view.message), "SESSION LOST");
+    save_state("text-editor-session", &state);
+}
+
 static void card_shell_states(void)
 {
     unsigned n = 0;
@@ -1342,6 +1446,7 @@ int main(int argc, char **argv)
     textentry_state();
     password_states();
     preview_states();
+    texteditor_states();
     card_shell_states();
 
     if (s_files == 0) {

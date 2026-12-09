@@ -8,7 +8,7 @@ This file is an **index**, not the full evidence record:
 - [`VERIFICATION.md`](VERIFICATION.md) owns the hardware matrix, the logs, the
   core-dump analysis, and the host-test evidence.
 - [`DECISIONS.md`](DECISIONS.md) owns the numbered product and architecture
-  choices (D53–D112 for this period).
+  choices (D53–D137 for this period).
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) owns the layering and port rules.
 - [`DESIGN.md`](DESIGN.md) owns the settled layout, states, and input.
 
@@ -27,14 +27,17 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b125.vpk`, 1,634,552
+- **Current product artifact:** `vitaftpshell-v01.00-b130.vpk`, 1,674,165
   bytes, SHA-256
-  `5a03b1a05a7cbf0798946797f5302fa04b934c2e16c5ba31a287cf0c4418be0c`.
-  It adds the dedicated auto-suspend tick thread (D128); its console rows are
+  `ed55e25e6da5cb76cb4c83510bf47572247d069cc3098da6403eb2f52ee8dfea`.
+  It adds the text editor (D130-D137) on b125's power tick; M74-M87 are PENDING.
+- **Previous product artifact:** `vitaftpshell-v01.00-b125.vpk`, 1,634,552
+  bytes, SHA-256
+  `5a03b1a05a7cbf0798946797f5302fa04b934c2e16c5ba31a287cf0c4418be0c`;
+  it added the dedicated auto-suspend tick thread (D128), whose console rows are
   PENDING.
-- **Previous product artifact:** `vitaftpshell-v01.00-b124.vpk`, 1,634,145
-  bytes, SHA-256
-  `88dc2696ee2519b87f88ac55f0acceb3d149a4d9e79481c412ea93d840a77c6c`;
+- **Earlier power artifact:** `vitaftpshell-v01.00-b124.vpk`, 1,634,145 bytes,
+  SHA-256 `88dc2696ee2519b87f88ac55f0acceb3d149a4d9e79481c412ea93d840a77c6c`;
   it added the shell-event setup (D127), but the power button still slept.
 - **Earlier archive builds:** b123 (1,633,871 bytes, SHA-256
   `de33f517eda3b75a03df5561a1e4217a9e4df735427800a97e8f54d905757b78`), b115
@@ -45,11 +48,10 @@ passes.
   b116 CI build that pruned b115 from `build/`, b113 (superseded by b114), and
   b112 (the earlier two-zone build). The source and hashes stay recorded.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
-  product build. Its source was reverted; `BUILD_NUMBER` is 125.
+  product build. Its source was reverted; `BUILD_NUMBER` is 130.
 - **Power-button boundary:** D129 records that a manual power press is the
-  console's normal standby and is not intercepted. The b125 artifact and the
-  power hold remain; M67/M68/M70 test idle auto-suspend only. The next build
-  carries the corrected comments; no behavior change is pending.
+  console's normal standby and is not intercepted. The b130 artifact and the
+  power hold remain; M67/M68/M70 test idle auto-suspend only.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -81,7 +83,14 @@ passes.
   art has not been seen on a console. M5 remains
   PART only for a FileZilla rename/delete and the full three-volume browse;
   M10, M13, M14, M25, M26, and M27 are partly observed; every other row awaits
-  the code-freeze pass (D95).
+  the code-freeze pass (D95). The matrix is 87 rows: 80 PENDING and 7 PART; the
+  text-editor rows M74-M87 are PENDING.
+
+## Text editor (b130, host)
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| b130 | Text could be previewed but not edited; system-path edits had no recovery copy, and a remote edit had no safe temp-plus-rename path | Add the worker-owned line-list document and window lane, the editor job and fourth reserve lane, the 2,048-unit multiline IME carriers, the `.vtps.bkp` pre-edit copy and server-private remote leaf, the local and remote saves, the ninth screen and rail, and the queued cancel | `./tools/test/run.sh`, `./tools/test/asan.sh`, `./tools/test/tsan.sh`, `./tools/preview/run.sh` (91 states), `./build.sh` b130, stack gate 60,748 B | `HOST b130 (M74-M87 PENDING; no console claim)` |
 
 ## Power tick thread (b125)
 

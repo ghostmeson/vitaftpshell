@@ -1,11 +1,12 @@
 # Text editor: local and remote text files on the console
 
 **Date:** 2026-12-09
-**Status:** implementation in progress. U1, U2, U3, U4, and U5 are host-complete on
-`feat/text-editor`; U6 and U7 (the ninth screen and app wiring) are in progress, and
-U8 records the design, decisions, and M74 through M87. The plan owns the numbered
-requirements, the implementation units, and the verification contract. No
-`verified` claim is made.
+**Status:** implemented on the host; not verified on hardware. All eight
+implementation units are host-complete on `feat/text-editor`: the buffer, the
+carriers, the backup and private-leaf policy, the local and remote editor jobs,
+the ninth screen, the app wiring, and the design/decisions/verification record.
+The plan owns the numbered requirements and the implementation units. M74
+through M87 are PENDING; no `verified` claim is made.
 
 ## Problem
 

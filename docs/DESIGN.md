@@ -735,8 +735,10 @@ the both-local state and the ten-row local ledger are in
   PASTE, COPY, MOVE, CLEAR, then the pane's remaining rows, so the left local
   ledger is thirteen rows, the right local view fourteen, and the remote
   thirteen. A local view with more than one marked VPK adds INSTALL ALL between
-  INSTALL and PREVIEW, making the left local ledger twelve at rest and thirteen
-  armed, and the right local view thirteen at rest and fourteen armed. Every
+  INSTALL and PREVIEW, making the left local ledger twelve at rest and fourteen
+  armed, and the right local view thirteen at rest and fifteen armed. The armed
+  variant keeps INSTALL ALL as an additional row; an earlier count line omitted
+  it. Every
   ledger scrolls in place by whole rows. The window starts at the top and
   follows the selection, and a 2 px scroll indicator at the panel's right edge
   appears when the set overflows. The 44 px pitch never changes.
@@ -1091,8 +1093,9 @@ REPLACE, SAVE, REVERT, INSERT, DELETE.
 - The line text starts at 70 in PVF 18, white; the current line's text is near
   black on the cyan slab. A match span is a yellow underline; the current match
   is a yellow slab.
-- An overlong line draws its visible prefix, a red `!` at 700, and pans; only
-  its IME edit refuses `LINE TOO LONG`.
+- An overlong line draws its visible prefix, a red `>` at 700, and pans; only
+  its IME edit refuses `LINE TOO LONG`. The 5x7 stencil alphabet has no `!`, so
+  `>` is the settled marker.
 - No text leaves the 700×352 body; the slice is measured and drawn from a byte
   offset.
 

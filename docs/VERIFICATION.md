@@ -1,28 +1,42 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b125.vpk (packaged 2026-12-09)
-**SHA-256:** 5a03b1a05a7cbf0798946797f5302fa04b934c2e16c5ba31a287cf0c4418be0c
-**ELF:** build/vitaftpshell, 3,149,892 bytes
-**Commit:** `f80fe7c` on `fix/power-hold-shell-events` (the D128 dedicated tick
-thread)
+**Build:** vitaftpshell-v01.00-b130.vpk (packaged 2026-12-09)
+**SHA-256:** ed55e25e6da5cb76cb4c83510bf47572247d069cc3098da6403eb2f52ee8dfea
+**ELF:** build/vitaftpshell, 3,222,768 bytes
+**Commit:** `e90348c` on `feat/text-editor` (U6/U7; the host text editor)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-09
-**Status:** b125 is the current host-tested artifact; it adds the dedicated
-tick thread (D128). b124 added the shell-event setup (D127); a manual power
-press remains the console's normal standby (D129). b123 is the parity artifact,
-b116 the last archive
-build, b115 the review-fix archive build, b114 the previous archive build, b112
-the two-zone build, and b101 a throwaway face/size specimen the operator looked
-at on the PCH-1000. b77 remains the latest product build observed on hardware
+**Status:** b130 is the current host-tested artifact; it adds the text editor
+(D130-D137) on top of b125's dedicated tick thread (D128). b124 added the
+shell-event setup (D127); a manual power press remains the console's normal
+standby (D129). b123 is the parity artifact, b116 the last archive build, b115
+the review-fix archive build, b114 the previous archive build, b112 the two-zone
+build, and b101 a throwaway face/size specimen the operator looked at on the
+PCH-1000. b77 remains the latest product build observed on hardware
 (2026-11-17). The operator report confirms both local panes' file operations,
 the ACTIONS menu, the local/remote switch with its state preserved, the SITES
-connect return, and the remote client and server. No row is PASS: 66 are PENDING
-and 7 are PART (`M5`, `M10`, `M13`, `M14`, `M25`, `M26`, `M27`) in 73 rows. The
+connect return, and the remote client and server. No row is PASS: 80 are PENDING
+and 7 are PART (`M5`, `M10`, `M13`, `M14`, `M25`, `M26`, `M27`) in 87 rows. The
 feature rows M28-M32, the clipboard row M35, the two-zone type rows M36-M38,
-the preview rows M39-M44, the archive rows M45-M56, the art rows M33-M34, and
-the VitaShell-parity rows M57-M73 are PENDING until the v1 code-freeze pass
-(D95). M24's `imc0:` row is N/A on this PCH-1000; the PCH-2000 row is future
-hardware.
+the preview rows M39-M44, the archive rows M45-M56, the art rows M33-M34, the
+VitaShell-parity rows M57-M73, and the text-editor rows M74-M87 are PENDING
+until the code-freeze pass (D95). M24's `imc0:` row is N/A on this PCH-1000;
+the PCH-2000 row is future hardware.
+
+## Text editor (b130, host)
+
+**Date:** 2026-12-09
+**Result:** the text editor is host-complete through U8. `./tools/test/run.sh`
+passes, including `test_textbuf`, `test_editplan`, `test_input`, `test_ports`,
+`test_handoff`, `test_reserve`, the reducer and render suites, and the local and
+remote editor integration tests. `./tools/test/asan.sh` is clean; `./tools/test/tsan.sh`
+reports the intentional ordering abort and the threaded app and transfer clean.
+`./tools/preview/run.sh` renders 91 states, including the seven editor states.
+`./build.sh` produces b130; the worker stack gate reports 60,748 B, inside the
+192 KiB budget.
+**Console:** none. M74-M87 are PENDING. The multiline/2,048-unit IME claim and the
+16 MB heap measurement remain `[C]` and PENDING; the hardware pass is the only
+promotion path.
 
 ## Power tick thread (b125, host)
 

@@ -72,7 +72,7 @@ earlier review fixes are applied.
 The power hold initializes the shell-event system before the first PS-button
 lock (D127) and renews the auto-suspend tick from a dedicated adapter thread
 (D128); a manual power press remains the console's normal standby and is not
-intercepted (D129). The console matrix covers M36-M73 at the one pass that runs
+intercepted (D129). The console matrix covers M36-M87 at the one pass that runs
 at v1 code freeze
 (D95); the preview, archive, install, drive, and power rows stay PENDING and the
 project is `building`, not `verified`. M24's `imc0:` row is N/A on the PCH-1000;
@@ -459,7 +459,7 @@ phase, the threading handoff, the reservation table, and the path/denial rules.
 src/core/        portable policy: protocol engines, parsers, path rules, store
 src/core/ftp/    passive FTP client and server state machines
 src/gfx/         theme, font, draw, and the settled layout table
-src/ui/          the seven screens, the dock, legends, and the renderer
+src/ui/          the nine screens, the dock, legends, and the renderer
 src/app/         frame loop, the one worker, and the handoff consumer
 src/platform/    plain-C port contracts and the six psp2_* adapters
 src/main.c       composition root; constructs adapters and starts the app
