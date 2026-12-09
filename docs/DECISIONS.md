@@ -3437,3 +3437,39 @@ idle timer; it cannot answer the button.
 **Consequences:** M68/M70 remain the console proof of the button behavior, so
 the b124 fix stays `PENDING` until that run. The OLED-off and dimming timers
 stay enabled, the long press stays unhandled, and no third thread is added.
+
+## D128. The auto-suspend tick runs on a dedicated adapter thread
+
+**Date:** 2026-12-09
+**Status:** accepted; supersedes D126's "no third thread" and main-loop-only
+renewal.
+
+**Context:** b124 added the missing SceShellUtil event setup (D127) and the
+PS-button lock, but the console still entered standby on a single power press.
+VitaShell's only other power mechanism is a dedicated `power_tick_thread`
+created at startup (`utils.c:128-144`) that calls
+`sceKernelPowerTick(DISABLE_AUTO_SUSPEND)` every ten seconds while the lock
+count is positive. b124 kept the tick on the main loop. libvita2d's
+`vita2d_end_drawing` waits for vblank by default, and when the display turns off
+the main loop can stall in that wait; the worker and server keep running, but
+the tick stops and the console follows the sleep timer. The rendered frame is
+not the holder; the operation is.
+
+**Decision:**
+
+1. **The adapter owns the tick thread.** `psp2_power.c` creates a 10-second
+   `sceKernelCreateThread` tick thread once, with the VitaShell priority and
+   stack, and it reads the atomic hold state. It is part of the app process,
+   not a daemon and not a kernel component.
+2. **The PS-button lock and the event setup stay.** D127 is unchanged; the
+   thread and the lock are independent mechanisms.
+3. **The main-loop tick remains a fallback.** If the thread cannot start, the
+   existing main-loop renewal still runs. The thread is the guarantee.
+4. **The worker logs each hold transition.** `power hold on`/`off` in the
+   session log is the hardware evidence that the hold was active at the press.
+
+**Consequences:** The worker model stays two threads; the adapter adds one small
+tick thread, which is why D126's "no third thread" is superseded. The console
+rows M67/M68/M70 settle it. If a single press still suspends immediately, the
+button is handled below userland; a kernel-level standby hold is outside this
+product's identity.

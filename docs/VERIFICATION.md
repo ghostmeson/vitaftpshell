@@ -1,14 +1,15 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b124.vpk (packaged 2026-12-09)
-**SHA-256:** 88dc2696ee2519b87f88ac55f0acceb3d149a4d9e79481c412ea93d840a77c6c
-**ELF:** build/vitaftpshell, 3,149,548 bytes
-**Commit:** `08384a2` on `fix/power-hold-shell-events` (b124 source; the D127
-power-hold shell-event fix)
+**Build:** vitaftpshell-v01.00-b125.vpk (packaged 2026-12-09)
+**SHA-256:** 5a03b1a05a7cbf0798946797f5302fa04b934c2e16c5ba31a287cf0c4418be0c
+**ELF:** build/vitaftpshell, 3,149,892 bytes
+**Commit:** the b125 source tree on `fix/power-hold-shell-events` (the
+D128 dedicated tick thread)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-09
-**Status:** b124 is the current host-tested artifact; it adds the power-hold
-shell-event setup (D127). b123 is the parity artifact, b116 the last archive
+**Status:** b125 is the current host-tested artifact; it adds the dedicated
+tick thread (D128). b124 added the shell-event setup (D127) but did not cure the
+power press. b123 is the parity artifact, b116 the last archive
 build, b115 the review-fix archive build, b114 the previous archive build, b112
 the two-zone build, and b101 a throwaway face/size specimen the operator looked
 at on the PCH-1000. b77 remains the latest product build observed on hardware
@@ -21,6 +22,32 @@ the preview rows M39-M44, the archive rows M45-M56, the art rows M33-M34, and
 the VitaShell-parity rows M57-M73 are PENDING until the v1 code-freeze pass
 (D95). M24's `imc0:` row is N/A on this PCH-1000; the PCH-2000 row is future
 hardware.
+
+## Power tick thread (b125, host)
+
+**Date:** 2026-12-09
+**Result:** the b124 console run showed that `sceShellUtilInitEvents(0)` and
+the PS-button lock alone did not keep the console awake on a single power press;
+the upload installed and ran, but the press still entered standby. The missing
+init was a real defect (the lock was inert), but it was not the whole cause.
+
+VitaShell's remaining power mechanism is its dedicated `power_tick_thread`
+(`utils.c:128-144`): created at startup, it calls
+`sceKernelPowerTick(DISABLE_AUTO_SUSPEND)` every ten seconds while its lock
+count is positive, independently of the main loop. b124 renewed the tick from
+`app_tick`, which can stall in `vita2d_end_drawing`'s default vblank wait once
+the display turns off; the worker and server keep running, but the tick stops
+and the console follows the sleep timer.
+
+b125 moves the tick to an adapter-owned `sceKernelCreateThread` thread with the
+VitaShell priority and stack. The PS-button lock and D127 setup remain; the
+main-loop tick stays as a fallback; the worker writes `power hold on`/`off` to
+the session log on every transition so the next console run records whether the
+hold was active at the press. `./tools/test/run.sh`, `./tools/test/asan.sh`,
+`./tools/test/tsan.sh`, `./tools/preview/run.sh`, and `./build.sh` (b125) pass.
+The console rows M67, M68, and M70 remain PENDING until the press is observed;
+if the press still sleeps immediately, the button is handled below userland and
+a kernel standby hold is outside this product's identity.
 
 ## Power hold shell events (b124, host)
 
@@ -45,7 +72,9 @@ the init contract and the failed-init path, and `test_power_init_on_start`
 covers the app's one-time call. `./tools/test/run.sh`, `./tools/test/asan.sh`,
 and `./tools/test/tsan.sh` pass. The console rows M67, M68, and M70 remain
 PENDING: the power-press behavior and the screen-off continuation are hardware
-facts (D95, D127).
+facts (D95, D127). **Console result:** b124 ran on the PCH-1000 and a single
+power press still entered standby, so the setup was necessary but not
+sufficient; the b125 tick thread records the remaining difference.
 
 ## VitaShell parity: install, drives, and power (b123, host)
 

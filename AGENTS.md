@@ -16,8 +16,9 @@ the remote clipboard, the two-zone UI type pass (D121), the preview card
 (D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
 installation (D124), the 17-row model-gated drive list (D125), and the shared
 power hold (D126) are host-complete, and the earlier review fixes are applied.
-The power hold now initializes the shell-event system before the first
-PS-button lock (D127); the console still proves the button behavior. The
+The power hold initializes the shell-event system before the first PS-button
+lock (D127) and renews the auto-suspend tick from a dedicated adapter thread
+(D128); the console still proves the button behavior. The
 console matrix covers M36-M73 at the one pass that runs at v1 code freeze
 (D95); the preview, archive, install, drive, and power rows stay PENDING and the
 project is `building`, not `verified`. M24's `imc0:` row is N/A on the PCH-1000;
@@ -75,8 +76,9 @@ shape; the transfer dock is where work is visible.
 - Every active operation holds the console awake: the server, a transfer, a
   copy/move/delete, an archive job, or an install. The hold initializes the
   SceShellUtil event system, takes the PS-button lock, and renews the
-  auto-suspend tick; the OLED may blank. A single power press follows VitaShell;
-  the long press is not handled (D126, D127).
+  auto-suspend tick from a dedicated adapter thread; the OLED may blank. A
+  single power press follows VitaShell; the long press is not handled
+  (D126-D128).
 - The client is passive FTP only, tries MLSD then LIST, and parses Unix and DOS
   listings.
 - Passwords are always remembered and stored unencrypted; they are never logged.
@@ -348,8 +350,9 @@ creation; D123 records the AES stop condition, the ZipCrypto read prompt, and
 the refused AES creation and decryption. D124 records VPK installation; D125
 records the model-gated drive list and supersedes D96/M24's old visibility rule;
 D126 records the shared power hold; D127 records the shell-event setup that
-makes the PS-button lock effective. The PVF, preview, archive, install, drive,
-and power console rows remain PENDING.
+makes the PS-button lock effective; D128 records the dedicated tick thread that
+keeps the tick alive while the display-off main loop is stalled. The PVF,
+preview, archive, install, drive, and power console rows remain PENDING.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:
@@ -414,7 +417,7 @@ vitaFTPShell/
     PROJECT.md         scope, non-goals, roadmap, failure policy
     ARCHITECTURE.md    layers, ports, allowed platform files
     DESIGN.md          the settled layout, states, and input
-    DECISIONS.md       numbered decisions, D1-D127
+    DECISIONS.md       numbered decisions, D1-D128
     FIXES.md           chronological fix index with HW/HOST/PENDING status
     VERIFICATION.md    hardware matrix, build evidence, and the test record
     THIRD_PARTY.md     reused code, licenses, protocol references

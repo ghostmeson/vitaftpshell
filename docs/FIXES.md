@@ -27,22 +27,25 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b124.vpk`, 1,634,145
+- **Current product artifact:** `vitaftpshell-v01.00-b125.vpk`, 1,634,552
   bytes, SHA-256
-  `88dc2696ee2519b87f88ac55f0acceb3d149a4d9e79481c412ea93d840a77c6c`.
-  It adds the power-hold shell-event setup (D127); its console rows are PENDING.
-- **Previous product artifact:** `vitaftpshell-v01.00-b123.vpk`, 1,633,871
+  `5a03b1a05a7cbf0798946797f5302fa04b934c2e16c5ba31a287cf0c4418be0c`.
+  It adds the dedicated auto-suspend tick thread (D128); its console rows are
+  PENDING.
+- **Previous product artifact:** `vitaftpshell-v01.00-b124.vpk`, 1,634,145
   bytes, SHA-256
-  `de33f517eda3b75a03df5561a1e4217a9e4df735427800a97e8f54d905757b78`;
-  it is the parity build whose PS-button lock was inert.
-- **Earlier archive builds:** b115 (1,611,127 bytes, SHA-256
+  `88dc2696ee2519b87f88ac55f0acceb3d149a4d9e79481c412ea93d840a77c6c`;
+  it added the shell-event setup (D127), but the power button still slept.
+- **Earlier archive builds:** b123 (1,633,871 bytes, SHA-256
+  `de33f517eda3b75a03df5561a1e4217a9e4df735427800a97e8f54d905757b78`), b115
+  (1,611,127 bytes, SHA-256
   `4d245b3ab91b01566e55a5e376898936f2c13c88657072f4abd85b91e9723a07`), b114
   (1,611,077 bytes,
   `50387111f1703c488ae20bcc1fd1efcd7c09b600cae703628f593d20dee28610`), the
   b116 CI build that pruned b115 from `build/`, b113 (superseded by b114), and
   b112 (the earlier two-zone build). The source and hashes stay recorded.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
-  product build. Its source was reverted; `BUILD_NUMBER` is 124.
+  product build. Its source was reverted; `BUILD_NUMBER` is 125.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -76,11 +79,17 @@ passes.
   M10, M13, M14, M25, M26, and M27 are partly observed; every other row awaits
   the code-freeze pass (D95).
 
+## Power tick thread (b125)
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| b125 | b124 initialized the shell events, but a single power press still put the console to sleep: the auto-suspend tick was renewed by the main loop, which can stall in `vita2d_end_drawing`'s vblank wait once the display turns off | Move the tick to an adapter-owned 10-second `sceKernelCreateThread` thread, as VitaShell's `power_tick_thread`; keep the main-loop tick as a fallback and log each `power hold on`/`off` transition | `psp2_power.c` thread, the b125 ELF imports `sceKernelCreateThread`/`StartThread`/`DelayThread`, `./tools/test/run.sh`, the `power hold` log line; console M67/M68/M70 | `PENDING b125` |
+
 ## Power hold shell events (b124)
 
 | Build | Symptom → cause | Fix | Evidence | Status |
 |---|---|---|---|---|
-| b124 | Pressing the power button once during the server or any job blanked the screen and suspended the console, so the server and transfers stopped | `psp2_power.c` took `sceShellUtilLock(PS_BTN)` without `sceShellUtilInitEvents(0)`, so the lock was inert; the return was discarded and the ten-second tick only covers idle auto-suspend | Add the one-time event setup to `PowerPort.init`, call it from `app_create` before the worker thread, check the lock/tick returns, keep the tick when the lock fails, log a failed setup, and add the `check_power_init.py` host guard | `check_power_init.py`, `test_ports`, `test_integration` (`test_power_init_on_start`, `test_power_hold_server`), `./tools/test/run.sh`; the b123 ELF imports no `sceShellUtilInitEvents`; console M68/M70 | `PENDING b124` |
+| b124 | Pressing the power button once during the server or any job blanked the screen and suspended the console, so the server and transfers stopped | `psp2_power.c` took `sceShellUtilLock(PS_BTN)` without `sceShellUtilInitEvents(0)`, so the lock was inert; the return was discarded and the ten-second tick only covers idle auto-suspend | Add the one-time event setup to `PowerPort.init`, call it from `app_create` before the worker thread, check the lock/tick returns, keep the tick when the lock fails, log a failed setup, and add the `check_power_init.py` host guard | `check_power_init.py`, `test_ports`, `test_integration` (`test_power_init_on_start`, `test_power_hold_server`), `./tools/test/run.sh`; the b123 ELF imports no `sceShellUtilInitEvents`; b124 console: the press still slept | `HW b124 (no cure; see b125)` |
 
 ## Two-zone UI type (b112, host)
 

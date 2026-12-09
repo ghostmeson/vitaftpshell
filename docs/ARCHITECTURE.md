@@ -65,8 +65,8 @@ handle crosses inward.
 - **`LogPort`** — append one bounded record.
 - **`PowerPort`** — take or release the process-wide console hold and renew the
   one-shot auto-suspend tick. The adapter initializes the SceShellUtil events
-  once before its first lock (D127), owns the PS-button lock, and leaves the
-  OLED-off and dimming timers untouched.
+  once before its first lock (D127), owns the PS-button lock, and runs the tick
+  on a dedicated thread (D128); the OLED-off and dimming timers stay untouched.
 - **`PromoterPort`** — start the Vita package utility asynchronously and report
   its state and result. The installed SFO read through `FsPort` is the single
   install/update signal.
@@ -249,23 +249,24 @@ arena.
 
 ## Threading and handoff
 
-Two threads (D38).
+Two threads plus the adapter's tick thread (D38, D128).
 
 | Thread | Owns | Never does |
 |---|---|---|
-| Main | `UiState`, input, drawing, the ten-second auto-suspend tick | Open a socket, touch a file, wait on the worker |
+| Main | `UiState`, input, drawing, the fallback power tick | Open a socket, touch a file, wait on the worker |
 | Worker | Client session, server state and slot, transfer queue, local batch, the install job, the power predicate, all file and network I/O | Draw, read UI state |
+| Power tick | The atomic hold state and the ten-second auto-suspend tick | Draw, open sockets, touch files |
 
 The worker is created with a 192 KiB stack (D77; D57 recorded the earlier
 128 KiB). The worker computes one busy predicate over the server, the transfer
 queue, the folder job, the local lane, the preview, and the archive, creation,
 and install jobs; it sets or releases the power hold on a change. The app
 initializes the port's shell-event setup once before the worker thread starts
-(D127). The main loop renews `sceKernelPowerTick(DISABLE_AUTO_SUSPEND)` every
-ten seconds while the hold is active, so an asynchronous promote or transfer
-keeps running. No third thread exists. `fsop_run` keeps its 8 KiB
-copy buffer in a separate `noinline` function so a rename does not reserve it;
-a local-action frame is budgeted against that stack.
+(D127), and the adapter owns the dedicated tick thread (D128) so the tick
+survives a stalled main loop; the main loop keeps a fallback tick. The power
+hold therefore outlasts an asynchronous promote or transfer. `fsop_run` keeps
+its 8 KiB copy buffer in a separate `noinline` function so a rename does not
+reserve it; a local-action frame is budgeted against that stack.
 
 Handoff (`src/core/handoff.c`, policy with no platform call, so it is host-tested
 on its own):
@@ -673,11 +674,13 @@ depends on it, naming the claim and the reason. The open ones:
   (D56).
 - [C] `pthread_attr_setstacksize` accepts a 192 KiB worker stack on the Vita
   (D57); the app falls back to the pthread default if it does not.
-- [C] `sceShellUtilInitEvents(0)`, `sceShellUtilLock(PS_BTN)`, and a renewed
-  `sceKernelPowerTick(DISABLE_AUTO_SUSPEND)` prevent auto-suspend and the short
-  power press while leaving OLED-off enabled, as VitaShell's `init.c`/`utils.c`
-  do; the console screen-off rows settle it. The first power-hold build omitted
-  the event setup, so the lock was inert (D127).
+- [C] `sceShellUtilInitEvents(0)`, `sceShellUtilLock(PS_BTN)`, and a
+  `sceKernelPowerTick(DISABLE_AUTO_SUSPEND)` renewed every ten seconds by the
+  adapter's dedicated thread prevent auto-suspend and the short power press
+  while leaving OLED-off enabled, as VitaShell's `init.c`/`utils.c` do; the
+  console screen-off rows settle it. The first power-hold attempt omitted the
+  event setup, and the next kept the tick on the main loop, which stops with the
+  display (D127, D128).
 - [C] `scePromoterUtilityPromotePkgWithRif(dir, 0)` runs asynchronously from
   this app, and the Paf/promoter module load sequence is accepted; the console
   install rows settle both.
