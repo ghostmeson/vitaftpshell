@@ -670,9 +670,10 @@ static void test_both_local_hint(void)
 
     static const UiRow volume_rows[] = {
         {.name = "ux0:", .type = UI_ROW_VOLUME},
+        {.name = "os0:", .type = UI_ROW_VOLUME, .readonly = 1},
         {.name = "app0:", .type = UI_ROW_VOLUME, .readonly = 1},
     };
-    ui_state_set_rows(&s_state, UI_PANE_LOCAL_RIGHT, volume_rows, 2, 0);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL_RIGHT, volume_rows, 3, 0);
     right->selected = 0;
     render();
     CHECK(trace_text_at("X TO OPEN", 32.0f, 483.0f));

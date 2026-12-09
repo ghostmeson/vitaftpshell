@@ -328,7 +328,7 @@ static void test_actions(void)
     CHECK(!trace_has_text("PREVIEW"));
     CHECK(!trace_has_text("EXTRACT"));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 239.56f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 215.6f, C_DIM));
     CHECK(!trace_has_text("SWITCH TO LOCAL"));
     CHECK(!trace_has_text("SWITCH TO REMOTE"));
     CHECK(trace_text_at("TARGET", 596.0f, 84.0f));
@@ -395,7 +395,7 @@ static void test_actions(void)
     CHECK(!trace_has_text("DISCONNECT"));
     CHECK(!trace_has_text("SWITCH TO LOCAL"));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 215.6f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 196.0f, C_DIM));
 
     /* R10/R12: the MOVE row targets the left local view and its consequence
      * says the source is deleted only after the copy verifies. */
@@ -409,14 +409,14 @@ static void test_actions(void)
 
     /* Scrolled three rows, the window starts at NEW FOLDER and the switch
      * fits at the bottom. */
-    s_state.actions.first = 3;
+    s_state.actions.first = 4;
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     render();
     CHECK(!trace_has_text("MOVE"));
-    CHECK(trace_text_at("NEW FOLDER", 50.0f, 128.0f));
+    CHECK(trace_text_at("RENAME", 50.0f, 128.0f));
     CHECK(trace_text_at("SWITCH TO LOCAL", 50.0f, 392.0f));
     CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 412.0f));
-    CHECK(trace_has_rect(564.0f, 216.4f, 2.0f, 215.6f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 236.0f, 2.0f, 196.0f, C_DIM));
 
     /* The last row is inside the frame and its target is a pane. */
     CHECK(trace_has_rect(19.0f, 388.0f, 550.0f, 44.0f, C_CYAN));
@@ -438,7 +438,7 @@ static void test_actions(void)
     s_state.clip_count = 2;
     ui_actions_prepare(&s_state);
     render();
-    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible_count == 12);
     CHECK(trace_text_at("PASTE", 50.0f, 128.0f));
     CHECK(trace_text_at("COPY HERE", 50.0f, 148.0f));
     CHECK(!trace_has_text("DOWNLOAD"));
@@ -469,7 +469,7 @@ static void test_actions(void)
     CHECK(trace_text_at("UPLOAD", 50.0f, 260.0f));
     CHECK(trace_text_at("RENAME", 50.0f, 348.0f));
     /* Ten rows: the switch is below the window; the selection scrolls it in. */
-    s_state.actions.first = 3;
+    s_state.actions.first = 4;
     s_state.actions.selected = UI_ACTION_SWITCH_REMOTE;
     render();
     CHECK(trace_text_at("SWITCH TO REMOTE", 50.0f, 392.0f));
@@ -520,14 +520,14 @@ static void test_actions(void)
     s_state.active_pane = UI_PANE_LOCAL;
     arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible_count == 12);
     render();
     CHECK(trace_text_at("PASTE", 50.0f, 128.0f));
     CHECK(trace_text_at("COPY", 50.0f, 172.0f));
     CHECK(trace_text_at("MOVE", 50.0f, 216.0f));
     CHECK(trace_text_at("CLEAR", 50.0f, 260.0f));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 196.0f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 179.67f, C_DIM));
 
     /* The armed right local view is twelve rows with the switch last. */
     setup();
@@ -536,10 +536,10 @@ static void test_actions(void)
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 12);
-    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 13);
+    CHECK(s_state.actions.visible[12] == UI_ACTION_SWITCH_REMOTE);
     render();
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 179.67f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 165.85f, C_DIM));
 }
 
 static void test_archive_actions(void)
@@ -588,13 +588,13 @@ static void test_archive_actions(void)
                               TEXT_PX));
 
     /* Scrolled to the archive rows: EXTRACT sits beside PREVIEW. */
-    s_state.actions.first = 2;
+    s_state.actions.first = 3;
     render();
-    CHECK(trace_text_at("MOVE", 50.0f, 128.0f));
-    CHECK(trace_text_at("UPLOAD", 50.0f, 172.0f));
-    CHECK(trace_text_at("NEW FOLDER", 50.0f, 216.0f));
-    CHECK(trace_text_at("RENAME", 50.0f, 260.0f));
-    CHECK(trace_text_at("DELETE", 50.0f, 304.0f));
+    CHECK(trace_text_at("UPLOAD", 50.0f, 128.0f));
+    CHECK(trace_text_at("NEW FOLDER", 50.0f, 172.0f));
+    CHECK(trace_text_at("RENAME", 50.0f, 216.0f));
+    CHECK(trace_text_at("DELETE", 50.0f, 260.0f));
+    CHECK(trace_text_at("INSTALL", 50.0f, 304.0f));
     CHECK(trace_text_at("PREVIEW", 50.0f, 348.0f));
     CHECK(trace_text_at("EXTRACT", 50.0f, 392.0f));
 
@@ -608,17 +608,17 @@ static void test_archive_actions(void)
     s_state.active_pane = UI_PANE_LOCAL;
     s_state.panes[UI_PANE_LOCAL].selected = 3;
     ui_actions_prepare(&s_state);
-    s_state.actions.first = 2;
+    s_state.actions.first = 3;
     s_state.actions.selected = UI_ACTION_EXTRACT;
     render();
     CHECK(trace_text_at("EXTRACT", 50.0f, 392.0f));
-    CHECK(trace_text_at("READ ONLY", 50.0f, 412.0f));
+    CHECK(trace_text_at("READ-ONLY MOUNT", 50.0f, 412.0f));
 
     s_state.actions.first = 0;
     s_state.actions.selected = UI_ACTION_COMPRESS;
     render();
     CHECK(trace_text_at("COMPRESS TO ZIP", 50.0f, 172.0f));
-    CHECK(trace_text_at("READ ONLY", 50.0f, 192.0f));
+    CHECK(trace_text_at("READ-ONLY MOUNT", 50.0f, 192.0f));
 
     /* A remote pane offers neither archive row. */
     setup();
@@ -2471,6 +2471,172 @@ static void test_font_failure_render(void)
     draw_text_set_ready_for_test(1);
 }
 
+static void test_install_card(void)
+{
+    setup();
+    static InstallInfo info;
+    memset(&info, 0, sizeof(info));
+    snprintf(info.title, sizeof(info.title), "Vita FTP Shell");
+    snprintf(info.title_id, sizeof(info.title_id), "VFTPSHELL");
+    snprintf(info.version, sizeof(info.version), "01.00");
+    snprintf(info.category, sizeof(info.category), "gd");
+    snprintf(info.source, sizeof(info.source), "ux0:data/GAME.VPK");
+    info.unpacked_size = 1258291;
+    info.unpacked_known = 1;
+    info.permission = INSTALL_PERM_FULL;
+    info.state = INSTALL_STATE_NEW;
+
+    s_state.screen = UI_SCREEN_CONFIRM;
+    UiConfirm *confirm = &s_state.confirm;
+    confirm_reset(UI_CONFIRM_INSTALL, "INSTALL PACKAGE", info.title, "");
+    confirm->install_items = &info;
+    confirm->install_count = 1;
+    confirm->choices[0] = UI_CHOICE_CANCEL;
+    confirm->choices[1] = UI_CHOICE_INSTALL;
+    confirm->choice_count = 2;
+    confirm->choice_focus = 0;
+    render();
+
+    CHECK(trace_has_text("APP"));
+    CHECK(trace_has_text("Vita FTP Shell"));
+    CHECK(trace_has_text("TITLE ID"));
+    CHECK(trace_has_text("VFTPSHELL"));
+    CHECK(trace_has_text("VERSION"));
+    CHECK(trace_has_text("01.00"));
+    CHECK(trace_has_text("CATEGORY"));
+    CHECK(trace_has_text("gd"));
+    CHECK(trace_has_text("SIZE"));
+    CHECK(trace_has_text("1.1 MB"));
+    CHECK(trace_has_text("PERMISSION"));
+    CHECK(trace_has_text_color("FULL", C_RED));
+    CHECK(trace_has_text("STATE"));
+    CHECK(trace_has_text_role("INSTALL", TEXT_READING));
+    CHECK(trace_has_text("SOURCE"));
+    CHECK(trace_has_text("ux0:data/GAME.VPK"));
+    check_two_choices("CANCEL", "INSTALL", 1);
+
+    /* An update names both versions and the UPDATE choice. */
+    info.state = INSTALL_STATE_UPDATE;
+    info.installed_version_known = 1;
+    snprintf(info.installed_version, sizeof(info.installed_version), "00.90");
+    confirm_reset(UI_CONFIRM_INSTALL, "UPDATE PACKAGE", info.title, "");
+    confirm->install_items = &info;
+    confirm->install_count = 1;
+    confirm->choices[0] = UI_CHOICE_CANCEL;
+    confirm->choices[1] = UI_CHOICE_UPDATE;
+    confirm->choice_count = 2;
+    render();
+    CHECK(trace_has_text("00.90 TO 01.00"));
+    check_two_choices("CANCEL", "UPDATE", 1);
+
+    /* R38: a batch lists the count, up to sixteen names, and the FULL count. */
+    setup();
+    static InstallInfo batch[2];
+    memset(batch, 0, sizeof(batch));
+    snprintf(batch[0].title, sizeof(batch[0].title), "Vita FTP Shell");
+    batch[0].permission = INSTALL_PERM_FULL;
+    snprintf(batch[1].title, sizeof(batch[1].title), "Second Package");
+    batch[1].permission = INSTALL_PERM_STANDARD;
+    s_state.screen = UI_SCREEN_CONFIRM;
+    confirm = &s_state.confirm;
+    confirm_reset(UI_CONFIRM_INSTALL, "INSTALL 2 PACKAGES", "2 MARKED PACKAGES",
+                  "");
+    confirm->install_items = batch;
+    confirm->install_count = 2;
+    confirm->install_full_count = 1;
+    snprintf(confirm->local_names[0], sizeof(confirm->local_names[0]), "%s",
+             batch[0].title);
+    snprintf(confirm->local_names[1], sizeof(confirm->local_names[1]), "%s",
+             batch[1].title);
+    confirm->local_items[0].name = confirm->local_names[0];
+    confirm->local_items[0].full = 1;
+    confirm->local_items[1].name = confirm->local_names[1];
+    confirm->items = confirm->local_items;
+    confirm->item_count = 2;
+    confirm->item_total = 2;
+    confirm->choices[0] = UI_CHOICE_CANCEL;
+    confirm->choices[1] = UI_CHOICE_INSTALL_ALL;
+    confirm->choice_count = 2;
+    render();
+    CHECK(trace_has_text("Vita FTP Shell"));
+    CHECK(trace_has_text("Second Package"));
+    CHECK(trace_has_text("2 PACKAGES - 1 FULL"));
+    CHECK(trace_has_text_color("FULL", C_RED));
+    check_two_choices("CANCEL", "INSTALL ALL", 1);
+}
+
+static void test_install_dock(void)
+{
+    /* INSTALL, 2 OF 5, and the extract readout. */
+    setup();
+    s_state.local_shown = 1;
+    s_state.dock_primary = UI_DOCK_LANE_LOCAL;
+    UiDock *d = &s_state.local_dock;
+    d->active = 1;
+    d->state = UI_DOCK_ACTIVE;
+    d->direction = XFER_DIR_LOCAL_INSTALL;
+    snprintf(d->name, sizeof(d->name), "GAME.VPK");
+    d->item_index = 2;
+    d->item_total = 5;
+    d->done = 1024;
+    d->total = 4096;
+    d->total_known = 1;
+    render();
+    CHECK(trace_has_text("INSTALL"));
+    CHECK(trace_has_text("2 OF 5"));
+
+    /* PROMOTING is indeterminate: no bar, bytes, percent, or rate. */
+    d->phase = XFER_PHASE_VERIFY;
+    d->phase_known = 1;
+    render();
+    CHECK(trace_has_text("PROMOTING"));
+    CHECK(!trace_has_text("2 OF 5"));
+
+    /* A batch terminal carries the counts; a self-update adds the notice. */
+    d->active = 0;
+    d->state = UI_DOCK_DONE;
+    d->phase_known = 0;
+    d->failed = 1;
+    snprintf(d->message, sizeof(d->message), "2 INSTALLED, 1 FAILED");
+    render();
+    CHECK(trace_has_text("INSTALLED"));
+    CHECK(trace_has_text("2 INSTALLED, 1 FAILED"));
+
+    d->failed = 0;
+    d->notice = 1;
+    d->item_index = 2;
+    snprintf(d->message, sizeof(d->message), "2 INSTALLED, 0 FAILED");
+    render();
+    CHECK(trace_has_text("RESTART THE APP"));
+
+    d->notice = 0;
+    d->cancelled = 1;
+    d->state = UI_DOCK_DONE;
+    snprintf(d->message, sizeof(d->message), "2 INSTALLED, 1 FAILED, CANCELLED");
+    render();
+    CHECK(trace_has_text("CANCELLED"));
+
+    /* A single update reads UPDATED. */
+    d->cancelled = 0;
+    d->item_index = 1;
+    d->item_total = 1;
+    d->failed = 0;
+    d->updated = 1;
+    snprintf(d->message, sizeof(d->message), "UPDATED");
+    render();
+    CHECK(trace_has_text("UPDATED"));
+
+    /* A failed promote is FAILED red and claims no partial app. */
+    d->state = UI_DOCK_FAILED;
+    d->item_index = 0;
+    d->item_total = 0;
+    d->failed = 1;
+    snprintf(d->message, sizeof(d->message), "PROMOTE FAILED -2");
+    render();
+    CHECK(trace_has_text("FAILED"));
+    CHECK(trace_has_text("NO PARTIAL KEPT"));
+}
+
 int main(void)
 {
     test_sites();
@@ -2478,6 +2644,8 @@ int main(void)
     test_editor();
     test_actions();
     test_archive_actions();
+    test_install_card();
+    test_install_dock();
     test_server();
     test_confirm();
     test_archive_confirms();

@@ -22,6 +22,9 @@ const char *ui_action_context(UiAction action)
         return "EXTRACT";
     case UI_ACTION_COMPRESS:
         return "COMPRESS";
+    case UI_ACTION_INSTALL:
+    case UI_ACTION_INSTALL_ALL:
+        return "INSTALL";
     default:
         return "COPY";
     }
@@ -84,6 +87,12 @@ const char *ui_command_name(UiCommandType type)
         return "preview_entry";
     case UI_CMD_ARCHIVE_EXTRACT:
         return "archive_extract";
+    case UI_CMD_INSTALL_PREFLIGHT:
+        return "install_preflight";
+    case UI_CMD_INSTALL:
+        return "install";
+    case UI_CMD_INSTALL_CANCEL:
+        return "install_cancel";
     case UI_CMD_PASSWORD_SUBMIT:
         /* The command name is fixed chrome; the value is never part of it. */
         return "password_submit";

@@ -4,8 +4,10 @@
 ACTIONS, CONFIRM, and TEXT ENTRY. The design phase is complete and the
 architecture plan is written. The risk mark landed after the close (D31); the
 high-risk confirmation was retired by D87, and the 2000-row cap's `FIRST 2000`
-notice remains. The 2026-11-17 local-workspace amendment adds the seven-mount
-ALL DRIVES, the right pane's local view, and the duplicate confirm (D96-D99).
+notice remains. The 2026-11-17 local-workspace amendment adds ALL DRIVES,
+the right pane's local view, and the duplicate confirm (D96-D99); the 2026-12-09
+VitaShell-parity amendment widens the mount table to the model-gated system
+drives and keeps save data out.
 The 2026-12-03 amendment gives the preview, the password card, and every
 CONFIRM prompt one floating card shell (R35-R37). The fixed constraints below
 bind every screen.
@@ -89,21 +91,28 @@ Margin 18; pane gutter 12; dock gap 12; legend gap 8. Panes are satellites: a
 ### Pane
 
 - **Root:** a local view with no folder yet shows `ALL DRIVES`, a virtual root
-  that lists every mounted user volume in table order: `ux0:`, `ur0:`, `uma0:`,
-  `imc0:`, `gro0:`, `grw0:`, `app0:`. Save data (`savedata0:`) and the protected
-  system partitions (`vs0:`, `os0:`) never appear, and an absent mount is an
-  absent row, not an error; the list is rebuilt on entry, so a mount inserted or
-  removed while it is open appears on the next entry. Entering a volume lists
-  its root; Circle at a volume root returns to `ALL DRIVES`. Neither the virtual
-  root nor a volume root carries a `..` row. Copy, move, rename, and delete are
-  unavailable at the virtual root; new folder is unavailable there too. A
-  volume root is protected against rename and delete, but new folder is allowed
-  inside it. `gro0:` and `app0:` are read-only: the row value reads `DRIVE RO`,
-  and a write, create, paste, rename, move, delete, or download destination
-  there is refused with `READ-ONLY MOUNT`; COPY stays live and a read is
-  allowed. Each volume row carries its storage class icon: a card for `ux0:`
-  and `imc0:`, a drive for `ur0:`, `uma0:`, and `app0:`, and a game card for
-  `gro0:` and `grw0:` (D105).
+  that lists every mounted volume in table order: `ux0:`, `ur0:`, `uma0:`,
+  `imc0:`, `gro0:`, `grw0:`, `app0:`, `os0:`, `vs0:`, `sa0:`, `pd0:`, `vd0:`,
+  `tm0:`, `ud0:`, `sd0:`, `xmc0:`, `host0:`. Save data (`savedata0:`) never
+  appears. The row is model-gated by the mount stat: a PCH-1000 has no
+  `imc0:`, a retail console has no `sd0:`/`host0:`, and `xmc0:` appears only
+  when that spelling is mounted. An absent mount is an absent row, not an
+  error; the list is rebuilt on entry, so a mount inserted or removed while it
+  is open appears on the next entry. Entering a volume lists its root; Circle at
+  a volume root returns to `ALL DRIVES`. Neither the virtual root nor a volume
+  root carries a `..` row. Copy, move, rename, and delete are unavailable at
+  the virtual root; new folder is unavailable there too. A volume root is
+  protected against rename and delete, but new folder is allowed inside it.
+  `gro0:`, `app0:`, `os0:`, `vs0:`, `sa0:`, `pd0:`, `vd0:`, `tm0:`, `ud0:`,
+  `sd0:`, and `host0:` are read-only: the row value reads `DRIVE RO`, and a
+  write, create, paste, rename, move, delete, upload destination, extract
+  destination, or download destination there is refused with `READ-ONLY
+  MOUNT`; COPY, INSTALL, and reads stay live. A read-only volume refuses
+  `NEW FOLDER`, `PASTE`, `RENAME`, `MOVE`, `DELETE`, `EXTRACT`, and `COMPRESS
+  TO ZIP` with the same words. Each volume row carries its storage class icon:
+  a card for `ux0:`, `imc0:`, and `xmc0:`, a drive for `ur0:`, `uma0:`,
+  `app0:`, and the system/dev mounts, and a game card for `gro0:` and `grw0:`
+  (D105).
 - **Band:** title at `y+4` (PVF 18, tracked 2); the reading path at `y+23`
   (PVF 18, draw origin 23.0, baseline 36.5); the error line, `FIRST 2000`,
   and the mark counts are PVF 18; a hairline at `y+43`; rows from `y+48`.
@@ -207,6 +216,13 @@ server line are fixed chrome; the host is a user-typed name on PVF 18.
   is `MOVED`; a partial keeps the verb in yellow and names the reason. When the
   report was not saved, `REPORT NOT SAVED` is appended to that reason on the
   same line.
+- **Install:** `INSTALL` yellow while the package extracts, with the package
+  name and the `n OF m` batch count; `PROMOTING` yellow for the package
+  utility's asynchronous step, with no bar, byte count, percentage, or rate;
+  `INSTALLED`, `UPDATED`, or the batch summary `N INSTALLED, M FAILED` green on
+  success; `FAILED` red with the reason; `CANCELLED` white with the installed
+  and failed counts beside it. A self-update adds `RESTART THE APP` on line
+  three after the batch (R15, R28, R40, R42, R43).
 - **Done:** the past-tense operation word — `COPIED`, `MOVED`, `DELETED`,
   `RENAMED`, `FOLDER CREATED`, `UPLOADED`, `DOWNLOADED` — green; filename; a
   full yellow bar; size and elapsed time; average rate. A batch names its item
@@ -690,7 +706,7 @@ its paste and a MOVE set clears (D109); a remote set dies with its session
 (D110). Remote row actions run over the FTP session; the remote ledger adds
 REFRESH and DISCONNECT (D64/D65). The four early states are in
 [`design/2026-11-08-actions-a-states.html`](design/2026-11-08-actions-a-states.html);
-the both-local state and the nine-row local ledger are in
+the both-local state and the ten-row local ledger are in
 [`design/2026-11-17-local-workspace-states.html`](design/2026-11-17-local-workspace-states.html).
 
 ### Geometry
@@ -709,19 +725,27 @@ the both-local state and the nine-row local ledger are in
   ITEM(S)`, `n MARKED`, `COPY n`, `MOVE n`, `NO SELECTION`, `VOLUME ROOT`, or
   `PROTECTED PATH`, in stencil 1.5.
 - A hairline at 119; rows from 124 at 44 px. Seven whole rows fit inside the
-  panel. At rest the left local ledger is nine rows (COPY, COMPRESS TO ZIP,
-  MOVE, UPLOAD, NEW FOLDER, RENAME, DELETE, PREVIEW, EXTRACT), the right local
-  view ten (its switch last), and the remote ledger ten. While a set is armed
-  the order is PASTE, COPY, MOVE, CLEAR, then the pane's remaining rows, so the
-  left local ledger is eleven rows, the right local view twelve, and the remote
-  eleven. Every ledger scrolls in place by whole rows. The window starts at the
-  top and follows the selection, and a 2 px scroll indicator at the panel's
-  right edge appears when the set overflows. The 44 px pitch never changes.
+  panel. At rest the left local ledger is ten rows (COPY, COMPRESS TO ZIP,
+  MOVE, UPLOAD, NEW FOLDER, RENAME, DELETE, INSTALL, PREVIEW, EXTRACT), the
+  right local view eleven (its switch last), and the remote ledger eleven
+  (INSTALL before PREVIEW). While a set is armed the order is PASTE, COPY,
+  MOVE, CLEAR, then the pane's remaining rows, so the left local ledger is
+  twelve rows, the right local view thirteen, and the remote twelve. A local
+  view with more than one marked VPK adds INSTALL ALL between INSTALL and
+  PREVIEW, making the left local ledger eleven at rest and twelve armed, and
+  the right local view twelve at rest and thirteen armed. Every ledger scrolls
+  in place by whole rows. The window starts at the top and follows the
+  selection, and a 2 px scroll indicator at the panel's right edge appears
+  when the set overflows. The 44 px pitch never changes.
 - Each row: label at 50 (stencil 2.0), description at 50 (stencil 1.5,
   `y+23`). Disabled rows
   are dim and carry the reason (`NO SELECTION`, `PROTECTED PATH`, `VOLUME ROOT`,
   `READ ONLY`, `READ-ONLY MOUNT`, `SAME FOLDER ONLY`, `NOT AN ARCHIVE`,
-  `SAME SERVER`, `TRANSFER IN PROGRESS`).
+  `NOT A VPK`, `SAME SERVER`, `TRANSFER IN PROGRESS`, `INSTALL IN PROGRESS`).
+  `INSTALL` follows the cursor VPK; `INSTALL ALL` is the marked set, ignores
+  the cursor and non-VPK marks, and appears only when more than one VPK is
+  marked. Both are read-only-source actions: a `.vpk` on `app0:` stays
+  installable because staging is on `ux0:` (R32, R37, R59).
   A destructive row’s description is yellow (`CANNOT BE UNDONE`). The selected
   row is a cyan slab from `x+1` to `x+w-1`; its label, description, and disabled
   reason are near-black.
@@ -776,7 +800,7 @@ the both-local state and the nine-row local ledger are in
 - **Local archive:** EXTRACT reads the cursor file, never the marks, and
   unpacks the whole archive into the wrapper beside it. Its row is dim with
   `NOT AN ARCHIVE` on another file, `FOLDER` on a directory, `NO SELECTION` on
-  `..`, `ROOT` on the ALL DRIVES root, `READ ONLY` on `gro0:` or `app0:`, and
+  `..`, `ROOT` on the ALL DRIVES root, `READ-ONLY MOUNT` on a read-only volume, and
   `READING` while the pane loads. The worker still opens the file for the
   authoritative refusal.
 - **Local ZIP creation:** COMPRESS TO ZIP takes the marks in the current
@@ -946,8 +970,10 @@ archive kinds) are described below.
   no source is deleted, and DELETE says the deleted sources cannot be restored
   and the remaining sources stay (R3, R14). An archive job uses its own copy:
   `CANCEL THE EXTRACTION` says `COMPLETED ENTRIES STAY.`, and `CANCEL THE
-  COMPRESSION` says `ONLY THE PARTIAL ZIP IS REMOVED.` The transferred-file
-  wording describes neither.
+  COMPRESSION` says `ONLY THE PARTIAL ZIP IS REMOVED.` An install extraction
+  says `CANCEL THE INSTALL` and `THE PARTIAL PACKAGE IS REMOVED.`; Circle
+  during `PROMOTING` reports `CANNOT CANCEL` and opens nothing (R17, R18).
+  The transferred-file wording describes neither.
 - **Archive conflict:** `FILES ALREADY EXIST`; the wrapper name in the context
   line; the five-row scrolling list names only the entries the job would
   replace and the count reads `n FILES WOULD BE REPLACED.`;
@@ -958,6 +984,21 @@ archive kinds) are described below.
   NAME.` in the body; CANCEL (first), REPLACE, KEEP BOTH. REPLACE commits
   through the aside rule, so the old archive survives a failed or cancelled
   job; a target that is a directory is refused before this panel (R16).
+- **Install:** `INSTALL PACKAGE` or `UPDATE PACKAGE`; the package title in the
+  context line; a remote `.vpk` downloads to the active local destination
+  first, and the card opens only from the completed local file (R10-R13); one dedicated body of eight label/value rows — app name, title
+  ID, version (installed to package for an update), category, unpacked size,
+  permissions, state, and source path. `FULL` draws the pane's red diamond
+  before a red `FULL`; `STANDARD` does not. CANCEL is focused first and the
+  committing slab reads `INSTALL` or `UPDATE`. A `.pkg` or a refused preflight
+  is the separate one-CLOSE card and names the failed check (R4-R9, R21,
+  R22).
+- **Install batch:** `INSTALL N PACKAGES`; the count in the context line; up to
+  sixteen package names, each full-permission package marked `FULL` in the
+  value column, and the `N FULL` count; CANCEL first and INSTALL ALL second.
+  The lane holds 32 packages; a larger marked set is refused with `MAX 32 PER
+  BATCH` before the card opens. A batch containing VFTPSHELL runs it last and
+  shows `RESTART THE APP` after the batch (R37-R43).
 - **Archive password:** `PASSWORD`; the archive path in the context line;
   `NO PASSWORD WRITES AN UNPROTECTED ZIP.` and `SET PASSWORD NEEDS AES-256.` in
   the body; NO PASSWORD (first), SET PASSWORD. SET is answered by the worker

@@ -753,70 +753,335 @@ static void test_preview_size_confirm(void)
     CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
 }
 
-static void test_preview_package_refusal(void)
+static void test_install_cross(void)
 {
     reset();
     ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_package_rows, 3, 0);
     UiPaneState *pane = &s_state.panes[UI_PANE_LOCAL];
-    pane->selected = 1; /* GAME.VPK */
 
+    /* R1: Cross on a local .vpk asks for the snapshot and opens no card. */
+    pane->selected = 1; /* GAME.VPK */
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_NONE);
+    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    UiCommand *preflight = command(UI_CMD_INSTALL_PREFLIGHT);
+    CHECK(preflight != NULL);
+    if (preflight != NULL) {
+        CHECK(strcmp(preflight->path, "ux0:data/GAME.VPK") == 0);
+        CHECK(preflight->batch_total == 1);
+        CHECK(preflight->batch_last == 1);
+    }
+
+    /* R9: .pkg keeps the one-CLOSE refusal and starts nothing. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_package_rows, 3, 0);
+    pane = &s_state.panes[UI_PANE_LOCAL];
+    pane->selected = 2; /* GAME.PKG */
     send_key(UI_KEY_CROSS);
     CHECK(s_state.screen == UI_SCREEN_CONFIRM);
-    CHECK(s_state.confirm.kind == UI_CONFIRM_INSTALL);
-    CHECK(strcmp(s_state.confirm.title,
-                 "INSTALLING APPLICATIONS IS NOT SUPPORTED") == 0);
-    CHECK(strcmp(s_state.confirm.context, "ux0:data/GAME.VPK") == 0);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_INSTALL_REFUSAL);
     CHECK(s_state.confirm.choice_count == 1);
     CHECK(s_state.confirm.choices[0] == UI_CHOICE_CLOSE);
-    CHECK(s_state.confirm.choice_focus == 0);
-    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
-    CHECK(s_command_count == 0);
-    CHECK(pane->loading == 0);
+    CHECK(strcmp(s_state.confirm.context, "ux0:data/GAME.PKG") == 0);
+    CHECK(command(UI_CMD_INSTALL_PREFLIGHT) == NULL);
 
-    /* CLOSE resolves in the reducer and starts nothing. */
     send_key(UI_KEY_CROSS);
     CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
     CHECK(s_state.confirm.kind == UI_CONFIRM_NONE);
     CHECK(s_command_count == 0);
+}
 
-    /* Circle on the refusal also closes it with no command. */
+static UiRow s_install_rows[] = {
+    {.name = "..", .type = UI_ROW_UP},
+    {.name = "GAME.VPK", .type = UI_ROW_FILE, .size = 1000,
+     .size_known = 1},
+    {.name = "OTHER.VPK", .type = UI_ROW_FILE, .size = 2000,
+     .size_known = 1},
+    {.name = "A.TXT", .type = UI_ROW_FILE, .size = 10, .size_known = 1},
+};
+
+static void mark_vpk(int index, const char *path)
+{
+    snprintf(s_local_marks[index].path.text,
+             sizeof(s_local_marks[index].path.text), "%s", path);
+    s_local_marks[index].type = UI_ROW_FILE;
+    s_local_marks[index].size = 1000;
+    s_local_marks[index].size_known = 1;
+}
+
+static void test_remote_install_intent(void)
+{
+    /* R10: Cross on a remote VPK is a download with the install flag. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 1; /* GAME.VPK */
     send_key(UI_KEY_CROSS);
-    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
-    send_key(UI_KEY_CIRCLE);
-    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
-    CHECK(s_command_count == 0);
+    UiCommand *run = command(UI_CMD_RUN_ACTION);
+    CHECK(run != NULL);
+    if (run != NULL) {
+        CHECK(run->action == UI_ACTION_DOWNLOAD);
+        CHECK(run->install_intent == 1);
+        CHECK(strcmp(run->path, "/GAME.VPK") == 0);
+    }
 
-    /* PREVIEW opens the .vpk card as a listable package (AE8). */
+    /* The ACTIONS INSTALL row carries the same intent. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 1;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.enabled[UI_ACTION_PREVIEW] == 1);
-    s_state.actions.selected = UI_ACTION_PREVIEW;
+    s_state.actions.selected = UI_ACTION_INSTALL;
     send_key(UI_KEY_CROSS);
-    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
-    CHECK(s_state.preview.state == UI_PREVIEW_PACKAGE);
-    CHECK(strcmp(s_state.preview.path, "ux0:data/GAME.VPK") == 0);
-    CHECK(command(UI_CMD_RUN_ACTION) == NULL);
+    run = command(UI_CMD_RUN_ACTION);
+    CHECK(run != NULL);
+    if (run != NULL) {
+        CHECK(run->action == UI_ACTION_DOWNLOAD);
+        CHECK(run->install_intent == 1);
+    }
 
-    /* Cross on the open package card is the listing's OPEN, not the install
-     * refusal; R24's refusal belongs to Cross on the pane row. */
-    s_state.preview.entry_count = 1;
-    s_state.preview.entry_selected = 0;
+    /* A plain DOWNLOAD sets no intent. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 1;
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_DOWNLOAD;
     send_key(UI_KEY_CROSS);
-    CHECK(command(UI_CMD_PREVIEW_ENTRY) != NULL);
-    CHECK(s_state.preview.state == UI_PREVIEW_PACKAGE);
-    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    run = command(UI_CMD_RUN_ACTION);
+    CHECK(run != NULL);
+    if (run != NULL) {
+        CHECK(run->action == UI_ACTION_DOWNLOAD);
+        CHECK(run->install_intent == 0);
+    }
+
+    /* A marked remote set never offers INSTALL ALL (R44). */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].mark_count = 2;
+    s_state.panes[UI_PANE_REMOTE].marks[0].type = UI_ROW_FILE;
+    snprintf(s_state.panes[UI_PANE_REMOTE].marks[0].path.text,
+             sizeof(s_state.panes[UI_PANE_REMOTE].marks[0].path.text),
+             "/GAME.VPK");
+    s_state.panes[UI_PANE_REMOTE].marks[1].type = UI_ROW_FILE;
+    snprintf(s_state.panes[UI_PANE_REMOTE].marks[1].path.text,
+             sizeof(s_state.panes[UI_PANE_REMOTE].marks[1].path.text),
+             "/OTHER.VPK");
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(!visible_has(UI_ACTION_INSTALL_ALL));
+
+    /* Circle on the card cancels the pending snapshot. */
+    reset();
+    InstallInfo item;
+    memset(&item, 0, sizeof(item));
+    snprintf(item.source, sizeof(item.source), "ux0:data/GAME.VPK");
+    item.state = INSTALL_STATE_NEW;
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_INSTALL_INFO;
+    event.install_ok = 1;
+    event.install_count = 1;
+    event.install_items = &item;
+    send_event(&event);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_INSTALL);
     send_key(UI_KEY_CIRCLE);
-    CHECK(s_state.preview.state == UI_PREVIEW_CLOSED);
+    CHECK(command(UI_CMD_INSTALL_CANCEL) != NULL);
+}
 
-    /* A .pkg card states that its contents cannot be listed. */
+static void test_package_preview(void)
+{
+    /* R9: the .pkg contents card stays reachable from ACTIONS PREVIEW even
+     * though Cross on the row is the narrower install refusal. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_package_rows, 3, 0);
+    UiPaneState *pane = &s_state.panes[UI_PANE_LOCAL];
     pane->selected = 2; /* GAME.PKG */
     send_key(UI_KEY_TRIANGLE);
     s_state.actions.selected = UI_ACTION_PREVIEW;
     send_key(UI_KEY_CROSS);
     CHECK(s_state.preview.state == UI_PREVIEW_PACKAGE_UNLISTABLE);
+    CHECK(command(UI_CMD_PREVIEW_BEGIN) == NULL);
+
+    /* A .vpk preview still reads its archive listing. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_package_rows, 3, 0);
+    pane = &s_state.panes[UI_PANE_LOCAL];
+    pane->selected = 1; /* GAME.VPK */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PREVIEW;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
+    CHECK(command(UI_CMD_PREVIEW_BEGIN) != NULL);
 }
 
-/* R1: an unsafe remote name opens its card because the card builds no local
- * path; DOWNLOAD and marking keep refusing it. */
+static void test_install_action_rows(void)
+{
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_install_rows, 4, 0);
+    UiPaneState *pane = &s_state.panes[UI_PANE_LOCAL];
+    pane->selected = 1; /* GAME.VPK */
+    ui_actions_prepare(&s_state);
+    CHECK(visible_has(UI_ACTION_INSTALL));
+    CHECK(s_state.actions.enabled[UI_ACTION_INSTALL] == 1);
+    CHECK(!visible_has(UI_ACTION_INSTALL_ALL));
+
+    pane->selected = 3; /* A.TXT */
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_INSTALL] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_INSTALL], "NOT A VPK") == 0);
+
+    /* R37: INSTALL ALL appears only with more than one marked VPK. */
+    pane->mark_count = 2;
+    mark_vpk(0, "ux0:data/GAME.VPK");
+    mark_vpk(1, "ux0:data/OTHER.VPK");
+    ui_actions_prepare(&s_state);
+    CHECK(visible_has(UI_ACTION_INSTALL_ALL));
+    CHECK(s_state.actions.enabled[UI_ACTION_INSTALL_ALL] == 1);
+    /* The cursor is not part of the set. */
+    CHECK(s_state.actions.enabled[UI_ACTION_INSTALL] == 0);
+
+    pane->mark_count = 1;
+    ui_actions_prepare(&s_state);
+    CHECK(!visible_has(UI_ACTION_INSTALL_ALL));
+
+    /* R37: a non-VPK mark does not count toward the set. */
+    pane->mark_count = 2;
+    snprintf(s_local_marks[1].path.text,
+             sizeof(s_local_marks[1].path.text), "ux0:data/A.TXT");
+    s_local_marks[1].type = UI_ROW_FILE;
+    ui_actions_prepare(&s_state);
+    CHECK(!visible_has(UI_ACTION_INSTALL_ALL));
+
+    /* R38: more than 32 marked VPKs is refused, not silently dropped. */
+    static UiMark many[33];
+    memset(many, 0, sizeof(many));
+    pane->marks = many;
+    pane->mark_cap = 33;
+    pane->mark_count = 33;
+    for (int i = 0; i < 33; ++i) {
+        snprintf(many[i].path.text, sizeof(many[i].path.text),
+                 "ux0:data/V%d.VPK", i);
+        many[i].type = UI_ROW_FILE;
+    }
+    ui_actions_prepare(&s_state);
+    CHECK(visible_has(UI_ACTION_INSTALL_ALL));
+    CHECK(s_state.actions.enabled[UI_ACTION_INSTALL_ALL] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_INSTALL_ALL],
+                 "MAX 32 PER BATCH") == 0);
+}
+
+static void test_install_card(void)
+{
+    reset();
+    InstallInfo item;
+    memset(&item, 0, sizeof(item));
+    snprintf(item.title, sizeof(item.title), "Homebrew");
+    snprintf(item.title_id, sizeof(item.title_id), "HOMEBREW1");
+    snprintf(item.version, sizeof(item.version), "01.00");
+    snprintf(item.source, sizeof(item.source), "ux0:data/GAME.VPK");
+    item.state = INSTALL_STATE_NEW;
+    item.unpacked_size = 4096;
+    item.unpacked_known = 1;
+
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_INSTALL_INFO;
+    event.install_ok = 1;
+    event.install_count = 1;
+    event.install_items = &item;
+    send_event(&event);
+
+    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_INSTALL);
+    CHECK(s_state.confirm.choice_count == 2);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_INSTALL);
+    CHECK(s_state.confirm.choice_focus == 0);
+    CHECK(strcmp(s_state.confirm.title, "INSTALL PACKAGE") == 0);
+
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    UiCommand *install = command(UI_CMD_INSTALL);
+    CHECK(install != NULL);
+    if (install != NULL)
+        CHECK(strcmp(install->path, "ux0:data/GAME.VPK") == 0);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+
+    /* An update chooses UPDATE, and two packages choose INSTALL ALL. */
+    reset();
+    item.state = INSTALL_STATE_UPDATE;
+    snprintf(item.installed_version, sizeof(item.installed_version), "00.90");
+    item.installed_version_known = 1;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_INSTALL_INFO;
+    event.install_ok = 1;
+    event.install_count = 1;
+    event.install_items = &item;
+    send_event(&event);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_UPDATE);
+    CHECK(strcmp(s_state.confirm.title, "UPDATE PACKAGE") == 0);
+
+    reset();
+    InstallInfo batch[2] = {item, item};
+    snprintf(batch[1].title, sizeof(batch[1].title), "Second");
+    snprintf(batch[1].source, sizeof(batch[1].source), "ux0:data/OTHER.VPK");
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_INSTALL_INFO;
+    event.install_ok = 1;
+    event.install_batch = 1;
+    event.install_count = 2;
+    event.install_items = batch;
+    send_event(&event);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_INSTALL_ALL);
+    CHECK(strcmp(s_state.confirm.title, "INSTALL 2 PACKAGES") == 0);
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_INSTALL) != NULL);
+    CHECK(command(UI_CMD_INSTALL)->batch_total == 2);
+
+    /* R9: a refused preflight is the one-CLOSE card. */
+    reset();
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_INSTALL_INFO;
+    event.install_ok = 0;
+    fmt_copy(event.text, sizeof(event.text), "BAD PARAM.SFO");
+    send_event(&event);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_INSTALL_REFUSAL);
+    CHECK(strcmp(s_state.confirm.context, "BAD PARAM.SFO") == 0);
+
+    /* A refusal that lands on an open confirm waits for the workspace instead
+     * of overwriting the confirm's return target. */
+    reset();
+    s_state.screen = UI_SCREEN_CONFIRM;
+    s_state.confirm_return = UI_SCREEN_WORKSPACE;
+    s_state.confirm.kind = UI_CONFIRM_DELETE;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_INSTALL_INFO;
+    event.install_ok = 0;
+    fmt_copy(event.text, sizeof(event.text), "BAD PARAM.SFO");
+    send_event(&event);
+    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_DELETE);
+    CHECK(s_state.install.error_pending == 1);
+
+    /* R10: behind SERVER the card waits for the workspace. */
+    reset();
+    s_state.screen = UI_SCREEN_SERVER;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_INSTALL_INFO;
+    event.install_ok = 1;
+    event.install_count = 1;
+    event.install_items = &item;
+    send_event(&event);
+    CHECK(s_state.screen == UI_SCREEN_SERVER);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_NONE);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.screen == UI_SCREEN_CONFIRM);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_INSTALL);
+}
+
 static void test_preview_unsafe_remote(void)
 {
     reset();
@@ -1209,14 +1474,14 @@ static void test_extract_action(void)
     s_state.panes[UI_PANE_LOCAL].selected = 2; /* GAME.ZIP */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
-    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "READ ONLY") == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "READ-ONLY MOUNT") == 0);
 
     reset();
     set_archive_rows("app0:data");
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_EXTRACT] == 0);
-    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "READ ONLY") == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EXTRACT], "READ-ONLY MOUNT") == 0);
 
     reset();
     set_archive_rows("ux0:data");
@@ -1316,7 +1581,7 @@ static void test_compress_action(void)
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_COMPRESS] == 0);
-    CHECK(strcmp(s_state.actions.reason[UI_ACTION_COMPRESS], "READ ONLY") == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_COMPRESS], "READ-ONLY MOUNT") == 0);
 
     /* The ALL DRIVES root, a volume row, "..", and READING each refuse. */
     reset();
@@ -1568,21 +1833,21 @@ static void test_archive_ledger_rows(void)
 {
     reset();
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 9);
+    CHECK(s_state.actions.visible_count == 10);
     CHECK(s_state.actions.visible[0] == UI_ACTION_COPY);
     CHECK(s_state.actions.visible[1] == UI_ACTION_COMPRESS);
     CHECK(s_state.actions.visible[2] == UI_ACTION_MOVE);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
     CHECK(s_state.actions.selected == UI_ACTION_COPY);
     CHECK(s_state.actions.first == 0);
 
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 9; ++i)
         send_key(UI_KEY_DOWN);
     CHECK(s_state.actions.selected == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.first == 2);
+    CHECK(s_state.actions.first == 3);
 
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 9; ++i)
         send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_COPY);
     CHECK(s_state.actions.first == 0);
@@ -1590,7 +1855,7 @@ static void test_archive_ledger_rows(void)
     reset();
     send_key(UI_KEY_L1);
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 11);
     CHECK(!visible_has(UI_ACTION_EXTRACT));
     CHECK(!visible_has(UI_ACTION_COMPRESS));
 }
@@ -1871,11 +2136,11 @@ static void test_sites_editor(void)
     CHECK(s_state.screen == UI_SCREEN_SITES);
 }
 
-static void test_read_only_actions(void)
+static void check_read_only_mount(const char *volume)
 {
     reset();
     UiPaneState *pane = &s_state.panes[UI_PANE_LOCAL];
-    snprintf(pane->path, sizeof(pane->path), "app0:");
+    snprintf(pane->path, sizeof(pane->path), "%s", volume);
     ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_readonly_rows, 2, 0);
     pane->selected = 1;
     s_state.active_pane = UI_PANE_LOCAL;
@@ -1903,6 +2168,15 @@ static void test_read_only_actions(void)
     CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_FOLDER],
                  "READ-ONLY MOUNT") == 0);
     CHECK(s_state.actions.enabled[UI_ACTION_UPLOAD] == 1);
+}
+
+static void test_read_only_actions(void)
+{
+    /* R60/R59: the existing app0: row and the new system mounts share the
+     * same mount-level refusal. */
+    check_read_only_mount("app0:");
+    check_read_only_mount("os0:");
+    check_read_only_mount("host0:");
 }
 
 static void test_server_actions(void)
@@ -3228,11 +3502,11 @@ static void test_remote_read_only_actions(void)
 
 static void test_action_switch(void)
 {
-    /* The left pane keeps nine rows and never offers a switch. */
+    /* The left pane keeps ten rows and never offers a switch. */
     reset();
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 9);
+    CHECK(s_state.actions.visible_count == 10);
     CHECK(!visible_has(UI_ACTION_SWITCH_LOCAL));
     CHECK(!visible_has(UI_ACTION_SWITCH_REMOTE));
 
@@ -3241,9 +3515,9 @@ static void test_action_switch(void)
     send_key(UI_KEY_L1);
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_REMOTE);
-    CHECK(s_state.actions.visible_count == 10);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
 
     /* The switch is reducer-only: no command, the new view is active, and
@@ -3259,10 +3533,10 @@ static void test_action_switch(void)
     /* The right local view adds SWITCH TO REMOTE last. */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_LOCAL_RIGHT);
-    CHECK(s_state.actions.visible_count == 10);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_REMOTE);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_REMOTE] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_REMOTE;
     send_key(UI_KEY_CROSS);
@@ -3278,8 +3552,8 @@ static void test_action_switch(void)
     s_state.panes[UI_PANE_REMOTE].connected = 0;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 10);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
 
     /* A lost remote view keeps the prepared switch row reachable. */
@@ -3290,8 +3564,8 @@ static void test_action_switch(void)
     s_state.panes[UI_PANE_REMOTE].session_lost = 1;
     ui_actions_prepare(&s_state);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 10);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     send_key(UI_KEY_CROSS);
@@ -3643,8 +3917,8 @@ static void test_screen_keys_on_lost_view(void)
 
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_REMOTE);
-    CHECK(s_state.actions.visible_count == 10);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     send_key(UI_KEY_CROSS);
@@ -4271,39 +4545,40 @@ static void test_remote_ledger_order_and_scroll(void)
     static const UiAction order[] = {
         UI_ACTION_DOWNLOAD,   UI_ACTION_COPY,       UI_ACTION_MOVE,
         UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,     UI_ACTION_DELETE,
-        UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT, UI_ACTION_PREVIEW,
-        UI_ACTION_SWITCH_LOCAL,
+        UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT, UI_ACTION_INSTALL,
+        UI_ACTION_PREVIEW,    UI_ACTION_SWITCH_LOCAL,
     };
-    CHECK(s_state.actions.visible_count == 10);
-    for (int i = 0; i < 10; ++i)
+    CHECK(s_state.actions.visible_count == 11);
+    for (int i = 0; i < 11; ++i)
         CHECK(s_state.actions.visible[i] == (int)order[i]);
     CHECK(s_state.actions.first == 0);
 
-    for (int i = 0; i < 8; ++i)
+    for (int i = 0; i < 9; ++i)
         send_key(UI_KEY_DOWN);
     CHECK(s_state.actions.selected == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.first == 2);
+    CHECK(s_state.actions.first == 3);
 
     send_key(UI_KEY_UP);
-    CHECK(s_state.actions.selected == UI_ACTION_DISCONNECT);
-    CHECK(s_state.actions.first == 2);
-    for (int i = 0; i < 7; ++i)
+    CHECK(s_state.actions.selected == UI_ACTION_INSTALL);
+    CHECK(s_state.actions.first == 3);
+    for (int i = 0; i < 8; ++i)
         send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_DOWNLOAD);
     CHECK(s_state.actions.first == 0);
 
-    /* The left local ledger is nine rows with no switch: COPY and COMPRESS
-     * lead, PREVIEW and EXTRACT close it. */
+    /* The left local ledger is ten rows with no switch: COPY and COMPRESS
+     * lead, INSTALL, PREVIEW, and EXTRACT close it. */
     reset();
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 9);
+    CHECK(s_state.actions.visible_count == 10);
     CHECK(s_state.actions.visible[0] == UI_ACTION_COPY);
     CHECK(s_state.actions.visible[1] == UI_ACTION_COMPRESS);
     CHECK(s_state.actions.visible[2] == UI_ACTION_MOVE);
     CHECK(s_state.actions.visible[3] == UI_ACTION_UPLOAD);
     CHECK(s_state.actions.visible[6] == UI_ACTION_DELETE);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_INSTALL);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
     CHECK(!visible_has(UI_ACTION_SWITCH_LOCAL));
     CHECK(s_state.actions.first == 0);
 
@@ -4312,10 +4587,10 @@ static void test_remote_ledger_order_and_scroll(void)
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 10);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_REMOTE);
 }
 
 /* D111: an armed set takes the first four rows on both panes, keeps COPY and
@@ -4334,10 +4609,10 @@ static void test_armed_ledger_orders(void)
         UI_ACTION_PASTE,  UI_ACTION_COPY, UI_ACTION_MOVE,
         UI_ACTION_CLEAR_CLIPBOARD, UI_ACTION_COMPRESS, UI_ACTION_UPLOAD,
         UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME, UI_ACTION_DELETE,
-        UI_ACTION_PREVIEW, UI_ACTION_EXTRACT,
+        UI_ACTION_INSTALL, UI_ACTION_PREVIEW, UI_ACTION_EXTRACT,
     };
-    CHECK(s_state.actions.visible_count == 11);
-    for (int i = 0; i < 11; ++i)
+    CHECK(s_state.actions.visible_count == 12);
+    for (int i = 0; i < 12; ++i)
         CHECK(s_state.actions.visible[i] == (int)left[i]);
     CHECK(s_state.actions.selected == UI_ACTION_PASTE);
 
@@ -4350,11 +4625,11 @@ static void test_armed_ledger_orders(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible_count == 13);
     CHECK(s_state.actions.visible[0] == UI_ACTION_PASTE);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[12] == UI_ACTION_SWITCH_REMOTE);
 
     reset();
     s_state.clip_mode = UI_CLIP_COPY;
@@ -4368,17 +4643,17 @@ static void test_armed_ledger_orders(void)
         UI_ACTION_PASTE,      UI_ACTION_COPY,     UI_ACTION_MOVE,
         UI_ACTION_CLEAR_CLIPBOARD, UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,
         UI_ACTION_DELETE,     UI_ACTION_REFRESH,  UI_ACTION_DISCONNECT,
-        UI_ACTION_PREVIEW,    UI_ACTION_SWITCH_LOCAL,
+        UI_ACTION_INSTALL,    UI_ACTION_PREVIEW,  UI_ACTION_SWITCH_LOCAL,
     };
-    CHECK(s_state.actions.visible_count == 11);
-    for (int i = 0; i < 11; ++i)
+    CHECK(s_state.actions.visible_count == 12);
+    for (int i = 0; i < 12; ++i)
         CHECK(s_state.actions.visible[i] == (int)remote[i]);
     CHECK(!visible_has(UI_ACTION_DOWNLOAD));
 
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         send_key(UI_KEY_DOWN);
     CHECK(s_state.actions.selected == UI_ACTION_SWITCH_LOCAL);
-    CHECK(s_state.actions.first == 4);
+    CHECK(s_state.actions.first == 5);
 }
 
 /* R10/R12: the remote MOVE row is live for a file and a folder, reaches the
@@ -4445,7 +4720,7 @@ static void test_remote_paste_slot(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible_count == 12);
     CHECK(s_state.actions.visible[0] == UI_ACTION_PASTE);
     CHECK(!visible_has(UI_ACTION_DOWNLOAD));
     CHECK(s_state.actions.selected == UI_ACTION_PASTE);
@@ -5397,7 +5672,11 @@ int main(void)
     test_open_and_parent();
     test_preview_open_and_close();
     test_preview_size_confirm();
-    test_preview_package_refusal();
+    test_install_cross();
+    test_install_action_rows();
+    test_package_preview();
+    test_install_card();
+    test_remote_install_intent();
     test_preview_unsafe_remote();
     test_preview_follow_cursor();
     test_preview_archive_circle();

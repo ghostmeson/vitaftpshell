@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "core/cause.h"
+#include "core/install.h"
 #include "core/uiact.h"
 #include "core/uistate.h"
 
@@ -61,6 +62,10 @@ typedef enum {
     HANDOFF_EVT_EDIT_SITE,
     /* The current remote folder's write-capability facts (R18). */
     HANDOFF_EVT_REMOTE_PERM,
+    /* U6: the worker finished an install preflight. `ok` is 0 for a refusal
+     * and the lane carries the reason; `item_total` is the package count.
+     * The snapshot itself rides the install lane, never this ring. */
+    HANDOFF_EVT_INSTALL_INFO,
     /* U11/R25: a paused read needs a passphrase. `token` is echoed by the
      * answer, `again` is 1 after a wrong value, `origin` is a
      * UiPasswordOrigin, `remote` says the key is site plus remote path, and
@@ -255,6 +260,20 @@ typedef struct {
     pthread_mutex_t lock;
 } HandoffPreviewLane;
 
+/*
+ * U6: the install preflight snapshot. The worker writes it under a lock and
+ * then emits HANDOFF_EVT_INSTALL_INFO; the app copies it into UiState. One
+ * install runs at a time, so one lane is enough.
+ */
+typedef struct {
+    pthread_mutex_t lock;
+    int valid;
+    int batch;
+    int count;
+    char detail[160];
+    InstallInfo items[INSTALL_BATCH_MAX];
+} HandoffInstall;
+
 typedef struct {
     HandoffCommand commands[HANDOFF_CMD_CAP];
     uint32_t cmd_head;
@@ -290,6 +309,8 @@ typedef struct {
     HandoffLog log;
     int confirm_valid;
     HandoffConfirm confirm;
+
+    HandoffInstall install;
 } Handoff;
 
 void handoff_init(Handoff *handoff);
@@ -353,5 +374,14 @@ void handoff_preview_release(Handoff *handoff);
  * makes every earlier generation stale. */
 void handoff_preview_invalidate(Handoff *handoff);
 unsigned handoff_preview_lost(const Handoff *handoff);
+
+/* U6: publish or read the install snapshot. A publish replaces the previous
+ * one whole; a refused preflight publishes valid 0 with its reason. */
+void handoff_install_publish(Handoff *handoff, int batch,
+                             const InstallInfo *items, int count);
+void handoff_install_publish_error(Handoff *handoff, const char *detail);
+int handoff_install_copy(Handoff *handoff, int *batch, int *valid,
+                         InstallInfo *items, int *count, char *detail,
+                         size_t cap);
 
 #endif

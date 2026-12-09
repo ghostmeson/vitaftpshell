@@ -9,13 +9,16 @@ it, and one graphics layer is adapted rather than invented.
 | Project | License | Use | Status |
 |---|---|---|---|
 | COCKPIT — Copyright (c) 2026 ghostmeson | MIT | `src/gfx/` is adapted from its `draw`, `font`, and `theme` | Adapted, with the notice in [`LICENSES/COCKPIT-MIT.txt`](../LICENSES/COCKPIT-MIT.txt) |
-| [VitaShell](https://github.com/TheOfficialFloW/VitaShell) | GPLv3 | Behavioral reference for the file manager and server commands | Reference only; not vendored |
+| [VitaShell](https://github.com/TheOfficialFloW/VitaShell) | GPLv3 | Behavioral reference for the file manager and server commands; the 1,072-byte package-header template and its HMAC construction drive the installer | Template vendored as `tools/install/head.bin`; `src/core/head_bin.c` is generated from it and `src/core/pkg_header.c` reproduces the construction. The rest remains reference only |
 | [libftpvita](https://github.com/xerpi/libftpvita) | MIT | Behavioral reference for server commands | Reference only; not used |
 
 The FTP server is written in `src/core/ftp/` so that both roles share one path
 table, one reply parser, and one transfer planner (D40). VitaShell's copy engine
 is bound to its own UI and would bypass this project's templed writes, risk table,
-and rollback, so reusing it would cost more than it saves.
+and rollback, so reusing it would cost more than it saves. The installer is the
+one template exception: the Vita promoter accepts a fixed package-header layout,
+so `tools/install/head.bin` is vendored and the HMAC is reproduced; the SHA-1
+implementation under `src/core/sha1.c` is this project's FIPS 180-1 code.
 
 ## Codec libraries
 

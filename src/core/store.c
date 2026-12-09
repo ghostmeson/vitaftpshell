@@ -585,3 +585,65 @@ fail:
     fs->remove(fs->ctx, temp);
     return result;
 }
+
+/* --- U4: the staging tree's recursive cleanup --------------------------- */
+
+#define STORE_REMOVE_DEPTH_MAX 64
+
+static StoreResult store_remove_at(FsPort *fs, const char *path, int depth)
+{
+    if (depth > STORE_REMOVE_DEPTH_MAX)
+        return STORE_IO;
+
+    FsEntry entry;
+    memset(&entry, 0, sizeof(entry));
+    FsResult sr = fs->stat(fs->ctx, path, &entry);
+    if (sr == FS_NOT_FOUND)
+        return STORE_OK;
+    if (sr != FS_OK)
+        return STORE_IO;
+
+    if (entry.type != FS_ENTRY_DIR) {
+        FsResult rr = fs->remove(fs->ctx, path);
+        return rr == FS_OK || rr == FS_NOT_FOUND ? STORE_OK : STORE_IO;
+    }
+
+    FsDir *dir = NULL;
+    if (fs->list_open(fs->ctx, path, &dir) != FS_OK)
+        return STORE_IO;
+
+    StoreResult result = STORE_OK;
+    for (;;) {
+        FsEntry child;
+        memset(&child, 0, sizeof(child));
+        FsResult lr = fs->list_next(fs->ctx, dir, &child);
+        if (lr == FS_END)
+            break;
+        if (lr != FS_OK) {
+            result = STORE_IO;
+            break;
+        }
+
+        Path target;
+        if (path_join(path, child.name, &target) != PATH_OK) {
+            result = STORE_IO;
+            break;
+        }
+        result = store_remove_at(fs, target.text, depth + 1);
+        if (result != STORE_OK)
+            break;
+    }
+    fs->list_close(fs->ctx, dir);
+    if (result != STORE_OK)
+        return result;
+
+    FsResult rr = fs->rmdir(fs->ctx, path);
+    return rr == FS_OK || rr == FS_NOT_FOUND ? STORE_OK : STORE_IO;
+}
+
+StoreResult store_remove_tree(FsPort *fs, const char *path)
+{
+    if (fs == NULL || path == NULL || path[0] == '\0')
+        return STORE_IO;
+    return store_remove_at(fs, path, 0);
+}

@@ -8,6 +8,8 @@
 #include "platform/psp2_input.h"
 #include "platform/psp2_log.h"
 #include "platform/psp2_net.h"
+#include "platform/psp2_power.h"
+#include "platform/psp2_promoter.h"
 
 /*
  * Composition root. It constructs each adapter once, starts the app, and owns
@@ -23,6 +25,8 @@ int main(void)
     ports.ime = psp2_ime_port();
     ports.clock = psp2_clock_port();
     ports.log = psp2_log_port();
+    ports.power = psp2_power_port();
+    ports.promoter = psp2_promoter_port();
     ports.install_alias = psp2_fs_install_alias();
 
     if (!draw_init())

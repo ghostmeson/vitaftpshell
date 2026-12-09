@@ -2,6 +2,9 @@
 
 #include "core/handoff.h"
 
+#include <stdio.h>
+
+#include "core/fmt.h"
 #include <string.h>
 
 #ifdef HANDOFF_PLAIN
@@ -23,6 +26,7 @@ void handoff_init(Handoff *handoff)
         handoff->listings[pane].reader_slot = -1;
     handoff->preview.reader_slot = -1;
     pthread_mutex_init(&handoff->preview.lock, NULL);
+    pthread_mutex_init(&handoff->install.lock, NULL);
 }
 
 int handoff_command_push(Handoff *handoff, const UiCommand *command)
@@ -723,4 +727,67 @@ int handoff_preview_snapshot_live(Handoff *handoff, const void *data)
 unsigned handoff_preview_lost(const Handoff *handoff)
 {
     return handoff != NULL ? handoff->preview.lost : 0;
+}
+
+/* --- U6: the install snapshot lane -------------------------------------- */
+
+void handoff_install_publish(Handoff *handoff, int batch,
+                             const InstallInfo *items, int count)
+{
+    if (handoff == NULL)
+        return;
+    if (items == NULL || count < 0)
+        count = 0;
+    if (count > INSTALL_BATCH_MAX)
+        count = INSTALL_BATCH_MAX;
+
+    pthread_mutex_lock(&handoff->install.lock);
+    handoff->install.valid = count > 0 ? 1 : 0;
+    handoff->install.batch = batch ? 1 : 0;
+    handoff->install.count = count;
+    handoff->install.detail[0] = '\0';
+    memset(handoff->install.items, 0, sizeof(handoff->install.items));
+    if (count > 0)
+        memcpy(handoff->install.items, items,
+               (size_t)count * sizeof(handoff->install.items[0]));
+    pthread_mutex_unlock(&handoff->install.lock);
+}
+
+void handoff_install_publish_error(Handoff *handoff, const char *detail)
+{
+    if (handoff == NULL)
+        return;
+    pthread_mutex_lock(&handoff->install.lock);
+    handoff->install.valid = 0;
+    handoff->install.batch = 0;
+    handoff->install.count = 0;
+    handoff->install.detail[0] = '\0';
+    if (detail != NULL)
+        fmt_copy(handoff->install.detail, sizeof(handoff->install.detail),
+                 detail);
+    memset(handoff->install.items, 0, sizeof(handoff->install.items));
+    pthread_mutex_unlock(&handoff->install.lock);
+}
+
+int handoff_install_copy(Handoff *handoff, int *batch, int *valid,
+                         InstallInfo *items, int *count, char *detail,
+                         size_t cap)
+{
+    if (handoff == NULL || items == NULL || count == NULL || valid == NULL)
+        return 0;
+    pthread_mutex_lock(&handoff->install.lock);
+    *valid = handoff->install.valid;
+    *batch = handoff->install.batch;
+    *count = handoff->install.count;
+    if (*count < 0)
+        *count = 0;
+    if (*count > INSTALL_BATCH_MAX)
+        *count = INSTALL_BATCH_MAX;
+    if (*count > 0)
+        memcpy(items, handoff->install.items,
+               (size_t)*count * sizeof(items[0]));
+    if (detail != NULL && cap > 0)
+        fmt_copy(detail, cap, handoff->install.detail);
+    pthread_mutex_unlock(&handoff->install.lock);
+    return 1;
 }

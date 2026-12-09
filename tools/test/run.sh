@@ -30,6 +30,8 @@ ALLOWED=(
   "src/platform/psp2_ime.c"
   "src/platform/psp2_clock.c"
   "src/platform/psp2_log.c"
+  "src/platform/psp2_power.c"
+  "src/platform/psp2_promoter.c"
   "src/gfx/draw.c"
 )
 
@@ -83,6 +85,12 @@ python3 "$ROOT/tools/art/build_launcher_art.py" --check
 python3 "$ROOT/tools/font/import_spleen.py" --check
 python3 "$ROOT/tools/test/check_font_tables.py"
 python3 "$ROOT/tools/test/check_icon_sources.py"
+# U1's package fixtures are generated; a hand-edit or a generator drift fails
+# here before the SFO and install tests read a stale table.
+python3 "$ROOT/tools/test/fixtures/install/make_install_fixtures.py" --check
+# U2's header table and the independent hashlib expectation are generated too.
+python3 "$ROOT/tools/install/import_head_bin.py" --check
+python3 "$ROOT/tools/test/fixtures/install/make_head_bin_expected.py" --check
 
 # --- Docs guard -------------------------------------------------------------
 # The docs gate owns what the layering and asset guards cannot see: broken
@@ -119,7 +127,8 @@ for test_src in "${tests[@]}"; do
   # The graphics test links the renderer against the software vita2d shim, not
   # the policy core. The render suites link the real ui and core as well.
   if [[ "$name" == "test_integration" || "$name" == "test_app_thread" ||
-        "$name" == "test_app_thread_xfer" ]]; then
+        "$name" == "test_app_thread_xfer" ||
+        "$name" == "test_app_thread_install" ]]; then
     "$CC" -std=c99 -O1 -g -Wall -Wextra -pthread \
       -I"$ROOT/src" -I"$ROOT/tools/fake" -I"$ROOT/tools/preview" \
       ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \

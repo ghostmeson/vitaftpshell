@@ -9,11 +9,16 @@
 #include "fake_ime.h"
 #include "fake_log.h"
 #include "fake_net.h"
+#include "fake_power.h"
+#include "fake_promoter.h"
+#include "core/path.h"
 #include "platform/clock.h"
 #include "platform/fs.h"
 #include "platform/ime.h"
 #include "platform/log.h"
 #include "platform/net.h"
+#include "platform/power.h"
+#include "platform/promoter.h"
 
 static int s_failures;
 
@@ -294,6 +299,72 @@ static void test_clock(void)
     CHECK(clock->now_ms(clock->ctx) == 75);
 }
 
+static void test_power(void)
+{
+    fake_power_reset();
+    PowerPort *power = fake_power_port();
+
+    CHECK(!fake_power_held());
+    power->tick(power->ctx);
+    CHECK(fake_power_ticks() == 0);
+
+    power->set_hold(power->ctx, 1);
+    CHECK(fake_power_held());
+    CHECK(fake_power_locks() == 1);
+    power->tick(power->ctx);
+    CHECK(fake_power_ticks() == 1);
+
+    /* A second take while held does not nest a second lock. */
+    power->set_hold(power->ctx, 1);
+    CHECK(fake_power_locks() == 1);
+
+    power->set_hold(power->ctx, 0);
+    CHECK(!fake_power_held());
+    CHECK(fake_power_unlocks() == 1);
+    power->tick(power->ctx);
+    CHECK(fake_power_ticks() == 1);
+
+    /* A release with no hold is a no-op. */
+    power->set_hold(power->ctx, 0);
+    CHECK(fake_power_unlocks() == 1);
+}
+
+static void test_promoter(void)
+{
+    fake_promoter_reset();
+    PromoterPort *promoter = fake_promoter_port();
+
+    CHECK(promoter->state(promoter->ctx) == PROMOTER_IDLE);
+    CHECK(promoter->start(promoter->ctx,
+                          "ux0:data/vitaFTPShell/install") == 1);
+    CHECK(promoter->state(promoter->ctx) == PROMOTER_RUNNING);
+    CHECK(fake_promoter_starts() == 1);
+    char start_dir[PATH_MAX_LEN];
+    fake_promoter_last_dir(start_dir, sizeof(start_dir));
+    CHECK(strcmp(start_dir, "ux0:data/vitaFTPShell/install") == 0);
+
+    fake_promoter_finish(0);
+    CHECK(promoter->state(promoter->ctx) == PROMOTER_DONE);
+    CHECK(promoter->result(promoter->ctx) == 0);
+
+    /* A utility failure is reported as FAILED with its own result, never as
+     * success. */
+    fake_promoter_reset();
+    CHECK(promoter->start(promoter->ctx, "ux0:data/vitaFTPShell/install") ==
+          1);
+    fake_promoter_finish(-2);
+    CHECK(promoter->state(promoter->ctx) == PROMOTER_FAILED);
+    CHECK(promoter->result(promoter->ctx) == -2);
+
+    /* A start that never ran is immediately terminal. */
+    fake_promoter_reset();
+    fake_promoter_fail_start(-5);
+    CHECK(promoter->start(promoter->ctx, "ux0:data/vitaFTPShell/install") ==
+          0);
+    CHECK(promoter->state(promoter->ctx) == PROMOTER_FAILED);
+    CHECK(promoter->result(promoter->ctx) == -5);
+}
+
 static void test_log(void)
 {
     fake_log_reset();
@@ -353,6 +424,8 @@ int main(void)
     test_net_lifecycle();
     test_rename_capability();
     test_clock();
+    test_power();
+    test_promoter();
     test_log();
     test_ime();
 

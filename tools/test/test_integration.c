@@ -14,6 +14,8 @@
 #include "fake_ime.h"
 #include "fake_input.h"
 #include "fake_log.h"
+#include "fake_power.h"
+#include "fake_promoter.h"
 #include "fake_net.h"
 #include "fake_peer.h"
 #include "gfx/draw.h"
@@ -50,6 +52,8 @@ static App *start_app(void)
     ports.ime = fake_ime_port();
     ports.clock = fake_clock_port();
     ports.log = fake_log_port();
+    ports.power = fake_power_port();
+    ports.promoter = fake_promoter_port();
     /* The host stand-in for the adapter-owned install-tree value (D99). */
     ports.install_alias = "ux0:app/VFTPSHELL";
     ports.font_ready = 1;
@@ -71,6 +75,8 @@ static App *make_app_all_mounts(void)
     fake_input_reset();
     fake_ime_reset();
     fake_log_reset();
+    fake_power_reset();
+    fake_promoter_reset();
 
     static const char *const mounts[] = {"ux0:",  "ur0:",  "uma0:", "imc0:",
                                          "gro0:", "grw0:", "app0:"};
@@ -90,6 +96,8 @@ static App *make_app_ex(const char *seed_path, const char *seed_text,
     fake_input_reset();
     fake_ime_reset();
     fake_log_reset();
+    fake_power_reset();
+    fake_promoter_reset();
 
     fake_fs_add_dir("ux0:");
     fake_fs_add_dir("ux0:data");
@@ -3474,6 +3482,96 @@ static void test_third_local_view_at_start(void)
     app_destroy(app);
 }
 
+/* R57/R71: every mounted row in table order, with the read-only class on
+ * each system and dev mount. */
+static App *make_app_full_mounts(void)
+{
+    fake_net_reset();
+    fake_fs_reset();
+    fake_clock_reset();
+    fake_input_reset();
+    fake_ime_reset();
+    fake_log_reset();
+    fake_power_reset();
+    fake_promoter_reset();
+
+    static const char *const mounts[] = {
+        "ux0:",  "ur0:",  "uma0:", "imc0:", "gro0:", "grw0:", "app0:",
+        "os0:",  "vs0:",  "sa0:",  "pd0:",  "vd0:",  "tm0:",  "ud0:",
+        "sd0:",  "xmc0:", "host0:"};
+    for (int i = 0; i < 17; ++i)
+        fake_fs_add_dir(mounts[i]);
+    fake_fs_add_dir("ux0:data");
+    return start_app();
+}
+
+static void test_full_drive_list(void)
+{
+    App *app = make_app_full_mounts();
+    if (app == NULL)
+        return;
+
+    UiPaneState *pane = &app_state(app)->panes[UI_PANE_LOCAL];
+    for (int i = 0; i < 80 && pane->row_count == 0; ++i)
+        (void)app_tick(app);
+
+    static const char *const names[] = {
+        "ux0:",  "ur0:",  "uma0:", "imc0:", "gro0:", "grw0:", "app0:",
+        "os0:",  "vs0:",  "sa0:",  "pd0:",  "vd0:",  "tm0:",  "ud0:",
+        "sd0:",  "xmc0:", "host0:"};
+    static const char *const read_only[] = {
+        "gro0:", "app0:", "os0:", "vs0:", "sa0:", "pd0:", "vd0:", "tm0:",
+        "ud0:", "sd0:", "host0:"};
+
+    CHECK(pane->row_count == 17);
+    for (int i = 0; i < 17 && i < pane->row_count; ++i) {
+        CHECK(strcmp(pane->rows[i].name, names[i]) == 0);
+        int want_ro = 0;
+        for (size_t r = 0; r < sizeof(read_only) / sizeof(read_only[0]); ++r)
+            if (strcmp(names[i], read_only[r]) == 0)
+                want_ro = 1;
+        CHECK(pane->rows[i].readonly == want_ro);
+    }
+
+    app_destroy(app);
+}
+
+/* R71/AE25: a PCH-1000 exposes no internal card, so `imc0:` is absent rather
+ * than an empty or failed row; the other writable mounts still show. */
+static void test_pch1000_drive_list(void)
+{
+    fake_net_reset();
+    fake_fs_reset();
+    fake_clock_reset();
+    fake_input_reset();
+    fake_ime_reset();
+    fake_log_reset();
+    fake_power_reset();
+    fake_promoter_reset();
+
+    static const char *const mounts[] = {"ux0:",  "ur0:",  "uma0:",
+                                         "gro0:", "grw0:", "app0:"};
+    for (int i = 0; i < 6; ++i)
+        fake_fs_add_dir(mounts[i]);
+    fake_fs_add_dir("ux0:data");
+
+    App *app = start_app();
+    if (app == NULL)
+        return;
+
+    UiPaneState *pane = &app_state(app)->panes[UI_PANE_LOCAL];
+    for (int i = 0; i < 80 && pane->row_count == 0; ++i)
+        (void)app_tick(app);
+
+    CHECK(pane->row_count == 6);
+    static const char *const absent[] = {"imc0:", "xmc0:", "sd0:", "host0:"};
+    for (int i = 0; i < pane->row_count; ++i)
+        for (size_t a = 0; a < sizeof(absent) / sizeof(absent[0]); ++a)
+            CHECK(strcmp(pane->rows[i].name, absent[a]) != 0);
+
+    app_destroy(app);
+}
+
 /* A listing in the right local view must not touch the left view's rows,
  * cursor, or marks (KTD1). */
 static void test_right_local_listing_keeps_left(void)
@@ -6811,12 +6909,17 @@ static int harness_worker_start(ArchiveHarness *harness)
         return 0;
     handoff_init(harness->handoff);
 
+    fake_power_reset();
+    fake_promoter_reset();
+
     WorkerPorts ports;
     memset(&ports, 0, sizeof(ports));
     ports.net = fake_net_port();
     ports.fs = fake_fs_port();
     ports.clock = fake_clock_port();
     ports.log = fake_log_port();
+    ports.power = fake_power_port();
+    ports.promoter = fake_promoter_port();
     harness->worker = worker_create(&ports, harness->handoff);
     CHECK(harness->worker != NULL);
     if (harness->worker == NULL) {
@@ -8954,6 +9057,142 @@ static void test_password_7z_refused(void)
     app_destroy(app);
 }
 
+/* U11/R45-R48: the server is a holder too, and its stop keeps the hold until
+ * the machine reports OFF. */
+static void test_power_hold_server(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+
+    UiCommand command;
+    memset(&command, 0, sizeof(command));
+    command.type = UI_CMD_START_SERVER;
+    CHECK(handoff_command_push(app_handoff(app), &command));
+
+    for (int i = 0; i < 100 && !fake_power_held(); ++i)
+        (void)app_tick(app);
+    CHECK(fake_power_held());
+
+    memset(&command, 0, sizeof(command));
+    command.type = UI_CMD_STOP_SERVER;
+    CHECK(handoff_command_push(app_handoff(app), &command));
+    for (int i = 0; i < 100 && fake_power_held(); ++i)
+        (void)app_tick(app);
+    CHECK(!fake_power_held());
+
+    app_destroy(app);
+}
+
+/* U11/R46: the install terminal does not release while the server still
+ * holds; the server stop is the last release. */
+static void test_power_hold_shared(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+
+    UiCommand command;
+    memset(&command, 0, sizeof(command));
+    command.type = UI_CMD_START_SERVER;
+    CHECK(handoff_command_push(app_handoff(app), &command));
+    for (int i = 0; i < 100 && !fake_power_held(); ++i)
+        (void)app_tick(app);
+    CHECK(fake_power_held());
+
+    unsigned char vpk[256 * 1024];
+    size_t vpk_len = load_archive_fixture("install/sample.vpk", vpk,
+                                          sizeof(vpk));
+    CHECK(vpk_len > 0);
+    fake_fs_seed_file("ux0:data/sample.vpk", vpk, vpk_len);
+    InstallInfo info;
+    char reason[160];
+    reason[0] = '\0';
+    CHECK(worker_install_preflight(app_worker(app), "ux0:data/sample.vpk",
+                                   &info, reason, sizeof(reason)) == 1);
+    const char *paths[1] = {"ux0:data/sample.vpk"};
+    WorkerInstallRequest request;
+    memset(&request, 0, sizeof(request));
+    request.pane = UI_PANE_LOCAL;
+    request.count = 1;
+    request.paths = paths;
+    request.confirmed = &info;
+    CHECK(worker_install_begin(app_worker(app), &request) == 1);
+
+    for (int i = 0; i < 400 && worker_install_active(app_worker(app)); ++i) {
+        PromoterPort *promoter = fake_promoter_port();
+        if (promoter->state(promoter->ctx) == PROMOTER_RUNNING)
+            fake_promoter_finish(0);
+        (void)app_tick(app);
+    }
+    CHECK(!worker_install_active(app_worker(app)));
+    CHECK(fake_power_held());
+
+    memset(&command, 0, sizeof(command));
+    command.type = UI_CMD_STOP_SERVER;
+    CHECK(handoff_command_push(app_handoff(app), &command));
+    for (int i = 0; i < 100 && fake_power_held(); ++i)
+        (void)app_tick(app);
+    CHECK(!fake_power_held());
+
+    app_destroy(app);
+}
+
+/* U11/R45-R51: one hold covers the install and the server, the main loop
+ * renews the tick, and the last holder releases. */
+static void test_power_hold_install(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+
+    unsigned char vpk[256 * 1024];
+    size_t vpk_len = load_archive_fixture("install/sample.vpk", vpk,
+                                          sizeof(vpk));
+    CHECK(vpk_len > 0);
+    fake_fs_seed_file("ux0:data/sample.vpk", vpk, vpk_len);
+
+    InstallInfo info;
+    char reason[160];
+    reason[0] = '\0';
+    CHECK(worker_install_preflight(app_worker(app), "ux0:data/sample.vpk",
+                                   &info, reason, sizeof(reason)) == 1);
+
+    const char *paths[1] = {"ux0:data/sample.vpk"};
+    WorkerInstallRequest request;
+    memset(&request, 0, sizeof(request));
+    request.pane = UI_PANE_LOCAL;
+    request.count = 1;
+    request.paths = paths;
+    request.confirmed = &info;
+    CHECK(worker_install_begin(app_worker(app), &request) == 1);
+
+    (void)app_tick(app);
+    CHECK(fake_power_held());
+    unsigned ticks = fake_power_ticks();
+    fake_clock_advance(APP_POWER_TICK_MS);
+    (void)app_tick(app);
+    CHECK(fake_power_ticks() == ticks + 1);
+    fake_clock_advance(APP_POWER_TICK_MS / 2);
+    (void)app_tick(app);
+    CHECK(fake_power_ticks() == ticks + 1);
+    fake_clock_advance(APP_POWER_TICK_MS / 2);
+    (void)app_tick(app);
+    CHECK(fake_power_ticks() == ticks + 2);
+
+    /* Finish the promote, then let the terminal land. */
+    for (int i = 0; i < 400 && worker_install_active(app_worker(app)); ++i) {
+        PromoterPort *promoter = fake_promoter_port();
+        if (promoter->state(promoter->ctx) == PROMOTER_RUNNING)
+            fake_promoter_finish(0);
+        (void)app_tick(app);
+    }
+    CHECK(!worker_install_active(app_worker(app)));
+    CHECK(!fake_power_held());
+
+    app_destroy(app);
+}
+
 int main(void)
 {
     test_download_destination_failure();
@@ -8971,6 +9210,11 @@ int main(void)
     test_failed_connect_replaces_session();
     test_app_listing_slot_held();
     test_third_local_view_at_start();
+    test_full_drive_list();
+    test_power_hold_server();
+    test_power_hold_shared();
+    test_power_hold_install();
+    test_pch1000_drive_list();
     test_right_local_listing_keeps_left();
     test_right_local_error_on_right();
     test_cross_view_delete_reload();

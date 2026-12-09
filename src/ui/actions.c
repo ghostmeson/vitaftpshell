@@ -47,6 +47,10 @@ static const char *action_label(UiAction action)
         return "EXTRACT";
     case UI_ACTION_COMPRESS:
         return "COMPRESS TO ZIP";
+    case UI_ACTION_INSTALL:
+        return "INSTALL";
+    case UI_ACTION_INSTALL_ALL:
+        return "INSTALL ALL";
     default:
         return "";
     }
@@ -97,6 +101,10 @@ static const char *action_desc(const UiState *state, UiAction action,
         return "INTO A FOLDER BESIDE IT";
     case UI_ACTION_COMPRESS:
         return "TO A NEW ZIP";
+    case UI_ACTION_INSTALL:
+        return "THIS PACKAGE";
+    case UI_ACTION_INSTALL_ALL:
+        return "THE MARKED PACKAGES";
     default:
         return "";
     }
@@ -145,6 +153,10 @@ static const char *action_consequence(const UiState *state, UiAction action,
         return "UNPACKS THE WHOLE ARCHIVE.";
     case UI_ACTION_COMPRESS:
         return "WRITES ONE NEW ZIP.";
+    case UI_ACTION_INSTALL:
+        return "VALIDATES, EXTRACTS, AND PROMOTES.";
+    case UI_ACTION_INSTALL_ALL:
+        return "INSTALLS EACH MARKED VPK IN TURN.";
     default:
         return "";
     }

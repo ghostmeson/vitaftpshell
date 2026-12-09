@@ -27,7 +27,8 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b116.vpk`, 1,611,268
+- **Current product artifact:** `vitaftpshell-v01.00-b123.vpk`, 1,633,871,
+  SHA-256 `de33f517eda3b75a03df5561a1e4217a9e4df735427800a97e8f54d905757b78`
   bytes, SHA-256
   `01e701db852fa2d2c9b4c06b4c793f160cb8a5053e7eecf86a1a5014df87fdab`.
 - **Previous product artifact:** `vitaftpshell-v01.00-b115.vpk`, 1,611,127
@@ -520,6 +521,22 @@ here so they do not live only in a review report.
 | b36 | A listing after a transfer could send the previous `STOR`/`RETR` instead of `MLSD`/`LIST` | `client_begin_listing` never reset `data_kind`; the verb selector reused the last transfer | Set `data_kind = CDATA_LIST` when a listing begins | `test_client` upload-then-list | `PENDING b36` |
 | b36 | CANCEL at a batch conflict advanced to the next item | The conflict CANCEL path reused the active-item cancel helper | CANCEL clears the batch queue and reports `CANCELLED` | `test_upload_conflict` third attempt | `PENDING b36` |
 
+## VitaShell parity review (b123)
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| b123 | A crafted package's `TITLE_ID` reached `ux0:app/<TITLE_ID>/sce_sys/param.sfo` before the nine-character check | The installed-SFO probe ran before `install_validate` and built the path with `snprintf` | Validate the metadata first and build the path with `path_join` | `test_app_thread_install`, review | `HOST` |
+| b123 | The server's target denial began at the promote, leaving the staging tree and target open during extraction | `path_set_install_target` ran in the header step | Set the target and reserve it in the open step, before extraction | `test_server`, review | `HOST` |
+| b123 | A batch preflight failure reset the accumulated card and nothing reached the UI | The failure path cleared `install_card_count` before the batch-last publish | Publish the refusal card on the failure; no partial batch starts | `test_uistate`, `test_app_thread_install` | `HOST` |
+| b123 | More than 32 marked VPKs silently emitted no card | The UI had no cap and the worker returned before the publish | Disable/refuse with `MAX 32 PER BATCH` in the row, handler, and worker | `test_uistate`, review | `HOST` |
+| b123 | A partial install batch read `FAILED` and `NO PARTIAL KEPT` beside `N INSTALLED` | The terminal's `ok` was false whenever any package failed, so the dock took the failure path | A batch with at least one installed package emits a done terminal; `INSTALLED` stays yellow with the counts | `test_render_screens`, review | `HOST` |
+
+## VitaShell parity (b121)
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| b121 | TSan reported a data race at `worker_power_sync`: the main loop read `Worker.power_held` while the worker thread wrote it | The flag had one writer but two readers across threads and was a plain `int` | Publish and read `power_held` with release/acquire atomics; the port call still happens once on a change | `./tools/test/tsan.sh` clean | `HOST` |
+
 ## Logging
 
 | Build | Symptom → cause | Fix | Evidence | Status |
@@ -597,8 +614,10 @@ here so they do not live only in a review report.
   128 KiB pthread stack acceptance, `ur0:`/`uma0:` free space (now reported
   unknown), the per-session data ports (D92), the reply-line cap, the ZipCrypto
   read path and the AES refusal on the console (D123), the Vita `"C"` locale
-  replacing non-ASCII bytes in ZIP names, and the archive large-job rows
-  (M45-M56).
+  replacing non-ASCII bytes in ZIP names, the archive large-job rows
+  (M45-M56), the asynchronous promoter and synthesized `head.bin` (D124), the
+  model-gated `os0:`/`vs0:` and PCH-2000 `imc0:` rows (D125), and the PS-button
+  lock plus ten-second tick (D126).
 
 ## Method for the next session
 

@@ -17,6 +17,8 @@
 #include "fake_ime.h"
 #include "fake_input.h"
 #include "fake_log.h"
+#include "fake_power.h"
+#include "fake_promoter.h"
 #include "fake_net.h"
 
 static int s_failures;
@@ -46,6 +48,8 @@ int main(void)
     fake_input_reset();
     fake_ime_reset();
     fake_log_reset();
+    fake_power_reset();
+    fake_promoter_reset();
 
     fake_fs_add_dir("ux0:");
     fake_fs_add_dir("ux0:data");
@@ -59,6 +63,8 @@ int main(void)
     ports.ime = fake_ime_port();
     ports.clock = fake_clock_port();
     ports.log = fake_log_port();
+    ports.power = fake_power_port();
+    ports.promoter = fake_promoter_port();
     ports.install_alias = NULL;
     ports.font_ready = 1;
 

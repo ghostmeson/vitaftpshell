@@ -47,6 +47,8 @@ struct App {
 
     int worker_thread;
     int thread_started;
+    int power_tick_valid;
+    uint64_t power_tick_last;
     pthread_t thread;
     int stop;
 
@@ -61,6 +63,8 @@ struct App {
 
     HandoffConfirm confirm;
     UiConfirmItem confirm_items[HANDOFF_CONFIRM_ITEMS];
+    /* U6: the app-owned copy the install-info event points at. */
+    InstallInfo install_stage[INSTALL_BATCH_MAX];
 
     /* One heap-owned command buffer, so the UI thread's dispatch holds no
      * large frame. The two synthetic events are deferred instead of
@@ -295,6 +299,7 @@ static UiPane pane_for_direction(XferDirection direction)
     case XFER_DIR_LOCAL_MKDIR:
     case XFER_DIR_LOCAL_EXTRACT:
     case XFER_DIR_LOCAL_COMPRESS:
+    case XFER_DIR_LOCAL_INSTALL:
         return UI_PANE_LOCAL;
     default:
         return UI_PANE_REMOTE;
@@ -318,7 +323,7 @@ static void drain_events(App *app)
                 event.direction == XFER_DIR_DOWNLOAD ||
                 event.direction == XFER_DIR_UPLOAD ||
                 (event.direction >= XFER_DIR_LOCAL_COPY &&
-                 event.direction <= XFER_DIR_LOCAL_COMPRESS) ||
+                 event.direction <= XFER_DIR_LOCAL_INSTALL) ||
                 event.direction == XFER_DIR_SERVER_DOWNLOAD ||
                 event.direction == XFER_DIR_SERVER_UPLOAD ||
                 event.direction == XFER_DIR_PREVIEW;
@@ -376,6 +381,7 @@ static void drain_events(App *app)
             ui.phase_count = event.phase_count;
             ui.phase_count_known = event.phase_count_known;
             ui.move = event.move;
+            ui.value = event.value;
             fmt_copy(ui.text, sizeof(ui.text),
                      event.detail[0] != '\0' ? event.detail : event.path);
             feed(app, &ui);
@@ -396,6 +402,25 @@ static void drain_events(App *app)
             fmt_copy(ui.text, sizeof(ui.text), event.detail);
             feed(app, &ui);
             break;
+        case HANDOFF_EVT_INSTALL_INFO: {
+            int batch = 0;
+            int valid = 0;
+            int count = 0;
+            char detail[160];
+            detail[0] = '\0';
+            handoff_install_copy(&app->handoff, &batch, &valid,
+                                 app->install_stage, &count, detail,
+                                 sizeof(detail));
+            ui.kind = UI_EVT_INSTALL_INFO;
+            ui.install_ok = event.ok && valid;
+            ui.install_batch = batch;
+            ui.install_count = count;
+            ui.install_items = app->install_stage;
+            fmt_copy(ui.text, sizeof(ui.text),
+                     detail[0] != '\0' ? detail : event.detail);
+            feed(app, &ui);
+            break;
+        }
         case HANDOFF_EVT_BATCH_DONE:
             ui.kind = UI_EVT_BATCH_DONE;
             fmt_copy(ui.text, sizeof(ui.text), event.detail);
@@ -921,7 +946,8 @@ App *app_create(const AppPorts *ports, int worker_thread)
 {
     if (ports == NULL || ports->net == NULL || ports->fs == NULL ||
         ports->input == NULL || ports->ime == NULL || ports->clock == NULL ||
-        ports->log == NULL)
+        ports->log == NULL || ports->power == NULL ||
+        ports->promoter == NULL)
         return NULL;
 
     /* One writer, before the worker starts: the adapter supplies the only
@@ -942,6 +968,8 @@ App *app_create(const AppPorts *ports, int worker_thread)
     worker_ports.fs = ports->fs;
     worker_ports.clock = ports->clock;
     worker_ports.log = ports->log;
+    worker_ports.power = ports->power;
+    worker_ports.promoter = ports->promoter;
     worker_ports.store_dir = NULL;
 
     app->worker = worker_create(&worker_ports, &app->handoff);
@@ -1006,6 +1034,21 @@ int app_tick(App *app)
 
     if (!app->worker_thread)
         worker_step(app->worker);
+
+    /* U11/KTD7: renew the one-shot auto-suspend tick while any operation
+     * holds the console. The worker owns the busy predicate; the app only
+     * drives the cadence. */
+    uint64_t now = app->ports.clock->now_ms(app->ports.clock->ctx);
+    if (worker_power_held(app->worker)) {
+        if (!app->power_tick_valid ||
+            now - app->power_tick_last >= APP_POWER_TICK_MS) {
+            app->ports.power->tick(app->ports.power->ctx);
+            app->power_tick_last = now;
+            app->power_tick_valid = 1;
+        }
+    } else {
+        app->power_tick_valid = 0;
+    }
 
     if (app->pending_event_valid) {
         app->pending_event_valid = 0;

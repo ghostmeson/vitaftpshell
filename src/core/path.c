@@ -44,6 +44,25 @@ static int ci_prefix(const char *text, const char *prefix)
 #define PATH_APP0_TOKEN_LEN (sizeof(PATH_APP0_TOKEN) - 1)
 
 static char s_install_alias[PATH_MAX_LEN];
+/* U4/KTD5: the app folder an install is promoting into, or empty. The worker
+ * is the single writer; the FTP server's path checks are the readers. */
+static char s_install_target[PATH_MAX_LEN];
+
+void path_set_install_target(const char *target_app)
+{
+    Path canonical;
+    if (target_app == NULL || target_app[0] == '\0' ||
+        path_canonicalize(target_app, &canonical) != PATH_OK) {
+        s_install_target[0] = '\0';
+        return;
+    }
+    snprintf(s_install_target, sizeof(s_install_target), "%s", canonical.text);
+}
+
+void path_clear_install_target(void)
+{
+    s_install_target[0] = '\0';
+}
 
 void path_set_install_alias(const char *target)
 {
@@ -56,10 +75,27 @@ void path_set_install_alias(const char *target)
 
 static const char *location_key(const char *path, char *buf, size_t cap)
 {
-    if (path == NULL || cap == 0 || s_install_alias[0] == '\0' ||
-        !ci_prefix(path, PATH_APP0_TOKEN))
+    if (path == NULL || cap == 0)
         return path;
-    const char *rest = path + PATH_APP0_TOKEN_LEN;
+
+    /* R62: the three card spellings are one block device. The path layer
+     * cannot tell whether StorageMgr remapped the mount, so it compares them
+     * at one location; a transfer between two spellings is the same volume. */
+    const char *rest = NULL;
+    if (ci_prefix(path, "imc0:"))
+        rest = path + 5;
+    else if (ci_prefix(path, "xmc0:"))
+        rest = path + 5;
+    if (rest != NULL) {
+        int n = snprintf(buf, cap, "ux0:%s", rest);
+        if (n > 0 && (size_t)n < cap)
+            return buf;
+        return path;
+    }
+
+    if (s_install_alias[0] == '\0' || !ci_prefix(path, PATH_APP0_TOKEN))
+        return path;
+    rest = path + PATH_APP0_TOKEN_LEN;
     int n = rest[0] == '\0'
                 ? snprintf(buf, cap, "%s", s_install_alias)
                 : snprintf(buf, cap, "%s/%s", s_install_alias, rest);
@@ -112,8 +148,10 @@ static int is_under(const char *path, const char *dir)
     return path[n] == '/';
 }
 
-static int ends_with_ci(const char *text, const char *suffix)
+int path_ci_ends_with(const char *text, const char *suffix)
 {
+    if (text == NULL || suffix == NULL)
+        return 0;
     size_t tn = strlen(text);
     size_t sn = strlen(suffix);
     if (sn > tn)
@@ -139,7 +177,19 @@ static int name_of_path(const char *path, const char **name, size_t *len)
 }
 
 /* Display order is ALL DRIVES order. Membership defines the local list;
- * the flags define server exposure, read-only, and protected data roots. */
+ * the flags define server exposure, read-only, and protected data roots.
+ *
+ * R57/R71: the mount stat is the runtime gate for every row. `imc0:` is the
+ * PCH-2000's internal storage and is absent on a PCH-1000 because the mount
+ * is; `xmc0:` is a distinct spelling of the card device and appears only when
+ * that spelling is mounted; `sd0:` and `host0:` are dev surfaces a retail
+ * console refuses. The SDK model call only separates Vita from VitaTV, so the
+ * table records the model classes and the stat decides.
+ *
+ * R59: the read-only classes are [C]: VitaSDK has no writability query, so
+ * this table is the only mount-level write gate. `ux0:`, `ur0:`, `uma0:`,
+ * `imc0:`, `grw0:`, and `xmc0:` stay writable; every system and dev mount is
+ * read-only. `savedata0:` is deliberately absent (R58). */
 typedef struct {
     const char *name;
     unsigned flags;
@@ -157,6 +207,16 @@ static const VolumeDef VOLUMES[VOLUME_COUNT] = {
     {"gro0:", VOLUME_FLAG_READ_ONLY},
     {"grw0:", 0},
     {"app0:", VOLUME_FLAG_READ_ONLY},
+    {"os0:", VOLUME_FLAG_READ_ONLY},
+    {"vs0:", VOLUME_FLAG_READ_ONLY},
+    {"sa0:", VOLUME_FLAG_READ_ONLY},
+    {"pd0:", VOLUME_FLAG_READ_ONLY},
+    {"vd0:", VOLUME_FLAG_READ_ONLY},
+    {"tm0:", VOLUME_FLAG_READ_ONLY},
+    {"ud0:", VOLUME_FLAG_READ_ONLY},
+    {"sd0:", VOLUME_FLAG_READ_ONLY},
+    {"xmc0:", 0},
+    {"host0:", VOLUME_FLAG_READ_ONLY},
 };
 
 static unsigned volume_flags(Volume volume)
@@ -350,10 +410,15 @@ int path_is_protected(const char *path)
     if (path_canonicalize(path, &canonical) != PATH_OK)
         return 0;
 
-    const char *p = canonical.text;
+    /* R61/R62: every spelling of the card resolves to one location, so
+     * `imc0:data`, `xmc0:tai`, and their `ux0:` forms share the protection. */
+    char key[PATH_MAX_LEN];
+    const char *p = location_key(canonical.text, key, sizeof(key));
     for (int v = 0; v < VOLUME_COUNT; ++v) {
         const char *name = VOLUMES[v].name;
-        if (ci_equal(p, name))
+        /* The raw spelling keeps `app0:` and the card aliases protected as
+         * volume roots; the location key covers their resolved subtrees. */
+        if (ci_equal(canonical.text, name) || ci_equal(p, name))
             return 1;
         if ((VOLUMES[v].flags & VOLUME_FLAG_PROTECT_DATA) != 0) {
             char data[16];
@@ -371,9 +436,11 @@ int path_is_high_risk(const char *path)
     if (path_canonicalize(path, &canonical) != PATH_OK)
         return 0;
 
-    const char *p = canonical.text;
-    if (path_is_protected(p))
+    if (path_is_protected(canonical.text))
         return 1;
+
+    char key[PATH_MAX_LEN];
+    const char *p = location_key(canonical.text, key, sizeof(key));
     if (is_under(p, "ur0:tai") || is_under(p, "ux0:tai"))
         return 1;
 
@@ -385,7 +452,20 @@ int path_is_high_risk(const char *path)
     if (ci_equal(name, "config.txt") || ci_equal(name, "plugins.txt"))
         return 1;
 
-    return ends_with_ci(name, ".skprx") || ends_with_ci(name, ".suprx");
+    return path_ci_ends_with(name, ".skprx") || path_ci_ends_with(name, ".suprx");
+}
+
+/* U4/KTD5: the server's install denial. The staging leaf is private for every
+ * server state; the target app folder is private for the job's lifetime, so a
+ * LAN client cannot read a half-promoted tree or write into it. `is_under`
+ * counts the directory itself, and its prefix compare is case-insensitive. */
+static int server_install_denied(const char *canonical)
+{
+    if (is_under(canonical, PATH_INSTALL_DIR))
+        return 1;
+    if (s_install_target[0] != '\0' && is_under(canonical, s_install_target))
+        return 1;
+    return 0;
 }
 
 static PathResult check_path(const char *path, int server_role, PathRisk *risk)
@@ -399,6 +479,9 @@ static PathResult check_path(const char *path, int server_role, PathRisk *risk)
         return result;
 
     const char *p = canonical.text;
+
+    if (server_role && server_install_denied(p))
+        return PATH_DENIED;
 
     if (ci_equal(p, "ur0:tai/boot_config.txt"))
         return PATH_DENIED;
@@ -423,6 +506,8 @@ PathResult path_check_read(const char *path, int server_role, PathRisk *risk)
         return result;
 
     const char *p = canonical.text;
+    if (server_role && server_install_denied(p))
+        return PATH_DENIED;
     if (server_role && ci_equal(p, "ur0:tai/boot_config.txt"))
         return PATH_DENIED;
 
@@ -440,9 +525,9 @@ PathSidecarKind path_sidecar_kind(const char *path)
         if (*p == '/' || *p == ':')
             name = p + 1;
     }
-    if (ends_with_ci(name, PATH_SIDECAR_TEMP))
+    if (path_ci_ends_with(name, PATH_SIDECAR_TEMP))
         return PATH_SIDECAR_PART;
-    if (ends_with_ci(name, PATH_SIDECAR_ASIDE))
+    if (path_ci_ends_with(name, PATH_SIDECAR_ASIDE))
         return PATH_SIDECAR_OLD;
     return PATH_SIDECAR_NONE;
 }
@@ -484,7 +569,16 @@ PathResult path_check_write(const char *path, int server_role, PathRisk *risk)
 
 PathResult path_check_delete(const char *path, int server_role, PathRisk *risk)
 {
-    return check_path(path, server_role, risk);
+    PathResult result = check_path(path, server_role, risk);
+    if (result != PATH_OK || !server_role || s_install_target[0] == '\0')
+        return result;
+
+    Path canonical;
+    if (path_canonicalize(path, &canonical) != PATH_OK)
+        return PATH_DENIED;
+    if (ci_equal(canonical.text, PATH_APP_DATA_DIR))
+        return PATH_DENIED;
+    return result;
 }
 
 PathResult path_check_rename(const char *from, const char *to, int server_role,
@@ -499,6 +593,18 @@ PathResult path_check_rename(const char *from, const char *to, int server_role,
     PathResult b = check_path(to, server_role, &to_risk);
     if (b != PATH_OK)
         return b;
+    /* U4/R31: while an install runs, the server cannot rename the app data
+     * folder out from under the staging tree. Its children are already
+     * covered by the install predicate; the parent needs this explicit rule. */
+    if (server_role && s_install_target[0] != '\0') {
+        Path from_path;
+        Path to_path;
+        if (path_canonicalize(from, &from_path) == PATH_OK &&
+            path_canonicalize(to, &to_path) == PATH_OK &&
+            (ci_equal(from_path.text, PATH_APP_DATA_DIR) ||
+             ci_equal(to_path.text, PATH_APP_DATA_DIR)))
+            return PATH_DENIED;
+    }
     /* A rename may not create a sidecar, and it may not steal a live temp.
      * The aside stays a legal source so a leftover can be repaired. */
     if (path_is_sidecar(to) || path_sidecar_kind(from) == PATH_SIDECAR_PART)

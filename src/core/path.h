@@ -20,6 +20,14 @@
 #define PATH_MAX_LEN 1024
 #define PATH_NAME_MAX 256
 
+/*
+ * The app's private data root and the installer's staging leaf (KTD5). They
+ * live here, with the other path facts, so the server denial and the store
+ * share one spelling; `STORE_DIR` and `STORE_INSTALL_DIR` alias them.
+ */
+#define PATH_APP_DATA_DIR "ux0:data/vitaFTPShell"
+#define PATH_INSTALL_DIR PATH_APP_DATA_DIR "/install"
+
 typedef enum {
     VOLUME_UX0 = 0,
     VOLUME_UR0,
@@ -28,6 +36,18 @@ typedef enum {
     VOLUME_GRO0,
     VOLUME_GRW0,
     VOLUME_APP0,
+    /* R57: the ten rows after the seven existing ones keep their own order;
+     * no existing row moves. */
+    VOLUME_OS0,
+    VOLUME_VS0,
+    VOLUME_SA0,
+    VOLUME_PD0,
+    VOLUME_VD0,
+    VOLUME_TM0,
+    VOLUME_UD0,
+    VOLUME_SD0,
+    VOLUME_XMC0,
+    VOLUME_HOST0,
     VOLUME_COUNT
 } Volume;
 
@@ -60,8 +80,9 @@ int path_volume_from_token(const char *token, size_t len, Volume *out);
 int path_volume_is_server_exposed(Volume volume);
 int path_volume_is_read_only(Volume volume);
 
-/* Server reads deny boot_config.txt and the app data folder; the tai folders
- * remain readable. The local manager may read boot_config.txt. */
+/* Server reads deny boot_config.txt and the install staging leaf; the app data
+ * folder itself stays served (D87). The tai folders remain readable. The local
+ * manager may read boot_config.txt. */
 PathResult path_check_read(const char *path, int server_role, PathRisk *risk);
 /* Write/create at `path` (files and directories). */
 PathResult path_check_write(const char *path, int server_role, PathRisk *risk);
@@ -74,10 +95,23 @@ PathResult path_check_rename(const char *from, const char *to, int server_role,
 int path_is_protected(const char *path);
 int path_is_high_risk(const char *path);
 
+/*
+ * KTD5/U4: the install job's server denial. The staging leaf is denied to the
+ * server for every role and every state; the target app folder is denied for
+ * the job's lifetime. The worker is the single writer: it sets the target when
+ * an install starts and clears it when the job ends, both on the worker
+ * thread. Local callers are unaffected.
+ */
+void path_set_install_target(const char *target_app);
+void path_clear_install_target(void);
+
 /* ASCII case-insensitive equality and proper ancestry, shared by every path
  * consumer. `a` is a proper ancestor of `b`; a volume root qualifies without a
  * separator, and equal paths do not. */
 int path_ci_equal(const char *a, const char *b);
+/* ASCII case-insensitive suffix test, shared by the extension and sidecar
+ * checks. A suffix longer than the text is false. */
+int path_ci_ends_with(const char *text, const char *suffix);
 int path_is_ancestor(const char *a, const char *b);
 /*
  * The install-tree path `app0:` denotes. The platform adapter owns the value

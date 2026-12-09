@@ -12,6 +12,8 @@
 #include "platform/input.h"
 #include "platform/log.h"
 #include "platform/net.h"
+#include "platform/power.h"
+#include "platform/promoter.h"
 
 /*
  * The frame loop and the one writer of UiState (outside the reducer). The app
@@ -26,6 +28,9 @@
 
 /* One frame: input, reducer, worker drain, draw. */
 #define APP_FRAME_MS 16
+/* U11/KTD7: the auto-suspend tick is one-shot; the main loop renews it while
+ * the worker holds the console. */
+#define APP_POWER_TICK_MS 10000
 
 typedef struct {
     NetPort *net;
@@ -34,6 +39,9 @@ typedef struct {
     TextInputPort *ime;
     ClockPort *clock;
     LogPort *log;
+    /* U3/KTD7: the shared power hold and the package utility. */
+    PowerPort *power;
+    PromoterPort *promoter;
     /* The adapter-owned install-tree path for the local `app0:` token; NULL
      * clears the alias for this app instance. */
     const char *install_alias;

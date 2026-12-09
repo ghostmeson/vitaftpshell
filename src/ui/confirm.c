@@ -7,6 +7,7 @@
 
 #include "core/fmt.h"
 
+#include "gfx/draw.h"
 #include "gfx/font.h"
 #include "gfx/layout.h"
 #include "gfx/theme.h"
@@ -35,6 +36,11 @@
 #define CONFIRM_WARNING_Y 173.0f
 /* The 3.0 warning needs its own row: the choices sit in the shell's bottom
  * inset so the warning's last glyph row clears the focus outline. */
+#define CONFIRM_FACT_PITCH 22.0f
+#define CONFIRM_FACT_RIGHT_X 280.0f
+#define CONFIRM_FACT_VALUE_GAP 96.0f
+#define CONFIRM_FACT_BASELINE 14.0f
+#define CONFIRM_FACT_DIAMOND 6.0f
 #define CONFIRM_OPTIONS_Y 203.0f
 #define CONFIRM_OPTIONS_H 40.0f
 #define CONFIRM_SLAB_W 200.0f
@@ -42,9 +48,21 @@
 #define CONFIRM_SCROLLBAR_W 2.0f
 #define CONFIRM_SCROLLBAR_MIN 24.0f
 
-static void item_size(const UiConfirmItem *item, char *out, size_t cap,
-                      uint32_t *color)
+static void item_size(const UiConfirm *confirm, const UiConfirmItem *item,
+                      char *out, size_t cap, uint32_t *color)
 {
+    /* U7/R38: an install batch uses the value column for the permission
+     * badge, never a size. */
+    if (confirm->kind == UI_CONFIRM_INSTALL) {
+        if (item->full) {
+            snprintf(out, cap, "FULL");
+            *color = C_RED;
+        } else {
+            out[0] = '\0';
+            *color = C_DIM;
+        }
+        return;
+    }
     /* An already-here item in a mixed batch is named so the user sees it, but
      * it is never replaced; the size column says so (R19, KTD6). */
     if (item->stays) {
@@ -78,7 +96,7 @@ static void items_draw(const UiConfirm *confirm, Rect body)
         float y = top + (float)i * CONFIRM_ITEM_PITCH;
 
         uint32_t color = C_WHITE;
-        item_size(item, sizes[i], sizeof(sizes[i]), &color);
+        item_size(confirm, item, sizes[i], sizeof(sizes[i]), &color);
 
         float size_w = font_width_role(TEXT_LABEL, sizes[i], TEXT_TRACK_NONE);
         float name_max = right - size_w - CONFIRM_SIZE_GAP - left;
@@ -132,6 +150,11 @@ static void items_draw(const UiConfirm *confirm, Rect body)
                          confirm->item_count,
                          confirm->item_count == 1 ? "" : "S");
             }
+        } else if (confirm->kind == UI_CONFIRM_INSTALL) {
+            snprintf(line, sizeof(line), "%d PACKAGE%s - %d FULL",
+                     confirm->item_total,
+                     confirm->item_total == 1 ? "" : "S",
+                     confirm->install_full_count);
         } else if (known) {
             char size[32];
             fmt_size(size, sizeof(size), total, 1);
@@ -221,6 +244,106 @@ static void body_draw(const UiConfirm *confirm, Rect body)
         font_text_role(TEXT_TITLE, "THE COPY IS CHECKED BEFORE ANY SOURCE IS DELETED.", x, y, C_WHITE, TEXT_TRACK_NONE);
         font_text_role(TEXT_TITLE, "A SKIP OR AN UNVERIFIED ENTRY KEEPS EVERY SOURCE.", x, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
         break;
+    case UI_CONFIRM_INSTALL: {
+        /* U7/R4-R8: the eight labelled facts in two four-row columns. The
+         * permission row carries the red diamond before a red FULL. */
+        if (confirm->install_items == NULL || confirm->install_count < 1)
+            break;
+        const InstallInfo *info = &confirm->install_items[0];
+        static const char *const left_labels[4] = {"APP", "TITLE ID",
+                                                   "VERSION", "CATEGORY"};
+        static const char *const right_labels[4] = {"SIZE", "PERMISSION",
+                                                    "STATE", "SOURCE"};
+        char value[PATH_MAX_LEN];
+        char fitted[PATH_MAX_LEN];
+        for (int i = 0; i < 4; ++i) {
+            float row_y = y + (float)i * CONFIRM_FACT_PITCH;
+            float rx = x + CONFIRM_FACT_RIGHT_X;
+            font_text_role(TEXT_LABEL, left_labels[i], x, row_y, C_DIM,
+                           TEXT_TRACK_NONE);
+            font_text_role(TEXT_LABEL, right_labels[i], rx, row_y, C_DIM,
+                           TEXT_TRACK_NONE);
+
+            const char *text = "--";
+            switch (i) {
+            case 0:
+                text = info->title[0] != '\0' ? info->title : "--";
+                break;
+            case 1:
+                text = info->title_id[0] != '\0' ? info->title_id : "--";
+                break;
+            case 2:
+                if (info->state == INSTALL_STATE_UPDATE &&
+                    info->installed_version_known) {
+                    snprintf(value, sizeof(value), "%s TO %s",
+                             info->installed_version, info->version);
+                    text = value;
+                } else {
+                    text = info->version[0] != '\0' ? info->version : "--";
+                }
+                break;
+            case 3:
+                text = info->category[0] != '\0' ? info->category : "--";
+                break;
+            }
+            font_fit_role(TEXT_READING, text,
+                          rx - x - CONFIRM_FACT_VALUE_GAP, fitted,
+                          sizeof(fitted), TEXT_TRACK_NONE);
+            font_text_role_baseline(TEXT_READING, fitted,
+                                    x + CONFIRM_FACT_VALUE_GAP,
+                                    row_y + CONFIRM_FACT_BASELINE, C_WHITE,
+                                    TEXT_TRACK_NONE);
+
+            const char *right_text = "--";
+            uint32_t right_color = C_WHITE;
+            switch (i) {
+            case 0:
+                fmt_size(value, sizeof(value), info->unpacked_size,
+                         info->unpacked_known);
+                right_text = value;
+                break;
+            case 1:
+                if (info->permission == INSTALL_PERM_FULL) {
+                    right_text = "FULL";
+                    right_color = C_RED;
+                    draw_tri(rx + CONFIRM_FACT_VALUE_GAP - 10.0f,
+                             row_y + 2.0f,
+                             rx + CONFIRM_FACT_VALUE_GAP -
+                                 CONFIRM_FACT_DIAMOND + 6.0f,
+                             row_y + 8.0f,
+                             rx + CONFIRM_FACT_VALUE_GAP -
+                                 CONFIRM_FACT_DIAMOND - 6.0f,
+                             row_y + 8.0f, C_RED);
+                    draw_tri(rx + CONFIRM_FACT_VALUE_GAP -
+                                 CONFIRM_FACT_DIAMOND - 6.0f,
+                             row_y + 8.0f,
+                             rx + CONFIRM_FACT_VALUE_GAP -
+                                 CONFIRM_FACT_DIAMOND + 6.0f,
+                             row_y + 8.0f,
+                             rx + CONFIRM_FACT_VALUE_GAP - 10.0f,
+                             row_y + 14.0f, C_RED);
+                } else if (info->permission == INSTALL_PERM_STANDARD) {
+                    right_text = "STANDARD";
+                }
+                break;
+            case 2:
+                right_text = info->state == INSTALL_STATE_UPDATE ? "UPDATE"
+                                                                 : "INSTALL";
+                break;
+            case 3:
+                right_text = info->source[0] != '\0' ? info->source : "--";
+                break;
+            }
+            font_fit_role(TEXT_READING, right_text,
+                          right - rx - CONFIRM_FACT_VALUE_GAP, fitted,
+                          sizeof(fitted), TEXT_TRACK_NONE);
+            font_text_role_baseline(TEXT_READING, fitted,
+                                    rx + CONFIRM_FACT_VALUE_GAP,
+                                    row_y + CONFIRM_FACT_BASELINE,
+                                    right_color, TEXT_TRACK_NONE);
+        }
+        break;
+    }
     case UI_CONFIRM_ARCHIVE_CONFLICT: {
         /* R5: the list names only the replacements; this fallback still says
          * what the two whole-set answers do. A capped list names its window
@@ -300,6 +423,15 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             case UI_CHOICE_CLOSE:
                 label = "CLOSE";
                 break;
+            case UI_CHOICE_INSTALL:
+                label = "INSTALL";
+                break;
+            case UI_CHOICE_UPDATE:
+                label = "UPDATE";
+                break;
+            case UI_CHOICE_INSTALL_ALL:
+                label = "INSTALL ALL";
+                break;
             default:
                 break;
             }
@@ -311,7 +443,10 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             int primary = confirm->choices[i] == UI_CHOICE_OVERWRITE ||
                           confirm->choices[i] == UI_CHOICE_WAIT ||
                           confirm->choices[i] == UI_CHOICE_KEEP ||
-                          confirm->choices[i] == UI_CHOICE_PREVIEW;
+                          confirm->choices[i] == UI_CHOICE_PREVIEW ||
+                          confirm->choices[i] == UI_CHOICE_INSTALL ||
+                          confirm->choices[i] == UI_CHOICE_UPDATE ||
+                          confirm->choices[i] == UI_CHOICE_INSTALL_ALL;
             ui_slab(TEXT_LABEL, xs[i], y, CONFIRM_SLAB_W3, CONFIRM_OPTIONS_H,
                     label, primary, confirm->choice_focus == i);
         }
@@ -380,6 +515,18 @@ static void options_draw(const UiConfirm *confirm, Rect body)
         case UI_CHOICE_CLOSE:
             label = "CLOSE";
             break;
+        case UI_CHOICE_INSTALL:
+            label = "INSTALL";
+            primary = 1;
+            break;
+        case UI_CHOICE_UPDATE:
+            label = "UPDATE";
+            primary = 1;
+            break;
+        case UI_CHOICE_INSTALL_ALL:
+            label = "INSTALL ALL";
+            primary = 1;
+            break;
         default:
             break;
         }
@@ -444,6 +591,7 @@ static int context_is_data(UiConfirmKind kind)
     case UI_CONFIRM_DUPLICATE:
     case UI_CONFIRM_PREVIEW_SIZE:
     case UI_CONFIRM_INSTALL:
+    case UI_CONFIRM_INSTALL_REFUSAL:
     case UI_CONFIRM_ARCHIVE_CONFLICT:
     case UI_CONFIRM_ARCHIVE_TARGET:
     case UI_CONFIRM_ARCHIVE_PASSWORD:

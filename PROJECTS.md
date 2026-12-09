@@ -12,7 +12,7 @@ target console with evidence. Host tests alone cannot promote it.
 
 | Project | Status | Last job | Next | Notes |
 |---|---|---|---|---|
-| `vitaFTPShell` | `building` | 2026-12-08 — The archive branch passed the full eight-lens code review (`20261203-200028-80bb2c90`, `Ready with fixes`). The 14 confirmed findings are applied in `b207599`/b115: extraction pacing, the true overwrite count and recovered-aside prompt, the stream-mode guard, the fast conflict preflight, ISO EXTRACT, the password-footer enum, the shared archive-name/password helpers, dead-code removal, the stream test, and the M49/[C] records. Four findings were rejected; three P3 items remain unapplied (#18/#19/#20). A CI-only writer defect (Ubuntu libarchive swallowed a failed sink close) was fixed in `6952336`/b116, and the TSan link and Ubuntu LSan gate were repaired. The host-complete preview, two-zone type, and archive plans are archived with their inbound citations, and only the v1 plan and the future README/release plan stay active. PR #6 merged to `main` as `cba5eb3`, and the three earlier merged feature branches plus the archive branch were deleted. | Run the D95 console pass on `main` (M36-M56) | GPLv3. One UNSAFE eboot. b116 (1,611,268 bytes, SHA-256 `01e701db…`) is the host-tested artifact; the archive work is merged to `main` as `cba5eb3`. 28 host suites, the 84-state preview, the text-size/semantic/docs/link/stack gates, and the build pass. M36-M56 remain PENDING; M46/M47 are the AES refusal probes (D123). The D95 pass covers the ascent, the CJK folder, the card band/body split, the seven-surface screenshots, the preview states, the two `read_at` probes, the spool, the card shell, the archive jobs, and the password prompt. `imc0:` is BLOCKED on the PCH-1000. The public repo is https://github.com/ghostmeson/vitaftpshell; the README/release plan is future work. |
+| `vitaFTPShell` | `building` | 2026-12-09 — Implemented the VitaShell-parity plan on `feat/vitashell-parity` in seven committed units: package metadata and validation, the package header, the power/promoter ports, the server-private staging tree, the install job and batch, the install actions/card/reducer, the full drive table, the install card/dock, the remote download-then-prompt path, and the main-loop power tick. Decisions D124-D126 record the install, model-gated drive list, and shared hold. `vitaftpshell-v01.00-b123.vpk`; host suites, the render suites, the docs gate, and the stack gate pass. The source branch is not merged. | Run the D95 console pass on b123 covering M24 and M36-M73 | GPLv3. One UNSAFE eboot. b123 is the host-tested artifact. The matrix is 73 rows: 66 PENDING and 7 PART; no `verified` claim. M24's `imc0:` row is N/A on the PCH-1000 and the PCH-2000 row is future hardware. M46/M47 remain the AES refusal probes (D123); M57-M73 cover install, drives, and power. The install uses the vendored VitaShell `head.bin` template (GPLv3, `THIRD_PARTY.md`). The public repo is https://github.com/ghostmeson/vitaftpshell; the README/release plan is future work. |
 
 ## Phases
 
@@ -56,16 +56,18 @@ target console with evidence. Host tests alone cannot promote it.
   media from public FTP sites without a PC.
 - **Secondary user:** the Vita-as-a-drive user who serves the console's files to
   another machine.
-- **v1 scope:** client, manager, and server; multi-select and local recursive
-  folder operations; an anonymous server accepting up to four clients with one
+- **v1 scope:** client, manager, and server; VPK installation (single and
+  marked batch); the model-gated local drive list; the shared power hold;
+  multi-select and local recursive folder operations; an anonymous server accepting up to four clients with one
   data transfer at a time; remote recursive transfer is built on the host, with its
   console rows PENDING (R22/R23, D100); saved sites with remembered passwords;
   plain passive FTP.
 - **Not in v1:** SFTP, FTPS, HTTP, WebDAV, resume, sync, background transfers,
   more than one network transfer or more than one local job at a time, a
   credential vault.
-- **License:** GPLv3 by choice, nothing vendored. COCKPIT-derived graphics keep
-  their MIT notice.
+- **License:** GPLv3. COCKPIT-derived graphics keep their MIT notice; Spleen,
+  Heroicons, and Bootstrap Icons keep theirs; the VitaShell package-header
+  template is vendored under GPLv3 with its notice in `docs/THIRD_PARTY.md`.
 
 ## Risks
 
@@ -138,6 +140,7 @@ target console with evidence. Host tests alone cannot promote it.
 | 2026-12-08 | Archive review and CI fixes (b115/b116) | The full eight-lens `ce-code-review` run `20261203-200028-80bb2c90` returned `Ready with fixes`: 14 confirmed findings applied in `b207599` (extraction pacing, true overwrite totals, the recovered-aside prompt, the stream guard, ISO EXTRACT, the password-footer enum, shared helpers, dead-code removal, and the stream test), 4 rejected, 3 P3 unapplied (#18/#19/#20). The GitHub Ubuntu checks then exposed three gate defects: libarchive swallowed a failed sink close (`6952336`), the TSan ordering build omitted the archive policy sources, and LSan reported libarchive's deflate leak (`9a96e50`). `vitaftpshell-v01.00-b116.vpk`; host suites, ASan, TSan, the preview, and the docs gate pass. PR #6 is open and unmerged; M45-M56 remain PENDING. |
 | 2026-12-08 | Plan archive and docs sync | Moved the host-complete preview, two-zone type, and archive plans to `docs/plans/archive/` with archive index rows, rewrote every inbound citation and link, and left the v1 plan and the future README/release plan active. Recorded the archive and CI evidence in `docs/VERIFICATION.md` and `docs/FIXES.md`, and updated `docs/README.md`, `PROJECTS.md`, and the plans index. The docs gate and host suites pass. |
 | 2026-12-08 | Merge archive branch (PR #6) | Merged `feat/archive-extract-zip-create` to `main` as `cba5eb3` and deleted the archive branch after the merge. The earlier `feat/file-preview-panel`, `feat/pgf-ui-type`, and `feat/two-zone-type` branches were already contained in `main` and were deleted too; only `main` remains. The archive console rows M45-M56 stay PENDING, so the project remains `building`. |
+| 2026-12-09 | VitaShell parity (b123, host) | Implemented the install, drive, and power plan in seven committed units: SFO/install validation, the package-header HMAC, the power/promoter ports, the private staging tree, the async install job and batch, the install actions/card/reducer and dock, the 17-row model-gated drive list, remote download-then-prompt, and the ten-second main-loop tick. Added decisions D124-D126, rewrote M24, added M57-M73, and updated DESIGN/ARCHITECTURE/THIRD_PARTY. `vitaftpshell-v01.00-b123.vpk`; host suites, render suites, docs gate, and stack gate (24,048 B) pass. The source branch is not merged; M24/M36-M73 stay PENDING. |
 
 ## Links
 

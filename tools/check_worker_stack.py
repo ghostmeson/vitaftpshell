@@ -61,6 +61,13 @@ FIXED_CHAIN = (
     "archive_job_terminal",
     "create_job_pump",
     "create_job_terminal",
+    # U5: the install job is the third local pump. Its preflight, extraction,
+    # and header buffers live in the heap job; the pump and terminal are the
+    # frames the worker thread enters.
+    "install_job_pump",
+    "install_job_terminal",
+    "install_job_open_step",
+    "install_preflight_read",
     "archive_scan_open",
     "archive_scan_read",
     "archive_writer_open",

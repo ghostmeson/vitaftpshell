@@ -7,6 +7,7 @@
 #include <stdint.h>
 
 #include "core/input.h"
+#include "core/install.h"
 #include "core/path.h"
 #include "core/site.h"
 #include "core/uiact.h"
@@ -154,6 +155,9 @@ typedef struct {
     int phase_count;
     int phase_count_known;
     int move;
+    /* U7: the install terminal's UPDATE fact, carried as a flag rather than
+     * recovered from the display word. */
+    int updated;
     int skipped;
     int failed;
     int cancelled;
@@ -166,6 +170,8 @@ typedef struct {
     /* Named in a mixed conflict but already in the destination, so it stays
      * (R19). */
     int stays;
+    /* U7/R38: a batch package whose eboot names full permissions. */
+    int full;
 } UiConfirmItem;
 
 typedef struct {
@@ -193,6 +199,11 @@ typedef struct {
     UiConfirmItem local_items[UI_CONFIRM_MAX];
     char local_names[UI_CONFIRM_MAX][PATH_NAME_MAX];
     char local_paths[UI_CONFIRM_MAX][PATH_MAX_LEN];
+    /* U7: the install snapshot the dedicated body reads. The caller owns the
+     * pointed-to array; it lives in UiState.install. */
+    const InstallInfo *install_items;
+    int install_count;
+    int install_full_count;
 } UiConfirm;
 
 #define UI_SITES_MAX SITE_BOOK_MAX
@@ -248,6 +259,18 @@ typedef enum {
     UI_SERVER_STARTING,
     UI_SERVER_ON
 } UiServerRun;
+
+typedef struct {
+    /* U6: the confirmed snapshot the card draws. A batch keeps every item in
+     * submission order; the worker reorders a self-update in the job. */
+    int valid;
+    int batch;
+    int count;
+    int pending; /* a post-download card waits for the workspace (R10) */
+    int error_pending; /* a refusal waits behind an open confirm */
+    char error[160];
+    InstallInfo items[INSTALL_BATCH_MAX];
+} UiInstall;
 
 typedef struct {
     UiServerRun run;
@@ -510,6 +533,7 @@ typedef struct {
     int site_port;
     int site_known;
 
+    UiInstall install;
     int confirm_from_worker;
     int pending_action_valid;
     UiAction pending_action;
@@ -535,6 +559,9 @@ typedef enum {
     UI_EVT_BATCH_DONE,
     UI_EVT_SERVER_STATE,
     UI_EVT_CONFIRM_REQUEST,
+    /* U6: the worker finished an install preflight; the snapshot has already
+     * been copied into UiState.install by the app. */
+    UI_EVT_INSTALL_INFO,
     UI_EVT_IME_RESULT,
     UI_EVT_SITE_SAVED,
     UI_EVT_SITES,
@@ -567,6 +594,11 @@ typedef struct {
     UiConfirmKind confirm;
     const UiConfirmItem *items;
     int item_count;
+    /* U6: the install snapshot the event names; the reducer copies it. */
+    const InstallInfo *install_items;
+    int install_count;
+    int install_batch;
+    int install_ok;
     int value;
     int clients;
     uint64_t bytes;

@@ -63,6 +63,9 @@ typedef enum {
     /* R13/R21: one ZIP from the marks in the current folder, or the cursor
      * file or folder. The derived name is shown, never edited. */
     UI_ACTION_COMPRESS,
+    /* U6/R1-R2: install the cursor VPK, or the marked VPKs. */
+    UI_ACTION_INSTALL,
+    UI_ACTION_INSTALL_ALL,
     UI_ACTION_COUNT
 } UiAction;
 
@@ -82,8 +85,11 @@ typedef enum {
     UI_CONFIRM_MOVE,
     /* KTD12: a remote preview over 5 MB asks before any byte moves (R14). */
     UI_CONFIRM_PREVIEW_SIZE,
-    /* KTD12/R24: a package row's Cross is this refusal, with one CLOSE. */
+    /* U6/R1-R8: the real install card. CANCEL is first; INSTALL, UPDATE, or
+     * INSTALL ALL is the committing answer. */
     UI_CONFIRM_INSTALL,
+    /* U6/R9: a `.pkg` row or a refused preflight, with one CLOSE. */
+    UI_CONFIRM_INSTALL_REFUSAL,
     /* U8/R5: one answer covers every file an extraction would replace.
      * CANCEL is first; SKIP ALL keeps them; OVERWRITE ALL replaces them. */
     UI_CONFIRM_ARCHIVE_CONFLICT,
@@ -118,7 +124,11 @@ typedef enum {
      * refusal; SET is answered by the worker with ENCRYPTION UNAVAILABLE
      * while the SDK has no AES writer. */
     UI_CHOICE_NO_PASSWORD,
-    UI_CHOICE_SET_PASSWORD
+    UI_CHOICE_SET_PASSWORD,
+    /* U6/R6: the install card's committing answers. */
+    UI_CHOICE_INSTALL,
+    UI_CHOICE_UPDATE,
+    UI_CHOICE_INSTALL_ALL
 } UiChoice;
 
 typedef enum {
@@ -178,6 +188,11 @@ typedef enum {
      * index in `index`, the card level in `value`, and the pane; the worker
      * reopens the archive and extracts that entry or folder. */
     UI_CMD_ARCHIVE_EXTRACT,
+    /* U6: one package's preflight or confirmed install. The batch fields
+     * stamp a marked set; the worker accumulates until batch_last. */
+    UI_CMD_INSTALL_PREFLIGHT,
+    UI_CMD_INSTALL,
+    UI_CMD_INSTALL_CANCEL,
     /* U11/R25-R26: the password card's one answer. `prompt_id` echoes the
      * request token, `text` carries the value (zeroed by the worker after it
      * copies it), `path` names the archive, and `value` is the origin. */
@@ -210,6 +225,8 @@ typedef struct {
      * (R12). The action stays DOWNLOAD so a plain download and a move share
      * one transfer path; this flag is the only difference. */
     int move;
+    /* U8/R10: a remote INSTALL is a download that prompts after success. */
+    int install_intent;
     char path[PATH_MAX_LEN];
     char path2[PATH_MAX_LEN];
     char text[256];

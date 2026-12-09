@@ -179,6 +179,11 @@ static void apply_archive_cancel_copy(UiState *state)
         snprintf(c->warning, sizeof(c->warning),
                  "ONLY THE PARTIAL ZIP IS REMOVED.");
         break;
+    case XFER_DIR_LOCAL_INSTALL:
+        snprintf(c->title, sizeof(c->title), "CANCEL THE INSTALL");
+        snprintf(c->warning, sizeof(c->warning),
+                 "THE PARTIAL PACKAGE IS REMOVED.");
+        break;
     default:
         break;
     }
@@ -202,6 +207,14 @@ static void open_dock_cancel(UiState *state)
         return;
     }
     if (local) {
+        /* U6/R17: a promote is the package utility's own asynchronous step
+         * and cannot be cancelled. Circle reports that instead of opening a
+         * prompt whose answer the worker would ignore. */
+        if (state->local_dock.direction == XFER_DIR_LOCAL_INSTALL &&
+            state->local_dock.phase == XFER_PHASE_VERIFY) {
+            set_status(state, "CANNOT CANCEL");
+            return;
+        }
         open_confirm(state, UI_CONFIRM_CANCEL_XFER);
         apply_archive_cancel_copy(state);
         return;
@@ -543,7 +556,7 @@ static int is_local_direction(int direction)
     /* R33: the archive jobs sit at the top of the local range so the dock
      * draws them on the local lane without entering the transfer metric. */
     return direction >= XFER_DIR_LOCAL_COPY &&
-           direction <= XFER_DIR_LOCAL_COMPRESS;
+           direction <= XFER_DIR_LOCAL_INSTALL;
 }
 
 static int is_server_direction(int direction)
@@ -598,6 +611,7 @@ static void set_transfer_dock(UiDock *dock, const UiStateEvent *event,
     dock->done = event->bytes;
     dock->total = event->total;
     dock->total_known = event->total_known;
+    dock->updated = event->value ? 1 : 0;
 }
 
 /* The worker reports the batch position (item_index of item_total). The items
@@ -725,12 +739,18 @@ static void open_confirm(UiState *state, UiConfirmKind kind)
                  "LARGE FILES TAKE LONGER TO PREVIEW.");
         break;
     case UI_CONFIRM_INSTALL:
-        /* R24: one answer, and nothing is read, copied, installed, or
-         * promoted. The caller fills context with the package path. */
+        /* U6/R6: CANCEL is focused first; the committing word is chosen by
+         * the reducer from the snapshot (INSTALL, UPDATE, or INSTALL ALL). */
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_INSTALL;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "INSTALL PACKAGE");
+        break;
+    case UI_CONFIRM_INSTALL_REFUSAL:
+        /* R9: `.pkg` and a refused preflight have one answer. */
         c->choices[0] = UI_CHOICE_CLOSE;
         c->choice_count = 1;
-        snprintf(c->title, sizeof(c->title),
-                 "INSTALLING APPLICATIONS IS NOT SUPPORTED");
+        snprintf(c->title, sizeof(c->title), "INSTALL UNAVAILABLE");
         break;
     case UI_CONFIRM_ARCHIVE_CONFLICT:
         /* R5/R16: one answer covers every entry the job would replace. The
@@ -772,6 +792,8 @@ static void close_confirm(UiState *state, int return_to_editor)
 {
     UiConfirmKind kind = state->confirm.kind;
     state->confirm.kind = UI_CONFIRM_NONE;
+    if (state->confirm_return == UI_SCREEN_CONFIRM)
+        state->confirm_return = UI_SCREEN_WORKSPACE;
 
     if (kind == UI_CONFIRM_DISCARD && return_to_editor) {
         state->screen = UI_SCREEN_SITE_EDITOR;
@@ -950,7 +972,9 @@ static void preview_rebind(UiState *state, UiPane pane, UiCommand *out, int max,
  * copies; the reducer resolves the single CLOSE (KTD12). */
 static void preview_install_refusal(UiState *state, const char *path)
 {
-    open_confirm(state, UI_CONFIRM_INSTALL);
+    open_confirm(state, UI_CONFIRM_INSTALL_REFUSAL);
+    snprintf(state->confirm.title, sizeof(state->confirm.title),
+             "PKG INSTALL NOT SUPPORTED");
     fmt_copy(state->confirm.context, sizeof(state->confirm.context), path);
 }
 
@@ -980,15 +1004,15 @@ static const UiRow *row_by_name(const UiRow *rows, int count, const char *name)
 static const UiAction LOCAL_ORDER[] = {
     UI_ACTION_COPY,       UI_ACTION_COMPRESS, UI_ACTION_MOVE,
     UI_ACTION_UPLOAD,     UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,
-    UI_ACTION_DELETE,     UI_ACTION_PREVIEW,  UI_ACTION_EXTRACT,
-    UI_ACTION_SWITCH_REMOTE,
+    UI_ACTION_DELETE,     UI_ACTION_INSTALL, UI_ACTION_INSTALL_ALL,
+    UI_ACTION_PREVIEW,    UI_ACTION_EXTRACT, UI_ACTION_SWITCH_REMOTE,
 };
 
 static const UiAction REMOTE_ORDER[] = {
     UI_ACTION_DOWNLOAD, UI_ACTION_COPY,     UI_ACTION_MOVE,
     UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME, UI_ACTION_DELETE,
-    UI_ACTION_REFRESH,  UI_ACTION_DISCONNECT, UI_ACTION_PREVIEW,
-    UI_ACTION_SWITCH_LOCAL,
+    UI_ACTION_REFRESH,  UI_ACTION_DISCONNECT, UI_ACTION_INSTALL,
+    UI_ACTION_PREVIEW,  UI_ACTION_SWITCH_LOCAL,
 };
 
 /* D111: the four rows that lead an armed ledger, in order. One table drives
@@ -1050,7 +1074,8 @@ static int action_for_pane(UiPane pane, UiAction action, UiClipMode clip)
     return action == UI_ACTION_COPY || action == UI_ACTION_MOVE ||
            action == UI_ACTION_NEW_FOLDER || action == UI_ACTION_RENAME ||
            action == UI_ACTION_DELETE || action == UI_ACTION_REFRESH ||
-           action == UI_ACTION_DISCONNECT || action == UI_ACTION_PREVIEW;
+           action == UI_ACTION_DISCONNECT || action == UI_ACTION_INSTALL ||
+           action == UI_ACTION_PREVIEW;
 }
 
 static void append_action(UiActions *actions, UiAction action, UiPane pane,
@@ -1062,7 +1087,8 @@ static void append_action(UiActions *actions, UiAction action, UiPane pane,
         actions->visible[actions->visible_count++] = (int)action;
 }
 
-static void prepare_visible(UiActions *actions, UiPane pane, UiClipMode clip)
+static void prepare_visible(UiActions *actions, UiPane pane, UiClipMode clip,
+                            int install_all)
 {
     actions->pane = (int)pane;
     actions->visible_count = 0;
@@ -1079,6 +1105,8 @@ static void prepare_visible(UiActions *actions, UiPane pane, UiClipMode clip)
                          : sizeof(REMOTE_ORDER) / sizeof(REMOTE_ORDER[0]);
     for (size_t i = 0; i < count; ++i) {
         UiAction action = order[i];
+        if (action == UI_ACTION_INSTALL_ALL && !install_all)
+            continue;
         if (armed && action_is_armed(action))
             continue;
         append_action(actions, action, pane, clip);
@@ -1110,6 +1138,35 @@ static void disable(UiActions *actions, UiAction action, const char *reason)
 
 /* R18: only a folder whose perm facts were reported and grant none of write,
  * create, delete, or mkdir is read-only. An unknown folder stays enabled. */
+/* U6/R1: only a `.vpk` file row is a package action. The suffix is folded so
+ * `.VPK` and `.Vpk` behave the same on the console's case-insensitive volume. */
+static int name_is_vpk(const char *name)
+{
+    return name_extension_is(name, "vpk");
+}
+
+static int install_mark_count(const UiPaneState *pane)
+{
+    if (pane == NULL)
+        return 0;
+    int count = 0;
+    int marks = pane->mark_count < pane->mark_cap ? pane->mark_count
+                                                  : pane->mark_cap;
+    for (int i = 0; i < marks; ++i) {
+        const char *name = pane->marks[i].path.text;
+        const char *slash = strrchr(name, '/');
+        if (name_is_vpk(slash != NULL ? slash + 1 : name))
+            count++;
+    }
+    return count;
+}
+
+static int install_busy(const UiState *state)
+{
+    return state->local_dock.active &&
+           state->local_dock.direction == XFER_DIR_LOCAL_INSTALL;
+}
+
 static int pane_read_only(const UiPaneState *pane)
 {
     return pane != NULL && pane->perm_known &&
@@ -1149,7 +1206,8 @@ void ui_actions_prepare(UiState *state)
         actions->reason[i][0] = '\0';
     }
     actions->protected_root = 0;
-    prepare_visible(actions, pane_index, state->clip_mode);
+    prepare_visible(actions, pane_index, state->clip_mode,
+                    local_pane && install_mark_count(pane) > 1);
 
     /*
      * A selection is a row that is not "..", or any mark. The cursor sitting
@@ -1329,7 +1387,7 @@ void ui_actions_prepare(UiState *state)
             PathResult check =
                 path_check_delete(actions->extract_path, 0, NULL);
             if (check == PATH_READ_ONLY) {
-                disable(actions, UI_ACTION_EXTRACT, "READ ONLY");
+                disable(actions, UI_ACTION_EXTRACT, "READ-ONLY MOUNT");
             } else if (check == PATH_DENIED) {
                 disable(actions, UI_ACTION_EXTRACT, "BOOT CONFIG DENIED");
             } else if (check == PATH_PROTECTED) {
@@ -1372,10 +1430,46 @@ void ui_actions_prepare(UiState *state)
                 path_volume(pane->path, &dest_volume) &&
                 path_volume_is_read_only(dest_volume);
             if (pane_read_only) {
-                disable(actions, UI_ACTION_COMPRESS, "READ ONLY");
+                disable(actions, UI_ACTION_COMPRESS, "READ-ONLY MOUNT");
             } else if (!all_marks_here) {
                 disable(actions, UI_ACTION_COMPRESS, "SAME FOLDER ONLY");
             }
+        }
+    }
+
+    /* U6/R1-R2: INSTALL follows the cursor's `.vpk`; the remote row also
+     * needs a writable local destination for its download. INSTALL ALL is
+     * the local marked set and stays off while another install runs. */
+    if (local_pane) {
+        if (pane->loading) {
+            disable(actions, UI_ACTION_INSTALL, "READING");
+        } else if (virtual_root) {
+            disable(actions, UI_ACTION_INSTALL, "ROOT");
+        } else if (row == NULL || row->type == UI_ROW_UP) {
+            disable(actions, UI_ACTION_INSTALL, "NO SELECTION");
+        } else if (row->type != UI_ROW_FILE || !name_is_vpk(row->name)) {
+            disable(actions, UI_ACTION_INSTALL, "NOT A VPK");
+        } else if (install_busy(state)) {
+            disable(actions, UI_ACTION_INSTALL, "INSTALL IN PROGRESS");
+        }
+        if (install_busy(state))
+            disable(actions, UI_ACTION_INSTALL_ALL, "INSTALL IN PROGRESS");
+        else if (install_mark_count(pane) > INSTALL_BATCH_MAX)
+            disable(actions, UI_ACTION_INSTALL_ALL, "MAX 32 PER BATCH");
+    } else {
+        if (pane->loading) {
+            disable(actions, UI_ACTION_INSTALL, "READING");
+        } else if (row == NULL || row->type == UI_ROW_UP) {
+            disable(actions, UI_ACTION_INSTALL, "NO SELECTION");
+        } else if (row->type != UI_ROW_FILE || !name_is_vpk(row->name)) {
+            disable(actions, UI_ACTION_INSTALL, "NOT A VPK");
+        } else if (install_busy(state)) {
+            disable(actions, UI_ACTION_INSTALL, "INSTALL IN PROGRESS");
+        } else {
+            Volume dest_volume;
+            if (path_volume(actions->other, &dest_volume) &&
+                path_volume_is_read_only(dest_volume))
+                disable(actions, UI_ACTION_INSTALL, "READ-ONLY MOUNT");
         }
     }
 
@@ -1878,8 +1972,50 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
-        /* R24: a package row is a folder-like exception. Cross reports the
-         * install refusal and never opens the card or starts a read. */
+        /* R1: Cross on a local `.vpk` asks the worker for the package
+         * snapshot; the card opens when it lands. `.pkg` keeps the narrower
+         * refusal and no read starts. */
+        if (!local_pane && row->type == UI_ROW_FILE &&
+            name_is_vpk(row->name)) {
+            /* U8/R10: Cross is the second remote install entry. It downloads
+             * to the default local folder, then the worker preflights the
+             * completed file and asks for the card. */
+            if (install_busy(state)) {
+                set_status(state, "INSTALL IN PROGRESS");
+                return;
+            }
+            state->batch_seq++;
+            UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
+            if (c != NULL) {
+                stamp_batch(state, c, 0, 1);
+                c->action = UI_ACTION_DOWNLOAD;
+                c->install_intent = 1;
+                c->pane = state->active_pane;
+                c->source_type = UI_ROW_FILE;
+                c->total = row->size;
+                c->total_known = row->size_known;
+                fmt_copy(c->path, sizeof(c->path), full);
+                const char *dest = state->panes[UI_PANE_LOCAL].path;
+                if (dest[0] != '\0' && strcmp(dest, "*") != 0)
+                    fmt_copy(c->path2, sizeof(c->path2), dest);
+            }
+            return;
+        }
+        if (local_pane && row->type == UI_ROW_FILE &&
+            name_is_vpk(row->name)) {
+            if (install_busy(state)) {
+                set_status(state, "INSTALL IN PROGRESS");
+                return;
+            }
+            state->batch_seq++;
+            UiCommand *c = emit(out, max, count, UI_CMD_INSTALL_PREFLIGHT);
+            if (c != NULL) {
+                stamp_batch(state, c, 0, 1);
+                c->pane = state->active_pane;
+                fmt_copy(c->path, sizeof(c->path), full);
+            }
+            return;
+        }
         if (preview_row_is_package(row)) {
             preview_install_refusal(state, full);
             return;
@@ -2465,9 +2601,87 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
-        /* R2: PREVIEW opens the cursor row's card, never a marked set. The
-         * package row is the supported way in because Cross is the install
-         * refusal (R24). */
+        /* U6/R1-R2: INSTALL preflights the cursor VPK; INSTALL ALL stamps
+         * one preflight per marked VPK and never includes the cursor. */
+        if (action == UI_ACTION_INSTALL) {
+            const UiRow *row = selected_row(state, state->active_pane);
+            if (!local_pane) {
+                /* U8/R10: the remote row downloads to the active local
+                 * destination and only then asks for the install card. */
+                if (row == NULL || row->type != UI_ROW_FILE ||
+                    !name_is_vpk(row->name)) {
+                    set_status(state, "NOT A VPK");
+                    return;
+                }
+                state->batch_seq++;
+                UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
+                if (c != NULL) {
+                    stamp_batch(state, c, 0, 1);
+                    c->action = UI_ACTION_DOWNLOAD;
+                    c->install_intent = 1;
+                    c->pane = state->active_pane;
+                    c->source_type = UI_ROW_FILE;
+                    c->total = row->size;
+                    c->total_known = row->size_known;
+                    fmt_copy(c->path, sizeof(c->path), state->actions.path);
+                    fmt_copy(c->path2, sizeof(c->path2),
+                             state->actions.other);
+                }
+                leave_screen(state);
+                return;
+            }
+            if (row == NULL || row->type != UI_ROW_FILE ||
+                !name_is_vpk(row->name)) {
+                set_status(state, "NOT A VPK");
+                return;
+            }
+            char full[PATH_MAX_LEN];
+            if (!join_path(state->active_pane, pane, row->name, full,
+                           sizeof(full))) {
+                set_status(state, "PATH TOO LONG");
+                return;
+            }
+            state->batch_seq++;
+            UiCommand *c = emit(out, max, count, UI_CMD_INSTALL_PREFLIGHT);
+            if (c != NULL) {
+                stamp_batch(state, c, 0, 1);
+                c->pane = state->active_pane;
+                fmt_copy(c->path, sizeof(c->path), full);
+            }
+            leave_screen(state);
+            return;
+        }
+        if (action == UI_ACTION_INSTALL_ALL) {
+            int total = local_pane ? install_mark_count(pane) : 0;
+            if (total < 2) {
+                set_status(state, "NO MARKED VPKs");
+                return;
+            }
+            if (total > INSTALL_BATCH_MAX) {
+                set_status(state, "MAX 32 PER BATCH");
+                return;
+            }
+            state->batch_seq++;
+            int index = 0;
+            for (int i = 0; i < pane->mark_count && index < total; ++i) {
+                const char *name = pane->marks[i].path.text;
+                const char *slash = strrchr(name, '/');
+                if (!name_is_vpk(slash != NULL ? slash + 1 : name))
+                    continue;
+                UiCommand *c =
+                    emit(out, max, count, UI_CMD_INSTALL_PREFLIGHT);
+                if (c == NULL)
+                    break;
+                stamp_batch(state, c, index, total);
+                c->pane = state->active_pane;
+                fmt_copy(c->path, sizeof(c->path), name);
+                index++;
+            }
+            leave_screen(state);
+            return;
+        }
+
+        /* R2: PREVIEW opens the cursor row's card, never a marked set. */
         if (action == UI_ACTION_PREVIEW) {
             leave_screen(state);
             if (!preview_bind_cursor(state, state->active_pane, out, max,
@@ -3011,10 +3225,29 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
     case UI_KEY_CROSS: {
         UiChoice choice = c->choices[c->choice_focus];
         int from_worker = state->confirm_from_worker;
-        /* KTD12: the install refusal is UI-local and emits nothing. The
-         * preview-size answer is UI-local too, but it must release or cancel
-         * the worker's pending preview; KTD7's sequence names PREVIEW_FETCH. */
+        /* U6/R6: the install card is UI-local for CANCEL and emits one
+         * install command per package for the committing answer. A refused
+         * preflight has only CLOSE. */
+        if (c->kind == UI_CONFIRM_INSTALL_REFUSAL) {
+            close_confirm(state, 0);
+            return;
+        }
         if (c->kind == UI_CONFIRM_INSTALL) {
+            if (choice == UI_CHOICE_CANCEL)
+                (void)emit(out, max, count, UI_CMD_INSTALL_CANCEL);
+            if (choice != UI_CHOICE_CANCEL && state->install.valid &&
+                state->install.count > 0) {
+                state->batch_seq++;
+                for (int i = 0; i < state->install.count; ++i) {
+                    UiCommand *run = emit(out, max, count, UI_CMD_INSTALL);
+                    if (run == NULL)
+                        break;
+                    stamp_batch(state, run, i, state->install.count);
+                    run->pane = UI_PANE_LOCAL;
+                    fmt_copy(run->path, sizeof(run->path),
+                             state->install.items[i].source);
+                }
+            }
             close_confirm(state, 0);
             return;
         }
@@ -3118,6 +3351,11 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
     }
     case UI_KEY_CIRCLE: {
         if (c->kind == UI_CONFIRM_INSTALL) {
+            (void)emit(out, max, count, UI_CMD_INSTALL_CANCEL);
+            close_confirm(state, 0);
+            return;
+        }
+        if (c->kind == UI_CONFIRM_INSTALL_REFUSAL) {
             close_confirm(state, 0);
             return;
         }
@@ -3433,6 +3671,67 @@ const UiRow *ui_state_selected_row(const UiState *state, UiPane pane)
     if (state->panes[pane].loading)
         return NULL;
     return selected_row(state, pane);
+}
+
+/* U6: the card is opened only from the workspace; a snapshot that lands
+ * behind SERVER or SITES waits, so no card covers those screens (R10). */
+static void install_open_card(UiState *state)
+{
+    if (state == NULL || !state->install.valid || state->install.count < 1 ||
+        state->screen == UI_SCREEN_CONFIRM)
+        return;
+
+    open_confirm(state, UI_CONFIRM_INSTALL);
+    UiConfirm *c = &state->confirm;
+    c->choices[0] = UI_CHOICE_CANCEL;
+    c->choice_focus = 0;
+    c->install_items = state->install.items;
+    c->install_count = state->install.count;
+    if (state->install.batch || state->install.count > 1) {
+        c->choices[1] = UI_CHOICE_INSTALL_ALL;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "INSTALL %d PACKAGES",
+                 state->install.count);
+        snprintf(c->context, sizeof(c->context), "%d MARKED PACKAGES",
+                 state->install.count);
+        /* R38: the card lists up to sixteen names and marks each FULL
+         * package in the value column; the true count stays in item_total. */
+        int shown = state->install.count > 16 ? 16 : state->install.count;
+        int full = 0;
+        for (int i = 0; i < state->install.count; ++i) {
+            if (state->install.items[i].permission == INSTALL_PERM_FULL)
+                full++;
+        }
+        for (int i = 0; i < shown; ++i) {
+            fmt_copy(c->local_names[i], sizeof(c->local_names[i]),
+                     state->install.items[i].title);
+            c->local_items[i].name = c->local_names[i];
+            c->local_items[i].full =
+                state->install.items[i].permission == INSTALL_PERM_FULL;
+            c->local_items[i].size_known = 0;
+        }
+        c->items = c->local_items;
+        c->item_count = shown;
+        c->item_total = state->install.count;
+        c->install_full_count = full;
+    } else if (state->install.items[0].state == INSTALL_STATE_UPDATE) {
+        c->choices[1] = UI_CHOICE_UPDATE;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "UPDATE PACKAGE");
+        fmt_copy(c->context, sizeof(c->context),
+                 state->install.items[0].title);
+    } else {
+        /* The kind's defaults already read INSTALL PACKAGE with CANCEL
+         * focused first; only the package title is card-specific. */
+        fmt_copy(c->context, sizeof(c->context),
+                 state->install.items[0].title);
+    }
+    int restart = 0;
+    for (int i = 0; i < state->install.count; ++i)
+        restart |= state->install.items[i].restart_required;
+    if (restart)
+        snprintf(c->warning, sizeof(c->warning),
+                 "RESTART THE APP AFTER INSTALL.");
 }
 
 int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
@@ -3911,6 +4210,37 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         state->server.client_total = event->total;
         state->server.client_total_known = event->total_known;
         break;
+    case UI_EVT_INSTALL_INFO:
+        if (!event->install_ok) {
+            state->install.valid = 0;
+            if (state->screen == UI_SCREEN_CONFIRM) {
+                state->install.pending = 0;
+                fmt_copy(state->install.error, sizeof(state->install.error),
+                         event->text);
+                state->install.error_pending = 1;
+                break;
+            }
+            state->install.pending = 0;
+            open_confirm(state, UI_CONFIRM_INSTALL_REFUSAL);
+            fmt_copy(state->confirm.context,
+                     sizeof(state->confirm.context), event->text);
+            break;
+        }
+        if (event->install_items == NULL || event->install_count <= 0)
+            break;
+        state->install.valid = 1;
+        state->install.batch = event->install_batch ? 1 : 0;
+        state->install.count = event->install_count;
+        if (state->install.count > INSTALL_BATCH_MAX)
+            state->install.count = INSTALL_BATCH_MAX;
+        memcpy(state->install.items, event->install_items,
+               (size_t)state->install.count *
+                   sizeof(state->install.items[0]));
+        if (state->screen == UI_SCREEN_WORKSPACE)
+            install_open_card(state);
+        else
+            state->install.pending = 1;
+        break;
     case UI_EVT_CONFIRM_REQUEST:
         if (state->screen == UI_SCREEN_CONFIRM) {
             set_status(state, "CONFIRM BUSY");
@@ -4179,6 +4509,19 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     default:
         break;
+    }
+
+    /* U6/R10: a post-download snapshot waits for the workspace. */
+    if (state->install.pending && state->install.valid &&
+        state->screen == UI_SCREEN_WORKSPACE) {
+        state->install.pending = 0;
+        install_open_card(state);
+    }
+    if (state->install.error_pending && state->screen == UI_SCREEN_WORKSPACE) {
+        state->install.error_pending = 0;
+        open_confirm(state, UI_CONFIRM_INSTALL_REFUSAL);
+        fmt_copy(state->confirm.context, sizeof(state->confirm.context),
+                 state->install.error);
     }
 
     return count;

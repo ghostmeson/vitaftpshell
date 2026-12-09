@@ -7,18 +7,67 @@
 sink-close fix that follows the b115 review fixes in `b207599`)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-08
-**Status:** b116 is the current host-tested artifact; b115 is the review-fix
-archive build, b114 the previous archive build, b112 the two-zone build, and
-b101 a throwaway face/size specimen
-the operator looked at on the PCH-1000. b77 remains the latest product build
-observed on hardware (2026-11-17). The operator report confirms both local
-panes' file operations, the ACTIONS menu, the local/remote switch with its state
-preserved, the SITES connect return, and the remote client and server. No row is
-PASS: 49 are PENDING and 7 are PART (`M5`, `M10`, `M13`, `M14`, `M25`, `M26`,
-`M27`) in 56 rows. The feature rows M28-M32, the clipboard row M35, the two-zone
-type rows M36-M38, the preview rows M39-M44, the archive rows M45-M56, and the
-art rows M33-M34 are PENDING until the v1 code-freeze pass (D95). `imc0:` stays
-BLOCKED on this console.
+**Status:** b123 is the current host-tested artifact; b116 is the last archive
+build, b115 the review-fix archive build, b114 the previous archive build, b112
+the two-zone build, and b101 a throwaway face/size specimen the operator looked
+at on the PCH-1000. b77 remains the latest product build observed on hardware
+(2026-11-17). The operator report confirms both local panes' file operations,
+the ACTIONS menu, the local/remote switch with its state preserved, the SITES
+connect return, and the remote client and server. No row is PASS: 66 are PENDING
+and 7 are PART (`M5`, `M10`, `M13`, `M14`, `M25`, `M26`, `M27`) in 73 rows. The
+feature rows M28-M32, the clipboard row M35, the two-zone type rows M36-M38,
+the preview rows M39-M44, the archive rows M45-M56, the art rows M33-M34, and
+the VitaShell-parity rows M57-M73 are PENDING until the v1 code-freeze pass
+(D95). M24's `imc0:` row is N/A on this PCH-1000; the PCH-2000 row is future
+hardware.
+
+## VitaShell parity: install, drives, and power (b123, host)
+
+**Date:** 2026-12-09
+**Result:** the host gates pass with the install, drive, and power work:
+`./tools/test/run.sh` (layering, docs, text-size, semantic, link/fence,
+stack self-test, and every host suite), the ASan and TSan runs, the 84-state
+preview, and `./build.sh` (b121, one VPK, stack gate 24,048 B). The artifact is
+1,633,871 bytes with SHA-256
+`de33f517eda3b75a03df5561a1e4217a9e4df735427800a97e8f54d905757b78`. The new host coverage is `test_sfo`,
+`test_install`, `test_pkg_header`, `test_app_thread_install`, the install card
+and dock render cases, the 17-row drive list, the PCH-1000 absence case, the
+read-only action gates, and the power hold/tick cases. The console rows
+M57-M73 are PENDING: the promoter, savedata preservation, self-update survival,
+the staging denial on a real server, the model-gated drive visibility, the
+screen-off hold, and the single power press are hardware facts. No `verified`
+claim is made. The VitaShell `head.bin` template and the asynchronous promoter
+are `[C]` claims (D124, `THIRD_PARTY.md`).
+
+## VitaShell parity code review (b123, host)
+
+**Date:** 2026-12-09
+**Result:** `ce-code-review` on `feat/vitashell-parity` against `main`
+(97 files, 8,783 changed lines) returned **Ready with fixes**. The independent
+correctness, security, reliability, and adversarial lenses ran on the local
+tree; a prior five-lens simplification pass covered reuse, quality, efficiency,
+test value, and comments. The cross-model peer did not run because this
+OpenCode session's serving family is un-attestable, so the in-process
+adversarial reviewer covered that lens.
+
+The P1/P2 findings were fixed before the merge: the installed-SFO probe no
+longer builds a path from an unvalidated `TITLE_ID`, the server target denial
+and the local target reservation start with the extraction, a batch preflight
+failure opens the refusal card instead of dropping the set, more than 32 marked
+VPKs is refused, a refused card no longer overwrites an open confirm, a partial
+batch reads as a yellow `INSTALLED` with its counts, the session log carries
+the cause class, the space refusal names the sizes, a stored path over
+`PATH_MAX_LEN` is clamped, a path deeper than the cleanup bound is refused, and
+the PATH BUSY wait no longer holds the console. The one unapplied high-severity
+finding is the synchronous card preflight: a very large VPK or a 32-package
+batch can scan and hash for long enough to stall the server and network lanes,
+and it has no cancel. That remains a follow-up; it is not a correctness or
+data-loss defect.
+
+The full gates pass on the reviewed tree: `./tools/test/run.sh`,
+`./tools/test/asan.sh`, `./tools/test/tsan.sh`, the 84-state preview, the docs
+gate, and `./build.sh` (b123, stack chain 36,320 B). M24/M36-M73 stay PENDING;
+no `verified` claim is made.
 
 ## Archive extraction and ZIP creation (b115/b116, host)
 
@@ -640,16 +689,18 @@ exercise; M28-M32 cover the cross-pane folder transfer, the verified move, the
 report, the read-only folder state, and the nine-row ledger; M35 covers the
 remote clipboard; M33-M34 cover the launcher and LiveArea art shipped in
 `sce_sys/`; M45-M56 cover the floating card shell and local archive extraction
-and ZIP creation. All are PENDING. A row's title names the behavior; the build
-it was observed on lives in its evidence. M24's
-`imc0:` leg is BLOCKED on the PCH-1000: the test console cannot mount that
-volume, so it stays host-only evidence and is never PASS.
+and ZIP creation; M57-M73 cover VPK installation, the model-gated drive list,
+and the power hold. All are PENDING. A row's title names the behavior; the build
+it was observed on lives in its evidence. M24 records the model-gated rule:
+`imc0:` is N/A on the PCH-1000, and the PCH-2000 row is future hardware.
 
-**Open exit condition.** `verified` requires every row PASS, but M24's `imc0:`
-leg is BLOCKED on a PCH-1000 and can never become PASS there. The v1 exit needs
-one of two recorded choices: run M24 on a PCH-2000, or add a decision that
-supersedes D95 for that leg and states what v1's evidence covers. Until one
-exists, the project stays `building`.
+**Open exit condition.** `verified` requires every row PASS, but M24's
+`imc0:` row is N/A on a PCH-1000 and the PCH-2000 row is future hardware. The
+v1 exit needs one of two recorded choices: run M24 on a PCH-2000, or record that
+the PCH-1000's N/A row is the model-appropriate evidence for v1. D125 already
+states the model-gated rule; D95 still requires every row PASS or an explicit
+N/A. Until the choice is recorded with a hardware pass, the project stays
+`building`.
 
 | Row | Setup | Expected | Observed | Evidence | Result |
 |---|---|---|---|---|---|
@@ -676,7 +727,7 @@ exists, the project stays `building`.
 | M21 | Server lifecycle, port, and visibility | Start and stop the server, edit the port, turn Wi-Fi off and try to start, and hold a port in use; visit every screen while the server is ON with a client attached. Passes when: OFF at launch; START turns ON with the local IP, port, and ACCESS READ-WRITE; the ON state and client count stay visible on every screen; stop closes the listener and reports; start without a network errors and stays OFF; a port in use leaves it OFF and names the port; the edited port survives a relaunch | pending | pending | PENDING |
 | M22 | Reconnect and queue clear | Connect to a site, queue three downloads, clear the queue from the dock, then drop Wi-Fi during a session and reconnect. Passes when: SELECT on the dock with items queued opens CLEAR QUEUE, names the count, and removes only the queued items; a dropped connection marks the session lost, stops the active transfer with an error, keeps the local pane usable, and RECONNECT returns to the same site | pending | pending | PENDING |
 | M23 | Risk marks and writable tai | Browse `ux0:tai` and `ur0:tai`, copy a file in, rename it, delete it, and try `boot_config.txt` from the local pane. Passes when: the red risk mark and the ACTIONS risk text appear on the tai rows; the copy, rename, and delete inside tai succeed; `boot_config.txt` is refused by name and nothing is created; no system directory is removed | pending | pending | PENDING |
-| M24 | Every user mount and the read-only value | `ALL DRIVES` with `ux0:`, `ur0:`, and `app0:` present, a memory card for `gro0:`/`grw0:`, and a PCH-2000 for `imc0:`. Passes when: every present mount appears once in table order and an absent mount is an absent row, not an error; `gro0:` and `app0:` read `DRIVE RO`; a write, create, paste, rename, move, or delete there is refused with `READ-ONLY MOUNT` and changes nothing while COPY stays live; `savedata0:`, `vs0:`, and `os0:` never appear; free space is a value on `ux0:` and `--` where the platform cannot report it | pending; the `imc0:` leg is BLOCKED on the PCH-1000 and is covered only by the host fakes | `test_path`, `test_uistate`, `test_integration`, `test_render_workspace`; host run | PENDING |
+| M24 | Every mounted volume and the read-only value | `ALL DRIVES` on a PCH-1000 and, when available, a PCH-2000. Passes when: every mounted volume appears once in the D125 table order and records its root-stat result; an absent mount is an absent row, not an error; `os0:`, `vs0:`, `sa0:`, `pd0:`, `vd0:`, `tm0:`, `ud0:`, `sd0:`, `host0:`, `gro0:`, and `app0:` read `DRIVE RO` and refuse a write, create, paste, rename, move, delete, extract, or compress with `READ-ONLY MOUNT` while COPY, INSTALL, and reads stay live; `ux0:`, `ur0:`, `uma0:`, `imc0:`, and `grw0:` are writable; `savedata0:` never appears; `os0:`/`vs0:` visibility records the root-stat result; `xmc0:` appears only when distinct; free space is a value on `ux0:` and `--` elsewhere; a transfer between `ux0:`, `imc0:`, and `xmc0:` is refused as the same volume | PCH-1000: pending; `imc0:` is N/A by model, `sd0:`/`host0:` absent. PCH-2000 `imc0:` row is future hardware. Host fakes cover membership, flags, and the alias | `test_path`, `test_uistate`, `test_integration`, `test_render_workspace`; host run | PENDING |
 | M25 | Second local view and the switch | A connected site at a folder with two marks and a running download; two local folders. Passes when: `SWITCH TO LOCAL` and `SWITCH TO REMOTE` appear last in the right pane's ACTIONS — seven rows at rest and nine while a set is armed — and never on the left; a switch preserves the session, folder, cursor, scroll, marks, and the running transfer; the right local view opens at `ALL DRIVES` then returns to its last folder; a copy in one pane pastes into the other pane's folder and both keep their places; UPLOAD is dim on both local panes with `NO REMOTE VIEW`, the hint is `X TO OPEN` on a folder and `NO REMOTE VIEW` on a file, and the dock never reads `REMOTE`; a change in one local view reloads the other only when its exact folder changed, and a vanished folder falls back to `ALL DRIVES` | b77: switching between local and remote works and preserves the current state; copy, paste, new folder, rename, and delete work across both local panes; the ACTIONS menu behaves as expected | b77 operator report 2026-11-17 (PCH-1000); `test_uistate`, `test_handoff`, `test_integration`, `test_app_thread`, `test_render_workspace`, `test_render_screens` host runs | PART |
 | M26 | Connect return and failure reasons | SITES holding a good site, a site with a bad password, an unresolvable host, and a refused port. Passes when: a success started from SITES closes SITES and returns to the WORKSPACE with the remote view active and its listing requested; a failure of every class stays on SITES with its reason; a success after the user left SITES switches the right view without changing the screen or focus, and the reason for a later failure appears in the dock and on the site card; a new attempt replaces the old session and a failed attempt leaves none | b77: a successful connect closes SITES and focuses the remote connected pane | b77 operator report 2026-11-17 (PCH-1000); `test_uistate`, `test_integration`, `test_render_screens` host runs | PART |
 | M27 | Stick, wrap, and the site book | A 40-row folder; a site book longer than six rows; an active network transfer. Passes when: the stick moves the selection one row at the deadzone edge, up to five at full deflection, at the 100 ms cadence, and the view follows; Up on the first row selects the last and Down on the last selects the first; Down on the last row focuses the dock only while a lane has an active or queued item; the site book wraps at both ends and resets its six-row window; ACTIONS, CONFIRM, and the editor still clamp | b77: the stick moves the selection and the workspace wraps at both ends; the operator reports it tested and working | b77 operator report 2026-11-17 (PCH-1000), follow-up; `test_input`, `test_uistate`, `test_integration` host runs | PART |
@@ -709,6 +760,23 @@ exists, the project stays `building`.
 | M54 | Mid-job archive cancel | A 340-entry extraction and a large creation, each cancelled from the dock. Passes when: extraction keeps the 11 completed entries, removes the current temp, and reports `CANCELLED n OF m`; creation removes the temp and leaves any existing target untouched; the source and target reservations release | pending | pending | PENDING |
 | M55 | ISO 9660 extraction | A generated ISO 9660 image. Passes when: the row keeps the disc icon and lists; extraction writes the files under the wrapper with their stored names; a corrupt image fails without a partial tree | pending | pending | PENDING |
 | M56 | LHA extraction | A generated LHA archive. Passes when: the `-lh` signature classifies it; the names and sizes list; extraction writes the files under the wrapper; a corrupt entry stops the job with completed entries kept | pending | pending | PENDING |
+| M57 | Local VPK install | A small homebrew VPK on `ux0:`. Passes when: Cross opens the install card with the package facts; CANCEL changes nothing; INSTALL extracts, writes `head.bin`, promotes, and the dock ends INSTALLED; the bubble launches; the source VPK is unchanged; staging is gone; no crash dump | pending | pending | PENDING |
+| M58 | Update and savedata | An installed app at `01.00` and a VPK at `02.00`. Passes when: the card reads UPDATE and both versions; the install promotes; the app reports `02.00`; its savedata is intact | pending | pending | PENDING |
+| M59 | FULL badge | A VPK whose eboot names full permissions. Passes when: the card draws the red diamond before a red FULL; the only committing choice is INSTALL; no second warning opens; the promoted app runs | pending | pending | PENDING |
+| M60 | Cancel and corrupt package | A large VPK cancelled during extraction; a ZIP without `param.sfo`; a VPK changed after the card. Passes when: cancel leaves no app and no staging, and the dock reads CANCELLED; the missing metadata names the check and starts nothing; the changed source refuses PACKAGE CHANGED | pending | pending | PENDING |
+| M61 | Promote failure | A package the utility refuses. Passes when: the dock names the failure, staging is removed, the observed `ux0:app/<TITLE_ID>` state is recorded, the source is kept, and no success is claimed | pending | pending | PENDING |
+| M62 | Remote install prompt | A VPK on a saved FTP site, with the workspace and behind SERVER. Passes when: INSTALL downloads, then opens the card for the completed local file; the card waits behind SERVER and opens on return; a plain DOWNLOAD and a marked download open no card; a cancelled download opens no card | pending | pending | PENDING |
+| M63 | Self-update | The running VFTPSHELL VPK. Passes when: the card reads `RESTART AFTER INSTALL`; the update promotes; the dock adds `RESTART THE APP`; a restart runs the new build | pending | pending | PENDING |
+| M64 | Marked batch | Three VPKs and two text files marked on `ux0:`. Passes when: INSTALL ALL lists the three packages and ignores the text files and cursor; the batch runs sequentially; a forced failure counts and the batch continues; the dock ends `N INSTALLED, M FAILED`; the sources stay | pending | pending | PENDING |
+| M65 | Second install and free space | An install running; a known `ux0:` shortfall. Passes when: a second request reports INSTALL IN PROGRESS and leaves the job untouched; the shortfall refuses before extraction with the required and available sizes | pending | pending | PENDING |
+| M66 | Server denial and unchanged mounts | The server ON while an install runs. Passes when: the LAN client cannot list, read, write, rename, or delete the staging leaf or the app data root; the target `ux0:app/<TITLE_ID>` is denied; other `ux0:data` app folders and the three server mounts still work | pending | pending | PENDING |
+| M67 | Install with the screen off | An install whose extraction and promote outlast the auto-suspend timeout. Passes when: the OLED blanks, the console does not suspend, the promote completes, and the hold releases afterwards | pending | pending | PENDING |
+| M68 | Server with the screen off | The server ON with a LAN client listing and transferring while the OLED blanks. Passes when: the console does not suspend and the transfer completes; stopping the server releases the hold and the console may sleep | pending | pending | PENDING |
+| M69 | Shared hold | The server ON and an install batch. Passes when: the batch end does not release the hold while the server runs; the server stop is the last release | pending | pending | PENDING |
+| M70 | Transfer, archive, and copy holds | A download, a ZIP creation, and a local copy, each outlasting the timeout. Passes when: each holds the console, the OLED may blank, and the last terminal releases; a short power press blanks the screen and the operation continues | pending | pending | PENDING |
+| M71 | Idle sleep | An idle workspace, a listing, and a preview without a fetch. Passes when: none holds the console and the console sleeps on its timer | pending | pending | PENDING |
+| M72 | Server stays at three | The wider local list with the server ON. Passes when: the server root still shows UX0, UR0, and UMA0 only and `CWD /OS0:` is refused | pending | pending | PENDING |
+| M73 | Preview and extract unchanged | A VPK row. Passes when: ACTIONS PREVIEW opens the contents card and EXTRACT unpacks it exactly as before the install feature | pending | pending | PENDING |
 
 ## Install and launch
 

@@ -257,6 +257,34 @@ static void test_settings(void)
     CHECK(store_load_settings(fs, STORE_DIR, &loaded) == STORE_PARTIAL);
 }
 
+static void test_remove_tree(void)
+{
+    setup_fs();
+    FsPort *fs = fake_fs_port();
+
+    CHECK(strcmp(STORE_INSTALL_DIR, "ux0:data/vitaFTPShell/install") == 0);
+    fake_fs_add_dir("ux0:data/vitaFTPShell/install");
+    fake_fs_add_dir("ux0:data/vitaFTPShell/install/sce_sys");
+    fake_fs_add_dir("ux0:data/vitaFTPShell/install/data");
+    fake_fs_seed_file("ux0:data/vitaFTPShell/install/sce_sys/param.sfo", "sfo",
+                      3);
+    fake_fs_seed_file("ux0:data/vitaFTPShell/install/eboot.bin", "eboot", 5);
+    fake_fs_seed_file("ux0:data/vitaFTPShell/install/data/one.bin", "one", 3);
+    fake_fs_add_dir("ux0:data/vitaFTPShell/keep");
+    fake_fs_seed_file("ux0:data/vitaFTPShell/settings.cfg", "keep", 4);
+
+    CHECK(store_remove_tree(fs, STORE_INSTALL_DIR) == STORE_OK);
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/install"));
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/install/data/one.bin"));
+    CHECK(fake_fs_exists("ux0:data/vitaFTPShell/keep"));
+    CHECK(fake_fs_exists("ux0:data/vitaFTPShell/settings.cfg"));
+
+    /* A missing tree is already clean: the launch sweep and the after-job
+     * cleanup both call this without checking existence first. */
+    CHECK(store_remove_tree(fs, STORE_INSTALL_DIR) == STORE_OK);
+    CHECK(store_remove_tree(fs, NULL) == STORE_IO);
+}
+
 int main(void)
 {
     test_round_trip();
@@ -266,6 +294,7 @@ int main(void)
     test_replace_fallback();
     test_stale_aside();
     test_settings();
+    test_remove_tree();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_store: %d failure(s)\n", s_failures);
