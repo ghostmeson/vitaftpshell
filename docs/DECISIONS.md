@@ -3721,3 +3721,41 @@ rollback: a half-uploaded temp or a half-renamed target is worse than waiting.
 
 **Consequences:** The only cancellable window is the wait, the worker is the
 single judge of the boundary, and no partial remote temp is left by a cancel.
+
+## D138. A local save refuses text mutations while its stream runs
+
+**Date:** 2026-12-09
+**Status:** accepted.
+
+**Context:** KTD3 streams the buffer to the save temp in 64 KiB steps, and
+`worker_step` drains commands before the editor pump. An edit, insert, delete,
+or revert applied between two slices therefore shifts the line list under the
+writer's `(line, offset)` cursor: the committed file can be torn, and the
+finish path then rebuilds the checkpoint from the mutated buffer and clears
+dirty. REVERT is worse, because it swaps in a fresh, often smaller line array
+while the writer still holds the old index. R30 allows edits during a save and
+requires them to stay dirty and out of it; a live stream cannot honor that
+without a snapshot, and a torn write is the one outcome the editor exists to
+prevent.
+
+**Decision:**
+
+1. **A save captures the edit generation when its stream starts.**
+   `textbuf_generation` is read at the TE_SAVING transition (local) and at the
+   `save.bin` snapshot (remote); the terminal marks that generation saved with
+   `textbuf_mark_saved_at`, so an edit that lands later stays dirty.
+2. **The worker refuses `EDIT`, `INSERT`, `DELETE`, `REVERT`, `REPLACE`, and
+   `REPLACE ALL` with `SAVE IN PROGRESS` while the local stage is `TE_SAVING`.**
+   The reducer refuses the same paths while the view is `SAVING`, so the IME
+   never opens into a refused edit. Edits before the stream (the check and
+   backup phases) are still accepted and captured by the generation.
+3. **A remote save keeps edits allowed.** It already serializes its snapshot to
+   `save.bin` at save start, so later edits are not part of that upload; the
+   generation capture is what keeps them dirty.
+4. **`textbuf_serialize_next` stops at the end of the line list** when a writer
+   outlives a shrinking edit, instead of indexing past the array.
+
+**Consequences:** R30's "edits stay dirty and are not part of that save" holds
+for the remote path and for the local pre-stream phases; the local stream
+window refuses edits instead of writing them. A future snapshot-based local
+save can lift the refusal. M74-M87 stay PENDING; no console claim is made.

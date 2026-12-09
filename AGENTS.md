@@ -364,8 +364,10 @@ intercepted. D130-D137 record the text editor: the worker-owned document and
 window lane, the editor job and reserve lane, the 6 KiB IME carriers, the
 `.vtps.bkp` sidecar and private leaf, the save directions and metric, the ninth
 screen and either-stick pan, the save/close/checkpoint and unconfirmed-save
-rules, and the queued open/save cancel. The PVF, preview, archive, install,
-drive, power, and text-editor console rows remain PENDING.
+rules, and the queued open/save cancel. D138 records the mid-save mutation
+refusal and the generation-based save baseline that keeps unwritten edits
+dirty. The PVF, preview, archive, install, drive, power, and text-editor
+console rows remain PENDING.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:
@@ -430,7 +432,7 @@ vitaFTPShell/
     PROJECT.md         scope, non-goals, roadmap, failure policy
     ARCHITECTURE.md    layers, ports, allowed platform files
     DESIGN.md          the settled layout, states, and input
-    DECISIONS.md       numbered decisions, D1-D137
+    DECISIONS.md       numbered decisions, D1-D138
     FIXES.md           chronological fix index with HW/HOST/PENDING status
     VERIFICATION.md    hardware matrix, build evidence, and the test record
     THIRD_PARTY.md     reused code, licenses, protocol references
