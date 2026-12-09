@@ -19,6 +19,7 @@ discovery.
 | `DECISIONS.md` | Numbered decisions with context and consequences | All |
 | `FIXES.md` | Chronological fix index: build, symptom, cause, fix, evidence, hardware status | Engineering |
 | `VERIFICATION.md` | Hardware matrix, build evidence, and the per-build test record | Engineering |
+| `RELEASING.md` | The tag, dry-run, publish, recovery, and claim-ceiling procedure | Engineering |
 | `THIRD_PARTY.md` | Reused code, licenses, and protocol references | Engineering |
 | `../tools/icons/README.md` | The icon sources, the conversion recipe, and the mask provenance | Engineering |
 | `plans/` | The active plans (v1, README/release, text editor) with their index; completed plans move to the archive | Planning |

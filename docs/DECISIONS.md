@@ -3759,3 +3759,46 @@ prevent.
 for the remote path and for the local pre-stream phases; the local stream
 window refuses edits instead of writing them. A future snapshot-based local
 save can lift the refusal. M74-M87 stay PENDING; no console claim is made.
+
+## D139. Release builds use a CI-only build-number namespace
+
+**Date:** 2026-12-09
+**Status:** accepted.
+
+**Context:** `build.sh` stamps an artifact from the committed `BUILD_NUMBER` and
+reuses the number when the source hash is unchanged. A clean checkout of a tag
+therefore makes the release build increment the same counter the author uses
+locally, so a published VPK can carry a number that also names a local build,
+and two CI runs of one commit cannot be told apart. The release artifact needs
+an identity that no local build can collide with and that an unchanged
+`build.sh` can still produce.
+
+**Decision:**
+
+1. **The build job seeds the existing counter in CI only.** It writes
+   `999999 + GITHUB_RUN_NUMBER` into `BUILD_NUMBER` and removes
+   `.source-stamp`, then runs the unchanged `./build.sh`, which increments to
+   `1000000 + GITHUB_RUN_NUMBER`. Every release build is therefore in the
+   seven-digit range, and every local build stays below it.
+2. **The job reads the number back and asserts the artifact.** Exactly one VPK
+   must exist and its name, `vitaftpshell-v<version>-b<build>.vpk`, must carry
+   the value now in `BUILD_NUMBER`.
+3. **The CI number is never written back.** The committed `BUILD_NUMBER` stays
+   the local identity, and `.source-stamp` stays a local file; a release run
+   leaves no counter change for the next commit to inherit.
+4. **An asset name collision stops publication.** If the derived name already
+   exists on any release, the publish job fails closed. A recreated workflow
+   restarts `GITHUB_RUN_NUMBER`, and this check is what prevents two releases
+   from sharing an asset name.
+5. **No override path is added to `build.sh`.** The seed is a write to the file
+   the script already reads, so there is still one number path and one script.
+
+**Consequences:** `build.sh` remains unchanged and the workflow owns the
+namespace; the release page carries the exact asset, while summary documents
+keep the placeholder pattern. A `build.sh` override was rejected as a second
+number path that bypasses the committed counter; a committed source stamp was
+rejected because it ships the author's local number and makes two CI runs of one
+commit indistinguishable; commit count was rejected because it is not monotonic
+across merges and restarts on a history rewrite. `docs/RELEASING.md` carries the
+procedure, and `send.sh` still refuses a release asset for upload, so a hardware
+session copies it by hand.

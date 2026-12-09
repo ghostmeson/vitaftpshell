@@ -275,7 +275,9 @@ run is the only evidence that promotes the project to `verified`.
 - `send.sh` refuses an artifact whose build number does not match
   `BUILD_NUMBER`, so a failed build cannot upload the previous VPK.
 - `BUILD_NUMBER` lives in the project root, never in `build/`, and every build
-  increments it unless the source hash is unchanged.
+  increments it unless the source hash is unchanged. Release builds seed it in
+  CI only, in the `999999 + GITHUB_RUN_NUMBER` range, and never write the result
+  back (D139); `docs/RELEASING.md` is the procedure.
 - `build.sh` prunes superseded VPKs; `build/` keeps exactly one artifact.
 - Keep the unstripped ELF for any build handed to hardware.
 - A fixed filename is an exception recorded in `docs/DECISIONS.md`, never the
@@ -367,7 +369,8 @@ screen and either-stick pan, the save/close/checkpoint and unconfirmed-save
 rules, and the queued open/save cancel. D138 records the mid-save mutation
 refusal and the generation-based save baseline that keeps unwritten edits
 dirty. The PVF, preview, archive, install, drive, power, and text-editor
-console rows remain PENDING.
+console rows remain PENDING. D139 records the CI-only release build-number
+namespace.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:
@@ -432,7 +435,7 @@ vitaFTPShell/
     PROJECT.md         scope, non-goals, roadmap, failure policy
     ARCHITECTURE.md    layers, ports, allowed platform files
     DESIGN.md          the settled layout, states, and input
-    DECISIONS.md       numbered decisions, D1-D138
+    DECISIONS.md       numbered decisions, D1-D139
     FIXES.md           chronological fix index with HW/HOST/PENDING status
     VERIFICATION.md    hardware matrix, build evidence, and the test record
     THIRD_PARTY.md     reused code, licenses, protocol references
