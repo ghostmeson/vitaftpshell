@@ -49,6 +49,12 @@ FIXED_CHAIN = (
     # mirror and the entry sinks) live in the heap Preview; the decode and
     # archive entry points are measured because preview_pump calls them.
     "preview_pump",
+    # U4/U6: the editor's publish and remote pump are worker paths too; the
+    # publish frame lives in the heap Worker so these stay small.
+    "texteditor_pump",
+    "worker_texteditor_step",
+    "te_publish",
+    "te_remote_pump",
     "decode_image",
     "decode_text",
     "archive_open",

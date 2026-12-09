@@ -1105,13 +1105,7 @@ static int textedit_path_allowed(const UiState *state, UiPane pane,
         PathResult check = path_check_write(path, 0, NULL);
         if (check != PATH_OK) {
             if (reason != NULL)
-                *reason = check == PATH_DENIED
-                              ? "BOOT CONFIG DENIED"
-                              : (check == PATH_PROTECTED
-                                     ? "PROTECTED PATH"
-                                     : (check == PATH_READ_ONLY
-                                            ? "READ-ONLY MOUNT"
-                                            : "INVALID PATH"));
+                *reason = path_result_reason(check, path);
             return 0;
         }
         return 1;
@@ -2126,18 +2120,6 @@ static void texteditor_card_open(UiState *state, UiConfirmKind kind)
 
     open_confirm(state, kind);
     c = &state->confirm;
-    if (kind == UI_CONFIRM_TEXTEDIT_FIND) {
-        snprintf(c->title, sizeof(c->title), "FIND");
-        c->choices[0] = UI_CHOICE_FIND;
-        c->choices[1] = UI_CHOICE_CANCEL;
-        c->choice_count = 2;
-    } else {
-        snprintf(c->title, sizeof(c->title), "REPLACE");
-        c->choices[0] = UI_CHOICE_REPLACE;
-        c->choices[1] = UI_CHOICE_REPLACE_ALL;
-        c->choices[2] = UI_CHOICE_CANCEL;
-        c->choice_count = 3;
-    }
     /* The field owns the emphasis until Left/Right moves to the slabs. */
     c->choice_focus = -1;
     editor->find_focus = 0;
@@ -2177,7 +2159,6 @@ static void texteditor_run_rail(UiState *state, UiCommand *out, int max,
             texteditor_message(editor, "NO CHANGES");
             return;
         }
-        editor->close_after_save = 0;
         {
             UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_SAVE);
             if (c != NULL)
@@ -2581,7 +2562,6 @@ static void texteditor_confirm_choice(UiState *state, UiConfirmKind kind,
                 return;
             }
             cmd = emit(out, max, count, UI_CMD_TEXTEDIT_CLOSE);
-            editor->close_after_save = 1;
             if (cmd != NULL)
                 cmd->value = 1;
             if (texteditor_save_queued(editor)) {
@@ -3548,12 +3528,7 @@ static const char *protection_reason(PathResult result, const char *path)
 
 static const char *last_segment(const char *path)
 {
-    const char *name = path;
-    for (const char *p = path; *p != '\0'; ++p) {
-        if (*p == '/' || *p == ':')
-            name = p + 1;
-    }
-    return name;
+    return path_leaf(path);
 }
 
 /* KTD6: the window follows the selection in whole rows. */
@@ -5866,8 +5841,13 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
      * takes the hold without waiting for a key. */
     {
         UiCommand hold;
-        if (ui_state_texteditor_hold(state, &hold) && count < max)
-            out[count++] = hold;
+        int hold_before = state->texteditor.hold;
+        if (ui_state_texteditor_hold(state, &hold)) {
+            if (count < max)
+                out[count++] = hold;
+            else
+                state->texteditor.hold = hold_before;
+        }
     }
 
     return count;

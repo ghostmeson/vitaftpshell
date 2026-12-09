@@ -8,18 +8,8 @@
 
 #define EDITPLAN_STREAM_BUF (64u * 1024u)
 #define EDITPLAN_NAME_BUDGET 64u
+#define EDITPLAN_SWEEP_BATCH 16
 
-static const char *leaf_of(const char *path)
-{
-    const char *leaf = path;
-    if (path == NULL)
-        return "";
-    for (const char *p = path; *p != '\0'; p++) {
-        if (*p == '/' || *p == ':')
-            leaf = p + 1;
-    }
-    return leaf;
-}
 
 int editplan_backup_required(const char *path)
 {
@@ -51,7 +41,7 @@ EditPlanResult editplan_backup_name(char *out, size_t cap, const char *path)
     if (path_canonicalize(path, &canonical) != PATH_OK)
         return EDITPLAN_ERR_INVALID;
 
-    leaf = leaf_of(canonical.text);
+    leaf = path_leaf(canonical.text);
     leaf_len = strlen(leaf);
     if (leaf_len == 0)
         return EDITPLAN_ERR_INVALID;
@@ -202,7 +192,7 @@ EditPlanResult editplan_remote_temp_name(char *out, size_t cap,
 
     if (out == NULL || cap == 0 || remote_path == NULL)
         return EDITPLAN_ERR_INVALID;
-    leaf = leaf_of(remote_path);
+    leaf = path_leaf(remote_path);
     if (leaf[0] == '\0')
         return EDITPLAN_ERR_INVALID;
 
@@ -446,6 +436,8 @@ FsResult editplan_sweep_spool(FsPort *fs, const char *keep)
     if (r != FS_OK)
         return r;
 
+    char names[EDITPLAN_SWEEP_BATCH][PATH_NAME_MAX];
+    int count = 0;
     for (;;) {
         FsEntry entry;
         r = fs->list_next(fs->ctx, dir, &entry);
@@ -455,22 +447,23 @@ FsResult editplan_sweep_spool(FsPort *fs, const char *keep)
             fs->list_close(fs->ctx, dir);
             return r;
         }
-        if (entry.type != FS_ENTRY_FILE)
+        if (entry.type != FS_ENTRY_FILE || spool_name_is(entry.name, keep))
             continue;
-        if (spool_name_is(entry.name, keep))
-            continue;
+        if (count < EDITPLAN_SWEEP_BATCH)
+            snprintf(names[count++], sizeof(names[0]), "%s", entry.name);
+    }
+    fs->list_close(fs->ctx, dir);
+
+    for (int i = 0; i < count; ++i) {
         char full[PATH_MAX_LEN];
         int n = snprintf(full, sizeof(full), "%s/%s", PATH_EDITOR_SPOOL_DIR,
-                         entry.name);
+                         names[i]);
         if (n <= 0 || (size_t)n >= sizeof(full))
             continue;
         FsResult removed = fs->remove(fs->ctx, full);
-        if (removed != FS_OK && removed != FS_NOT_FOUND) {
-            fs->list_close(fs->ctx, dir);
+        if (removed != FS_OK && removed != FS_NOT_FOUND)
             return removed;
-        }
     }
-    fs->list_close(fs->ctx, dir);
     return FS_OK;
 }
 

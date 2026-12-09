@@ -6,6 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "platform/ime.h"
+
 /*
  * The editor's line-list document (R6-R11, R13-R16, R34-R36; KTD1, KTD3).
  *
@@ -19,10 +21,10 @@
 #define TEXTBUF_LOCAL_MAX_BYTES (16u * 1024u * 1024u)
 #define TEXTBUF_REMOTE_MAX_BYTES (5u * 1024u * 1024u)
 #define TEXTBUF_MAX_LINES 65536u
-/* The system text-entry dialog's 2,048 UTF-16 units (R7, KTD5). */
-#define TEXTBUF_MAX_LINE_UNITS 2048u
-/* The UTF-8 form of 2,048 UTF-16 units plus a terminator (KTD5). */
-#define TEXTBUF_IME_MAX (2048u * 3u + 1u)
+/* The system text-entry dialog's 2,048 UTF-16 units (R7, KTD5). The carrier
+ * comes from the IME port so the two bounds cannot drift. */
+#define TEXTBUF_MAX_LINE_UNITS ((IME_TEXT_MAX - 1u) / 3u)
+#define TEXTBUF_IME_MAX IME_TEXT_MAX
 /* The visible line's match spans; a bounded window record. */
 #define TEXTBUF_MATCH_MAX 64
 
@@ -91,11 +93,9 @@ TextBufTerminator textbuf_dominant_terminator(const TextBuf *buf);
 uint32_t textbuf_cursor_line(const TextBuf *buf);
 uint32_t textbuf_cursor_column(const TextBuf *buf);
 /* A line move resets the stored column to zero (R13, KTD9). */
-void textbuf_cursor_move(TextBuf *buf, int32_t line_delta);
 TextBufResult textbuf_cursor_set(TextBuf *buf, uint32_t line,
                                  uint32_t column);
 
-uint32_t textbuf_generation(const TextBuf *buf);
 int textbuf_dirty(const TextBuf *buf);
 
 /* Replace one line; embedded newlines split it. A byte-identical edit does

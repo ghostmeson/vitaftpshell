@@ -453,6 +453,9 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             case UI_CHOICE_KEEP:
                 label = "KEEP";
                 break;
+            case UI_CHOICE_DISCARD:
+                label = "DISCARD";
+                break;
             case UI_CHOICE_CANCEL_NETWORK:
                 label = "CANCEL NETWORK";
                 break;

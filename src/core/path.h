@@ -169,6 +169,14 @@ typedef enum {
 
 PathComponentResult path_component_check(const char *name, size_t len);
 
+/* The last component, after the last '/' or ':'. Never NULL; a path with no
+ * separator returns itself and an empty path returns "". */
+const char *path_leaf(const char *path);
+
+/* The one user-facing refusal for a path check. The boot-config refusal needs
+ * the path; every other result maps by class. */
+const char *path_result_reason(PathResult result, const char *path);
+
 /* A single component from a remote listing: no `/`, `\`, `:`, or `..`. */
 int path_name_is_safe(const char *name);
 

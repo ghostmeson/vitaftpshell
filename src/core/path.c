@@ -667,6 +667,36 @@ PathComponentResult path_component_check(const char *name, size_t len)
     return PATH_COMPONENT_OK;
 }
 
+const char *path_leaf(const char *path)
+{
+    const char *leaf = path != NULL ? path : "";
+    if (path == NULL)
+        return "";
+    for (const char *p = path; *p != '\0'; ++p) {
+        if (*p == '/' || *p == ':')
+            leaf = p + 1;
+    }
+    return leaf;
+}
+
+const char *path_result_reason(PathResult result, const char *path)
+{
+    switch (result) {
+    case PATH_DENIED:
+        return path != NULL &&
+                       path_ci_equal(path, "ur0:tai/boot_config.txt")
+                   ? "BOOT CONFIG DENIED"
+                   : "PATH DENIED";
+    case PATH_PROTECTED:
+        return "PROTECTED PATH";
+    case PATH_READ_ONLY:
+        return "READ-ONLY MOUNT";
+    case PATH_INVALID:
+    default:
+        return "INVALID PATH";
+    }
+}
+
 int path_name_is_safe(const char *name)
 {
     if (name == NULL || name[0] == '\0')

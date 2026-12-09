@@ -542,7 +542,6 @@ typedef struct {
     int dirty;
     int overlong;
     int queued_save;
-    int close_after_save;
     int hidden;
     /* U7/R12: the last hold the worker was told about. True while the editor
      * is dirty or the system dialog is open. */

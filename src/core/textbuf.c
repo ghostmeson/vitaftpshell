@@ -424,6 +424,8 @@ TextBufResult textbuf_open_feed(TextBuf *buf, const void *data, size_t len)
             }
             next *= 2u;
         }
+        if (next > buf->limits.max_bytes)
+            next = buf->limits.max_bytes;
         {
             unsigned char *grown = realloc(buf->checkpoint, next);
             if (grown == NULL)
@@ -526,20 +528,6 @@ uint32_t textbuf_cursor_column(const TextBuf *buf)
     return buf != NULL ? buf->cursor_column : 0;
 }
 
-void textbuf_cursor_move(TextBuf *buf, int32_t line_delta)
-{
-    int64_t line;
-
-    if (buf == NULL || buf->count == 0)
-        return;
-    line = (int64_t)buf->cursor_line + line_delta;
-    if (line < 0)
-        line = 0;
-    if (line >= (int64_t)buf->count)
-        line = (int64_t)buf->count - 1;
-    buf->cursor_line = (uint32_t)line;
-    buf->cursor_column = 0;
-}
 
 TextBufResult textbuf_cursor_set(TextBuf *buf, uint32_t line, uint32_t column)
 {
@@ -554,10 +542,6 @@ TextBufResult textbuf_cursor_set(TextBuf *buf, uint32_t line, uint32_t column)
     return TEXTBUF_OK;
 }
 
-uint32_t textbuf_generation(const TextBuf *buf)
-{
-    return buf != NULL ? buf->generation : 0;
-}
 
 int textbuf_dirty(const TextBuf *buf)
 {

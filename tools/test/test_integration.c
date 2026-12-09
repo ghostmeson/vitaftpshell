@@ -9337,6 +9337,7 @@ static void test_texteditor_local(void)
     /* Open, edit, find, replace, save. */
     te_push(app, UI_CMD_TEXTEDIT_OPEN, "ux0:data/note.txt", 0, 0, NULL);
     CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 50));
+    CHECK(worker_texteditor_active(app_worker(app)));
     CHECK(ed.line_count == 2);
     CHECK(ed.dirty == 0);
     CHECK(ed.cursor_line == 0);

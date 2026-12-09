@@ -40,15 +40,6 @@ static const char *const rail_labels[UI_TEXTEDITOR_ROW_COUNT] = {
     "FIND", "REPLACE", "SAVE", "REVERT", "INSERT", "DELETE",
 };
 
-static const char *leaf_name(const char *path)
-{
-    const char *name = path;
-    for (const char *p = path; *p != '\0'; ++p) {
-        if (*p == '/' || *p == ':')
-            name = p + 1;
-    }
-    return name;
-}
 
 /* A tab expands to four display columns; every other byte is copied as-is so
  * the PVF face sees whole UTF-8 codepoints. `disp_of` maps an original byte
@@ -334,7 +325,7 @@ static void editor_dock_draw(const UiState *state)
         p.word_color = C_YELLOW;
     }
 
-    p.subject = leaf_name(view->path[0] != '\0' ? view->path : editor->path);
+    p.subject = path_leaf(view->path[0] != '\0' ? view->path : editor->path);
     p.subject_is_name = p.subject[0] != '\0';
 
     message[0] = '\0';

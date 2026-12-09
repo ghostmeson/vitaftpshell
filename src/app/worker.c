@@ -562,6 +562,7 @@ struct Worker {
 
     Preview *preview; /* U8: the one card job, NULL before create */
     TextEditorJob *texteditor; /* U4: the one editor job, NULL when idle */
+    HandoffTextEditor texteditor_publish; /* the one publish frame, heap-owned */
     ArchiveJob *archive_job; /* U8: the one extraction job, NULL when idle */
     CreateJob *create_job;   /* U9: the one creation job, NULL when idle */
     InstallJob *install_job; /* U5: the one install job, NULL when idle */
@@ -1583,12 +1584,7 @@ static void emit_transfer_done(Worker *worker, XferDirection direction,
 
 static const char *last_name(const char *path)
 {
-    const char *name = path;
-    for (const char *p = path; *p != '\0'; ++p) {
-        if (*p == '/' || *p == ':')
-            name = p + 1;
-    }
-    return name;
+    return path_leaf(path);
 }
 
 /* A remote listing supplies one name; it may not smuggle a local path. R44. */
@@ -14222,8 +14218,7 @@ typedef enum {
     TE_READY,
     TE_SAVE_CHECK,
     TE_SAVE_BACKUP,
-    TE_SAVING,
-    TE_CLOSE_WAIT
+    TE_SAVING
 } TextEditorStage;
 
 /* U5: the remote lane's stages. The local save stages above are not used for a
@@ -14269,14 +14264,12 @@ struct TextEditorJob {
     UiTextEditorPrompt save_prompt;
     UiTextEditorSave save;
     int close_after_save;
-    int queued_save;
     int hold;
     uint32_t first_line;
     uint32_t horizontal;
     char message[64];
     char find_term[TEXTBUF_IME_MAX];
     int find_case;
-    uint64_t save_start_ms;
 
     /* U5: the captured site and the remote lane. */
     int remote;
@@ -14285,11 +14278,8 @@ struct TextEditorJob {
     EditPlanClaims claims;
     int remote_lost;
     int remote_unknown_ok;
-    int remote_save;
     int stat_started;
     int stat_retry_size;
-    int stat_is_save;
-    int stat_probe;
     uint64_t remote_size;
     int remote_size_known;
     uint32_t remote_mtime;
@@ -14318,16 +14308,15 @@ static UiTextEditorState te_state(const TextEditorJob *job)
     case TE_SAVE_CHECK:
     case TE_SAVE_BACKUP:
     case TE_SAVING:
-    case TE_CLOSE_WAIT:
         return UI_TEXTEDITOR_SAVING;
     }
     return UI_TEXTEDITOR_CLOSED;
 }
 
-static void te_publish(Worker *worker, TextEditorJob *job,
+static void __attribute__((noinline)) te_publish(Worker *worker, TextEditorJob *job,
                        UiTextEditorState state)
 {
-    HandoffTextEditor editor;
+    HandoffTextEditor *editor = &worker->texteditor_publish;
     int slot;
     uint32_t count;
     uint32_t cursor;
@@ -14336,7 +14325,7 @@ static void te_publish(Worker *worker, TextEditorJob *job,
     if (worker == NULL || job == NULL || job->buf == NULL)
         return;
 
-    memset(&editor, 0, sizeof(editor));
+    memset(editor, 0, sizeof(*editor));
     count = textbuf_line_count(job->buf);
     cursor = textbuf_cursor_line(job->buf);
     first = job->first_line;
@@ -14350,27 +14339,27 @@ static void te_publish(Worker *worker, TextEditorJob *job,
         first = 0;
     }
 
-    editor.state = state;
-    editor.save = job->save;
-    editor.prompt = job->save_prompt;
-    fmt_copy(editor.path, sizeof(editor.path), job->path);
-    editor.line_count = count;
-    editor.cursor_line = cursor;
-    editor.cursor_column = textbuf_cursor_column(job->buf);
-    editor.first_line = first;
-    editor.horizontal = job->horizontal;
-    editor.dirty = textbuf_dirty(job->buf);
-    editor.overlong =
+    editor->state = state;
+    editor->save = job->save;
+    editor->prompt = job->save_prompt;
+    fmt_copy(editor->path, sizeof(editor->path), job->path);
+    editor->line_count = count;
+    editor->cursor_line = cursor;
+    editor->cursor_column = textbuf_cursor_column(job->buf);
+    editor->first_line = first;
+    editor->horizontal = job->horizontal;
+    editor->dirty = textbuf_dirty(job->buf);
+    editor->overlong =
         count > 0 ? textbuf_line_overlong(job->buf, cursor) : 0;
-    editor.queued_save = job->save == UI_TEXTEDITOR_SAVE_QUEUED;
-    fmt_copy(editor.message, sizeof(editor.message), job->message);
+    editor->queued_save = job->save == UI_TEXTEDITOR_SAVE_QUEUED;
+    fmt_copy(editor->message, sizeof(editor->message), job->message);
 
     if (count > 0) {
         size_t len = 0;
-        if (textbuf_current_line(job->buf, editor.current_line,
-                                 sizeof(editor.current_line), &len) ==
+        if (textbuf_current_line(job->buf, editor->current_line,
+                                 sizeof(editor->current_line), &len) ==
             TEXTBUF_OK)
-            editor.current_len = (uint32_t)len;
+            editor->current_len = (uint32_t)len;
     }
 
     for (uint32_t i = 0; i < HANDOFF_TEXTEDITOR_LINES && count > 0; i++) {
@@ -14381,11 +14370,11 @@ static void te_publish(Worker *worker, TextEditorJob *job,
         if (line >= count)
             break;
         if (textbuf_line_slice(job->buf, line, job->horizontal,
-                               editor.lines[i].text,
-                               sizeof(editor.lines[i].text), &len) !=
+                               editor->lines[i].text,
+                               sizeof(editor->lines[i].text), &len) !=
             TEXTBUF_OK)
             continue;
-        editor.lines[i].len = (uint16_t)len;
+        editor->lines[i].len = (uint16_t)len;
         if (job->find_term[0] != '\0') {
             int found = textbuf_line_matches(job->buf, line, job->find_term,
                                              job->find_case, matches,
@@ -14401,19 +14390,19 @@ static void te_publish(Worker *worker, TextEditorJob *job,
                 uint32_t end = matches[m].end;
                 if (end > job->horizontal + len)
                     end = job->horizontal + (uint32_t)len;
-                editor.lines[i].matches[editor.lines[i].match_count].start =
+                editor->lines[i].matches[editor->lines[i].match_count].start =
                     start - job->horizontal;
-                editor.lines[i].matches[editor.lines[i].match_count].end =
+                editor->lines[i].matches[editor->lines[i].match_count].end =
                     end - job->horizontal;
-                editor.lines[i].match_count++;
+                editor->lines[i].match_count++;
             }
         }
-        editor.line_count_visible = (int)i + 1;
+        editor->line_count_visible = (int)i + 1;
     }
 
     slot = handoff_texteditor_begin(worker->handoff);
     if (slot >= 0)
-        (void)handoff_texteditor_publish(worker->handoff, slot, &editor);
+        (void)handoff_texteditor_publish(worker->handoff, slot, editor);
 }
 
 static void te_prompt(Worker *worker, TextEditorJob *job,
@@ -14462,6 +14451,8 @@ static void texteditor_job_free(Worker *worker, TextEditorJob *job)
             (void)worker->ports.fs->remove(worker->ports.fs->ctx, job->spool);
         (void)worker->ports.fs->remove(
             worker->ports.fs->ctx, PATH_EDITOR_SPOOL_DIR "/save.bin");
+        editplan_remote_release(&job->claims, &job->site, job->path);
+        editplan_remote_release(&job->claims, &job->site, job->spool);
         memset(&job->claims, 0, sizeof(job->claims));
     }
     if (job->temp_open)
@@ -14514,7 +14505,6 @@ static void te_transfer_started(Worker *worker, TextEditorJob *job)
     fmt_copy(event.path, sizeof(event.path), job->path);
     fmt_copy(event.detail, sizeof(event.detail), "SAVE");
     emit(worker, &event);
-    job->save_start_ms = now_ms(worker);
 }
 
 static void te_transfer_done(Worker *worker, TextEditorJob *job, int ok,
@@ -14886,7 +14876,6 @@ static void te_remote_transfer_started(Worker *worker, TextEditorJob *job,
     fmt_copy(event.path, sizeof(event.path), job->path);
     fmt_copy(event.detail, sizeof(event.detail), "EDIT");
     emit(worker, &event);
-    job->save_start_ms = now_ms(worker);
 }
 
 static void te_remote_transfer_done(Worker *worker, TextEditorJob *job, int ok,
@@ -15085,12 +15074,9 @@ static void te_remote_save_begin(Worker *worker, TextEditorJob *job)
         te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_RECONNECT, why);
         return;
     }
-    job->remote_save = 1;
     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
     job->stat_started = 0;
     job->stat_retry_size = 0;
-    job->stat_is_save = 1;
-    job->stat_probe = 0;
     /* R30/KTD12: the save waits before its upload; the window carries the
      * queued flag so Circle can still cancel it. */
     job->save = UI_TEXTEDITOR_SAVE_QUEUED;
@@ -15182,20 +15168,12 @@ static void te_remote_write_backup(Worker *worker, TextEditorJob *job)
     FsResult r;
 
     if (!job->remote_backup_written) {
-        if (job->backup[0] == '\0') {
-            Path backup;
-            EditPlanResult er = editplan_remote_backup_path(
-                worker->ports.fs, job->site.host, job->path, &backup);
-            if (er != EDITPLAN_OK) {
-                job->remote_stage = TE_REMOTE_SAVE_ASK;
-                job->save = UI_TEXTEDITOR_SAVE_FAILED;
-                te_message(job, editplan_result_reason(er));
-                te_publish(worker, job, UI_TEXTEDITOR_OPEN);
-                te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
-                          editplan_result_reason(er));
-                return;
-            }
-            fmt_copy(job->backup, sizeof(job->backup), backup.text);
+        if (!te_remote_backup_path(worker, job)) {
+            job->remote_stage = TE_REMOTE_SAVE_ASK;
+            te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+            te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
+                      job->message);
+            return;
         }
         checkpoint = textbuf_checkpoint(job->buf, &checkpoint_len);
         r = editplan_write_file(worker->ports.fs, job->backup, checkpoint,
@@ -15258,8 +15236,6 @@ static void te_remote_write_spool(Worker *worker, TextEditorJob *job)
     job->remote_stage = TE_REMOTE_SAVE_PROBE;
     job->stat_started = 0;
     job->stat_retry_size = 0;
-    job->stat_probe = 1;
-    job->stat_is_save = 0;
 }
 
 static void te_remote_probe(Worker *worker, TextEditorJob *job,
@@ -15478,7 +15454,7 @@ static void te_remote_refresh_done(Worker *worker, TextEditorJob *job,
     job->remote_stage = TE_REMOTE_SAVE_SPOOL;
 }
 
-static void te_remote_pump(Worker *worker, TextEditorJob *job)
+static void __attribute__((noinline)) te_remote_pump(Worker *worker, TextEditorJob *job)
 {
     if (job->remote_lost) {
         if (te_remote_site_is_live(worker, job)) {
@@ -15735,7 +15711,6 @@ void worker_texteditor_step(Worker *worker)
         te_step_saving(worker, job);
         break;
     case TE_READY:
-    case TE_CLOSE_WAIT:
     default:
         break;
     }
@@ -15765,19 +15740,7 @@ int worker_texteditor_active(const Worker *worker)
 
 static const char *te_path_reason(PathResult result, const char *path)
 {
-    switch (result) {
-    case PATH_DENIED:
-        return path_ci_equal(path, "ur0:tai/boot_config.txt")
-                   ? "BOOT CONFIG DENIED"
-                   : "PATH DENIED";
-    case PATH_PROTECTED:
-        return "PROTECTED PATH";
-    case PATH_READ_ONLY:
-        return "READ-ONLY MOUNT";
-    case PATH_INVALID:
-    default:
-        return "INVALID PATH";
-    }
+    return path_result_reason(result, path);
 }
 
 int worker_texteditor_open(Worker *worker, const char *path, UiPane pane)
@@ -15819,7 +15782,11 @@ int worker_texteditor_open(Worker *worker, const char *path, UiPane pane)
             return 0;
         }
         job->io = malloc(64u * 1024u);
-        job->buf = textbuf_open_begin(NULL);
+        {
+            TextBufLimits limits;
+            textbuf_limits_default(&limits, 1);
+            job->buf = textbuf_open_begin(&limits);
+        }
         if (job->io == NULL || job->buf == NULL) {
             free(job->io);
             if (job->buf != NULL)
@@ -15927,7 +15894,8 @@ static TextBufResult te_find_step(TextBuf *buf, const char *term, int match_case
         return TEXTBUF_ERR_NOT_FOUND;
     origin.line = textbuf_cursor_line(buf);
     origin.column = textbuf_cursor_column(buf);
-    (void)textbuf_cursor_set(buf, 0, 0);
+    if (direction < 0)
+        (void)textbuf_cursor_set(buf, 0, 0);
     while (textbuf_find(buf, term, match_case, &pos) == TEXTBUF_OK) {
         int before = pos.line < origin.line ||
                      (pos.line == origin.line && pos.column < origin.column);
@@ -16187,7 +16155,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
             return 1;
         }
         if (job->stage == TE_SAVING || job->stage == TE_SAVE_CHECK ||
-            job->stage == TE_SAVE_BACKUP || job->stage == TE_CLOSE_WAIT) {
+            job->stage == TE_SAVE_BACKUP) {
             te_message(job, "SAVE IN PROGRESS");
             te_publish(worker, job, UI_TEXTEDITOR_SAVING);
             return 1;
@@ -16238,7 +16206,6 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
             return 1;
         }
         job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
-        job->queued_save = 0;
         job->close_after_save = 0;
         job->save = UI_TEXTEDITOR_SAVE_NONE;
         job->stage = TE_READY;

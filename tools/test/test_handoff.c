@@ -770,7 +770,21 @@ static void test_texteditor_lane(void)
 
     handoff_texteditor_invalidate(&s_handoff);
     CHECK(handoff_texteditor_adopt(&s_handoff, &out) == 0);
-    CHECK(handoff_texteditor_lost(&s_handoff) == 0);
+
+    /* Both slots held is the one no-slot state; the lane counts the loss. */
+    handoff_init(&s_handoff);
+    editor.state = UI_TEXTEDITOR_OPEN;
+    slot = handoff_texteditor_begin(&s_handoff);
+    CHECK(slot >= 0);
+    CHECK(handoff_texteditor_publish(&s_handoff, slot, &editor) == 1);
+    slot = handoff_texteditor_begin(&s_handoff);
+    CHECK(slot >= 0);
+    CHECK(handoff_texteditor_publish(&s_handoff, slot, &editor) == 1);
+    s_handoff.texteditor.slots[0].held = 1;
+    s_handoff.texteditor.slots[1].held = 1;
+    CHECK(handoff_texteditor_begin(&s_handoff) == -1);
+    CHECK(handoff_texteditor_lost(&s_handoff) == 1);
+    handoff_texteditor_invalidate(&s_handoff);
 }
 
 int main(void)

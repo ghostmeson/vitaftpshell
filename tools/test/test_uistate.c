@@ -6154,13 +6154,11 @@ static void test_texteditor_close_paths(void)
     send_key(UI_KEY_CROSS);
     CHECK(command(UI_CMD_TEXTEDIT_CLOSE) != NULL);
     CHECK(command(UI_CMD_TEXTEDIT_CLOSE)->value == 1);
-    CHECK(s_state.texteditor.close_after_save == 1);
     CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
 
     /* DISCARD emits a close with no save. */
     send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 3, 0,
                          "");
-    s_state.texteditor.close_after_save = 0;
     send_key(UI_KEY_CIRCLE);
     send_key(UI_KEY_RIGHT);
     send_key(UI_KEY_RIGHT);
@@ -6275,6 +6273,36 @@ static void test_texteditor_find_replace(void)
     CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_REPLACE);
     CHECK(s_command_count == 0);
     CHECK(s_state.confirm.warning[0] != '\0');
+
+    /* REPLACE ALL runs from the third slab and carries the replacement. */
+    send_key(UI_KEY_CIRCLE); /* close the empty-term card */
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_REPLACE;
+    send_key(UI_KEY_CROSS);
+    snprintf(s_state.texteditor.find_term,
+             sizeof(s_state.texteditor.find_term), "ALPHA");
+    snprintf(s_state.texteditor.replace_text,
+             sizeof(s_state.texteditor.replace_text), "BRAVO");
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_RIGHT);
+    s_command_count = send_key(UI_KEY_CROSS);
+    {
+        int finds = 0;
+        int alls = 0;
+        for (int i = 0; i < s_command_count; ++i) {
+            if (s_commands[i].type == UI_CMD_TEXTEDIT_FIND)
+                finds++;
+            if (s_commands[i].type == UI_CMD_TEXTEDIT_REPLACE_ALL)
+                alls++;
+        }
+        CHECK(finds == 1);
+        CHECK(alls == 1);
+        {
+            UiCommand *all = command(UI_CMD_TEXTEDIT_REPLACE_ALL);
+            CHECK(all != NULL);
+            if (all != NULL)
+                CHECK(strcmp(all->text, "BRAVO") == 0);
+        }
+    }
 }
 
 static void test_texteditor_ime(void)

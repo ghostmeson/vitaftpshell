@@ -938,9 +938,11 @@ static int server_next_listing_line(FtpServer *server, char *out, size_t cap)
             return 0;
         if (r != FS_OK)
             return -1;
-        if (path_sidecar_kind(entry.name) == PATH_SIDECAR_PART ||
-            path_sidecar_kind(entry.name) == PATH_SIDECAR_BKP)
-            continue;
+        {
+            PathSidecarKind kind = path_sidecar_kind(entry.name);
+            if (kind == PATH_SIDECAR_PART || kind == PATH_SIDECAR_BKP)
+                continue;
+        }
         /* KTD4: the installer's staging leaf and the editor's private tree are
          * absent from a server listing, even when their parent is served. The
          * other entries in the app data folder stay visible. */

@@ -41,7 +41,7 @@
 #define WORKER_WALK_ROOTS UI_CLIP_MAX
 /* KTD7/KTD8: the size gate that asks before a remote preview downloads, and
  * the ceiling an unknown-size file stops at. */
-#define WORKER_PREVIEW_GATE_BYTES (5u * 1024u * 1024u)
+#define WORKER_PREVIEW_GATE_BYTES TEXTBUF_REMOTE_MAX_BYTES
 /* The card's own entry sinks: a folder peek and one archive level. The worker
  * keeps them in its heap preview; the app copies them for the drawn payload. */
 #define WORKER_PREVIEW_ENTRIES 512

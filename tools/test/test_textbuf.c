@@ -258,13 +258,12 @@ static void test_edit_split(void)
 {
     TextBufResult r;
     TextBuf *buf = open_bytes("one\r\ntwo\r\nthree\r\n", 17, &r);
-    uint32_t generation;
 
     CHECK(r == TEXTBUF_OK && buf != NULL);
     if (buf == NULL)
         return;
 
-    generation = textbuf_generation(buf);
+    CHECK(!textbuf_dirty(buf));
     CHECK(textbuf_edit_line(buf, 0, "a\nb", 3) == TEXTBUF_OK);
     CHECK(textbuf_line_count(buf) == 4);
     CHECK(strcmp(textbuf_line_text(buf, 0, NULL), "a") == 0);
@@ -275,13 +274,13 @@ static void test_edit_split(void)
     CHECK(textbuf_line_terminator(buf, 2) == TEXTBUF_TERM_CRLF);
     CHECK(textbuf_cursor_line(buf) == 0);
     CHECK(textbuf_cursor_column(buf) == 0);
-    CHECK(textbuf_generation(buf) != generation);
     CHECK(textbuf_dirty(buf) == 1);
 
-    /* An edit to the same bytes does not count as a generation change. */
-    generation = textbuf_generation(buf);
+    /* An edit to the same bytes leaves the buffer clean. */
+    textbuf_mark_saved(buf);
+    CHECK(!textbuf_dirty(buf));
     CHECK(textbuf_edit_line(buf, 2, "two", 3) == TEXTBUF_OK);
-    CHECK(textbuf_generation(buf) == generation);
+    CHECK(!textbuf_dirty(buf));
 
     /* A CR-only input splits on CR and keeps CR terminators. */
     textbuf_free(buf);
@@ -365,7 +364,7 @@ static void test_find(void)
     CHECK(textbuf_find(buf, "", 0, &pos) == TEXTBUF_ERR_NOT_FOUND);
 
     /* A moved cursor resets the stored column. */
-    textbuf_cursor_move(buf, 1);
+    textbuf_cursor_set(buf, 2, 0);
     CHECK(textbuf_cursor_line(buf) == 2);
     CHECK(textbuf_cursor_column(buf) == 0);
     CHECK(textbuf_find(buf, "Kernel", 0, &pos) == TEXTBUF_OK);
