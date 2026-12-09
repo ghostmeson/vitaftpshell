@@ -3,8 +3,8 @@
 **Build:** vitaftpshell-v01.00-b125.vpk (packaged 2026-12-09)
 **SHA-256:** 5a03b1a05a7cbf0798946797f5302fa04b934c2e16c5ba31a287cf0c4418be0c
 **ELF:** build/vitaftpshell, 3,149,892 bytes
-**Commit:** the b125 source tree on `fix/power-hold-shell-events` (the
-D128 dedicated tick thread)
+**Commit:** `f80fe7c` on `fix/power-hold-shell-events` (the D128 dedicated tick
+thread)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-09
 **Status:** b125 is the current host-tested artifact; it adds the dedicated
