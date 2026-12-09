@@ -8,7 +8,7 @@ This file is an **index**, not the full evidence record:
 - [`VERIFICATION.md`](VERIFICATION.md) owns the hardware matrix, the logs, the
   core-dump analysis, and the host-test evidence.
 - [`DECISIONS.md`](DECISIONS.md) owns the numbered product and architecture
-  choices (D53–D112 for this period).
+  choices (D53–D137 for this period).
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) owns the layering and port rules.
 - [`DESIGN.md`](DESIGN.md) owns the settled layout, states, and input.
 
@@ -27,14 +27,31 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b125.vpk`, 1,634,552
+- **Current product artifact:** `vitaftpshell-v01.00-b133.vpk`, 1,674,046
   bytes, SHA-256
-  `5a03b1a05a7cbf0798946797f5302fa04b934c2e16c5ba31a287cf0c4418be0c`.
-  It adds the dedicated auto-suspend tick thread (D128); its console rows are
+  `037f36338c93a6746a17a7ec86830249b74e8e9367385785370054180647613c`.
+  It adds the text editor (D130-D137), the simplification pass, the code-review
+  fixes (D138), and the horizontal-pan fix on b125's power tick; M74-M87 are
   PENDING.
-- **Previous product artifact:** `vitaftpshell-v01.00-b124.vpk`, 1,634,145
+- **Previous product artifact:** `vitaftpshell-v01.00-b132.vpk`, 1,674,445
   bytes, SHA-256
-  `88dc2696ee2519b87f88ac55f0acceb3d149a4d9e79481c412ea93d840a77c6c`;
+  `1f61e4ab5de9e1443170cb2ef7b69f12ecde8b2cbbc51db8a617431b0aed1b16`;
+  it added the code-review fixes.
+- **Earlier editor artifact:** `vitaftpshell-v01.00-b131.vpk`, 1,673,916
+  bytes, SHA-256
+  `a656ddf64a61be8ee1b03d3df6ce20330f9b678c999fb19f6504253102b5331e`;
+  it added the text editor and the simplification pass.
+- **Earlier editor artifact:** `vitaftpshell-v01.00-b130.vpk`, 1,674,165
+  bytes, SHA-256
+  `ed55e25e6da5cb76cb4c83510bf47572247d069cc3098da6403eb2f52ee8dfea`;
+  it added the text editor before the simplification pass.
+- **Earlier power artifact:** `vitaftpshell-v01.00-b125.vpk`, 1,634,552 bytes,
+  SHA-256
+  `5a03b1a05a7cbf0798946797f5302fa04b934c2e16c5ba31a287cf0c4418be0c`;
+  it added the dedicated auto-suspend tick thread (D128), whose console rows are
+  PENDING.
+- **Earlier power artifact:** `vitaftpshell-v01.00-b124.vpk`, 1,634,145 bytes,
+  SHA-256 `88dc2696ee2519b87f88ac55f0acceb3d149a4d9e79481c412ea93d840a77c6c`;
   it added the shell-event setup (D127), but the power button still slept.
 - **Earlier archive builds:** b123 (1,633,871 bytes, SHA-256
   `de33f517eda3b75a03df5561a1e4217a9e4df735427800a97e8f54d905757b78`), b115
@@ -45,11 +62,10 @@ passes.
   b116 CI build that pruned b115 from `build/`, b113 (superseded by b114), and
   b112 (the earlier two-zone build). The source and hashes stay recorded.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
-  product build. Its source was reverted; `BUILD_NUMBER` is 125.
+  product build. Its source was reverted; `BUILD_NUMBER` is 133.
 - **Power-button boundary:** D129 records that a manual power press is the
-  console's normal standby and is not intercepted. The b125 artifact and the
-  power hold remain; M67/M68/M70 test idle auto-suspend only. The next build
-  carries the corrected comments; no behavior change is pending.
+  console's normal standby and is not intercepted. The b133 artifact and the
+  power hold remain; M67/M68/M70 test idle auto-suspend only.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -81,7 +97,46 @@ passes.
   art has not been seen on a console. M5 remains
   PART only for a FileZilla rename/delete and the full three-volume browse;
   M10, M13, M14, M25, M26, and M27 are partly observed; every other row awaits
-  the code-freeze pass (D95).
+  the code-freeze pass (D95). The matrix is 87 rows: 80 PENDING and 7 PART; the
+  text-editor rows M74-M87 are PENDING.
+
+## Text editor (b133, host)
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| b133 | The horizontal pan scrolled without bound and, once the text was out of frame, could not be brought back: the step was measured from the already-sliced visible window, so it became zero at the end, and the offset was never clamped | Move the pan math to `textbuf_pan` over the longest line with a byte clamp; `UI_CMD_TEXTEDIT_PAN` carries a signed column delta and the worker publishes the clamped offset | `./tools/test/run.sh` (reducer regression with sliced republishes, `textbuf_pan` unit test, 7,000-byte line clamp), `./tools/test/asan.sh`, `./tools/test/tsan.sh`, `./tools/preview/run.sh` (91 states), `./build.sh` b133, stack gate 61,092 B | `HOST b133 (M74-M87 PENDING; no console claim)` |
+| b132 | The code review found that a text change applied while a local save streamed could tear the write and be marked saved; a remote OVERWRITE answer silenced later REMOTE CHANGED prompts; a pane STAT could be consumed as the editor's; a reconnect never deleted a leftover `.vtps.part` and the remote listing showed it | Refuse the mutating commands while the local save streams and mark saved at the generation captured at stream start (D138); split the open-size and save-overwrite acceptances and clear the save latch at every terminal; claim a STAT only when the editor started it; delete the remembered temp on reconnect with `TEMP LEFT AS <name>` on failure; hide `.vtps.part` rows; add the multiline IME `[C]`; fold the spool spellings and drop the two pass-through helpers | `./tools/test/run.sh` (mid-save refusal, second REMOTE CHANGED prompt, temp-name match, shrunken-writer bound, reducer guards, card render), `./tools/test/asan.sh`, `./tools/test/tsan.sh`, `./tools/preview/run.sh` (91 states), `./build.sh` b132, stack gate 61,092 B | `HOST b132 (M74-M87 PENDING; no console claim)` |
+| b131 | Text could be previewed but not edited; system-path edits had no recovery copy, and a remote edit had no safe temp-plus-rename path | Add the worker-owned line-list document and window lane, the editor job and fourth reserve lane, the 2,048-unit multiline IME carriers, the `.vtps.bkp` pre-edit copy and server-private remote leaf, the local and remote saves, the ninth screen and rail, and the queued cancel | `./tools/test/run.sh`, `./tools/test/asan.sh`, `./tools/test/tsan.sh`, `./tools/preview/run.sh` (91 states), `./build.sh` b131, stack gate 61,100 B | `HOST b131 (M74-M87 PENDING; no console claim)` |
+
+### Review pass (b132): finding disposition
+
+The independent `ce-code-review` pass (run `20261209-205552-369e44f9`, eight
+reviewers, full depth, verdict `Ready with fixes`) confirmed 17 findings against
+the editor branch. This table records where each one went; nothing was dropped
+silently.
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | Editor commands mutate the document mid-save | Fixed: the mutating commands are refused while the local save streams, the save marks the generation captured at stream start, and the writer stops at the end of the line list (D138) |
+| 2 | Editor job adds 2,100 lines to `worker.c` | Deferred: a mechanical extraction of the job behind an opaque handle; it changes no behavior and is safer after the console pass |
+| 3 | One shared `remote_unknown_ok` latches the staleness prompts | Fixed: the open-size and save-overwrite acceptances are separate fields and the save-side latch clears at every terminal |
+| 4 | Backup-failed transition copy-pasted four times | Deferred: a consolidation that needs new coverage for the four failure branches |
+| 5 | Reconnect never deletes a leftover remote temp or reports `TEMP LEFT AS` | Fixed: the temp path is remembered and deleted on reconnect; a refused delete reports `TEMP LEFT AS <name>` |
+| 6 | Editor save steals the pane's in-flight STAT | Fixed: a STAT is claimed only when the editor started it, so the pane probe keeps its answer |
+| 7 | Remote session-loss and reconnect paths untested | Deferred: needs a peer-drop harness; recorded as a test gap in the review and below |
+| 8 | Find next/previous policy lives in `worker.c` and is untested | Deferred: move to `textbuf_find_step` with forward/backward/wrap cases |
+| 9 | Remote save-stage sets duplicated between CLOSE and CANCEL_SAVE | Deferred: stage predicates; behavior-preserving consolidation |
+| 10 | Remote `.vtps.part` temp never hidden from the listing | Fixed: `editplan_remote_temp_is` skips it before the row is collected (R27, M82) |
+| 11 | `queued_save` duplicated through four structs | Deferred: derive it from `save == UI_TEXTEDITOR_SAVE_QUEUED`; touches three structs |
+| 12 | Line-terminator rule reimplemented four times | Deferred: one `term_bytes` helper; the current copies agree and the change touches the serialization core |
+| 13 | Find/replace card body has no render test | Fixed: `test_texteditor_cards` renders the find, replace, and close cards |
+| 14 | `save.bin` spool path built by eight ad-hoc calls | Fixed: `PATH_EDITOR_SPOOL_OPEN/REFRESH/SAVE` in `path.h` |
+| 15 | `te_path_reason` is a pass-through | Fixed: deleted; `path_result_reason` is called directly |
+| 16 | `editplan_save_local` only forwards to `stream_to_temp` | Fixed: the public name is the implementation |
+| 19 | IME multiline option carries no `[C]` marker | Fixed: the adapter names the claim and M80 as the console check |
+
+The deferred items stay open as editor follow-ups; none of them is a
+correctness, safety, or requirement gap.
 
 ## Power tick thread (b125)
 

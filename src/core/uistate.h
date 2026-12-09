@@ -10,6 +10,7 @@
 #include "core/install.h"
 #include "core/path.h"
 #include "core/site.h"
+#include "core/textbuf.h"
 #include "core/uiact.h"
 #include "core/xfer.h"
 
@@ -24,10 +25,11 @@
  */
 
 #define UI_ROWS_VISIBLE 10
-/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest the left
- * local ledger shows nine rows (seven visible), the right local view ten, and
- * the remote ledger ten; while a set is armed all three scroll (eleven on the
- * left local pane, twelve on the right local view, eleven remote). */
+/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest a file
+ * row's left local ledger shows eleven rows (seven visible), the right local
+ * view twelve, and the remote ledger twelve; while a set is armed all three
+ * scroll (thirteen on the left local pane, fourteen on the right local view,
+ * thirteen remote). The multi-VPK INSTALL ALL variant adds one more row. */
 #define UI_ACTIONS_VISIBLE 7
 #define UI_SITES_VISIBLE 6
 #define UI_CONFIRM_VIEW 5
@@ -386,7 +388,10 @@ typedef enum {
     UI_FOCUS_EDITOR,
     UI_FOCUS_SERVER,
     UI_FOCUS_ACTIONS,
-    UI_FOCUS_CONFIRM
+    UI_FOCUS_CONFIRM,
+    /* U6: the text editor is one focus; the reducer's rail flag says which of
+     * its two zones owns the d-pad. */
+    UI_FOCUS_TEXT_EDITOR
 } UiFocus;
 
 /*
@@ -418,6 +423,146 @@ typedef enum {
     UI_PREVIEW_REFUSED,
     UI_PREVIEW_FAILURE
 } UiPreviewState;
+
+/*
+ * The editor's state (KTD9). A refused open stays on its origin; the screen
+ * exists only in OPEN, SAVING, and SESSION_LOST.
+ */
+typedef enum {
+    UI_TEXTEDITOR_CLOSED = 0,
+    UI_TEXTEDITOR_OPENING,
+    UI_TEXTEDITOR_QUEUED,
+    UI_TEXTEDITOR_OPEN,
+    UI_TEXTEDITOR_SAVING,
+    UI_TEXTEDITOR_SESSION_LOST,
+    UI_TEXTEDITOR_REFUSED
+} UiTextEditorState;
+
+/* The editor's save word. The dock draws SAVING/SAVED; FAILED carries its
+ * reason in the window message, and UNCONFIRMED keeps the editor dirty. */
+typedef enum {
+    UI_TEXTEDITOR_SAVE_NONE = 0,
+    UI_TEXTEDITOR_SAVE_QUEUED,
+    UI_TEXTEDITOR_SAVE_RUNNING,
+    UI_TEXTEDITOR_SAVE_SAVED,
+    UI_TEXTEDITOR_SAVE_FAILED,
+    UI_TEXTEDITOR_SAVE_UNCONFIRMED
+} UiTextEditorSave;
+
+/* The prompt the worker asks the origin or the editor to open. */
+typedef enum {
+    UI_TEXTEDITOR_PROMPT_NONE = 0,
+    UI_TEXTEDITOR_PROMPT_EDIT,
+    UI_TEXTEDITOR_PROMPT_FILE_CHANGED,
+    UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
+    UI_TEXTEDITOR_PROMPT_SAVE_UNCONFIRMED,
+    UI_TEXTEDITOR_PROMPT_PATH_BUSY,
+    UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED,
+    UI_TEXTEDITOR_PROMPT_STATUS_UNKNOWN,
+    UI_TEXTEDITOR_PROMPT_RECONNECT
+} UiTextEditorPrompt;
+
+/* U6: the reducer's rail rows, in the settled order (KTD7). */
+typedef enum {
+    UI_TEXTEDITOR_ROW_FIND = 0,
+    UI_TEXTEDITOR_ROW_REPLACE,
+    UI_TEXTEDITOR_ROW_SAVE,
+    UI_TEXTEDITOR_ROW_REVERT,
+    UI_TEXTEDITOR_ROW_INSERT,
+    UI_TEXTEDITOR_ROW_DELETE,
+    UI_TEXTEDITOR_ROW_COUNT
+} UiTextEditorRow;
+
+/*
+ * U6/KTD1: the bounded window the worker publishes and the app copies at the
+ * frame boundary. These bounds match the handoff record; the handoff header
+ * derives its macros from them so the two cannot drift.
+ */
+#define UI_TEXTEDITOR_LINES 16
+#define UI_TEXTEDITOR_LINE_MAX 192
+#define UI_TEXTEDITOR_MATCHES 8
+
+typedef struct {
+    uint32_t start;
+    uint32_t end;
+} UiTextEditorMatch;
+
+typedef struct {
+    char text[UI_TEXTEDITOR_LINE_MAX];
+    uint16_t len;
+    uint16_t match_count;
+    UiTextEditorMatch matches[UI_TEXTEDITOR_MATCHES];
+} UiTextEditorLine;
+
+typedef struct {
+    /* The lane's generation; the reducer keeps its own cursor and pan when an
+     * older record is copied again at the next frame boundary. */
+    uint32_t generation;
+    UiTextEditorState state;
+    UiTextEditorSave save;
+    UiTextEditorPrompt prompt;
+    char path[PATH_MAX_LEN];
+    uint32_t line_count;
+    uint32_t cursor_line;
+    uint32_t cursor_column;
+    uint32_t first_line;
+    uint32_t horizontal;
+    int dirty;
+    int overlong;
+    int queued_save;
+    char message[64];
+    /* The current line's full text only when it fits the IME carrier. */
+    char current_line[TEXTBUF_IME_MAX];
+    uint32_t current_len;
+    int visible_lines;
+    UiTextEditorLine lines[UI_TEXTEDITOR_LINES];
+} UiTextEditorView;
+
+/*
+ * U6/KTD9: the reducer's editor state. The view is a copy, never a pointer
+ * into the lane; the reducer's cursor, pan, rail, and find facts survive a
+ * save or a hidden close and are re-synced only when a newer record lands.
+ */
+typedef struct {
+    UiTextEditorState state;
+    int pane;
+    /* Where the editor returns when it closes; set when it opens. */
+    UiScreen origin_screen;
+    char path[PATH_MAX_LEN];
+    char message[128];
+
+    uint32_t cursor_line;
+    uint32_t cursor_column;
+    uint32_t first_line;
+    uint32_t horizontal;
+
+    int rail_focus;
+    int rail_index;
+
+    int dirty;
+    int overlong;
+    int queued_save;
+    int hidden;
+    /* U7/R12: the last hold the worker was told about. True while the editor
+     * is dirty or the system dialog is open. */
+    int hold;
+
+    int find_active;
+    int match_case;
+    int find_focus;
+    int find_slab;
+    uint32_t ime_line;
+    char find_term[TEXTBUF_IME_MAX];
+    char replace_text[TEXTBUF_IME_MAX];
+
+    /* A queued remote open keeps its origin card; the state is restored when
+     * the open is cancelled or refused. */
+    int origin_preview_valid;
+    UiPreviewState origin_preview_state;
+
+    UiTextEditorView view;
+    int view_valid;
+} UiTextEditor;
 
 /*
  * The card's drawn payload (KTD2). The renderer only reads it; the worker
@@ -509,6 +654,7 @@ typedef struct {
     UiTextEntry text;
     UiPassword password;
     UiPreview preview;
+    UiTextEditor texteditor;
 
     /* One clipboard. The paths are frozen when COPY or MOVE is chosen; the
      * current folder becomes the destination at PASTE. The origin and the
@@ -576,7 +722,12 @@ typedef enum {
      * is the request token, `value` is the UiPasswordOrigin, `path`/`text`
      * name the archive, `ok` is 0 for a wrong-password re-request, and
      * `remote` says the key is site plus remote path. */
-    UI_EVT_PASSWORD_REQUIRED
+    UI_EVT_PASSWORD_REQUIRED,
+    /* U6: the worker asks the editor or its origin to open one prompt.
+     * `value` is a UiTextEditorPrompt and `text` carries the reason word
+     * (FILE CHANGED, BACKUP FAILED, SAVE UNCONFIRMED, PATH BUSY, REMOTE
+     * CHANGED, REMOTE STATUS UNKNOWN, SESSION LOST, or SIZE UNKNOWN). */
+    UI_EVT_TEXTEDIT
 } UiStateEventKind;
 
 typedef struct {
@@ -584,10 +735,14 @@ typedef struct {
     int pane; /* UiPane, or -1 for a pane-less error */
     UiKey key;
     int repeat;
+    int stick_x; /* signed column step, -5..5 */
     int stick_y; /* signed row step, -5..5 */
     int ok;
     char path[PATH_MAX_LEN];
     char text[256];
+    /* KTD5: the IME result is a transient pointer valid only during feed. */
+    const char *ime_text;
+    size_t ime_len;
     const UiRow *rows;
     int row_count;
     int truncated;
@@ -666,6 +821,20 @@ void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
  * caller-owned and must remain valid for the frame that draws them. */
 void ui_state_set_preview_payload(UiState *state,
                                   const UiPreviewPayload *payload);
+/* U6/KTD1: copy the worker's bounded editor window at the frame boundary. The
+ * reducer enters the editor on the first OPEN/SAVING/SESSION_LOST record,
+ * leaves it on CLOSED, and keeps its own cursor, pan, and find state otherwise.
+ * The struct is copied; nothing points into the lane after this call. */
+void ui_state_set_texteditor_view(UiState *state,
+                                  const UiTextEditorView *view);
+/* U7/R12: the editor's power hold latch. Returns 1 and fills `out` only when
+ * the dirty or IME fact changed, so the app can push one command after a
+ * window adoption and the reducer pushes one after an event. */
+int ui_state_texteditor_hold(UiState *state, UiCommand *out);
+/* R2: one gate for the preview's `[□] EDIT` key and its legend. True only for
+ * a text or empty file preview whose path check allows a write and whose
+ * volume is writable. */
+int ui_preview_can_edit(const UiState *state);
 int ui_state_mark_count(const UiState *state, UiPane pane);
 int ui_state_is_marked(const UiState *state, UiPane pane, const char *path);
 /* D106: the armed set lives on the server, so its paste is a download and its

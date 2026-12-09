@@ -725,6 +725,68 @@ static void test_command_stress(void)
     CHECK(pthread_join(consumer, NULL) == 0);
 }
 
+static void test_texteditor_lane(void)
+{
+    handoff_init(&s_handoff);
+
+    HandoffTextEditor editor;
+    memset(&editor, 0, sizeof(editor));
+    editor.state = UI_TEXTEDITOR_OPEN;
+    editor.line_count = 3;
+    editor.cursor_line = 1;
+    editor.dirty = 1;
+    snprintf(editor.path, sizeof(editor.path), "ux0:data/note.txt");
+    snprintf(editor.lines[0].text, sizeof(editor.lines[0].text), "one");
+    editor.lines[0].len = 3;
+    editor.lines[0].match_count = 1;
+    editor.lines[0].matches[0].start = 0;
+    editor.lines[0].matches[0].end = 3;
+
+    int slot = handoff_texteditor_begin(&s_handoff);
+    CHECK(slot >= 0);
+    CHECK(handoff_texteditor_publish(&s_handoff, slot, &editor) == 1);
+
+    HandoffTextEditor out;
+    CHECK(handoff_texteditor_adopt(&s_handoff, &out) == 1);
+    CHECK(out.state == UI_TEXTEDITOR_OPEN);
+    CHECK(out.line_count == 3);
+    CHECK(out.cursor_line == 1);
+    CHECK(out.dirty == 1);
+    CHECK(strcmp(out.lines[0].text, "one") == 0);
+    CHECK(out.lines[0].match_count == 1);
+    CHECK(out.lines[0].matches[0].end == 3);
+    handoff_texteditor_release(&s_handoff);
+
+    /* A second publish is visible after the held slot is released. */
+    editor.dirty = 0;
+    editor.cursor_line = 2;
+    slot = handoff_texteditor_begin(&s_handoff);
+    CHECK(slot >= 0);
+    CHECK(handoff_texteditor_publish(&s_handoff, slot, &editor) == 1);
+    CHECK(handoff_texteditor_adopt(&s_handoff, &out) == 1);
+    CHECK(out.cursor_line == 2);
+    CHECK(out.dirty == 0);
+    handoff_texteditor_release(&s_handoff);
+
+    handoff_texteditor_invalidate(&s_handoff);
+    CHECK(handoff_texteditor_adopt(&s_handoff, &out) == 0);
+
+    /* Both slots held is the one no-slot state; the lane counts the loss. */
+    handoff_init(&s_handoff);
+    editor.state = UI_TEXTEDITOR_OPEN;
+    slot = handoff_texteditor_begin(&s_handoff);
+    CHECK(slot >= 0);
+    CHECK(handoff_texteditor_publish(&s_handoff, slot, &editor) == 1);
+    slot = handoff_texteditor_begin(&s_handoff);
+    CHECK(slot >= 0);
+    CHECK(handoff_texteditor_publish(&s_handoff, slot, &editor) == 1);
+    s_handoff.texteditor.slots[0].held = 1;
+    s_handoff.texteditor.slots[1].held = 1;
+    CHECK(handoff_texteditor_begin(&s_handoff) == -1);
+    CHECK(handoff_texteditor_lost(&s_handoff) == 1);
+    handoff_texteditor_invalidate(&s_handoff);
+}
+
 int main(void)
 {
     test_command_critical();
@@ -738,6 +800,7 @@ int main(void)
     test_log_ring();
     test_bulk();
     test_preview_lane();
+    test_texteditor_lane();
     test_preview_tags();
     test_record_integrity();
     test_progress_stress();

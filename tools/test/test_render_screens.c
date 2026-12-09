@@ -60,9 +60,12 @@ static void setup(void)
     row_init(2, "FOLDER", UI_ROW_DIR, 0, 0);
     ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_rows, 3, 0);
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_rows, 3, 0);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL_RIGHT, s_rows, 3, 0);
 
     UiPaneState *local = &s_state.panes[UI_PANE_LOCAL];
     snprintf(local->path, sizeof(local->path), "ux0:data");
+    UiPaneState *local_right = &s_state.panes[UI_PANE_LOCAL_RIGHT];
+    snprintf(local_right->path, sizeof(local_right->path), "ur0:data");
 
     UiPaneState *remote = &s_state.panes[UI_PANE_REMOTE];
     remote->connected = 1;
@@ -328,7 +331,7 @@ static void test_actions(void)
     CHECK(!trace_has_text("PREVIEW"));
     CHECK(!trace_has_text("EXTRACT"));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 215.6f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 196.0f, C_DIM));
     CHECK(!trace_has_text("SWITCH TO LOCAL"));
     CHECK(!trace_has_text("SWITCH TO REMOTE"));
     CHECK(trace_text_at("TARGET", 596.0f, 84.0f));
@@ -395,7 +398,7 @@ static void test_actions(void)
     CHECK(!trace_has_text("DISCONNECT"));
     CHECK(!trace_has_text("SWITCH TO LOCAL"));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 196.0f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 179.67f, C_DIM));
 
     /* R10/R12: the MOVE row targets the left local view and its consequence
      * says the source is deleted only after the copy verifies. */
@@ -409,14 +412,14 @@ static void test_actions(void)
 
     /* Scrolled three rows, the window starts at NEW FOLDER and the switch
      * fits at the bottom. */
-    s_state.actions.first = 4;
+    s_state.actions.first = 5;
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     render();
     CHECK(!trace_has_text("MOVE"));
-    CHECK(trace_text_at("RENAME", 50.0f, 128.0f));
+    CHECK(trace_text_at("DELETE", 50.0f, 128.0f));
     CHECK(trace_text_at("SWITCH TO LOCAL", 50.0f, 392.0f));
     CHECK(trace_text_at("THE RIGHT PANE", 50.0f, 412.0f));
-    CHECK(trace_has_rect(564.0f, 236.0f, 2.0f, 196.0f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 252.33f, 2.0f, 179.67f, C_DIM));
 
     /* The last row is inside the frame and its target is a pane. */
     CHECK(trace_has_rect(19.0f, 388.0f, 550.0f, 44.0f, C_CYAN));
@@ -438,7 +441,7 @@ static void test_actions(void)
     s_state.clip_count = 2;
     ui_actions_prepare(&s_state);
     render();
-    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible_count == 13);
     CHECK(trace_text_at("PASTE", 50.0f, 128.0f));
     CHECK(trace_text_at("COPY HERE", 50.0f, 148.0f));
     CHECK(!trace_has_text("DOWNLOAD"));
@@ -469,7 +472,7 @@ static void test_actions(void)
     CHECK(trace_text_at("UPLOAD", 50.0f, 260.0f));
     CHECK(trace_text_at("RENAME", 50.0f, 348.0f));
     /* Ten rows: the switch is below the window; the selection scrolls it in. */
-    s_state.actions.first = 4;
+    s_state.actions.first = 5;
     s_state.actions.selected = UI_ACTION_SWITCH_REMOTE;
     render();
     CHECK(trace_text_at("SWITCH TO REMOTE", 50.0f, 392.0f));
@@ -518,28 +521,30 @@ static void test_actions(void)
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.active_pane = UI_PANE_LOCAL;
+    s_state.panes[UI_PANE_LOCAL].selected = 1;
     arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible_count == 13);
     render();
     CHECK(trace_text_at("PASTE", 50.0f, 128.0f));
     CHECK(trace_text_at("COPY", 50.0f, 172.0f));
     CHECK(trace_text_at("MOVE", 50.0f, 216.0f));
     CHECK(trace_text_at("CLEAR", 50.0f, 260.0f));
     CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 308.0f, C_HAIR));
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 179.67f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 165.85f, C_DIM));
 
-    /* The armed right local view is twelve rows with the switch last. */
+    /* The armed right local view is fourteen rows with the switch last. */
     setup();
     s_state.screen = UI_SCREEN_ACTIONS;
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
+    s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 1;
     arm_clip(UI_CLIP_ORIGIN_LOCAL, "ux0:data/FILE.BIN");
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 13);
-    CHECK(s_state.actions.visible[12] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 14);
+    CHECK(s_state.actions.visible[13] == UI_ACTION_SWITCH_REMOTE);
     render();
-    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 165.85f, C_DIM));
+    CHECK(trace_has_rect(564.0f, 124.0f, 2.0f, 154.0f, C_DIM));
 }
 
 static void test_archive_actions(void)
@@ -1897,7 +1902,7 @@ static float legend_square_key(const char *label, float x)
 
 static void legend_expect_full(const char *key1, const char *label1,
                                const char *key2, const char *label2,
-                               int extract, int scroll)
+                               int extract, int edit, int scroll)
 {
     float x = (float)LAYOUT_MARGIN;
     int runs = 0;
@@ -1914,6 +1919,11 @@ static void legend_expect_full(const char *key1, const char *label1,
         x = legend_square_key("EXTRACT", x);
         runs++;
     }
+    /* R2: a text preview's third key is the editor. */
+    if (edit) {
+        x = legend_square_key("EDIT", x);
+        runs++;
+    }
     if (scroll) {
         CHECK(legend_label_at("STICK SCROLL", x));
         runs++;
@@ -1924,7 +1934,12 @@ static void legend_expect_full(const char *key1, const char *label1,
 static void legend_expect(const char *key1, const char *label1,
                           const char *key2, const char *label2, int scroll)
 {
-    legend_expect_full(key1, label1, key2, label2, 0, scroll);
+    legend_expect_full(key1, label1, key2, label2, 0, 0, scroll);
+}
+
+static void legend_expect_edit(const char *key1, const char *label1, int scroll)
+{
+    legend_expect_full(key1, label1, NULL, NULL, 0, 1, scroll);
 }
 
 static Rect preview_body_rect(void)
@@ -2286,7 +2301,7 @@ static void test_preview(void)
     CHECK(trace_text_at("FIRST LINE", 40.0f, 199.0f));
     CHECK(trace_text_at("NINTH LINE", 40.0f, 375.0f));
     CHECK(!trace_has_text("TENTH LINE"));
-    legend_expect(NULL, NULL, NULL, NULL, 1);
+    legend_expect_edit(NULL, NULL, 1);
 
     s_state.preview.scroll = 3;
     render();
@@ -2294,7 +2309,7 @@ static void test_preview(void)
     CHECK(!trace_has_text("THIRD LINE"));
     CHECK(trace_text_at("FOURTH LINE", 40.0f, 199.0f));
     CHECK(trace_text_at("TWELFTH LINE", 40.0f, 375.0f));
-    legend_expect(NULL, NULL, NULL, NULL, 1);
+    legend_expect_edit(NULL, NULL, 1);
 
     /* A wrapped line wider than the body is fitted, not drawn past it. */
     memset(long_line, 'W', sizeof(long_line) - 1);
@@ -2329,7 +2344,7 @@ static void test_preview(void)
     render();
     preview_title_expect("CLOSE");
     CHECK(trace_has_text("EMPTY FILE"));
-    legend_expect(NULL, NULL, NULL, NULL, 0);
+    legend_expect_edit(NULL, NULL, 0);
 
     /* R20: a folder peek lists entries under its breadcrumb and opens. */
     preview_band(UI_PREVIEW_FOLDER, "GAMES", UI_ROW_DIR, 0, 0);
@@ -2375,7 +2390,7 @@ static void test_preview(void)
     CHECK(trace_text_at("HELP.TXT", 82.0f, 263.5f));
     CHECK(trace_text_right("1.0 KB  FILE", 920.0f, 170.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_right("ROW 2 OF 5", 920.0f, 121.0f, TEXT_LABEL, C_DIM));
-    legend_expect_full("X", "OPEN", NULL, NULL, 1, 0);
+    legend_expect_full("X", "OPEN", NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_ROOT, "GAME.VPK", UI_ROW_FILE, 303202, 1);
     s_state.preview.entry_selected = 0;
@@ -2385,7 +2400,7 @@ static void test_preview(void)
     render();
     preview_title_expect("CLOSE");
     CHECK(trace_text_at_face("GAME.VPK", 40.0f, 199.0f, FONT_SYSTEM));
-    legend_expect_full("X", "OPEN", NULL, NULL, 1, 0);
+    legend_expect_full("X", "OPEN", NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_ENTRY, "GAME.VPK", UI_ROW_FILE, 303202, 1);
     s_state.preview.archive_depth = 1;
@@ -2397,7 +2412,7 @@ static void test_preview(void)
     preview_title_expect("BACK");
     CHECK(trace_text_at_face("GAME.VPK / DOCS", 40.0f, 199.0f, FONT_SYSTEM));
     CHECK(trace_text_at("HELP BODY", 40.0f, 225.0f));
-    legend_expect_full(NULL, NULL, NULL, NULL, 1, 0);
+    legend_expect_full(NULL, NULL, NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_EMPTY, "EMPTY.ZIP", UI_ROW_FILE, 22, 1);
     render();
@@ -2411,7 +2426,7 @@ static void test_preview(void)
     render();
     preview_title_expect("CLOSE");
     CHECK(trace_text_at_face("GAME.VPK", 40.0f, 199.0f, FONT_SYSTEM));
-    legend_expect_full("X", "OPEN", NULL, NULL, 1, 0);
+    legend_expect_full("X", "OPEN", NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_PACKAGE_UNLISTABLE, "GAME.PKG", UI_ROW_FILE, 303202,
                  1);
@@ -2637,6 +2652,221 @@ static void test_install_dock(void)
     CHECK(trace_has_text("NO PARTIAL KEPT"));
 }
 
+/* --- U6: the text editor screen ------------------------------------------ */
+
+static uint32_t s_te_generation;
+static const char *const s_te_lines[] = {
+    "ALPHA", "BRAVO", "CHARLIE", "DELTA", "ECHO", "FOXTROT",
+    "GOLF", "HOTEL", "INDIA", "JULIET", "KILO", "LIMA",
+    "MIKE", "NOVEMBER", "OSCAR", "PAPA",
+};
+
+static void render_texteditor(UiTextEditorState state, UiTextEditorSave save,
+                              int dirty, int rail_focus, int rail_index)
+{
+    UiTextEditorView view;
+    memset(&view, 0, sizeof(view));
+    view.generation = ++s_te_generation;
+    view.state = state;
+    view.save = save;
+    snprintf(view.path, sizeof(view.path), "ux0:data/NOTES.TXT");
+    view.line_count = 20;
+    view.cursor_line = 2;
+    view.cursor_column = 0;
+    view.first_line = 1;
+    view.dirty = dirty;
+    view.visible_lines = UI_TEXTEDITOR_LINES;
+    for (int i = 0; i < UI_TEXTEDITOR_LINES; ++i) {
+        snprintf(view.lines[i].text, sizeof(view.lines[i].text), "%s",
+                 s_te_lines[i]);
+        view.lines[i].len = (uint16_t)strlen(view.lines[i].text);
+    }
+    view.lines[1].match_count = 1;
+    view.lines[1].matches[0].start = 0;
+    view.lines[1].matches[0].end = 5;
+    snprintf(s_state.texteditor.path, sizeof(s_state.texteditor.path),
+             "ux0:data/NOTES.TXT");
+    ui_state_set_texteditor_view(&s_state, &view);
+    s_state.texteditor.rail_focus = rail_focus;
+    s_state.texteditor.rail_index = rail_index;
+    s_state.texteditor.message[0] = '\0';
+}
+
+static void test_texteditor(void)
+{
+    setup();
+    render_texteditor(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 0,
+                      UI_TEXTEDITOR_ROW_FIND);
+    render();
+
+    /* Header: the path, the cursor line, and the dirty word. */
+    CHECK(trace_text_at_face("ux0:data/NOTES.TXT", 18.0f, 30.0f,
+                             FONT_SYSTEM));
+    CHECK(trace_text_at_color("ux0:data/NOTES.TXT", 18.0f, 30.0f, C_CYAN));
+    CHECK(trace_text_at("LINE 3 OF 20", 18.0f, 52.0f));
+    CHECK(trace_text_at_color("LINE 3 OF 20", 18.0f, 52.0f, C_DIM));
+    CHECK(trace_text_right("UNSAVED", 942.0f, 30.0f, TEXT_TITLE, C_WHITE));
+
+    /* The settled 700 x 352 line list and the 212 px rail. */
+    CHECK(trace_has_rect(18.0f, 76.0f, 700.0f, 352.0f, C_PANEL));
+    CHECK(trace_has_rect(730.0f, 76.0f, 212.0f, 352.0f, C_PANEL));
+
+    /* Line numbers in the 44 px gutter; the cursor row is the cyan slab. */
+    CHECK(trace_text_right("2", 60.0f, 82.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_right("3", 60.0f, 104.0f, TEXT_LABEL, C_WHITE));
+    CHECK(trace_text_right("4", 60.0f, 126.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_has_rect(62.0f, 98.0f, 656.0f, 22.0f, C_CYAN));
+    CHECK(!trace_has_rect(62.0f, 76.0f, 656.0f, 22.0f, C_CYAN));
+
+    /* The sliced text starts at 70 and stays inside the body. */
+    CHECK(trace_has_text("ALPHA"));
+    CHECK(trace_has_text_role("ALPHA", TEXT_READING));
+    CHECK(trace_has_text("BRAVO"));
+    CHECK(trace_has_text_color("BRAVO", C_FIELD));
+    {
+        const TraceText *line = trace_find_text_prefix("ALPHA");
+        CHECK(line != NULL);
+        if (line != NULL) {
+            CHECK(line->x == 70.0f);
+            CHECK(line->x + font_width_role(TEXT_READING, line->text,
+                                            TEXT_TRACK_NONE) <= 718.0f);
+        }
+    }
+
+    /* The current line's match is a yellow underline and wash. */
+    CHECK(trace_has_rect(70.0f, 115.0f,
+                         font_width_role(TEXT_READING, "ALPHA",
+                                         TEXT_TRACK_NONE),
+                         2.0f, C_YELLOW));
+
+    /* The rail: COMMANDS and six 30 px rows. */
+    CHECK(trace_text_at("COMMANDS", 742.0f, 84.0f));
+    CHECK(trace_text_at_color("COMMANDS", 742.0f, 84.0f, C_CYAN));
+    CHECK(trace_text_at("FIND", 742.0f, 118.0f));
+    CHECK(trace_text_at("REPLACE", 742.0f, 148.0f));
+    CHECK(trace_text_at("SAVE", 742.0f, 178.0f));
+    CHECK(trace_text_at("REVERT", 742.0f, 208.0f));
+    CHECK(trace_text_at("INSERT", 742.0f, 238.0f));
+    CHECK(trace_text_at("DELETE", 742.0f, 268.0f));
+
+    /* The shared dock names the editor and its save state. */
+    CHECK(trace_has_text("EDITING"));
+    CHECK(trace_has_text("NOTES.TXT"));
+    CHECK(trace_has_text("X TO EDIT"));
+
+    /* The line-list legend. */
+    CHECK(trace_text_at("EDIT", 40.0f, 512.0f));
+    CHECK(legend_label_at("RAIL", 18.0f + 22.0f +
+                                      font_width_role(TEXT_SMALL, "EDIT",
+                                                      TEXT_TRACK_NONE) +
+                                      18.0f + 22.0f));
+
+    /* The rail focus draws its slab and swaps the legend. */
+    render_texteditor(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 1,
+                      UI_TEXTEDITOR_ROW_SAVE);
+    render();
+    CHECK(trace_has_rect(731.0f, 172.0f, 210.0f, 30.0f, C_CYAN));
+    CHECK(trace_has_text_color("SAVE", C_FIELD));
+    CHECK(trace_text_at("RUN", 40.0f, 512.0f));
+    CHECK(trace_text_at("BACK",
+                        18.0f + 22.0f +
+                            font_width_role(TEXT_SMALL, "RUN", TEXT_TRACK_NONE) +
+                            18.0f + 22.0f +
+                            font_width_role(TEXT_SMALL, "LINES",
+                                            TEXT_TRACK_NONE) +
+                            18.0f + 22.0f,
+                        512.0f));
+    CHECK(trace_text_right("UNSAVED", 942.0f, 30.0f, TEXT_TITLE, C_DIM));
+
+    /* An overlong cursor line marks itself (the stencil arrow); a save
+     * makes the dock SAVING. */
+    render_texteditor(UI_TEXTEDITOR_SAVING, UI_TEXTEDITOR_SAVE_RUNNING, 1, 0,
+                      UI_TEXTEDITOR_ROW_FIND);
+    s_state.texteditor.view.overlong = 1;
+    s_state.local_shown = 1;
+    s_state.local_dock.direction = XFER_DIR_LOCAL_SAVE;
+    s_state.local_dock.active = 1;
+    s_state.local_dock.state = UI_DOCK_ACTIVE;
+    s_state.local_dock.total = 100;
+    s_state.local_dock.total_known = 1;
+    s_state.local_dock.done = 40;
+    render();
+    CHECK(trace_text_at_color(">", 700.0f, 104.0f, C_RED));
+    CHECK(trace_has_text("SAVING"));
+    CHECK(trace_has_rect(32.0f, 473.0f, 896.0f * 0.4f, 4.0f, C_YELLOW));
+
+    /* A save still queued before its upload reads WAITING on line three. */
+    s_state.local_dock.active = 0;
+    s_state.local_dock.waiting = 0;
+    s_state.local_dock.state = UI_DOCK_IDLE;
+    render_texteditor(UI_TEXTEDITOR_SAVING, UI_TEXTEDITOR_SAVE_QUEUED, 1, 0,
+                      UI_TEXTEDITOR_ROW_FIND);
+    render();
+    CHECK(trace_has_text("WAITING"));
+    CHECK(trace_has_text("WAITING FOR NETWORK LANE"));
+
+    /* A session-lost view keeps the buffer and names it in the header. */
+    render_texteditor(UI_TEXTEDITOR_SESSION_LOST, UI_TEXTEDITOR_SAVE_NONE, 1,
+                      0, UI_TEXTEDITOR_ROW_FIND);
+    render();
+    CHECK(trace_text_right("SESSION LOST", 942.0f, 52.0f, TEXT_TITLE, C_RED));
+    CHECK(trace_has_text("BRAVO"));
+}
+
+/* The editor's field-focus cards and the close card share the one shell; the
+ * body is new, so it gets its own render pass (find/replace/close). */
+static void test_texteditor_cards(void)
+{
+    setup();
+    memset(s_items, 0, sizeof(s_items));
+    s_state.screen = UI_SCREEN_CONFIRM;
+    UiConfirm *confirm = &s_state.confirm;
+
+    confirm_reset(UI_CONFIRM_TEXTEDIT_FIND, "FIND", "", "");
+    memset(&s_state.texteditor, 0, sizeof(s_state.texteditor));
+    s_state.texteditor.find_focus = 0;
+    confirm->choices[0] = UI_CHOICE_FIND;
+    confirm->choices[1] = UI_CHOICE_CANCEL;
+    confirm->choice_count = 2;
+    confirm->choice_focus = -1;
+    render();
+    check_confirm_shell("FIND");
+    CHECK(trace_has_text("TERM"));
+    CHECK(trace_has_text("<EMPTY>"));
+    CHECK(trace_has_text("MATCH CASE"));
+    CHECK(trace_has_text("OFF"));
+    CHECK(trace_has_text("FIND"));
+    CHECK(trace_has_text("CANCEL"));
+
+    confirm_reset(UI_CONFIRM_TEXTEDIT_REPLACE, "REPLACE", "", "");
+    snprintf(s_state.texteditor.find_term,
+             sizeof(s_state.texteditor.find_term), "ALPHA");
+    s_state.texteditor.match_case = 1;
+    confirm->choices[0] = UI_CHOICE_REPLACE;
+    confirm->choices[1] = UI_CHOICE_REPLACE_ALL;
+    confirm->choices[2] = UI_CHOICE_CANCEL;
+    confirm->choice_count = 3;
+    render();
+    check_confirm_shell("REPLACE");
+    CHECK(trace_has_text("TERM"));
+    CHECK(trace_has_text("REPLACE WITH"));
+    CHECK(trace_has_text("ALPHA"));
+    CHECK(trace_has_text("<EMPTY>"));
+    CHECK(trace_has_text("MATCH CASE"));
+    CHECK(trace_has_text("ON"));
+    CHECK(trace_has_text("REPLACE ALL"));
+
+    confirm_reset(UI_CONFIRM_TEXTEDIT_CLOSE, "CLOSE EDITOR", "", "");
+    confirm->choices[0] = UI_CHOICE_CANCEL;
+    confirm->choices[1] = UI_CHOICE_SAVE;
+    confirm->choices[2] = UI_CHOICE_DISCARD;
+    confirm->choice_count = 3;
+    render();
+    check_confirm_shell("CLOSE EDITOR");
+    CHECK(trace_has_text("SAVE"));
+    CHECK(trace_has_text("DISCARD"));
+}
+
 int main(void)
 {
     test_sites();
@@ -2655,6 +2885,8 @@ int main(void)
     test_preview();
     test_archive_dock();
     test_font_failure_render();
+    test_texteditor();
+    test_texteditor_cards();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_render_screens: %d failure(s)\n", s_failures);

@@ -61,10 +61,13 @@ src/ui/actions.c	role	TEXT_TITLE	switches ? "PANE" : (ui_pane_is_local(pane) ? "
 src/ui/card.c	role	title_role	fitted	1
 src/ui/card.c	role	title_role	title	1
 src/ui/confirm.c	role	TEXT_EMPHASIS	confirm->warning	1
+src/ui/confirm.c	role	TEXT_LABEL	"MATCH CASE"	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context_label	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context_label	2
+src/ui/confirm.c	role	TEXT_LABEL	editor->match_case ? "ON" : "OFF"	1
 src/ui/confirm.c	role	TEXT_LABEL	label	1
+src/ui/confirm.c	role	TEXT_LABEL	labels[i]	1
 src/ui/confirm.c	role	TEXT_LABEL	left_labels[i]	1
 src/ui/confirm.c	role	TEXT_LABEL	line	1
 src/ui/confirm.c	role	TEXT_LABEL	right_labels[i]	1
@@ -80,21 +83,33 @@ src/ui/confirm.c	role	TEXT_READING	fitted	3
 src/ui/confirm.c	role	TEXT_READING	fitted	4
 src/ui/confirm.c	role	TEXT_READING	fitted	5
 src/ui/confirm.c	role	TEXT_READING	fitted	6
+src/ui/confirm.c	role	TEXT_READING	fitted	7
 src/ui/confirm.c	role	TEXT_READING	item->name	1
 src/ui/confirm.c	role	TEXT_READING	names[i]	1
 src/ui/confirm.c	role	TEXT_READING	right_text	1
 src/ui/confirm.c	role	TEXT_READING	text	1
+src/ui/confirm.c	role	TEXT_READING	value	1
 src/ui/confirm.c	role	TEXT_SMALL	"CANCEL"	1
 src/ui/confirm.c	role	TEXT_SMALL	"CHOOSE"	1
+src/ui/confirm.c	role	TEXT_SMALL	"CHOOSE"	2
+src/ui/confirm.c	role	TEXT_SMALL	"FIELD"	1
+src/ui/confirm.c	role	TEXT_SMALL	"FIELD"	2
 src/ui/confirm.c	role	TEXT_SMALL	"LEFT/RIGHT"	1
 src/ui/confirm.c	role	TEXT_SMALL	"LEFT/RIGHT"	2
+src/ui/confirm.c	role	TEXT_SMALL	"LEFT/RIGHT"	3
+src/ui/confirm.c	role	TEXT_SMALL	"LEFT/RIGHT"	4
+src/ui/confirm.c	role	TEXT_SMALL	"MATCH CASE"	1
 src/ui/confirm.c	role	TEXT_SMALL	"O"	1
 src/ui/confirm.c	role	TEXT_SMALL	"SCROLL"	1
 src/ui/confirm.c	role	TEXT_SMALL	"SCROLL"	2
 src/ui/confirm.c	role	TEXT_SMALL	"SELECT"	1
+src/ui/confirm.c	role	TEXT_SMALL	"SQUARE"	1
 src/ui/confirm.c	role	TEXT_SMALL	"UP/DOWN"	1
 src/ui/confirm.c	role	TEXT_SMALL	"UP/DOWN"	2
+src/ui/confirm.c	role	TEXT_SMALL	"UP/DOWN"	3
+src/ui/confirm.c	role	TEXT_SMALL	"UP/DOWN"	4
 src/ui/confirm.c	role	TEXT_SMALL	"X"	1
+src/ui/confirm.c	role	TEXT_TITLE	"<EMPTY>"	1
 src/ui/confirm.c	role	TEXT_TITLE	"A SKIP OR AN UNVERIFIED ENTRY KEEPS EVERY SOURCE."	1
 src/ui/confirm.c	role	TEXT_TITLE	"EVERY ITEM ALREADY LIVES IN THIS FOLDER."	1
 src/ui/confirm.c	role	TEXT_TITLE	"KEEP BOTH USES A COPY NAME."	1
@@ -241,8 +256,10 @@ src/ui/preview.c	role	TEXT_READING	subject	1
 src/ui/preview.c	role	TEXT_READING	value	1
 src/ui/preview.c	role	TEXT_READING	value	2
 src/ui/preview.c	role	TEXT_READING	word	1
+src/ui/preview.c	role	TEXT_SMALL	"EDIT"	1
 src/ui/preview.c	role	TEXT_SMALL	"EXTRACT"	1
 src/ui/preview.c	role	TEXT_SMALL	"SQUARE"	1
+src/ui/preview.c	role	TEXT_SMALL	"SQUARE"	2
 src/ui/preview.c	role	TEXT_SMALL	"STICK SCROLL"	1
 src/ui/preview.c	role	TEXT_SMALL	key	1
 src/ui/preview.c	role	TEXT_SMALL	label	1
@@ -326,6 +343,36 @@ src/ui/sites.c	role	TEXT_TITLE	"PASSWORD"	1
 src/ui/sites.c	role	TEXT_TITLE	"SAVE UNAVAILABLE"	1
 src/ui/sites.c	role	TEXT_TITLE	site->anonymous ? "NOT NEEDED" : (site->password_set ? "STORED" : "NOT SET")	1
 src/ui/sites.c	runtime	TEXT_LABEL	footer	1
+src/ui/texteditor.c	role	TEXT_LABEL	line	1
+src/ui/texteditor.c	role	TEXT_LABEL	number	1
+src/ui/texteditor.c	role	TEXT_READING	display	1
+src/ui/texteditor.c	role	TEXT_READING	fitted	1
+src/ui/texteditor.c	role	TEXT_READING	fitted	2
+src/ui/texteditor.c	role	TEXT_READING	path	1
+src/ui/texteditor.c	role	TEXT_READING	prefix	1
+src/ui/texteditor.c	role	TEXT_READING	span	1
+src/ui/texteditor.c	role	TEXT_SMALL	"BACK"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"CLOSE"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"EDIT"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"LINES"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"O"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"O"	2
+src/ui/texteditor.c	role	TEXT_SMALL	"RAIL"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"RUN"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"STICK PAN"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"TRIANGLE"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"TRIANGLE"	2
+src/ui/texteditor.c	role	TEXT_SMALL	"X"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"X"	2
+src/ui/texteditor.c	role	TEXT_SMALL	text	1
+src/ui/texteditor.c	role	TEXT_SMALL	text	2
+src/ui/texteditor.c	role	TEXT_SMALL	value	1
+src/ui/texteditor.c	role	TEXT_SMALL	value	2
+src/ui/texteditor.c	role	TEXT_TITLE	">"	1
+src/ui/texteditor.c	role	TEXT_TITLE	"COMMANDS"	1
+src/ui/texteditor.c	role	TEXT_TITLE	"SESSION LOST"	1
+src/ui/texteditor.c	role	TEXT_TITLE	"UNSAVED"	1
+src/ui/texteditor.c	role	TEXT_TITLE	rail_labels[i]	1
 src/ui/textentry.c	role	TEXT_EMPHASIS	"TEXT ENTRY UNAVAILABLE"	1
 src/ui/textentry.c	role	TEXT_SMALL	"CIRCLE TO RETURN"	1
 src/ui/textentry.c	role	TEXT_TITLE	"FIELD UNCHANGED"	1

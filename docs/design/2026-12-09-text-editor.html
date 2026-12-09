@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vitaFTPShell — TEXT EDITOR</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: #060709; color: #b9bbc6;
+    font: 13.5px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .sheet { max-width: 1024px; margin: 0 auto; padding: 44px 32px 80px; }
+  .sheet-head { border-bottom: 1px solid #1b1c23; padding-bottom: 22px; margin-bottom: 36px; }
+  .sheet-head h1 { margin: 0 0 8px; font-size: 18px; font-weight: 600; color: #ededf0; }
+  .sheet-head p { margin: 0; color: #838592; max-width: 72ch; }
+  .spec { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 16px; color: #6e707e; font-size: 12px; }
+  .spec b { color: #a9abb6; font-weight: 500; }
+  .scene { margin: 0 0 54px; }
+  .scene h2 { margin: 0 0 6px; color: #ededf0; font-size: 14px; font-weight: 600; }
+  .scene p { margin: 0 0 14px; color: #838592; max-width: 74ch; }
+  .screen {
+    position: relative; width: 960px; height: 544px; background: #000;
+    border: 1px solid #1c1d24; color: #ededf0; overflow: hidden;
+    font-family: "SFMono-Regular", Menlo, monospace;
+  }
+  .stencil { letter-spacing: .14em; text-transform: uppercase; }
+  .hdr { position: absolute; left: 0; top: 0; width: 960px; height: 64px;
+         border-bottom: 1px solid #1c1d24; padding: 14px 18px; }
+  .path { color: #2ad8e8; font-size: 16px; }
+  .pos { margin-top: 6px; color: #6e707e; font-size: 11px; }
+  .dirty { position: absolute; right: 18px; top: 18px; color: #fcee0a; font-size: 12px; }
+  .lines { position: absolute; left: 18px; top: 76px; width: 700px; height: 352px;
+           border: 1px solid #1c1d24; padding: 10px 0; }
+  .ln { display: flex; height: 22px; align-items: center; font-size: 15px; }
+  .ln .no { width: 44px; text-align: right; color: #6e707e; font-size: 11px; padding-right: 10px; }
+  .ln .tx { padding-left: 8px; white-space: pre; }
+  .ln.cur { background: #2ad8e8; color: #060709; }
+  .ln.cur .no { color: #060709; }
+  .ln .match { background: #fcee0a; color: #060709; }
+  .rail { position: absolute; left: 730px; top: 76px; width: 212px; height: 352px;
+          border: 1px solid #1c1d24; padding: 8px 0; }
+  .rail .cap { padding: 0 14px 10px; color: #2ad8e8; font-size: 11px; }
+  .row { height: 30px; display: flex; align-items: center; padding: 0 14px;
+         color: #b9bbc6; font-size: 12px; }
+  .row.on { background: #2ad8e8; color: #060709; }
+  .dock { position: absolute; left: 18px; top: 440px; width: 924px; height: 64px;
+          border: 1px solid #1c1d24; display: flex; align-items: center; padding: 0 14px;
+          color: #3be07a; font-size: 12px; }
+  .legend { position: absolute; left: 18px; top: 510px; width: 924px; height: 16px;
+            color: #6e707e; font-size: 11px; }
+  .card { position: absolute; left: 188px; top: 130px; width: 584px; height: 284px;
+          background: #0d0e12; border: 1px solid #1c1d24; padding: 12px 14px; }
+  .card .bar { display: flex; justify-content: space-between; color: #2ad8e8;
+               font-size: 11px; border-bottom: 1px solid #1c1d24; padding-bottom: 8px; }
+  .field { margin-top: 18px; border: 1px solid #1c1d24; padding: 10px 12px; color: #ededf0; }
+  .field .lab { color: #6e707e; font-size: 10px; margin-bottom: 6px; }
+  .keys { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; gap: 18px; color: #b9bbc6; font-size: 11px; }
+  .yellow { color: #fcee0a; }
+  .red { color: #ff2e4d; }
+  .green { color: #3be07a; }
+  .dim { color: #6e707e; }
+  .foot { border-top: 1px solid #1b1c23; padding-top: 20px; color: #6e707e; font-size: 12.5px; }
+  .foot p { margin: 0 0 8px; max-width: 78ch; }
+  .foot b { color: #a9abb6; font-weight: 500; }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="sheet-head">
+    <h1>vitaFTPShell — TEXT EDITOR</h1>
+    <p>The ninth full-screen surface. The worker owns one line-list document and
+    its claim; the screen draws a bounded window and sends commands. The preview
+    card stays read-only. This sheet records the settled geometry, the six-row
+    rail, the find/replace cards, the dirty-close question, and the queued
+    cancel.</p>
+    <div class="spec">
+      <span><b>960 × 544</b></span>
+      <span><b>line list</b> 700 × 352, 22 px pitch, 16 lines</span>
+      <span><b>rail</b> 212 × 352, six 30 px rows</span>
+      <span><b>type</b> stencil chrome, PVF 18 lines</span>
+      <span><b>decisions</b> D130-D137</span>
+    </div>
+  </div>
+
+  <section class="scene">
+    <h2>OPEN — the line list and the rail</h2>
+    <p>The header names the path and line position. The cursor line is a cyan
+    slab; a match is a yellow underline. The rail has FIND, REPLACE, SAVE,
+    REVERT, INSERT, DELETE. The dock's third line owns the status word.</p>
+    <div class="screen">
+      <div class="hdr">
+        <div class="path">ur0:tai/config.txt</div>
+        <div class="pos stencil">LINE 2 OF 4</div>
+        <div class="dirty stencil">UNSAVED</div>
+      </div>
+      <div class="lines">
+        <div class="ln"><span class="no">1</span><span class="tx"># taiHEN config</span></div>
+        <div class="ln cur"><span class="no">2</span><span class="tx">*KERNEL</span></div>
+        <div class="ln"><span class="no">3</span><span class="tx">ur0:tai/plugin.skprx</span></div>
+        <div class="ln"><span class="no">4</span><span class="tx"># end</span></div>
+      </div>
+      <div class="rail">
+        <div class="cap stencil">COMMANDS</div>
+        <div class="row">FIND</div>
+        <div class="row">REPLACE</div>
+        <div class="row on">SAVE</div>
+        <div class="row">REVERT</div>
+        <div class="row">INSERT</div>
+        <div class="row">DELETE</div>
+      </div>
+      <div class="dock">SAVING · ur0:tai/config.txt</div>
+      <div class="legend">[X] EDIT  [△] RAIL  [O] CLOSE  L/R PAGE  STICK PAN</div>
+    </div>
+  </section>
+
+  <section class="scene">
+    <h2>FIND — the field-focus card</h2>
+    <p>The three-choice shell carries TERM, a MATCH CASE toggle (default off),
+    FIND, and CANCEL. Up/Down moves fields; Cross edits through the IME; Square
+    toggles; Circle cancels.</p>
+    <div class="screen">
+      <div class="hdr"><div class="path">ux0:data/notes.txt</div><div class="pos stencil">LINE 1 OF 6</div></div>
+      <div class="lines">
+        <div class="ln cur"><span class="no">1</span><span class="tx">Kernel notes</span></div>
+        <div class="ln"><span class="no">2</span><span class="tx">kernel config</span></div>
+      </div>
+      <div class="rail"><div class="cap stencil">COMMANDS</div><div class="row on">FIND</div><div class="row">REPLACE</div><div class="row">SAVE</div><div class="row">REVERT</div><div class="row">INSERT</div><div class="row">DELETE</div></div>
+      <div class="card">
+        <div class="bar"><span class="stencil">FIND</span><span>MATCH CASE OFF</span></div>
+        <div class="field"><div class="lab stencil">TERM</div>kernel</div>
+        <div class="keys"><span>[X] FIND</span><span>[O] CANCEL</span><span>[□] MATCH CASE</span></div>
+      </div>
+      <div class="dock">FIND · 2 MATCHES</div>
+      <div class="legend">[X] EDIT  [△] RAIL  [O] CLOSE  L/R PAGE  STICK PAN</div>
+    </div>
+  </section>
+
+  <section class="scene">
+    <h2>REPLACE — two fields, two slabs</h2>
+    <p>Term and replacement are separate fields; REPLACE advances and keeps the
+    find, REPLACE ALL reports the count. The stored column resets on a line move
+    or edit.</p>
+    <div class="screen">
+      <div class="hdr"><div class="path">ur0:tai/config.txt</div><div class="pos stencil">LINE 2 OF 4</div><div class="dirty stencil">UNSAVED</div></div>
+      <div class="lines">
+        <div class="ln"><span class="no">1</span><span class="tx">*KERNEL</span></div>
+        <div class="ln cur"><span class="no">2</span><span class="tx">ur0:tai/old.skprx</span></div>
+      </div>
+      <div class="rail"><div class="cap stencil">COMMANDS</div><div class="row">FIND</div><div class="row on">REPLACE</div><div class="row">SAVE</div><div class="row">REVERT</div><div class="row">INSERT</div><div class="row">DELETE</div></div>
+      <div class="card">
+        <div class="bar"><span class="stencil">REPLACE</span><span>MATCH CASE OFF</span></div>
+        <div class="field"><div class="lab stencil">TERM</div>old.skprx</div>
+        <div class="field"><div class="lab stencil">REPLACE WITH</div>new.skprx</div>
+        <div class="keys"><span>[X] REPLACE</span><span>[X] REPLACE ALL</span><span>[O] CANCEL</span></div>
+      </div>
+      <div class="dock">REPLACED · 1</div>
+      <div class="legend">[X] EDIT  [△] RAIL  [O] CLOSE  L/R PAGE  STICK PAN</div>
+    </div>
+  </section>
+
+  <section class="scene">
+    <h2>DIRTY CLOSE — SAVE, DISCARD, CANCEL</h2>
+    <p>CANCEL is first. SAVE keeps the editor open until the save terminal; a
+    close with a save in flight is refused SAVE IN PROGRESS.</p>
+    <div class="screen">
+      <div class="hdr"><div class="path">ux0:data/notes.txt</div><div class="pos stencil">LINE 3 OF 6</div><div class="dirty stencil">UNSAVED</div></div>
+      <div class="lines"><div class="ln cur"><span class="no">3</span><span class="tx">changed text</span></div></div>
+      <div class="rail"><div class="cap stencil">COMMANDS</div><div class="row">FIND</div><div class="row">REPLACE</div><div class="row">SAVE</div><div class="row">REVERT</div><div class="row">INSERT</div><div class="row">DELETE</div></div>
+      <div class="card">
+        <div class="bar"><span class="stencil">UNSAVED CHANGES</span><span>ux0:data/notes.txt</span></div>
+        <div class="field"><div class="lab stencil">CLOSE THE EDITOR?</div>The file has unsaved changes.</div>
+        <div class="keys"><span class="yellow">[X] CANCEL</span><span>[X] SAVE</span><span>[O] DISCARD</span></div>
+      </div>
+      <div class="dock dim">READY</div>
+      <div class="legend">[X] EDIT  [△] RAIL  [O] CLOSE  L/R PAGE  STICK PAN</div>
+    </div>
+  </section>
+
+  <section class="scene">
+    <h2>QUEUED and SESSION LOST</h2>
+    <p>A remote open or save that waits for the network lane shows the queued
+    word; Circle cancels before the transfer starts. Once it starts, Circle is
+    refused SAVE IN PROGRESS. A dropped session keeps the buffer and offers
+    RECONNECT.</p>
+    <div class="screen">
+      <div class="hdr"><div class="path">/notes.txt</div><div class="pos stencil">LINE 1 OF 6</div><div class="dirty stencil red">SESSION LOST</div></div>
+      <div class="lines"><div class="ln cur"><span class="no">1</span><span class="tx">Kernel notes</span></div></div>
+      <div class="rail"><div class="cap stencil">COMMANDS</div><div class="row">FIND</div><div class="row">REPLACE</div><div class="row on">SAVE</div><div class="row">REVERT</div><div class="row">INSERT</div><div class="row">DELETE</div></div>
+      <div class="dock yellow">WAITING FOR NETWORK LANE · CANCEL WITH [O]</div>
+      <div class="legend">[X] EDIT  [△] RAIL  [O] CLOSE  L/R PAGE  STICK PAN</div>
+    </div>
+  </section>
+
+  <section class="scene">
+    <h2>ACTIONS — the EDIT row and the counts</h2>
+    <p>EDIT sits immediately after PREVIEW. The left local ledger is 11 rows at
+    rest (13 armed), the right local view 12 (14 armed), the remote 12 (13
+    armed); the INSTALL ALL variant adds one to the local counts.</p>
+    <div class="screen">
+      <div class="hdr"><div class="path">LOCAL ACTIONS · ux0:data</div><div class="pos stencil">1 ITEM</div></div>
+      <div class="lines">
+        <div class="ln"><span class="no">01</span><span class="tx">COPY</span></div>
+        <div class="ln"><span class="no">02</span><span class="tx">COMPRESS TO ZIP</span></div>
+        <div class="ln"><span class="no">03</span><span class="tx">MOVE</span></div>
+        <div class="ln"><span class="no">04</span><span class="tx">UPLOAD</span></div>
+        <div class="ln"><span class="no">05</span><span class="tx">NEW FOLDER</span></div>
+        <div class="ln"><span class="no">06</span><span class="tx">RENAME</span></div>
+        <div class="ln"><span class="no">07</span><span class="tx">DELETE</span></div>
+        <div class="ln"><span class="no">08</span><span class="tx">INSTALL</span></div>
+        <div class="ln"><span class="no">09</span><span class="tx">PREVIEW</span></div>
+        <div class="ln cur"><span class="no">10</span><span class="tx">EDIT</span></div>
+        <div class="ln"><span class="no">11</span><span class="tx">EXTRACT</span></div>
+      </div>
+      <div class="rail"><div class="cap stencil">TARGET</div><div class="row">notes.txt</div><div class="row dim">1.2 KB</div><div class="row">EDIT</div><div class="row dim">OPEN IN THE TEXT EDITOR</div></div>
+      <div class="dock dim">READY</div>
+      <div class="legend">[X] RUN  [O] BACK  [△] CLOSE</div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <p><b>Contract:</b> one line-list document per editor; the worker owns the
+    bytes, the checkpoint, the claim, and the save terminal. A local save is a
+    temp-sync-rename with a `.vtps.bkp` pre-edit copy for `ur0:` and the `tai`
+    folders; a remote save is a temp plus RNTO and a local private backup. A
+    refused rename deletes the temp; an unconfirmed save stays dirty.</p>
+    <p><b>Limits:</b> local 16 MB / 65,536 lines; remote 5 MB / 65,536 lines; a
+    line above 2,048 UTF-16 units opens with the overlong flag and refuses only
+    its IME edit. The IME carrier is 6,145 bytes; the site editor and password
+    fields keep 256 bytes. A truncated result is refused.</p>
+    <p><b>Not shown:</b> the AES password-creation path (unavailable on this
+    libarchive), any `.pkg` or folder installation, and any second theme. The
+    editor holds the console awake while dirty or the IME is open (D134, D85).</p>
+  </div>
+</div>
+</body>
+</html>

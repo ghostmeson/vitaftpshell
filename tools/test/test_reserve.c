@@ -273,6 +273,35 @@ static void test_claim_release(void)
     CHECK(!conflicts(RESERVE_WRITE, "ux0:data/out/game.zip.vftp.part"));
 }
 
+static void test_editor_lane(void)
+{
+    char blocker[PATH_MAX_LEN];
+
+    reset();
+    CHECK(reserve_claim_texteditor_target(s_reserve, "ux0:data/note.txt",
+                                          blocker, sizeof(blocker)) == 1);
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/note.txt"));
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/note.txt.vtps.bkp"));
+    CHECK(conflicts(RESERVE_WRITE, "ux0:data/note.txt.vftp.part"));
+    CHECK(conflicts(RESERVE_TREE, "ux0:data/note.txt.vftp.old"));
+    CHECK(!conflicts(RESERVE_WRITE, "ux0:data/other.txt"));
+
+    /* The editor lane's own second claim is idempotent, and its release
+     * leaves no stale conflict behind. */
+    CHECK(reserve_claim_texteditor_target(s_reserve, "ux0:data/note.txt",
+                                          blocker, sizeof(blocker)) == 1);
+    reserve_release(s_reserve, RESERVE_LANE_EDITOR);
+    CHECK(!conflicts(RESERVE_WRITE, "ux0:data/note.txt"));
+
+    /* Another lane's hold refuses the editor claim and names the blocker. */
+    reset();
+    CHECK(reserve_add(s_reserve, RESERVE_LANE_LOCAL, RESERVE_WRITE,
+                      "ux0:data/note.txt.vtps.bkp"));
+    CHECK(reserve_claim_texteditor_target(s_reserve, "ux0:data/note.txt",
+                                          blocker, sizeof(blocker)) == 0);
+    CHECK(strcmp(blocker, "ux0:data/note.txt.vtps.bkp") == 0);
+}
+
 int main(void)
 {
     s_reserve = reserve_create();
@@ -283,6 +312,7 @@ int main(void)
     test_equal();
     test_ancestor();
     test_server_reads();
+    test_editor_lane();
     test_sidecars();
     test_release();
     test_release_reclaims_arena();

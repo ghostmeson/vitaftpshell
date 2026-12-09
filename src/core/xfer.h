@@ -35,6 +35,11 @@ typedef enum {
     /* U5/KTD10: the install job runs on the local lane. It sits at the end of
      * the local range so the dock and the transfer metric keep it local. */
     XFER_DIR_LOCAL_INSTALL,
+    /* U4/KTD10: an editor save stays local and out of the batch counters. */
+    XFER_DIR_LOCAL_SAVE,
+    /* U5: a remote editor open or save borrows the network lane under its own
+     * word and stays out of the batch counters. */
+    XFER_DIR_EDITOR,
     XFER_DIR_SERVER_DOWNLOAD,
     XFER_DIR_SERVER_UPLOAD,
     /*

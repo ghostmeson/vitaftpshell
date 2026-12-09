@@ -42,6 +42,11 @@ struct FakePeer {
     const char *exists_path2;
     uint64_t exists_size;
     FakePeerMlst mlst;
+    uint32_t mlst_mtime;
+    int mlst_mtime_known;
+    int rename_fail;
+    unsigned char stor_capture[8192];
+    size_t stor_capture_len;
     /* The `perm` facts MLST reports at "/" and elsewhere (R18). NULL answers
      * the filesystem script instead. */
     const char *root_perm;
@@ -109,6 +114,7 @@ void fake_peer_attach(FakePeer *peer, NetSocket *control)
     peer->retrs = 0;
     peer->aborts = 0;
     peer->stors = 0;
+    peer->stor_capture_len = 0;
     peer->cwds = 0;
     peer->mkds = 0;
     peer->deles = 0;
@@ -217,6 +223,29 @@ void fake_peer_set_mlst(FakePeer *peer, FakePeerMlst mode)
 
 /* MLST answers with the given perm facts: `root_perm` at "/", `sub_perm`
  * elsewhere. Either may be NULL to keep the filesystem script (R18). */
+void fake_peer_set_mlst_mtime(FakePeer *peer, uint32_t mtime, int known)
+{
+    if (peer == NULL)
+        return;
+    peer->mlst_mtime = mtime;
+    peer->mlst_mtime_known = known;
+}
+
+void fake_peer_set_rename_fail(FakePeer *peer, int fail)
+{
+    if (peer != NULL)
+        peer->rename_fail = fail;
+}
+
+size_t fake_peer_stor_bytes(const FakePeer *peer, void *out, size_t cap)
+{
+    if (peer == NULL || out == NULL || cap == 0)
+        return 0;
+    size_t n = peer->stor_capture_len < cap ? peer->stor_capture_len : cap;
+    memcpy(out, peer->stor_capture, n);
+    return n;
+}
+
 void fake_peer_set_mlst_perm(FakePeer *peer, const char *root_perm,
                              const char *sub_perm)
 {
@@ -376,7 +405,16 @@ static void peer_reap_stor(FakePeer *peer)
         return;
 
     char sink[PEER_LINE_MAX];
-    while (fake_net_read_tx(peer->stor_data, sink, sizeof(sink)) > 0) {
+    for (;;) {
+        size_t got = fake_net_read_tx(peer->stor_data, sink, sizeof(sink));
+        if (got == 0)
+            break;
+        if (peer->stor_capture_len < sizeof(peer->stor_capture)) {
+            size_t room = sizeof(peer->stor_capture) - peer->stor_capture_len;
+            size_t take = got < room ? got : room;
+            memcpy(peer->stor_capture + peer->stor_capture_len, sink, take);
+            peer->stor_capture_len += take;
+        }
     }
     if (!fake_net_is_open(peer->stor_data)) {
         if (peer->stor_fail)
@@ -463,11 +501,19 @@ static void peer_send_mlst(FakePeer *peer, const char *path)
         fake_ftpd_send_raw(&peer->server, reply_text);
     } else if (peer->exists_path != NULL &&
                strcmp(path, peer->exists_path) == 0) {
-        snprintf(reply_text, sizeof(reply_text),
-                 "250-Listing %s\r\n"
-                 " type=file;size=%llu; %s\r\n"
-                 "250 End\r\n",
-                 path, (unsigned long long)peer->exists_size, path);
+        if (peer->mlst_mtime_known)
+            snprintf(reply_text, sizeof(reply_text),
+                     "250-Listing %s\r\n"
+                     " type=file;size=%llu;modify=%014u; %s\r\n"
+                     "250 End\r\n",
+                     path, (unsigned long long)peer->exists_size,
+                     peer->mlst_mtime, path);
+        else
+            snprintf(reply_text, sizeof(reply_text),
+                     "250-Listing %s\r\n"
+                     " type=file;size=%llu; %s\r\n"
+                     "250 End\r\n",
+                     path, (unsigned long long)peer->exists_size, path);
         fake_ftpd_send_raw(&peer->server, reply_text);
     } else {
         fake_ftpd_reply(&peer->server, 550, "Not found.");
@@ -556,7 +602,10 @@ static void peer_handle_command(FakePeer *peer, const char *line)
         peer->renames++;
         fake_ftpd_reply(&peer->server, 350, "Ready for RNTO.");
     } else if (strncmp(line, "RNTO ", 5) == 0) {
-        fake_ftpd_reply(&peer->server, 250, "Renamed.");
+        if (peer->rename_fail)
+            fake_ftpd_reply(&peer->server, 550, "Rename refused.");
+        else
+            fake_ftpd_reply(&peer->server, 250, "Renamed.");
     } else if (strncmp(line, "NOOP", 4) == 0) {
         fake_ftpd_reply(&peer->server, 200, "Still here.");
     } else if (strncmp(line, "MLST ", 5) == 0) {
@@ -564,6 +613,7 @@ static void peer_handle_command(FakePeer *peer, const char *line)
     } else if (strncmp(line, "STOR ", 5) == 0) {
         snprintf(peer->last_stor, sizeof(peer->last_stor), "%s", line + 5);
         peer->stors++;
+        peer->stor_capture_len = 0;
         peer->stor_data = peer_data_socket(peer);
         fake_ftpd_reply(&peer->server, 150, "Opening data connection.");
     } else if ((strncmp(line, "MLSD", 4) == 0 &&

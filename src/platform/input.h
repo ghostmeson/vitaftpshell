@@ -32,8 +32,10 @@ typedef enum {
 typedef struct {
     uint32_t pressed; /* edges since the previous poll */
     uint32_t held;    /* buttons down now */
-    int stick_x;      /* -128..127, 0 centred */
+    int stick_x;      /* left stick, -128..127, 0 centred */
     int stick_y;
+    int right_stick_x; /* right stick, same range; [C] on hardware */
+    int right_stick_y;
 } InputState;
 
 typedef struct InputPort InputPort;

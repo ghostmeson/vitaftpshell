@@ -459,9 +459,11 @@ int path_is_high_risk(const char *path)
  * server state; the target app folder is private for the job's lifetime, so a
  * LAN client cannot read a half-promoted tree or write into it. `is_under`
  * counts the directory itself, and its prefix compare is case-insensitive. */
-static int server_install_denied(const char *canonical)
+static int server_private_denied(const char *canonical)
 {
     if (is_under(canonical, PATH_INSTALL_DIR))
+        return 1;
+    if (is_under(canonical, PATH_EDITOR_DIR))
         return 1;
     if (s_install_target[0] != '\0' && is_under(canonical, s_install_target))
         return 1;
@@ -480,7 +482,7 @@ static PathResult check_path(const char *path, int server_role, PathRisk *risk)
 
     const char *p = canonical.text;
 
-    if (server_role && server_install_denied(p))
+    if (server_role && server_private_denied(p))
         return PATH_DENIED;
 
     if (ci_equal(p, "ur0:tai/boot_config.txt"))
@@ -506,7 +508,9 @@ PathResult path_check_read(const char *path, int server_role, PathRisk *risk)
         return result;
 
     const char *p = canonical.text;
-    if (server_role && server_install_denied(p))
+    if (server_role && server_private_denied(p))
+        return PATH_DENIED;
+    if (server_role && path_sidecar_kind(p) == PATH_SIDECAR_BKP)
         return PATH_DENIED;
     if (server_role && ci_equal(p, "ur0:tai/boot_config.txt"))
         return PATH_DENIED;
@@ -529,6 +533,8 @@ PathSidecarKind path_sidecar_kind(const char *path)
         return PATH_SIDECAR_PART;
     if (path_ci_ends_with(name, PATH_SIDECAR_ASIDE))
         return PATH_SIDECAR_OLD;
+    if (path_ci_ends_with(name, PATH_SUFFIX_BKP))
+        return PATH_SIDECAR_BKP;
     return PATH_SIDECAR_NONE;
 }
 
@@ -545,8 +551,11 @@ int path_is_sidecar_of(const char *candidate, const char *base)
     if (path_sidecar_path(expected, sizeof(expected), base, PATH_SIDECAR_TEMP) &&
         ci_equal(candidate, expected))
         return 1;
+    if (path_sidecar_path(expected, sizeof(expected), base, PATH_SIDECAR_ASIDE) &&
+        ci_equal(candidate, expected))
+        return 1;
     return path_sidecar_path(expected, sizeof(expected), base,
-                             PATH_SIDECAR_ASIDE) &&
+                             PATH_SUFFIX_BKP) &&
            ci_equal(candidate, expected);
 }
 
@@ -570,13 +579,17 @@ PathResult path_check_write(const char *path, int server_role, PathRisk *risk)
 PathResult path_check_delete(const char *path, int server_role, PathRisk *risk)
 {
     PathResult result = check_path(path, server_role, risk);
-    if (result != PATH_OK || !server_role || s_install_target[0] == '\0')
+    if (result != PATH_OK || !server_role)
         return result;
 
     Path canonical;
     if (path_canonicalize(path, &canonical) != PATH_OK)
         return PATH_DENIED;
+    /* KTD4: the server cannot move the parent out from under the private
+     * editor leaf, and it never deletes the app data root itself. */
     if (ci_equal(canonical.text, PATH_APP_DATA_DIR))
+        return PATH_DENIED;
+    if (path_sidecar_kind(canonical.text) == PATH_SIDECAR_BKP)
         return PATH_DENIED;
     return result;
 }
@@ -593,10 +606,9 @@ PathResult path_check_rename(const char *from, const char *to, int server_role,
     PathResult b = check_path(to, server_role, &to_risk);
     if (b != PATH_OK)
         return b;
-    /* U4/R31: while an install runs, the server cannot rename the app data
-     * folder out from under the staging tree. Its children are already
-     * covered by the install predicate; the parent needs this explicit rule. */
-    if (server_role && s_install_target[0] != '\0') {
+    /* KTD4: the server cannot rename the app data folder in any state, and
+     * neither operand may be the editor's backup sidecar. */
+    if (server_role) {
         Path from_path;
         Path to_path;
         if (path_canonicalize(from, &from_path) == PATH_OK &&
@@ -604,9 +616,13 @@ PathResult path_check_rename(const char *from, const char *to, int server_role,
             (ci_equal(from_path.text, PATH_APP_DATA_DIR) ||
              ci_equal(to_path.text, PATH_APP_DATA_DIR)))
             return PATH_DENIED;
+        if (path_sidecar_kind(from) == PATH_SIDECAR_BKP ||
+            path_sidecar_kind(to) == PATH_SIDECAR_BKP)
+            return PATH_DENIED;
     }
     /* A rename may not create a sidecar, and it may not steal a live temp.
-     * The aside stays a legal source so a leftover can be repaired. */
+     * The aside and backup stay legal sources so a leftover can be repaired
+     * and a local user can restore the pre-edit copy. */
     if (path_is_sidecar(to) || path_sidecar_kind(from) == PATH_SIDECAR_PART)
         return PATH_DENIED;
 
@@ -649,6 +665,36 @@ PathComponentResult path_component_check(const char *name, size_t len)
     if (path_sidecar_kind(text) != PATH_SIDECAR_NONE)
         return PATH_COMPONENT_SIDECAR;
     return PATH_COMPONENT_OK;
+}
+
+const char *path_leaf(const char *path)
+{
+    const char *leaf = path != NULL ? path : "";
+    if (path == NULL)
+        return "";
+    for (const char *p = path; *p != '\0'; ++p) {
+        if (*p == '/' || *p == ':')
+            leaf = p + 1;
+    }
+    return leaf;
+}
+
+const char *path_result_reason(PathResult result, const char *path)
+{
+    switch (result) {
+    case PATH_DENIED:
+        return path != NULL &&
+                       path_ci_equal(path, "ur0:tai/boot_config.txt")
+                   ? "BOOT CONFIG DENIED"
+                   : "PATH DENIED";
+    case PATH_PROTECTED:
+        return "PROTECTED PATH";
+    case PATH_READ_ONLY:
+        return "READ-ONLY MOUNT";
+    case PATH_INVALID:
+    default:
+        return "INVALID PATH";
+    }
 }
 
 int path_name_is_safe(const char *name)

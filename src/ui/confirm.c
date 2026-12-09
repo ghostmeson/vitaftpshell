@@ -168,7 +168,48 @@ static void items_draw(const UiConfirm *confirm, Rect body)
     }
 }
 
-static void body_draw(const UiConfirm *confirm, Rect body)
+static void texteditor_body(const UiState *state, Rect body)
+{
+    const UiTextEditor *editor = &state->texteditor;
+    const UiConfirm *confirm = &state->confirm;
+    int fields = confirm->kind == UI_CONFIRM_TEXTEDIT_REPLACE ? 2 : 1;
+    float x = body.x + CONFIRM_BODY_PAD;
+    float right = body.x + body.w - CONFIRM_BODY_PAD;
+    static const char *const labels[2] = {"TERM", "REPLACE WITH"};
+    char fitted[128];
+
+    for (int i = 0; i < fields; ++i) {
+        float y = body.y + 26.0f + (float)i * 40.0f;
+        const char *value = i == 0 ? editor->find_term : editor->replace_text;
+        int focused = !editor->find_slab && editor->find_focus == i;
+
+        if (focused)
+            draw_rect(x - 2.0f, y - 4.0f, 2.0f, 22.0f, C_WHITE);
+
+        font_text_role(TEXT_LABEL, labels[i], x, y, C_DIM, TEXT_TRACK_NONE);
+        if (value[0] == '\0') {
+            font_text_role(TEXT_TITLE, "<EMPTY>", x + 128.0f, y - 2.0f,
+                           C_DIM, TEXT_TRACK_NONE);
+        } else {
+            font_fit_role(TEXT_READING, value, right - x - 128.0f, fitted,
+                          sizeof(fitted), TEXT_TRACK_NONE);
+            font_text_role(TEXT_READING, fitted, x + 128.0f, y - 2.0f,
+                           C_WHITE, TEXT_TRACK_NONE);
+        }
+    }
+
+    {
+        float y = body.y + 26.0f + (float)fields * 40.0f;
+        font_text_role(TEXT_LABEL, "MATCH CASE", x, y, C_DIM,
+                       TEXT_TRACK_NONE);
+        font_text_role(TEXT_LABEL, editor->match_case ? "ON" : "OFF",
+                       x + 128.0f, y,
+                       editor->match_case ? C_WHITE : C_DIM,
+                       TEXT_TRACK_NONE);
+    }
+}
+
+static void body_draw(const UiState *state, const UiConfirm *confirm, Rect body)
 {
     char line[192];
     float x = body.x + CONFIRM_BODY_PAD;
@@ -176,6 +217,10 @@ static void body_draw(const UiConfirm *confirm, Rect body)
     float y = body.y + CONFIRM_BODY_COPY_Y;
 
     switch (confirm->kind) {
+    case UI_CONFIRM_TEXTEDIT_FIND:
+    case UI_CONFIRM_TEXTEDIT_REPLACE:
+        texteditor_body(state, body);
+        break;
     case UI_CONFIRM_CONFLICT:
         if (confirm->existing_count > 0 && confirm->item_count > 0) {
             snprintf(line, sizeof(line),
@@ -408,6 +453,9 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             case UI_CHOICE_KEEP:
                 label = "KEEP";
                 break;
+            case UI_CHOICE_DISCARD:
+                label = "DISCARD";
+                break;
             case UI_CHOICE_CANCEL_NETWORK:
                 label = "CANCEL NETWORK";
                 break;
@@ -432,6 +480,27 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             case UI_CHOICE_INSTALL_ALL:
                 label = "INSTALL ALL";
                 break;
+            case UI_CHOICE_SAVE:
+                label = "SAVE";
+                break;
+            case UI_CHOICE_REVERT:
+                label = "REVERT";
+                break;
+            case UI_CHOICE_RECONNECT:
+                label = "RECONNECT";
+                break;
+            case UI_CHOICE_EDIT:
+                label = "EDIT";
+                break;
+            case UI_CHOICE_FIND:
+                label = "FIND";
+                break;
+            case UI_CHOICE_REPLACE:
+                label = "REPLACE";
+                break;
+            case UI_CHOICE_REPLACE_ALL:
+                label = "REPLACE ALL";
+                break;
             default:
                 break;
             }
@@ -446,7 +515,13 @@ static void options_draw(const UiConfirm *confirm, Rect body)
                           confirm->choices[i] == UI_CHOICE_PREVIEW ||
                           confirm->choices[i] == UI_CHOICE_INSTALL ||
                           confirm->choices[i] == UI_CHOICE_UPDATE ||
-                          confirm->choices[i] == UI_CHOICE_INSTALL_ALL;
+                          confirm->choices[i] == UI_CHOICE_INSTALL_ALL ||
+                          confirm->choices[i] == UI_CHOICE_SAVE ||
+                          confirm->choices[i] == UI_CHOICE_REVERT ||
+                          confirm->choices[i] == UI_CHOICE_RECONNECT ||
+                          confirm->choices[i] == UI_CHOICE_EDIT ||
+                          confirm->choices[i] == UI_CHOICE_FIND ||
+                          confirm->choices[i] == UI_CHOICE_REPLACE;
             ui_slab(TEXT_LABEL, xs[i], y, CONFIRM_SLAB_W3, CONFIRM_OPTIONS_H,
                     label, primary, confirm->choice_focus == i);
         }
@@ -527,6 +602,33 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             label = "INSTALL ALL";
             primary = 1;
             break;
+        case UI_CHOICE_SAVE:
+            label = "SAVE";
+            primary = 1;
+            break;
+        case UI_CHOICE_REVERT:
+            label = "REVERT";
+            primary = 1;
+            break;
+        case UI_CHOICE_RECONNECT:
+            label = "RECONNECT";
+            primary = 1;
+            break;
+        case UI_CHOICE_EDIT:
+            label = "EDIT";
+            primary = 1;
+            break;
+        case UI_CHOICE_FIND:
+            label = "FIND";
+            primary = 1;
+            break;
+        case UI_CHOICE_REPLACE:
+            label = "REPLACE";
+            primary = 1;
+            break;
+        case UI_CHOICE_REPLACE_ALL:
+            label = "REPLACE ALL";
+            break;
         default:
             break;
         }
@@ -555,6 +657,37 @@ static void legend_draw(const UiConfirm *confirm)
         font_text_role(TEXT_SMALL, "SCROLL", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
         x += font_width_role(TEXT_SMALL, "SCROLL", TEXT_TRACK_NONE) + 20.0f;
     }
+    if (confirm->kind == UI_CONFIRM_TEXTEDIT_CLOSE ||
+        confirm->kind == UI_CONFIRM_TEXTEDIT_REVERT ||
+        confirm->kind == UI_CONFIRM_TEXTEDIT_SIZE ||
+        confirm->kind == UI_CONFIRM_TEXTEDIT_REMOTE_CHANGED ||
+        confirm->kind == UI_CONFIRM_TEXTEDIT_STATUS_UNKNOWN ||
+        confirm->kind == UI_CONFIRM_TEXTEDIT_FILE_CHANGED ||
+        confirm->kind == UI_CONFIRM_TEXTEDIT_BACKUP_FAILED ||
+        confirm->kind == UI_CONFIRM_TEXTEDIT_SAVE_UNCONFIRMED ||
+        confirm->kind == UI_CONFIRM_TEXTEDIT_PATH_BUSY ||
+        confirm->kind == UI_CONFIRM_TEXTEDIT_RECONNECT ||
+        confirm->kind == UI_CONFIRM_TEXTEDIT_FIND ||
+        confirm->kind == UI_CONFIRM_TEXTEDIT_REPLACE) {
+        if (confirm->kind == UI_CONFIRM_TEXTEDIT_FIND ||
+            confirm->kind == UI_CONFIRM_TEXTEDIT_REPLACE) {
+            x = ui_keycap("SQUARE", "MATCH CASE", x,
+                          (float)LAYOUT_LEGEND_Y);
+            font_text_role(TEXT_SMALL, "UP/DOWN", x, 512.0f, C_DIM,
+                           TEXT_TRACK_NONE);
+            x += font_width_role(TEXT_SMALL, "UP/DOWN", TEXT_TRACK_NONE) +
+                 6.0f;
+            font_text_role(TEXT_SMALL, "FIELD", x, 512.0f, C_DIM,
+                           TEXT_TRACK_NONE);
+            x += font_width_role(TEXT_SMALL, "FIELD", TEXT_TRACK_NONE) + 20.0f;
+        }
+        font_text_role(TEXT_SMALL, "LEFT/RIGHT", x, 512.0f, C_DIM,
+                       TEXT_TRACK_NONE);
+        x += font_width_role(TEXT_SMALL, "LEFT/RIGHT", TEXT_TRACK_NONE) + 6.0f;
+        font_text_role(TEXT_SMALL, "CHOOSE", x, 512.0f, C_DIM,
+                       TEXT_TRACK_NONE);
+        return;
+    }
     font_text_role(TEXT_SMALL, "LEFT/RIGHT", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
     x += font_width_role(TEXT_SMALL, "LEFT/RIGHT", TEXT_TRACK_NONE) + 6.0f;
     font_text_role(TEXT_SMALL, "CHOOSE", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
@@ -565,7 +698,7 @@ static void legend_draw(const UiConfirm *confirm)
  * duplicate question keeps its destination and its "keeps the original"
  * warning beside the list it explains (R16, KTD6), and every other kind keeps
  * the list-or-body layout it had. */
-static void panel_draw(const UiConfirm *confirm, Rect body)
+static void panel_draw(const UiState *state, const UiConfirm *confirm, Rect body)
 {
     /* R16: the target question names its path in the context line and explains
      * the two answers; a one-row "list" whose size is unknown would print DIR.
@@ -575,7 +708,7 @@ static void panel_draw(const UiConfirm *confirm, Rect body)
     if (has_items)
         items_draw(confirm, body);
     else
-        body_draw(confirm, body);
+        body_draw(state, confirm, body);
 }
 
 /* R11: the context is user data for these kinds; the conflict and server
@@ -595,6 +728,19 @@ static int context_is_data(UiConfirmKind kind)
     case UI_CONFIRM_ARCHIVE_CONFLICT:
     case UI_CONFIRM_ARCHIVE_TARGET:
     case UI_CONFIRM_ARCHIVE_PASSWORD:
+        return 1;
+    case UI_CONFIRM_TEXTEDIT_CLOSE:
+    case UI_CONFIRM_TEXTEDIT_REVERT:
+    case UI_CONFIRM_TEXTEDIT_SIZE:
+    case UI_CONFIRM_TEXTEDIT_REMOTE_CHANGED:
+    case UI_CONFIRM_TEXTEDIT_STATUS_UNKNOWN:
+    case UI_CONFIRM_TEXTEDIT_FILE_CHANGED:
+    case UI_CONFIRM_TEXTEDIT_BACKUP_FAILED:
+    case UI_CONFIRM_TEXTEDIT_SAVE_UNCONFIRMED:
+    case UI_CONFIRM_TEXTEDIT_PATH_BUSY:
+    case UI_CONFIRM_TEXTEDIT_RECONNECT:
+    case UI_CONFIRM_TEXTEDIT_FIND:
+    case UI_CONFIRM_TEXTEDIT_REPLACE:
         return 1;
     case UI_CONFIRM_NONE:
     case UI_CONFIRM_CONFLICT:
@@ -664,7 +810,7 @@ void confirm_draw(const UiState *state)
         }
     }
 
-    panel_draw(confirm, body);
+    panel_draw(state, confirm, body);
 
     if (confirm->warning[0] != '\0')
         font_text_role(TEXT_EMPHASIS, confirm->warning, x,

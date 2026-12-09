@@ -928,7 +928,7 @@ static int server_next_listing_line(FtpServer *server, char *out, size_t cap)
     if (server->dir == NULL)
         return 0;
 
-    int hide_install = server->active_local[0] != '\0' &&
+    int hide_private = server->active_local[0] != '\0' &&
                        path_ci_equal(server->active_local, PATH_APP_DATA_DIR);
     FsEntry entry;
     for (;;) {
@@ -938,12 +938,16 @@ static int server_next_listing_line(FtpServer *server, char *out, size_t cap)
             return 0;
         if (r != FS_OK)
             return -1;
-        if (path_sidecar_kind(entry.name) == PATH_SIDECAR_PART)
-            continue;
-        /* U4/R31: the installer's staging leaf is absent from a server
-         * listing, even when its parent is served. The other entries in the
-         * app data folder stay visible. */
-        if (hide_install && path_ci_equal(entry.name, "install"))
+        {
+            PathSidecarKind kind = path_sidecar_kind(entry.name);
+            if (kind == PATH_SIDECAR_PART || kind == PATH_SIDECAR_BKP)
+                continue;
+        }
+        /* KTD4: the installer's staging leaf and the editor's private tree are
+         * absent from a server listing, even when their parent is served. The
+         * other entries in the app data folder stay visible. */
+        if (hide_private && (path_ci_equal(entry.name, "install") ||
+                             path_ci_equal(entry.name, "editor")))
             continue;
         return format_listing_line(server->data_kind, &entry, entry.name, out,
                                    cap)

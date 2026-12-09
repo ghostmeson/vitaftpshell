@@ -6,7 +6,7 @@ screens, the adapters, and the runtime: the build and packaging, the six port
 contracts and host fakes, the gfx base and layout table, the reply/listing/path/
 format policy, the site/settings/store/log policy, the passive FTP client and
 server, the transfer queue, the local planner and executor, the input reducer
-and UI state, the handoff, the seven screen surfaces, the six Vita adapters, and
+and UI state, the handoff, the nine screen surfaces, the six Vita adapters, and
 the app/worker composition. The first console launch is U14. The plan
 [`plans/2026-11-08-1103-feat-vitaftpshell-v1-plan.md`](plans/2026-11-08-1103-feat-vitaftpshell-v1-plan.md)
 owns sequencing and the unit-level detail; this document owns the shape.
@@ -198,8 +198,8 @@ arena.
 - `src/ui/` is a pure presentation layer. `render.c` dispatches the current
   screen, draws the shared header, and never includes a platform header.
   `workspace.c` and `dock.c` own the two pane slots, the three views, and the
-  dock states; the other five files own SITES, SITE EDITOR, ACTIONS, SERVER,
-  CONFIRM, and the text-entry notice. `parts.c` holds the shared frame, keycap,
+  dock states; the other six files own SITES, SITE EDITOR, ACTIONS, SERVER,
+  CONFIRM, TEXT EDITOR, and the text-entry notice. `parts.c` holds the shared frame, keycap,
   wash, and slab primitives.
 - `font_set_trace` is a host-only trace hook: the render suites assert the
   string, position, colour, and face, because glyph rectangles alone cannot
@@ -260,8 +260,8 @@ Two threads plus the adapter's tick thread (D38, D128).
 
 The worker is created with a 192 KiB stack (D77; D57 recorded the earlier
 128 KiB). The worker computes one busy predicate over the server, the transfer
-queue, the folder job, the local lane, the preview, and the archive, creation,
-and install jobs; it sets or releases the power hold on a change. The app
+queue, the folder job, the local lane, the preview, the text editor, and the
+archive, creation, and install jobs; it sets or releases the power hold on a change. The app
 initializes the port's shell-event setup once before the worker thread starts
 (D127), and the adapter owns the dedicated tick thread (D128) so the tick
 survives a stalled main loop; the main loop keeps a fallback tick. The power
@@ -294,6 +294,10 @@ on its own):
 - **The site book** is larger than one record and crosses on a 16 KiB bulk lane
   carrying a generation number, so a stale read is detectable. The payload is a
   view without passwords (D49).
+- **The editor window** crosses on a two-slot lane. The worker fills a bounded
+  record with the visible line slices, cursor, pan, dirty/overlong facts, save
+  state, and the current line (up to 6 KiB); the app copies it at the frame
+  boundary, and the worker keeps the document and the claim (D130).
 
 Nothing is read by one thread while the other writes it. A second writer is a
 defect, not a shortcut.
@@ -634,9 +638,13 @@ asserts:
 - `tools/test/tsan.sh` builds the handoff with plain stores and requires a
   ThreadSanitizer race, so the release/acquire on the publish index is proven
   necessary rather than assumed;
-- the reducer's transitions, marks, dock focus, and confirm scrolling;
+- the reducer's transitions, marks, dock focus, and confirm scrolling, plus the
+  editor's entry points, rail, find/replace, dirty close, and queued cancel;
+- the text buffer, the edit plan, the 2,048-unit IME carriers, and the remote
+  editor lane;
 - the recorded draw calls and strings for every render state:
-  WORKSPACE, SITES, SITE EDITOR, SERVER, ACTIONS, CONFIRM, and TEXT ENTRY;
+  WORKSPACE, SITES, SITE EDITOR, SERVER, ACTIONS, CONFIRM, TEXT EDITOR, and
+  TEXT ENTRY;
 - the app/worker integration: connect, list, mark, download, cancel, a failed
   site save, shutdown with an active transfer, and quit with the server on;
 - `tools/test/tsan.sh` also remains a required negative ordering check.

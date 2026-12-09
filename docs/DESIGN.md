@@ -1,7 +1,7 @@
 # Design
 
 **Status:** all screens are settled: WORKSPACE, SITES, SITE EDITOR, SERVER,
-ACTIONS, CONFIRM, and TEXT ENTRY. The design phase is complete and the
+ACTIONS, CONFIRM, TEXT ENTRY, and TEXT EDITOR. The design phase is complete and the
 architecture plan is written. The risk mark landed after the close (D31); the
 high-risk confirmation was retired by D87, and the 2000-row cap's `FIRST 2000`
 notice remains. The 2026-11-17 local-workspace amendment adds ALL DRIVES,
@@ -9,8 +9,9 @@ the right pane's local view, and the duplicate confirm (D96-D99); the 2026-12-09
 VitaShell-parity amendment widens the mount table to the model-gated system
 drives and keeps save data out.
 The 2026-12-03 amendment gives the preview, the password card, and every
-CONFIRM prompt one floating card shell (R35-R37). The fixed constraints below
-bind every screen.
+CONFIRM prompt one floating card shell (R35-R37). The 2026-12-09 text-editor
+amendment adds the ninth surface, the six-row rail, the find/replace cards, and
+the `[□] EDIT` key (D130-D136). The fixed constraints below bind every screen.
 
 ## Visual authority
 
@@ -408,7 +409,9 @@ keycap and label at the right.
 - **Legend:** only the keys that still act. The Circle action for the state
   draws in the title bar (`CLOSE`, `CANCEL`, or `BACK`) and is not repeated in
   the legend. `[X] OPEN` for a folder, a listable package, or a refused peek;
-  `[X] UP` for `..`; `[X] OPEN` inside an archive subfolder. `[□] EXTRACT`
+  `[X] UP` for `..`; `[X] OPEN` inside an archive subfolder. A text-file
+  preview adds `[□] EDIT` when the path check allows the edit; a refused text
+  preview omits it and the ACTIONS row carries the reason. `[□] EXTRACT`
   appears on the archive root and subfolder listings, the entry render, and a
   listable `.vpk`; it is absent on the empty archive, a folder peek, a refusal,
   a failure, and an unsafe row. `STICK SCROLL` appears only when the body
@@ -725,18 +728,20 @@ the both-local state and the ten-row local ledger are in
   ITEM(S)`, `n MARKED`, `COPY n`, `MOVE n`, `NO SELECTION`, `VOLUME ROOT`, or
   `PROTECTED PATH`, in stencil 1.5.
 - A hairline at 119; rows from 124 at 44 px. Seven whole rows fit inside the
-  panel. At rest the left local ledger is ten rows (COPY, COMPRESS TO ZIP,
-  MOVE, UPLOAD, NEW FOLDER, RENAME, DELETE, INSTALL, PREVIEW, EXTRACT), the
-  right local view eleven (its switch last), and the remote ledger eleven
-  (INSTALL before PREVIEW). While a set is armed the order is PASTE, COPY,
-  MOVE, CLEAR, then the pane's remaining rows, so the left local ledger is
-  twelve rows, the right local view thirteen, and the remote twelve. A local
-  view with more than one marked VPK adds INSTALL ALL between INSTALL and
-  PREVIEW, making the left local ledger eleven at rest and twelve armed, and
-  the right local view twelve at rest and thirteen armed. Every ledger scrolls
-  in place by whole rows. The window starts at the top and follows the
-  selection, and a 2 px scroll indicator at the panel's right edge appears
-  when the set overflows. The 44 px pitch never changes.
+  panel. At rest the left local ledger is eleven rows (COPY, COMPRESS TO ZIP,
+  MOVE, UPLOAD, NEW FOLDER, RENAME, DELETE, INSTALL, PREVIEW, EDIT, EXTRACT),
+  the right local view twelve (its switch last), and the remote ledger twelve
+  (INSTALL before PREVIEW; EDIT after it). While a set is armed the order is
+  PASTE, COPY, MOVE, CLEAR, then the pane's remaining rows, so the left local
+  ledger is thirteen rows, the right local view fourteen, and the remote
+  thirteen. A local view with more than one marked VPK adds INSTALL ALL between
+  INSTALL and PREVIEW, making the left local ledger twelve at rest and fourteen
+  armed, and the right local view thirteen at rest and fifteen armed. The armed
+  variant keeps INSTALL ALL as an additional row; an earlier count line omitted
+  it. Every
+  ledger scrolls in place by whole rows. The window starts at the top and
+  follows the selection, and a 2 px scroll indicator at the panel's right edge
+  appears when the set overflows. The 44 px pitch never changes.
 - Each row: label at 50 (stencil 2.0), description at 50 (stencil 1.5,
   `y+23`). Disabled rows
   are dim and carry the reason (`NO SELECTION`, `PROTECTED PATH`, `VOLUME ROOT`,
@@ -746,6 +751,10 @@ the both-local state and the ten-row local ledger are in
   the cursor and non-VPK marks, and appears only when more than one VPK is
   marked. Both are read-only-source actions: a `.vpk` on `app0:` stays
   installable because staging is on `ux0:` (R32, R37, R59).
+  `EDIT` sits immediately after `PREVIEW` and is absent on a directory, `..`,
+  the ALL DRIVES root, a package, and an archive. It dims with `BOOT CONFIG
+  DENIED`, `PROTECTED PATH`, `READ-ONLY MOUNT`, or `RECOVERY COPY` on local,
+  and `READ ONLY` on remote (D135).
   A destructive row’s description is yellow (`CANNOT BE UNDONE`). The selected
   row is a cyan slab from `x+1` to `x+w-1`; its label, description, and disabled
   reason are near-black.
@@ -1048,6 +1057,98 @@ allowed (D24).
   The password card draws the notice in its own footer instead, so it keeps
   one shell and one Circle action (see PASSWORD).
 
+## TEXT EDITOR
+
+The ninth full-screen surface (D130-D137). The preview card stays read-only;
+`EDIT` leaves it for this screen. The worker owns the document and the claim;
+the screen draws a bounded window and sends commands.
+
+### Geometry
+
+| Region | x | y | w | h |
+|---|---|---|---|---|
+| Header | 0 | 0 | 960 | 64 |
+| Line list | 18 | 76 | 700 | 352 |
+| Command rail | 730 | 76 | 212 | 352 |
+| Dock | 18 | 440 | 924 | 64 |
+| Control legend | 18 | 510 | 924 | 16 |
+
+The line list uses a 22 px pitch and sixteen visible lines. A line never wraps;
+a tab expands to four display columns. The rail has six 30 px rows: FIND,
+REPLACE, SAVE, REVERT, INSERT, DELETE.
+
+### Header
+
+- The path at 18, 30 in PVF 18, cyan; a fitted path ends in `..` before the
+  right facts.
+- `LINE n OF m` at 18, 52 in stencil 1.5, dim.
+- `UNSAVED` at the right in stencil 2.0, white when dirty and dim when clean.
+- An off-screen cursor marker sits at the line list's top or bottom edge when
+  the cursor is outside the window.
+
+### Line list
+
+- Line numbers right-aligned in a 44 px gutter at 18, stencil 1.5, dim. The
+  cursor line's number is white and its row is a cyan slab from 62 to 718.
+- The line text starts at 70 in PVF 18, white; the current line's text is near
+  black on the cyan slab. A match span is a yellow underline; the current match
+  is a yellow slab.
+- An overlong line draws its visible prefix, a red `>` at 700, and pans; only
+  its IME edit refuses `LINE TOO LONG`. The 5x7 stencil alphabet has no `!`, so
+  `>` is the settled marker.
+- No text leaves the 700×352 body; the slice is measured and drawn from a byte
+  offset.
+
+### Command rail
+
+- `COMMANDS` at 730, 84 in stencil 2.0, cyan. Six rows from 112 at 30 px:
+  FIND, REPLACE, SAVE, REVERT, INSERT, DELETE. The focused row is a cyan slab;
+  its label is near black.
+- The rail never changes while a save is running. A clean SAVE reports
+  `NO CHANGES`; a dirty REVERT opens the revert confirm.
+
+### FIND and REPLACE cards
+
+- Both use the floating card shell and the three-choice anatomy.
+- FIND: `TERM`, a `MATCH CASE` toggle default off, `FIND` and `CANCEL`.
+- REPLACE: `TERM`, `REPLACE WITH`, the toggle, `REPLACE`, `REPLACE ALL`, and
+  `CANCEL`. Up/Down moves between fields; Cross edits the focused field through
+  the IME; Square toggles; Left/Right moves to the slabs; Circle cancels.
+- The term is literal. FIND does not wrap; L/R steps matches while it is
+  active. REPLACE advances and keeps the find; an empty term changes nothing.
+
+### States
+
+- `OPENING` and `QUEUED`: the origin stays; a queued remote open shows
+  `WAITING FOR NETWORK LANE` in the preview card body or the workspace dock.
+- `OPEN`: the line list and rail; the dock's third line owns `NOT FOUND`,
+  `LINE TOO LONG`, `SAVE CANCELLED`, `SAVING`, `SAVED`, and `SAVE UNCONFIRMED`.
+- `SESSION_LOST`: the buffer stays, the header adds `SESSION LOST`, and SAVE
+  offers `RECONNECT` and `CANCEL`.
+- `REFUSED`: the editor never opens; the origin carries the reason.
+- Dirty close: `SAVE`, `DISCARD`, `CANCEL` with CANCEL first. A close with a
+  save in flight is refused `SAVE IN PROGRESS`.
+
+### Input
+
+- Line list: Up/Down moves the cursor, Cross opens the IME on the current line,
+  Triangle focuses the rail, Circle closes (or asks when dirty), L/R pages.
+- Rail: Up/Down moves, Cross runs the row, Triangle returns to the line list.
+- D-pad Left/Right pans horizontally; the left or right stick pans both axes
+  and the left wins ties. Start and Select do nothing.
+- While a find is active, L/R steps matches instead of paging.
+
+### Legend
+
+`[X] EDIT  [△] RAIL  [O] CLOSE  L/R PAGE  STICK PAN` on the line list;
+`[X] RUN  [△] LINES  [O] BACK` on the rail.
+
+### Queued cancel
+
+A remote open or save that waits for the network lane shows the queued word and
+cancels with Circle before its transfer starts. Once the transfer starts, Circle
+is refused `SAVE IN PROGRESS`.
+
 ## Screen inventory
 
 The requirements plan fixes these screens; the design phase decides how they
@@ -1062,6 +1163,7 @@ look and how focus moves.
 | ACTIONS | Context actions for the active pane | local, remote, multi-select, read-only, archive extract, ZIP creation |
 | CONFIRM | Destructive confirmation or batch conflict | delete, overwrite all, skip existing, items already here, cancel, archive conflict/target/password |
 | TEXT INPUT | System IME for paths, names, and fields | open, cancelled, unavailable |
+| TEXT EDITOR | Full-screen line editor over one local or remote UTF-8 file | opening, queued, open, saving, session lost, refused, dirty close, find/replace |
 | PASSWORD | One-field archive read prompt | required, wrong, encryption unavailable, text entry unavailable |
 | ERROR / RECONNECT | Inline failure and reconnect | network lost, login failed, transfer failed, server failed |
 

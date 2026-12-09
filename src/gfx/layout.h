@@ -82,6 +82,9 @@ typedef enum {
     /* U11/R37: the one-field archive read prompt, centred over the preview
      * or the workspace. */
     LAYOUT_PASSWORD,
+    /* U6/KTD7: the ninth surface. A 700 px line list, a 212 px command rail,
+     * and the shared dock and legend. */
+    LAYOUT_TEXT_EDITOR,
     LAYOUT_SURFACE_COUNT
 } LayoutSurface;
 

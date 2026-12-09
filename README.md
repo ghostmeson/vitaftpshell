@@ -61,17 +61,18 @@ hardware screenshot.*
 <!-- status:begin -->
 `building`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
 client, a local file manager over the model-gated mounted volumes, and an
-anonymous read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The eight
+anonymous read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The nine
 screens, the app/worker runtime, and the eight Vita adapters are implemented,
 and the host suites pass. The local workspace, the cross-pane folder transfer,
 the remote clipboard, the two-zone UI type pass (D121), the preview card
 (D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
-installation (D124), the 17-row model-gated drive list (D125), and the shared
-power hold (D126) are host-complete, and the earlier review fixes are applied.
+installation (D124), the 17-row model-gated drive list (D125), the shared
+power hold (D126), and the text editor (D130-D137) are host-complete, and the
+earlier review fixes are applied.
 The power hold initializes the shell-event system before the first PS-button
 lock (D127) and renews the auto-suspend tick from a dedicated adapter thread
 (D128); a manual power press remains the console's normal standby and is not
-intercepted (D129). The console matrix covers M36-M73 at the one pass that runs
+intercepted (D129). The console matrix covers M36-M87 at the one pass that runs
 at v1 code freeze
 (D95); the preview, archive, install, drive, and power rows stay PENDING and the
 project is `building`, not `verified`. M24's `imc0:` row is N/A on the PCH-1000;
@@ -458,7 +459,7 @@ phase, the threading handoff, the reservation table, and the path/denial rules.
 src/core/        portable policy: protocol engines, parsers, path rules, store
 src/core/ftp/    passive FTP client and server state machines
 src/gfx/         theme, font, draw, and the settled layout table
-src/ui/          the seven screens, the dock, legends, and the renderer
+src/ui/          the nine screens, the dock, legends, and the renderer
 src/app/         frame loop, the one worker, and the handoff consumer
 src/platform/    plain-C port contracts and the six psp2_* adapters
 src/main.c       composition root; constructs adapters and starts the app

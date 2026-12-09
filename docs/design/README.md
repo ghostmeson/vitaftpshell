@@ -150,3 +150,4 @@ legend while it is open. The sheets still read `[X] OPEN/SEND` and
 `X TO UPLOAD`; the shipped chrome now reads `[X] OPEN` and
 `△ ACTIONS TO TRANSFER`. The live layout is `../DESIGN.md` § PREVIEW.
 
+| 2026-12-09 | [TEXT EDITOR](2026-12-09-text-editor.html) | Ninth surface: line list, six-row rail, find/replace cards, dirty close, queued cancel, ACTIONS counts |

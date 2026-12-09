@@ -45,8 +45,9 @@ typedef struct {
     UiInputKind kind;
     UiKey key;
     int repeat;
-    /* The signed row step: -5..5, zero inside the deadzone; the deadzone edge
-     * is the first step. */
+    /* The signed steps: -5..5, zero inside the deadzone; the deadzone edge
+     * is the first step. The editor pans both axes; the lists use stick_y. */
+    int stick_x;
     int stick_y;
 } UiInputEvent;
 

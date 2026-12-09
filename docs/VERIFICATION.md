@@ -1,28 +1,49 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b125.vpk (packaged 2026-12-09)
-**SHA-256:** 5a03b1a05a7cbf0798946797f5302fa04b934c2e16c5ba31a287cf0c4418be0c
-**ELF:** build/vitaftpshell, 3,149,892 bytes
-**Commit:** `f80fe7c` on `fix/power-hold-shell-events` (the D128 dedicated tick
-thread)
+**Build:** vitaftpshell-v01.00-b133.vpk (packaged 2026-12-09)
+**SHA-256:** 037f36338c93a6746a17a7ec86830249b74e8e9367385785370054180647613c
+**ELF:** build/vitaftpshell, 3,223,288 bytes
+**Commit:** `fe93702` on `feat/text-editor` (the horizontal-pan fix; the host text editor)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-09
-**Status:** b125 is the current host-tested artifact; it adds the dedicated
-tick thread (D128). b124 added the shell-event setup (D127); a manual power
-press remains the console's normal standby (D129). b123 is the parity artifact,
-b116 the last archive
-build, b115 the review-fix archive build, b114 the previous archive build, b112
-the two-zone build, and b101 a throwaway face/size specimen the operator looked
-at on the PCH-1000. b77 remains the latest product build observed on hardware
+**Status:** b133 is the current host-tested artifact; it adds the text editor
+(D130-D137), the simplification pass, and the code-review fixes (D138) on top of
+b125's dedicated tick thread (D128). b124 added the
+shell-event setup (D127); a manual power press remains the console's normal
+standby (D129). b123 is the parity artifact, b116 the last archive build, b115
+the review-fix archive build, b114 the previous archive build, b112 the two-zone
+build, and b101 a throwaway face/size specimen the operator looked at on the
+PCH-1000. b77 remains the latest product build observed on hardware
 (2026-11-17). The operator report confirms both local panes' file operations,
 the ACTIONS menu, the local/remote switch with its state preserved, the SITES
-connect return, and the remote client and server. No row is PASS: 66 are PENDING
-and 7 are PART (`M5`, `M10`, `M13`, `M14`, `M25`, `M26`, `M27`) in 73 rows. The
+connect return, and the remote client and server. No row is PASS: 80 are PENDING
+and 7 are PART (`M5`, `M10`, `M13`, `M14`, `M25`, `M26`, `M27`) in 87 rows. The
 feature rows M28-M32, the clipboard row M35, the two-zone type rows M36-M38,
-the preview rows M39-M44, the archive rows M45-M56, the art rows M33-M34, and
-the VitaShell-parity rows M57-M73 are PENDING until the v1 code-freeze pass
-(D95). M24's `imc0:` row is N/A on this PCH-1000; the PCH-2000 row is future
-hardware.
+the preview rows M39-M44, the archive rows M45-M56, the art rows M33-M34, the
+VitaShell-parity rows M57-M73, and the text-editor rows M74-M87 are PENDING
+until the code-freeze pass (D95). M24's `imc0:` row is N/A on this PCH-1000;
+the PCH-2000 row is future hardware.
+
+## Text editor (b133, host)
+
+**Date:** 2026-12-09
+**Result:** the text editor is host-complete through U8. `./tools/test/run.sh`
+passes, including `test_textbuf`, `test_editplan`, `test_input`, `test_ports`,
+`test_handoff`, `test_reserve`, the reducer and render suites, and the local and
+remote editor integration tests. `./tools/test/asan.sh` is clean; `./tools/test/tsan.sh`
+reports the intentional ordering abort and the threaded app and transfer clean.
+`./tools/preview/run.sh` renders 91 states, including the seven editor states.
+`./build.sh` produces b133; the worker stack gate reports 61,092 B, inside the
+192 KiB budget. The horizontal pan is bounded by the longest line and always
+reversible (the reducer regression, the `textbuf_pan` unit test, and the 7,000-byte
+line clamp). The independent `ce-code-review` pass (8 reviewers, full depth,
+17 confirmed findings) is recorded in the run receipt; the P1 mid-save mutation,
+the remote overwrite latch, the STAT ownership race, the reconnect temp cleanup,
+and the `.vtps.part` listing hide are fixed in b132, and the remaining
+consolidation and test findings are recorded in `FIXES.md`.
+**Console:** none. M74-M87 are PENDING. The multiline/2,048-unit IME claim and the
+16 MB heap measurement remain `[C]` and PENDING; the hardware pass is the only
+promotion path.
 
 ## Power tick thread (b125, host)
 
@@ -839,6 +860,20 @@ N/A. Until the choice is recorded with a hardware pass, the project stays
 | M71 | Idle sleep | An idle workspace, a listing, and a preview without a fetch. Passes when: none holds the console and the console sleeps on its timer | pending | pending | PENDING |
 | M72 | Server stays at three | The wider local list with the server ON. Passes when: the server root still shows UX0, UR0, and UMA0 only and `CWD /OS0:` is refused | pending | pending | PENDING |
 | M73 | Preview and extract unchanged | A VPK row. Passes when: ACTIONS PREVIEW opens the contents card and EXTRACT unpacks it exactly as before the install feature | pending | pending | PENDING |
+| M74 | Local edit round trip | Open a local text file from the preview `[□] EDIT` key and again from ACTIONS `EDIT`. Passes when: the editor header names the path and line position; Cross edits the current line through the system IME; INSERT and DELETE change the line list; SAVE writes the buffer; reopening the file from the pane shows the saved bytes | pending | pending | PENDING |
+| M75 | Local pre-edit backup | Save a `ur0:` file and a `ur0:tai` file. Passes when: `<name>.vtps.bkp` holds the bytes the session opened; a later save in the same session does not replace it; closing and reopening the file, then saving, replaces the backup with the new session's opening bytes; a forced backup failure refuses the save and leaves the target and buffer unchanged | pending | pending | PENDING |
+| M76 | Editor refusals | `ur0:tai/boot_config.txt`, a read-only mount, a protected path, and a `.vtps.bkp` row. Passes when: each EDIT surface carries the exact word (`BOOT CONFIG DENIED`, `READ-ONLY MOUNT`, `PROTECTED PATH`, `RECOVERY COPY`); no editor opens; a binary or NUL file reports `NOT A TEXT FILE` on its origin | pending | pending | PENDING |
+| M77 | Find and replace | A buffer with mixed case. Passes when: FIND is literal, `MATCH CASE` defaults off and governs both commands, FIND does not wrap, L/R steps matches while a find is active, REPLACE advances and keeps the find, REPLACE ALL reports the count, and an empty term changes nothing | pending | pending | PENDING |
+| M78 | Overlong and empty lines | A file with a line above 2,048 UTF-16 units, and an empty file. Passes when: the overlong line opens on one line number, pans horizontally, refuses only its IME edit with `LINE TOO LONG`, and can be deleted or replaced; the empty file opens with one line and DELETE leaves one line | pending | pending | PENDING |
+| M79 | Editor input | Both sticks, the D-pad, and the rail. Passes when: either stick pans both axes with the left winning ties; D-pad Left/Right pans; Triangle toggles the line list and rail; L/R page; Start and Select do nothing; the workspace list still moves by the left stick | pending | pending | PENDING |
+| M80 | IME limit and multiline | A 2,048-unit CJK/emoji line, a multiline result, and a truncated result. Passes when: the full line round-trips; a multiline result adds lines; a truncated result is refused and the line is unchanged | pending | pending | PENDING |
+| M81 | Remote size gate | A known remote file above 5 MB and an unknown-size file. Passes when: the known file refuses `FILE TOO LARGE` without a transfer; the unknown size asks `EDIT`/`CANCEL`; a read that reaches 5 MB refuses; a read below it opens | pending | pending | PENDING |
+| M82 | Remote save | A remote text file. Passes when: the first save writes the local backup, uploads a temp, renames it over the target, refreshes the captured facts, and reports `SAVED`; the remote listing hides `.vtps.part` | pending | pending | PENDING |
+| M83 | Remote change, rename, reconnect, cancel | A remote file changed externally; a server that refuses RNTO; a dropped session; a queued open/save. Passes when: OVERWRITE refreshes the backup and uploads; a refused rename deletes the temp and reports `SERVER CANNOT REPLACE`; a lost final reply reports `SAVE UNCONFIRMED` and stays dirty; RECONNECT uses the captured site; a queued open or save cancels before its transfer and an in-flight save refuses with `SAVE IN PROGRESS` | pending | pending | PENDING |
+| M84 | Claim and server denial | A conflicting pane rename/delete/upload and a server command on the open path. Passes when: the pane answers `PATH BUSY`; the server answers 450; the server cannot read, list, delete, or rename `.vtps.bkp` or the private editor leaf; the app data root cannot be moved by the server | pending | pending | PENDING |
+| M85 | Editor power hold | A dirty editor and an open IME. Passes when: the console stays awake while dirty or the IME is open and releases the hold when clean and closed; the OLED may blank | pending | pending | PENDING |
+| M86 | Dirty close and revert | A dirty editor. Passes when: Circle offers SAVE, DISCARD, CANCEL with CANCEL first; SAVE keeps the editor open through `SAVING`; a failure returns dirty; a close with a save in flight is refused `SAVE IN PROGRESS`; REVERT asks and restores the last saved bytes | pending | pending | PENDING |
+| M87 | Sixteen-megabyte local file | A 16 MB local file. Passes when: it opens and saves; the free-heap reading before and after is recorded; the 16 MB cap survives or the plan returns to planning | pending | pending | PENDING |
 
 ## Install and launch
 

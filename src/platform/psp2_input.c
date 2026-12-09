@@ -92,6 +92,10 @@ static void input_poll(void *ctx, InputState *out)
 
     out->stick_x = clamp_stick((int)data.lx - PSP2_INPUT_CENTRE);
     out->stick_y = clamp_stick((int)data.ly - PSP2_INPUT_CENTRE);
+    /* [C] rx/ry are assumed to report the same 0..255 range under
+     * ANALOG_WIDE as lx/ly. The right-stick axes are unverified on hardware. */
+    out->right_stick_x = clamp_stick((int)data.rx - PSP2_INPUT_CENTRE);
+    out->right_stick_y = clamp_stick((int)data.ry - PSP2_INPUT_CENTRE);
 }
 
 InputPort *psp2_input_port(void)

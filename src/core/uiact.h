@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "core/path.h"
+#include "platform/ime.h"
 #include "core/site.h"
 
 /*
@@ -37,7 +38,10 @@ typedef enum {
     /* U11/R25: the one-field archive read prompt. It is a screen so the
      * system IME result routes by screen and field; the preview or the
      * extraction stays behind it as workspace state. */
-    UI_SCREEN_PASSWORD
+    UI_SCREEN_PASSWORD,
+    /* U6/R1: the ninth full-screen surface. It owns the header, the line list,
+     * and the command rail; the dock and legend stay shared. */
+    UI_SCREEN_TEXT_EDITOR
 } UiScreen;
 
 typedef enum {
@@ -57,6 +61,11 @@ typedef enum {
     /* R2: the ledger's way into the preview card. It follows the cursor row,
      * never the marks, and never sends. */
     UI_ACTION_PREVIEW,
+    /* U6/R3: the ledger's way into the full-screen text editor. It follows the
+     * cursor row, never the marks. The row is absent on a folder, `..`, the
+     * ALL DRIVES root, a package, and an archive; it dims with the path
+     * refusal otherwise. */
+    UI_ACTION_EDIT_TEXT,
     /* R1/R10: the whole-archive unpack. It follows the cursor row, never the
      * marks, and the worker owns the archive check. */
     UI_ACTION_EXTRACT,
@@ -99,7 +108,25 @@ typedef enum {
     /* U9/R22: after the target is settled. NO PASSWORD is first; SET is
      * refused with ENCRYPTION UNAVAILABLE until the SDK can create AES
      * (R23), so no two-field creation card is built. */
-    UI_CONFIRM_ARCHIVE_PASSWORD
+    UI_CONFIRM_ARCHIVE_PASSWORD,
+    /*
+     * U6/R10: the editor's own questions. CLOSE and REVERT are reducer-local
+     * choices; the remaining prompts mirror the worker's
+     * UiTextEditorPrompt. The FIND and REPLACE stages are field-focus cards
+     * that reuse the three-choice shell (KTD9).
+     */
+    UI_CONFIRM_TEXTEDIT_CLOSE,
+    UI_CONFIRM_TEXTEDIT_REVERT,
+    UI_CONFIRM_TEXTEDIT_SIZE,
+    UI_CONFIRM_TEXTEDIT_REMOTE_CHANGED,
+    UI_CONFIRM_TEXTEDIT_STATUS_UNKNOWN,
+    UI_CONFIRM_TEXTEDIT_FILE_CHANGED,
+    UI_CONFIRM_TEXTEDIT_BACKUP_FAILED,
+    UI_CONFIRM_TEXTEDIT_SAVE_UNCONFIRMED,
+    UI_CONFIRM_TEXTEDIT_PATH_BUSY,
+    UI_CONFIRM_TEXTEDIT_RECONNECT,
+    UI_CONFIRM_TEXTEDIT_FIND,
+    UI_CONFIRM_TEXTEDIT_REPLACE
 } UiConfirmKind;
 
 typedef enum {
@@ -128,7 +155,15 @@ typedef enum {
     /* U6/R6: the install card's committing answers. */
     UI_CHOICE_INSTALL,
     UI_CHOICE_UPDATE,
-    UI_CHOICE_INSTALL_ALL
+    UI_CHOICE_INSTALL_ALL,
+    /* U6/R10-R14: the editor's own answers. */
+    UI_CHOICE_SAVE,
+    UI_CHOICE_REVERT,
+    UI_CHOICE_RECONNECT,
+    UI_CHOICE_EDIT,
+    UI_CHOICE_FIND,
+    UI_CHOICE_REPLACE,
+    UI_CHOICE_REPLACE_ALL
 } UiChoice;
 
 typedef enum {
@@ -148,6 +183,15 @@ typedef enum {
  * masked fields apart by this id as well as by screen.
  */
 #define UI_FIELD_ARCHIVE_PASSWORD ((UiField)100)
+/*
+ * U6/R7: the editor's field ids. They sit outside UI_FIELD_COUNT for the same
+ * reason as the password card: the site editor's six-field loop must not grow,
+ * and IME routing still tells each editor field apart. The dialog is opened
+ * multiline with the 2,048-unit maximum for all three.
+ */
+#define UI_FIELD_TEXTEDIT_LINE ((UiField)101)
+#define UI_FIELD_TEXTEDIT_TERM ((UiField)102)
+#define UI_FIELD_TEXTEDIT_REPLACEMENT ((UiField)103)
 
 typedef enum {
     UI_CMD_NONE = 0,
@@ -200,6 +244,26 @@ typedef enum {
     /* U11/R25: Circle on the card. The token must match the waiting job;
      * the job ends without a wrapper. */
     UI_CMD_PASSWORD_CANCEL,
+    /* U4: the text editor. Each command carries one 6 KiB string; a
+     * REPLACE sends its term through FIND first, so no command needs two.
+     * U6/R13 adds the match step: FIND with `index` 1 or -1 moves to the
+     * next or previous match of the held term instead of searching again. */
+    UI_CMD_TEXTEDIT_OPEN,
+    UI_CMD_TEXTEDIT_EDIT,
+    UI_CMD_TEXTEDIT_INSERT,
+    UI_CMD_TEXTEDIT_DELETE,
+    UI_CMD_TEXTEDIT_FIND,
+    UI_CMD_TEXTEDIT_REPLACE,
+    UI_CMD_TEXTEDIT_REPLACE_ALL,
+    UI_CMD_TEXTEDIT_SAVE,
+    UI_CMD_TEXTEDIT_REVERT,
+    UI_CMD_TEXTEDIT_CLOSE,
+    UI_CMD_TEXTEDIT_CANCEL_OPEN,
+    UI_CMD_TEXTEDIT_CANCEL_SAVE,
+    UI_CMD_TEXTEDIT_CURSOR,
+    UI_CMD_TEXTEDIT_PAN,
+    UI_CMD_TEXTEDIT_HOLD,
+    UI_CMD_TEXTEDIT_RECONNECT,
     UI_CMD_QUIT
 } UiCommandType;
 
@@ -229,7 +293,7 @@ typedef struct {
     int install_intent;
     char path[PATH_MAX_LEN];
     char path2[PATH_MAX_LEN];
-    char text[256];
+    char text[IME_TEXT_MAX];
     char title[64];
     Site site; /* SAVE_SITE carries the whole site, never a pointer */
 } UiCommand;

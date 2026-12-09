@@ -11,6 +11,7 @@
 #include "fake_net.h"
 #include "fake_power.h"
 #include "fake_promoter.h"
+#include "core/imeconv.h"
 #include "core/path.h"
 #include "platform/clock.h"
 #include "platform/fs.h"
@@ -420,24 +421,98 @@ static void test_log(void)
     CHECK(log->append(log->ctx, "01234567890123456789", 20) == LOG_DROPPED);
 }
 
+static void test_ime_convert(void)
+{
+    static uint16_t units[4097];
+    static char utf8[IME_TEXT_MAX];
+    size_t len;
+    int truncated = 0;
+
+    /* 2,048 ASCII units are 2,048 bytes. */
+    for (size_t i = 0; i < 2048; i++)
+        units[i] = (uint16_t)'a';
+    units[2048] = 0;
+    len = imeconv_utf16_to_utf8(units, utf8, sizeof(utf8), &truncated);
+    CHECK(len == 2048);
+    CHECK(truncated == 0);
+
+    /* 2,048 CJK units are 6,144 bytes, the largest BMP form. */
+    for (size_t i = 0; i < 2048; i++)
+        units[i] = (uint16_t)0x4E00;
+    units[2048] = 0;
+    len = imeconv_utf16_to_utf8(units, utf8, sizeof(utf8), &truncated);
+    CHECK(len == 6144);
+    CHECK(truncated == 0);
+
+    /* Emoji are surrogate pairs: 512 emoji plus 1,024 ASCII is 2,048 units
+     * and 3,072 UTF-8 bytes. */
+    for (size_t i = 0; i < 512; i++) {
+        units[i * 2] = (uint16_t)0xD83D;
+        units[i * 2 + 1] = (uint16_t)0xDE00;
+    }
+    for (size_t i = 1024; i < 2048; i++)
+        units[i] = (uint16_t)'a';
+    units[2048] = 0;
+    len = imeconv_utf16_to_utf8(units, utf8, sizeof(utf8), &truncated);
+    CHECK(len == 3072);
+    CHECK(truncated == 0);
+
+    /* A result that cannot fit stops at a code-point boundary and reports
+     * truncation instead of cutting silently. 2,048 emoji need 8,192 bytes;
+     * the 6,145-byte carrier holds 1,536 of them plus the terminator. */
+    for (size_t i = 0; i < 2048; i++) {
+        units[i * 2] = (uint16_t)0xD83D;
+        units[i * 2 + 1] = (uint16_t)0xDE00;
+    }
+    units[4096] = 0;
+    len = imeconv_utf16_to_utf8(units, utf8, sizeof(utf8), &truncated);
+    CHECK(len == 6144);
+    CHECK(truncated == 1);
+
+    /* A lone surrogate becomes U+FFFD, and a NUL result is empty. */
+    units[0] = (uint16_t)0xD800;
+    units[1] = 0;
+    truncated = 0;
+    len = imeconv_utf16_to_utf8(units, utf8, sizeof(utf8), &truncated);
+    CHECK(len == 3);
+    CHECK(truncated == 0);
+    units[0] = 0;
+    len = imeconv_utf16_to_utf8(units, utf8, sizeof(utf8), &truncated);
+    CHECK(len == 0);
+    CHECK(utf8[0] == '\0');
+}
+
 static void test_ime(void)
 {
     fake_ime_reset();
     TextInputPort *ime = fake_ime_port();
-    ImeRequest request = {"TITLE", "initial", 0, 32};
+    ImeRequest request = {"TITLE", "initial", 0, 2048, 1};
     ImeResponse response;
 
     fake_ime_queue_text("hello");
+    fake_ime_queue_truncated(6144);
     fake_ime_queue_cancel();
     fake_ime_queue_unavailable();
 
     CHECK(ime->begin(ime->ctx, &request) == IME_BEGIN_RUNNING);
+    CHECK(fake_ime_last_multiline() == 1);
     CHECK(ime->poll(ime->ctx, &response) == IME_POLL_DONE);
+    CHECK(response.len == 5);
+    CHECK(response.truncated == 0);
     CHECK(strcmp(response.text, "hello") == 0);
     ime->end(ime->ctx);
 
     CHECK(ime->begin(ime->ctx, &request) == IME_BEGIN_RUNNING);
+    CHECK(ime->poll(ime->ctx, &response) == IME_POLL_DONE);
+    CHECK(response.len == 6144);
+    CHECK(response.truncated == 1);
+    CHECK(response.text[6143] == 'a');
+    CHECK(response.text[6144] == '\0');
+    ime->end(ime->ctx);
+
+    CHECK(ime->begin(ime->ctx, &request) == IME_BEGIN_RUNNING);
     CHECK(ime->poll(ime->ctx, &response) == IME_POLL_CANCELLED);
+    CHECK(response.len == 0);
     ime->end(ime->ctx);
 
     CHECK(ime->begin(ime->ctx, &request) == IME_BEGIN_UNAVAILABLE);
@@ -457,6 +532,7 @@ int main(void)
     test_power_init_failure();
     test_promoter();
     test_log();
+    test_ime_convert();
     test_ime();
 
     if (s_failures != 0) {

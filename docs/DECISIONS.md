@@ -3512,3 +3512,250 @@ user chose to leave the console's power button alone.
 a bug, or a failed fix. The b125 build remains the last artifact; the next build
 will carry the corrected comments. The auto-suspend rows stay PENDING until the
 console pass, and the release gate is unchanged.
+
+## D130. The editor document lives in the worker and the UI holds a bounded window
+
+**Date:** 2026-12-09
+**Status:** accepted.
+
+**Context:** A text editor needs a document that can outlive a frame and a save
+that can outlive the screen. `UiState` and the reducer allocate nothing, and a
+16 MB line list cannot cross a ring or a frame. The existing preview lane already
+carries a bounded record from the worker to the app.
+
+**Decision:**
+
+1. **One worker-owned `TextEditorJob` owns the line list, checkpoint, cursor
+   facts, find state, and save state.** The reducer keeps only the cursor, rail
+   focus, pan, find term/toggle, and messages.
+2. **The worker publishes a fixed window through a two-slot lane.** The record
+   carries the visible line slices, line numbers, match spans, the current line
+   up to 6 KiB, dirty, line count, overlong, the queued-save flag, and the save
+   state.
+3. **The app copies the window at the frame boundary.** It never points at the
+   lane from `UiState`.
+
+**Consequences:** The preview lane's ownership rules apply unchanged; a large
+document never crosses a ring, and the worker remains the only writer.
+
+## D131. The editor is a long-lived job with its own reserve lane
+
+**Date:** 2026-12-09
+**Status:** accepted.
+
+**Context:** The editor stays open while other work runs, so it cannot hold the
+local or network lane for its lifetime. A file it edits must not be moved,
+deleted, renamed, or overwritten underneath it.
+
+**Decision:**
+
+1. **`TextEditorJob` is a heap job in `Worker`, not a `LOCAL_JOB_*` occupant.**
+   Only its open and save transfers borrow a lane.
+2. **A fourth reserve lane, `RESERVE_LANE_EDITOR`, claims the target, its
+   `.vtps.bkp` sibling, the transfer sidecars, and the private editor tree.**
+   The claim lives until the editor's terminal state.
+3. **A remote open adds a site-and-path claim.** The remote pane and the FTP
+   operation path answer `PATH BUSY` for a claimed path; the server answers 450.
+4. **The job, buffer, and claim live until the save terminal.** A close with a
+   queued save hides the screen but does not drop the claim.
+
+**Consequences:** The editor does not block unrelated copies or archives, and
+`PATH BUSY` is the one collision answer.
+
+## D132. The IME carries 2,048 UTF-16 units in 6 KiB command and result carriers
+
+**Date:** 2026-12-09
+**Status:** accepted.
+
+**Context:** The site editor and password card use 256-byte carriers. A line
+editor needs the system IME's full 2,048-unit limit, multiline input, and an
+honest truncation result.
+
+**Decision:**
+
+1. **`IME_TEXT_MAX` grows to 6,145 bytes**, the UTF-8 form of 2,048 UTF-16 units
+   plus a terminator. `UiCommand.text` grows to the same bound.
+2. **`ImeRequest` gains `multiline`; `ImeResponse` gains the exact `len` and a
+   `truncated` flag.** The adapter requests multiline only for the editor.
+3. **The site editor and password card keep their 256-byte values.** The app
+   passes the editor result through a transient `const char *ime_text` valid
+   only during `feed`.
+4. **A truncated result is refused, never written into a line.** A multiline
+   result may add lines; the buffer splits LF, CRLF, and CR.
+
+**Consequences:** Each editor command carries one string; REPLACE sends its term
+through FIND first. The worker stack and heap budgets are measured in U4/U7 and
+M80/M87.
+
+## D133. `.vtps.bkp` is a reserved sidecar and the editor leaf is server-private
+
+**Date:** 2026-12-09
+**Status:** accepted.
+
+**Context:** A console user who edits a `ur0:` config or a remote file has no
+Trash and no undo. The backup must survive a failed save and must not be
+readable by the anonymous server.
+
+**Decision:**
+
+1. **`.vtps.bkp` joins `PathSidecarKind`.** The editor creates it through the
+   temp-sync-rename path before the first save of a `ur0:` file or a `tai` leaf;
+   a missing original skips it; a later session replaces it with that session's
+   opening bytes.
+2. **The local create is denied to every other caller.** A local rename from the
+   backup restores it; a rename to it is refused. The archive component check
+   refuses the suffix.
+3. **The server cannot read, write, delete, rename, or list the backup.** The
+   private `ux0:data/vitaFTPShell/editor` leaf holds remote originals and the
+   spool, is hidden from every server listing, and is denied to the server in
+   every state.
+4. **The server cannot rename or delete `PATH_APP_DATA_DIR` in any state**, so
+   moving the parent cannot expose the leaf.
+
+**Consequences:** `RECOVERY COPY` is the local edit refusal; the backup is
+restorable by a local rename; the install staging tree keeps its own denial.
+
+## D134. Editor saves use their own directions and stay out of the transfer metric
+
+**Date:** 2026-12-09
+**Status:** accepted.
+
+**Context:** A save is a write, but it is not a batch transfer. Counting it in
+the 95% completion metric would let an editor save move the release gate.
+
+**Decision:**
+
+1. **`XFER_DIR_LOCAL_SAVE` and `XFER_DIR_EDITOR` join `XferDirection`.** The dock
+   draws `SAVING` and `SAVED`; the terminal writes `LOGEV_LOG`.
+2. **Neither direction enters the batch counters or the 95% metric.** A local
+   save runs on the editor's own claim; a remote save borrows the network lane
+   only for its transfer.
+3. **The dock shows `WAITING FOR NETWORK LANE` while a save waits, `SAVING`
+   while it runs, and the failure reason at the terminal.** The rail stays the
+   six commands.
+
+**Consequences:** The release metric keeps its transfer-only meaning, and the
+editor's status never hides the dock.
+
+## D135. The editor is a ninth full-screen surface and either stick pans
+
+**Date:** 2026-12-09
+**Status:** accepted.
+
+**Context:** The preview card is read-only. A line editor cannot fit in a card
+body, and the controller has no free caret.
+
+**Decision:**
+
+1. **`UI_SCREEN_TEXT_EDITOR` and `UI_FOCUS_TEXT_EDITOR` are new.** The header
+   shows the path, line position, and dirty mark; the body is a 700 px line list
+   with a 212 px six-row rail; the shared dock and legend stay.
+2. **The line list never wraps.** The left or right stick pans both axes, the
+   left wins ties, D-pad Left/Right pans horizontally, and a 22 px pitch keeps
+   sixteen visible lines.
+3. **`EDIT` is one ACTIONS row immediately after PREVIEW and one
+   `[□] EDIT` key on a text preview.** The row is absent on directories, the ALL
+   DRIVES root, packages, and archives; it dims with `BOOT CONFIG DENIED`,
+   `PROTECTED PATH`, `READ-ONLY MOUNT`, `RECOVERY COPY`, or `READ ONLY`.
+4. **A tab expands to four display columns; the horizontal offset counts display
+   columns.** An overlong line is visible on one line number and pans; only its
+   IME edit refuses `LINE TOO LONG`.
+
+**Consequences:** The preview remains an inspector; the editor is the only new
+surface; the ACTIONS counts move by one for every file row.
+
+## D136. Save, close, checkpoint, unconfirmed, and queued-cancel rules
+
+**Date:** 2026-12-09
+**Status:** accepted.
+
+**Context:** A save can fail at the backup, the temp, the rename, or the final
+reply. A close can race a queued save. The buffer, the file, and the backup must
+stay consistent through every outcome.
+
+**Decision:**
+
+1. **The checkpoint is the last saved bytes.** A save streams the buffer to a
+   temp, commits the target, and only then re-streams the committed bytes into
+   the checkpoint. A failed save leaves the target and checkpoint byte-identical;
+   REVERT restores the checkpoint.
+2. **A local save re-reads the target and asks `FILE CHANGED` on a difference or
+   a missing file.** OVERWRITE writes the buffer and recreates a missing file;
+   CANCEL keeps the editor dirty. A remote save asks `REMOTE CHANGED` or
+   `REMOTE STATUS UNKNOWN` the same way.
+3. **A remote save uploads to `<name>.vtps.part` and renames.** A refused rename
+   deletes the temp and reports `SERVER CANNOT REPLACE`; a lost final reply is
+   `SAVE UNCONFIRMED`, keeping the editor dirty and the pre-edit backup.
+4. **Dirty close offers SAVE, DISCARD, CANCEL with CANCEL first.** A close with a
+   save in flight is refused `SAVE IN PROGRESS`; DISCARD never cancels a save.
+   A close with a queued save keeps the job and claim until the terminal.
+5. **A queued open or save cancels before its transfer starts.** `CANCEL_OPEN`
+   returns to the origin; `CANCEL_SAVE` keeps the editor dirty with `SAVE
+   CANCELLED`; once the transfer starts, Circle is refused `SAVE IN PROGRESS`.
+
+**Consequences:** The editor never silently overwrites a changed file, never
+claims a save that did not land, and never leaves a half-written temp as the
+only copy.
+
+## D137. A queued open or save cancels before its transfer starts
+
+**Date:** 2026-12-09
+**Status:** accepted.
+
+**Context:** A slow or stuck network lane could trap a remote editor behind a
+transfer it cannot stop. Cancelling a transfer already in flight has no safe
+rollback: a half-uploaded temp or a half-renamed target is worse than waiting.
+
+**Decision:**
+
+1. **`CANCEL_OPEN` stops a remote open while it waits for the lane, before the
+   download starts.** The origin returns and no spool, backup, or remote claim
+   remains.
+2. **`CANCEL_SAVE` stops a save while it waits for the lane, before `save.bin`
+   is written.** The editor stays dirty with `SAVE CANCELLED`.
+3. **Once the transfer starts, Circle is refused `SAVE IN PROGRESS`.** The
+   in-flight save is never interrupted; the reducer checks the queued-save flag
+   and the worker checks its stage on both sides of the boundary.
+4. **DISCARD never cancels a save.** A close with a queued save keeps the job,
+   the buffer, and the claim until the terminal.
+
+**Consequences:** The only cancellable window is the wait, the worker is the
+single judge of the boundary, and no partial remote temp is left by a cancel.
+
+## D138. A local save refuses text mutations while its stream runs
+
+**Date:** 2026-12-09
+**Status:** accepted.
+
+**Context:** KTD3 streams the buffer to the save temp in 64 KiB steps, and
+`worker_step` drains commands before the editor pump. An edit, insert, delete,
+or revert applied between two slices therefore shifts the line list under the
+writer's `(line, offset)` cursor: the committed file can be torn, and the
+finish path then rebuilds the checkpoint from the mutated buffer and clears
+dirty. REVERT is worse, because it swaps in a fresh, often smaller line array
+while the writer still holds the old index. R30 allows edits during a save and
+requires them to stay dirty and out of it; a live stream cannot honor that
+without a snapshot, and a torn write is the one outcome the editor exists to
+prevent.
+
+**Decision:**
+
+1. **A save captures the edit generation when its stream starts.**
+   `textbuf_generation` is read at the TE_SAVING transition (local) and at the
+   `save.bin` snapshot (remote); the terminal marks that generation saved with
+   `textbuf_mark_saved_at`, so an edit that lands later stays dirty.
+2. **The worker refuses `EDIT`, `INSERT`, `DELETE`, `REVERT`, `REPLACE`, and
+   `REPLACE ALL` with `SAVE IN PROGRESS` while the local stage is `TE_SAVING`.**
+   The reducer refuses the same paths while the view is `SAVING`, so the IME
+   never opens into a refused edit. Edits before the stream (the check and
+   backup phases) are still accepted and captured by the generation.
+3. **A remote save keeps edits allowed.** It already serializes its snapshot to
+   `save.bin` at save start, so later edits are not part of that upload; the
+   generation capture is what keeps them dirty.
+4. **`textbuf_serialize_next` stops at the end of the line list** when a writer
+   outlives a shrinking edit, instead of indexing past the array.
+
+**Consequences:** R30's "edits stay dirty and are not part of that save" holds
+for the remote path and for the local pre-stream phases; the local stream
+window refuses edits instead of writing them. A future snapshot-based local
+save can lift the refusal. M74-M87 stay PENDING; no console claim is made.

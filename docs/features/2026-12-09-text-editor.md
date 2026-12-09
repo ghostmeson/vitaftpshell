@@ -1,8 +1,12 @@
 # Text editor: local and remote text files on the console
 
 **Date:** 2026-12-09
-**Status:** implementation-ready; not implemented. The plan owns the numbered
-requirements, the implementation units, and the verification contract.
+**Status:** implemented on the host; not verified on hardware. All eight
+implementation units are host-complete on `feat/text-editor`: the buffer, the
+carriers, the backup and private-leaf policy, the local and remote editor jobs,
+the ninth screen, the app wiring, and the design/decisions/verification record.
+The plan owns the numbered requirements and the implementation units. M74
+through M87 are PENDING; no `verified` claim is made.
 
 ## Problem
 
@@ -68,8 +72,8 @@ archives in place.
 The plan's Key Decisions record the choices made in the brainstorm: the
 line-list model, the command rail, both entry points, local and remote editing,
 the backup scope and name, the remote staleness check, the case toggle, the path
-claim, and the split caps. `../DECISIONS.md` entries follow when the feature is
-implemented.
+claim, and the split caps. `../DECISIONS.md` D130-D137 record the implementation
+rules.
 
 ## Plan
 

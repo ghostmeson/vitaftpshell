@@ -7,6 +7,9 @@
 #include <psp2/apputil.h>
 #include <psp2/common_dialog.h>
 #include <psp2/ime_dialog.h>
+#include <psp2/libime.h>
+
+#include "core/imeconv.h"
 
 /*
  * The one adapter that opens the system text entry. The dialog is polled once
@@ -16,7 +19,7 @@
  */
 
 #define PSP2_IME_TITLE_CAP (SCE_IME_DIALOG_MAX_TITLE_LENGTH + 1)
-#define PSP2_IME_INITIAL_CAP IME_TEXT_MAX
+#define PSP2_IME_INITIAL_CAP (SCE_IME_DIALOG_MAX_TEXT_LENGTH + 1)
 #define PSP2_IME_INPUT_CAP (SCE_IME_DIALOG_MAX_TEXT_LENGTH + 1)
 
 static SceWChar16 s_title[PSP2_IME_TITLE_CAP];
@@ -28,130 +31,6 @@ static int s_config_state;  /* 0 = untried, 1 = ready, -1 = failed */
 static int s_last_error;
 static int s_none_polls;
 static TextInputPort s_port;
-
-/* Bounded UTF-8 to UTF-16LE. Invalid input becomes U+FFFD; a value that does
- * not fit is truncated at a code-point boundary and the result is terminated. */
-static void ime_utf8_to_utf16(const char *src, SceWChar16 *dst, size_t cap)
-{
-    size_t out = 0;
-    if (dst == NULL || cap == 0)
-        return;
-
-    dst[0] = 0;
-    if (src == NULL)
-        return;
-
-    const unsigned char *p = (const unsigned char *)src;
-    while (*p != 0 && out + 1 < cap) {
-        uint32_t code;
-        size_t need;
-
-        if (*p < 0x80) {
-            code = *p;
-            need = 1;
-        } else if ((*p & 0xE0) == 0xC0) {
-            code = (uint32_t)(*p & 0x1Fu);
-            need = 2;
-        } else if ((*p & 0xF0) == 0xE0) {
-            code = (uint32_t)(*p & 0x0Fu);
-            need = 3;
-        } else if ((*p & 0xF8) == 0xF0) {
-            code = (uint32_t)(*p & 0x07u);
-            need = 4;
-        } else {
-            code = 0xFFFD;
-            need = 1;
-        }
-
-        if (need > 1) {
-            for (size_t i = 1; i < need; ++i) {
-                if ((p[i] & 0xC0) != 0x80) {
-                    code = 0xFFFD;
-                    need = 1;
-                    break;
-                }
-                code = (code << 6) | (uint32_t)(p[i] & 0x3Fu);
-            }
-        }
-
-        if ((need == 2 && code < 0x80) || (need == 3 && code < 0x800) ||
-            (need == 4 && (code < 0x10000 || code > 0x10FFFF)) ||
-            (code >= 0xD800 && code <= 0xDFFF))
-            code = 0xFFFD;
-
-        p += need;
-
-        if (code >= 0x10000) {
-            if (out + 2 >= cap)
-                break;
-            code -= 0x10000;
-            dst[out++] = (SceWChar16)(0xD800 + (code >> 10));
-            dst[out++] = (SceWChar16)(0xDC00 + (code & 0x3FF));
-        } else {
-            dst[out++] = (SceWChar16)code;
-        }
-    }
-
-    dst[out] = 0;
-}
-
-/* Bounded UTF-16LE to UTF-8. A lone surrogate becomes U+FFFD; a value that
- * does not fit is truncated at a code-point boundary and the result is
- * terminated. Returns the byte count written, excluding the terminator. */
-static size_t ime_utf16_to_utf8(const SceWChar16 *src, char *dst, size_t cap)
-{
-    size_t out = 0;
-    if (dst == NULL || cap == 0)
-        return 0;
-
-    dst[0] = '\0';
-    if (src == NULL)
-        return 0;
-
-    for (size_t i = 0; src[i] != 0; ++i) {
-        uint32_t code = src[i];
-
-        if (code >= 0xD800 && code <= 0xDBFF && src[i + 1] >= 0xDC00 &&
-            src[i + 1] <= 0xDFFF) {
-            code = 0x10000 + ((code - 0xD800) << 10) +
-                   ((uint32_t)src[++i] - 0xDC00);
-        } else if (code >= 0xD800 && code <= 0xDFFF) {
-            code = 0xFFFD;
-        }
-
-        unsigned char encoded[4];
-        size_t len;
-
-        if (code < 0x80) {
-            encoded[0] = (unsigned char)code;
-            len = 1;
-        } else if (code < 0x800) {
-            encoded[0] = (unsigned char)(0xC0 | (code >> 6));
-            encoded[1] = (unsigned char)(0x80 | (code & 0x3F));
-            len = 2;
-        } else if (code < 0x10000) {
-            encoded[0] = (unsigned char)(0xE0 | (code >> 12));
-            encoded[1] = (unsigned char)(0x80 | ((code >> 6) & 0x3F));
-            encoded[2] = (unsigned char)(0x80 | (code & 0x3F));
-            len = 3;
-        } else {
-            encoded[0] = (unsigned char)(0xF0 | (code >> 18));
-            encoded[1] = (unsigned char)(0x80 | ((code >> 12) & 0x3F));
-            encoded[2] = (unsigned char)(0x80 | ((code >> 6) & 0x3F));
-            encoded[3] = (unsigned char)(0x80 | (code & 0x3F));
-            len = 4;
-        }
-
-        if (out + len + 1 > cap)
-            break;
-
-        memcpy(dst + out, encoded, len);
-        out += len;
-    }
-
-    dst[out] = '\0';
-    return out;
-}
 
 static int ime_ensure_apputil(void)
 {
@@ -216,11 +95,11 @@ static ImeBeginResult ime_begin(void *ctx, const ImeRequest *request)
         return IME_BEGIN_UNAVAILABLE;
     s_last_error = 0;
 
-    ime_utf8_to_utf16(request->title != NULL ? request->title : "", s_title,
-                      PSP2_IME_TITLE_CAP);
+    imeconv_utf8_to_utf16(request->title != NULL ? request->title : "",
+                          (uint16_t *)s_title, PSP2_IME_TITLE_CAP);
     memset(s_initial, 0, sizeof(s_initial));
-    ime_utf8_to_utf16(request->initial != NULL ? request->initial : "",
-                      s_initial, PSP2_IME_INITIAL_CAP);
+    imeconv_utf8_to_utf16(request->initial != NULL ? request->initial : "",
+                          (uint16_t *)s_initial, PSP2_IME_INITIAL_CAP);
     memset(s_input, 0, sizeof(s_input));
 
     /* Clamp to both the request and the dialog's hard limit. A zero request is
@@ -240,6 +119,11 @@ static ImeBeginResult ime_begin(void *ctx, const ImeRequest *request)
     param.textBoxMode = request->password
                             ? SCE_IME_DIALOG_TEXTBOX_MODE_PASSWORD
                             : SCE_IME_DIALOG_TEXTBOX_MODE_DEFAULT;
+    /* KTD5/R7: the editor asks for multiline so one edit can add lines. */
+    /* [C] SCE_IME_OPTION_MULTILINE and a 2,048-unit result are unverified on
+     * hardware: the dialog may reject the option or return a shorter line.
+     * M80 is the console check. */
+    param.option = request->multiline ? SCE_IME_OPTION_MULTILINE : 0;
     param.title = s_title;
     param.initialText = s_initial;
     param.maxTextLength = max;
@@ -275,6 +159,9 @@ static ImePollResult ime_poll(void *ctx, ImeResponse *out)
     (void)ctx;
     if (!s_active || out == NULL)
         return IME_POLL_ERROR;
+
+    out->len = 0;
+    out->truncated = 0;
 
     SceCommonDialogStatus status = sceImeDialogGetStatus();
     if (status == SCE_COMMON_DIALOG_STATUS_RUNNING) {
@@ -325,7 +212,8 @@ static ImePollResult ime_poll(void *ctx, ImeResponse *out)
     s_active = 0;
 
     if (result.result == SCE_COMMON_DIALOG_RESULT_OK) {
-        ime_utf16_to_utf8(s_input, out->text, sizeof(out->text));
+        out->len = imeconv_utf16_to_utf8((const uint16_t *)s_input, out->text,
+                                         sizeof(out->text), &out->truncated);
         memset(s_input, 0, sizeof(s_input));
         return IME_POLL_DONE;
     }

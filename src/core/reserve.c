@@ -208,24 +208,24 @@ int reserve_claim_tree(Reserve *reserve, ReserveLane lane, ReserveKind kind,
     return reserve_add(reserve, lane, kind, path);
 }
 
-int reserve_claim_target(Reserve *reserve, ReserveLane lane, const char *path,
-                         char *blocker, size_t cap)
+static int claim_with_sidecars(Reserve *reserve, ReserveLane lane,
+                               const char *path,
+                               const char *const *suffixes, size_t count,
+                               char *blocker, size_t cap)
 {
-    static const char *const SIDECARS[] = {PATH_SIDECAR_TEMP,
-                                           PATH_SIDECAR_ASIDE};
     if (reserve == NULL || path == NULL || path[0] == '\0')
         return 0;
 
-    /* Check the target and both sidecars before adding any claim, so a held
+    /* Check the target and every sidecar before adding any claim, so a held
      * sidecar refuses the whole target instead of being shadowed by a second
      * claim on the same spelling. */
-    char sidecar[2][PATH_MAX_LEN];
+    char sidecar[3][PATH_MAX_LEN];
     if (reserve_conflict_excluding(reserve, lane, RESERVE_WRITE, path, blocker,
                                    cap))
         return 0;
-    for (size_t i = 0; i < sizeof(SIDECARS) / sizeof(SIDECARS[0]); ++i) {
+    for (size_t i = 0; i < count; ++i) {
         if (!path_sidecar_path(sidecar[i], sizeof(sidecar[i]), path,
-                               SIDECARS[i]))
+                               suffixes[i]))
             return 0;
         if (reserve_conflict_excluding(reserve, lane, RESERVE_WRITE, sidecar[i],
                                        blocker, cap))
@@ -234,9 +234,29 @@ int reserve_claim_target(Reserve *reserve, ReserveLane lane, const char *path,
 
     if (!reserve_add(reserve, lane, RESERVE_WRITE, path))
         return 0;
-    for (size_t i = 0; i < sizeof(SIDECARS) / sizeof(SIDECARS[0]); ++i) {
+    for (size_t i = 0; i < count; ++i) {
         if (!reserve_add(reserve, lane, RESERVE_WRITE, sidecar[i]))
             return 0;
     }
     return 1;
+}
+
+int reserve_claim_target(Reserve *reserve, ReserveLane lane, const char *path,
+                         char *blocker, size_t cap)
+{
+    static const char *const SIDECARS[] = {PATH_SIDECAR_TEMP,
+                                           PATH_SIDECAR_ASIDE};
+    return claim_with_sidecars(reserve, lane, path, SIDECARS,
+                               sizeof(SIDECARS) / sizeof(SIDECARS[0]), blocker,
+                               cap);
+}
+
+int reserve_claim_texteditor_target(Reserve *reserve, const char *path,
+                                    char *blocker, size_t cap)
+{
+    static const char *const SIDECARS[] = {
+        PATH_SIDECAR_TEMP, PATH_SIDECAR_ASIDE, PATH_SUFFIX_BKP};
+    return claim_with_sidecars(reserve, RESERVE_LANE_EDITOR, path, SIDECARS,
+                               sizeof(SIDECARS) / sizeof(SIDECARS[0]), blocker,
+                               cap);
 }

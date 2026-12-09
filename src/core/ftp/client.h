@@ -94,6 +94,10 @@ typedef struct {
     int unsupported;
     uint64_t file_size;
     int file_size_known;
+    /* MLST `modify` (KTD6): the editor's stale check keeps both facts when the
+     * server reports them; SIZE leaves the mtime unknown. */
+    uint32_t file_mtime;
+    int file_mtime_known;
     /* The current folder's write-capability facts, from the MLSD cdir/pdir row
      * or the MLST answer (R18). `perm_known` is 0 when the server reported no
      * perm facts; an unknown folder stays enabled. */

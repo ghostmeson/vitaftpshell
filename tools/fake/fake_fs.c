@@ -749,6 +749,14 @@ void fake_fs_set_mtime(const char *path, uint32_t mtime)
     node->mtime = mtime;
 }
 
+void fake_fs_set_size(const char *path, uint64_t size)
+{
+    FakeNode *node = find(path);
+    if (node == NULL || node->type != FS_ENTRY_FILE)
+        return;
+    node->size = size;
+}
+
 void fake_fs_fail_op(FakeFsOp op, FsResult result)
 {
     if (op >= 0 && op < FAKE_FS_OP_COUNT)

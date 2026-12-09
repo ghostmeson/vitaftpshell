@@ -41,7 +41,7 @@
 #define WORKER_WALK_ROOTS UI_CLIP_MAX
 /* KTD7/KTD8: the size gate that asks before a remote preview downloads, and
  * the ceiling an unknown-size file stops at. */
-#define WORKER_PREVIEW_GATE_BYTES (5u * 1024u * 1024u)
+#define WORKER_PREVIEW_GATE_BYTES TEXTBUF_REMOTE_MAX_BYTES
 /* The card's own entry sinks: a folder peek and one archive level. The worker
  * keeps them in its heap preview; the app copies them for the drawn payload. */
 #define WORKER_PREVIEW_ENTRIES 512
@@ -107,6 +107,17 @@ void worker_start(Worker *worker);
 void worker_step(Worker *worker);
 
 int worker_quit(const Worker *worker);
+
+/*
+ * U4: the worker-owned editor job. `worker_texteditor_open` starts a local
+ * open; `worker_texteditor_command` applies one editor command; the step is
+ * public so a host test can drain a 64 KiB read without the thread. A second
+ * open is refused while the job still has a terminal to reach.
+ */
+int worker_texteditor_open(Worker *worker, const char *path, UiPane pane);
+int worker_texteditor_command(Worker *worker, const UiCommand *command);
+void worker_texteditor_step(Worker *worker);
+int worker_texteditor_active(const Worker *worker);
 
 /* U11: the combined hold, for the main loop's ten-second tick. */
 int worker_power_held(const Worker *worker);

@@ -9,17 +9,18 @@ anything.
 <!-- status:begin -->
 `building`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
 client, a local file manager over the model-gated mounted volumes, and an
-anonymous read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The eight
+anonymous read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The nine
 screens, the app/worker runtime, and the eight Vita adapters are implemented,
 and the host suites pass. The local workspace, the cross-pane folder transfer,
 the remote clipboard, the two-zone UI type pass (D121), the preview card
 (D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
-installation (D124), the 17-row model-gated drive list (D125), and the shared
-power hold (D126) are host-complete, and the earlier review fixes are applied.
+installation (D124), the 17-row model-gated drive list (D125), the shared
+power hold (D126), and the text editor (D130-D137) are host-complete, and the
+earlier review fixes are applied.
 The power hold initializes the shell-event system before the first PS-button
 lock (D127) and renews the auto-suspend tick from a dedicated adapter thread
 (D128); a manual power press remains the console's normal standby and is not
-intercepted (D129). The console matrix covers M36-M73 at the one pass that runs
+intercepted (D129). The console matrix covers M36-M87 at the one pass that runs
 at v1 code freeze
 (D95); the preview, archive, install, drive, and power rows stay PENDING and the
 project is `building`, not `verified`. M24's `imc0:` row is N/A on the PCH-1000;
@@ -89,6 +90,11 @@ shape; the transfer dock is where work is visible.
   transfers are the ACTIONS rows, the decode layer, the tagged payload lane,
   `FsPort.read_at`, and the remote spool with the 5 MB gate. It is host-complete;
   M39-M44 are PENDING, and it ships after the v1 freeze pass.
+- The text editor is D130-D137: a ninth full-screen surface with a worker-owned
+  line-list document, a two-slot window lane, a fourth reserve lane, 2,048-unit
+  multiline IME carriers, `.vtps.bkp` pre-edit copies, a server-private remote
+  backup leaf, temp-plus-rename remote saves, and a queued open/save cancel. The
+  preview stays read-only. It is host-complete; M74-M87 are PENDING.
 - Local archive extraction and ZIP creation are v1 (D122): whole-archive and
   card-entry extraction into a wrapper, one collision answer, a bounded skip
   report, deflated ZIP creation, and one floating shell for the preview,
@@ -354,8 +360,14 @@ D126 records the shared power hold; D127 records the shell-event setup that
 makes the PS-button lock effective; D128 records the dedicated tick thread that
 keeps the tick alive while the display-off main loop is stalled; D129 records
 that the hardware power button remains the console's normal standby and is not
-intercepted. The PVF, preview, archive, install, drive, and power console rows
-remain PENDING.
+intercepted. D130-D137 record the text editor: the worker-owned document and
+window lane, the editor job and reserve lane, the 6 KiB IME carriers, the
+`.vtps.bkp` sidecar and private leaf, the save directions and metric, the ninth
+screen and either-stick pan, the save/close/checkpoint and unconfirmed-save
+rules, and the queued open/save cancel. D138 records the mid-save mutation
+refusal and the generation-based save baseline that keeps unwritten edits
+dirty. The PVF, preview, archive, install, drive, power, and text-editor
+console rows remain PENDING.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:
@@ -400,7 +412,7 @@ vitaFTPShell/
                        header
     gfx/               theme, the stencil and Spleen faces, the icon masks,
                        draw primitives; draw.c owns vita2d
-    ui/                the eight screens, the floating card, dock, legends,
+    ui/                the nine screens, the floating card, dock, legends,
                        shared parts, render
     app/               app frame loop, the one worker, and the heap archive jobs
     platform/          port headers and the eight psp2_* adapters
@@ -420,7 +432,7 @@ vitaFTPShell/
     PROJECT.md         scope, non-goals, roadmap, failure policy
     ARCHITECTURE.md    layers, ports, allowed platform files
     DESIGN.md          the settled layout, states, and input
-    DECISIONS.md       numbered decisions, D1-D129
+    DECISIONS.md       numbered decisions, D1-D138
     FIXES.md           chronological fix index with HW/HOST/PENDING status
     VERIFICATION.md    hardware matrix, build evidence, and the test record
     THIRD_PARTY.md     reused code, licenses, protocol references

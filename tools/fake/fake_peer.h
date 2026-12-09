@@ -86,6 +86,12 @@ void fake_peer_set_path_reset(FakePeer *peer, const char *path, int reset);
 void fake_peer_set_payload(FakePeer *peer, const char *payload);
 
 void fake_peer_set_mlst(FakePeer *peer, FakePeerMlst mode);
+/* The MLST `modify` fact the editor's stale check compares. */
+void fake_peer_set_mlst_mtime(FakePeer *peer, uint32_t mtime, int known);
+/* Refuse RNTO with 550, for the editor's SERVER CANNOT REPLACE path. */
+void fake_peer_set_rename_fail(FakePeer *peer, int fail);
+/* The bytes captured from the last STOR, for the editor's upload check. */
+size_t fake_peer_stor_bytes(const FakePeer *peer, void *out, size_t cap);
 /* MLST answers with the given perm facts: `root_perm` at "/", `sub_perm`
  * elsewhere. Either may be NULL to keep the filesystem script (R18). */
 void fake_peer_set_mlst_perm(FakePeer *peer, const char *root_perm,
