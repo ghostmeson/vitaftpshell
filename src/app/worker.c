@@ -286,8 +286,8 @@ typedef enum {
 /* Fallbacks only when the settled layout is unavailable; a zero width would
  * erase the wrapped text. The live values come from layout_card_body. */
 #define PREVIEW_FALLBACK_BODY_W 880
-#define PREVIEW_FALLBACK_CONTENT_H 207
-#define PREVIEW_FALLBACK_VISIBLE_LINES 9
+#define PREVIEW_FALLBACK_CONTENT_H 205
+#define PREVIEW_FALLBACK_VISIBLE_LINES 7
 #define PREVIEW_SWEEP_BATCH 16
 #define PREVIEW_SWEEP_PASSES 4
 

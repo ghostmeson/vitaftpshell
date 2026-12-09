@@ -762,11 +762,11 @@ static void test_archive_confirms(void)
     render();
     check_confirm_shell("FILES ALREADY EXIST");
     check_confirm_context_data("game");
-    CHECK(trace_text_at_face("ux0:data/game/readme.txt", 210.0f, 187.5f,
+    CHECK(trace_text_at_face("ux0:data/game/readme.txt", 210.0f, 179.5f,
                              FONT_SYSTEM));
-    CHECK(trace_text_at("2 FILES WOULD BE REPLACED.", 210.0f, 314.0f));
+    CHECK(trace_text_at("2 FILES WOULD BE REPLACED.", 210.0f, 321.0f));
     CHECK(trace_text_at_color("THE REPLACED FILES CANNOT BE RESTORED.",
-                              210.0f, 336.0f, C_YELLOW));
+                              210.0f, 333.0f, C_YELLOW));
     check_three_choices("CANCEL", "SKIP ALL", "OVERWRITE ALL", DARK, DARK,
                         C_YELLOW);
 
@@ -774,7 +774,7 @@ static void test_archive_confirms(void)
      * alone (R5, R19). */
     confirm->item_total = 20;
     render();
-    CHECK(trace_text_at("2 OF 20 FILES WOULD BE REPLACED", 210.0f, 314.0f));
+    CHECK(trace_text_at("2 OF 20 FILES WOULD BE REPLACED", 210.0f, 321.0f));
     confirm->item_total = 0;
 
     confirm_reset(UI_CONFIRM_ARCHIVE_TARGET, "TARGET EXISTS",
@@ -792,8 +792,8 @@ static void test_archive_confirms(void)
     check_confirm_shell("TARGET EXISTS");
     check_confirm_context_data("ux0:data/game.zip");
     CHECK(trace_text_at("REPLACE SWAPS ONLY WHEN THE JOB SUCCEEDS.", 210.0f,
-                        196.0f));
-    CHECK(trace_text_at("KEEP BOTH USES A COPY NAME.", 210.0f, 220.0f));
+                        188.0f));
+    CHECK(trace_text_at("KEEP BOTH USES A COPY NAME.", 210.0f, 212.0f));
     /* The one-row list is suppressed so an unknown target size cannot print
      * DIR; the context names the target instead. */
     CHECK(!trace_has_text("DIR"));
@@ -809,12 +809,12 @@ static void test_archive_confirms(void)
     check_confirm_shell("PASSWORD");
     check_confirm_context_data("ux0:data/game.zip");
     CHECK(trace_text_at("NO PASSWORD WRITES AN UNPROTECTED ZIP.", 210.0f,
-                        196.0f));
-    CHECK(trace_text_at("SET PASSWORD NEEDS AES-256.", 210.0f, 220.0f));
+                        188.0f));
+    CHECK(trace_text_at("SET PASSWORD NEEDS AES-256.", 210.0f, 212.0f));
     CHECK(trace_has_text_role("NO PASSWORD", TEXT_TITLE));
     CHECK(trace_has_text_role("SET PASSWORD", TEXT_TITLE));
-    CHECK(trace_has_rect(260.0f, 366.0f, 200.0f, 40.0f, C_YELLOW));
-    CHECK(trace_has_rect(500.0f, 366.0f, 200.0f, 40.0f, DARK));
+    CHECK(trace_has_rect(260.0f, 364.0f, 200.0f, 40.0f, C_YELLOW));
+    CHECK(trace_has_rect(500.0f, 364.0f, 200.0f, 40.0f, DARK));
 }
 
 /* R10/R21: the local dock's archive words and count. */
@@ -1061,24 +1061,30 @@ static uint32_t confirm_shadow_color(void)
 }
 
 /* The chrome every confirm draws: the offset shadow, the raised frame, the
- * title-bar fill, the hairline, and no right keycap. The title itself is
- * checked separately because the install refusal's title truncates. */
+ * filled title bar with its leading accent edge, the hairline, and no right
+ * keycap. The title itself is checked separately because the install refusal's
+ * title truncates. */
 static void check_confirm_shell_chrome(void)
 {
     int keycap_runs = 0;
     int keycap_frames = 0;
 
-    CHECK(trace_has_rect(194.0f, 136.0f, 584.0f, 284.0f,
+    CHECK(trace_has_rect(194.0f, 126.0f, 584.0f, 304.0f,
                          confirm_shadow_color()));
-    CHECK(trace_has_rect(188.0f, 130.0f, 584.0f, 284.0f, C_PANEL));
-    CHECK(trace_has_rect(189.0f, 131.0f, 569.0f, 31.0f, C_HAIR));
-    CHECK(trace_has_rect(202.0f, 162.0f, 556.0f, 1.0f, C_RULE));
+    CHECK(trace_has_rect(188.0f, 120.0f, 584.0f, 304.0f, C_PANEL));
+    CHECK(trace_has_rect(189.0f, 121.0f, 569.0f,
+                         (float)LAYOUT_CARD_TITLE_H - 1.0f, C_HAIR));
+    /* R10: the 4 px leading accent edge is part of the bar, not the frame. */
+    CHECK(trace_has_rect(189.0f, 121.0f, 4.0f,
+                         (float)LAYOUT_CARD_TITLE_H - 1.0f, C_YELLOW));
+    CHECK(trace_has_rect(202.0f, (float)LAYOUT_CARD_TITLE_H + 120.0f, 556.0f,
+                         1.0f, C_RULE));
 
     for (int i = 0; i < s_trace_text_count; ++i) {
         if (s_trace_text[i].role != (int)TEXT_SMALL)
             continue;
-        if (s_trace_text[i].y >= 130.0f - 0.51f &&
-            s_trace_text[i].y < 162.0f - 0.51f)
+        if (s_trace_text[i].y >= 120.0f - 0.51f &&
+            s_trace_text[i].y < (float)LAYOUT_CARD_TITLE_H + 120.0f - 0.51f)
             keycap_runs++;
     }
     CHECK(keycap_runs == 0);
@@ -1088,7 +1094,7 @@ static void check_confirm_shell_chrome(void)
 
         if (!preview_trace_get(i, &t))
             continue;
-        if (t.kind == PREVIEW_TRACE_RECT && near(t.y, 137.0f) &&
+        if (t.kind == PREVIEW_TRACE_RECT && near(t.y, 127.0f) &&
             near(t.w, UI_KEYCAP_SIZE) && near(t.h, UI_KEYCAP_SIZE) &&
             t.color == C_HAIR)
             keycap_frames++;
@@ -1096,13 +1102,17 @@ static void check_confirm_shell_chrome(void)
     CHECK(keycap_frames == 0);
 }
 
-/* A short title draws whole in the shell's title bar at frame x+14 on the
- * 154 baseline, at the confirm's EMPHASIS 3.0 step. */
+/* A short title draws whole in the shell's title bar at frame x+14 on the 144
+ * baseline, at the confirm's EMPHASIS 3.0 step; the title baseline is inside
+ * the 34 px bar. */
 static void check_confirm_shell(const char *title)
 {
-    float title_y = 154.0f - font_ascent_role(TEXT_EMPHASIS);
+    float title_y = 144.0f - font_ascent_role(TEXT_EMPHASIS);
 
     check_confirm_shell_chrome();
+    CHECK(title_y >= 120.0f);
+    CHECK(title_y + font_height_role(TEXT_EMPHASIS) <= 120.0f +
+                                                    (float)LAYOUT_CARD_TITLE_H);
     CHECK(trace_text_at_role(title, 202.0f, title_y, TEXT_EMPHASIS));
     CHECK(trace_text_at_color(title, 202.0f, title_y, C_YELLOW));
     CHECK(trace_has_text_face_px(title, FONT_STENCIL, 3.0f));
@@ -1112,7 +1122,7 @@ static void check_confirm_shell(const char *title)
  * on the context row. Both start 8 px inside the shell body. */
 static void check_confirm_context_data(const char *text)
 {
-    float top = 185.0f - font_ascent_role(TEXT_READING);
+    float top = 177.0f - font_ascent_role(TEXT_READING);
 
     CHECK(trace_text_at_face(text, 210.0f, top, FONT_SYSTEM));
     CHECK(trace_has_text_role(text, TEXT_READING));
@@ -1120,7 +1130,7 @@ static void check_confirm_context_data(const char *text)
 
 static void check_confirm_context_label(const char *text)
 {
-    CHECK(trace_text_at_face(text, 210.0f, 171.0f, FONT_STENCIL));
+    CHECK(trace_text_at_face(text, 210.0f, 163.0f, FONT_STENCIL));
     CHECK(trace_has_text_role(text, TEXT_LABEL));
 }
 
@@ -1131,8 +1141,8 @@ static float choice_label_x(const char *text)
     for (int i = 0; i < s_trace_text_count; ++i) {
         if (strcmp(s_trace_text[i].text, text) != 0)
             continue;
-        if (s_trace_text[i].y >= 366.0f - 0.51f &&
-            s_trace_text[i].y <= 406.0f + 0.51f)
+        if (s_trace_text[i].y >= 364.0f - 0.51f &&
+            s_trace_text[i].y <= 404.0f + 0.51f)
             return s_trace_text[i].x;
     }
     return -1.0f;
@@ -1149,10 +1159,10 @@ static void check_two_choices(const char *left, const char *right,
     CHECK(lx < rx);
     CHECK(trace_has_text_role(left, TEXT_TITLE));
     CHECK(trace_has_text_role(right, TEXT_TITLE));
-    CHECK(trace_has_rect(260.0f, 366.0f, 200.0f, 40.0f, 0xFF1A1514u));
-    CHECK(trace_has_rect(500.0f, 366.0f, 200.0f, 40.0f,
+    CHECK(trace_has_rect(260.0f, 364.0f, 200.0f, 40.0f, 0xFF1A1514u));
+    CHECK(trace_has_rect(500.0f, 364.0f, 200.0f, 40.0f,
                          right_primary ? C_YELLOW : 0xFF1A1514u));
-    CHECK(trace_has_line(256.0f, 362.0f, 464.0f, 362.0f, C_WHITE));
+    CHECK(trace_has_line(256.0f, 360.0f, 464.0f, 360.0f, C_WHITE));
 }
 
 static void check_three_choices(const char *first, const char *second,
@@ -1167,10 +1177,10 @@ static void check_three_choices(const char *first, const char *second,
     CHECK(bx >= 395.0f - 0.51f && bx < 565.0f);
     CHECK(cx >= 580.0f - 0.51f && cx < 750.0f);
     CHECK(ax < bx && bx < cx);
-    CHECK(trace_has_rect(210.0f, 366.0f, 170.0f, 40.0f, first_fill));
-    CHECK(trace_has_rect(395.0f, 366.0f, 170.0f, 40.0f, second_fill));
-    CHECK(trace_has_rect(580.0f, 366.0f, 170.0f, 40.0f, third_fill));
-    CHECK(trace_has_line(206.0f, 362.0f, 384.0f, 362.0f, C_WHITE));
+    CHECK(trace_has_rect(210.0f, 364.0f, 170.0f, 40.0f, first_fill));
+    CHECK(trace_has_rect(395.0f, 364.0f, 170.0f, 40.0f, second_fill));
+    CHECK(trace_has_rect(580.0f, 364.0f, 170.0f, 40.0f, third_fill));
+    CHECK(trace_has_line(206.0f, 360.0f, 384.0f, 360.0f, C_WHITE));
     CHECK(trace_has_text_role(first, TEXT_LABEL));
     CHECK(trace_has_text_role(second, TEXT_LABEL));
     CHECK(trace_has_text_role(third, TEXT_LABEL));
@@ -1181,8 +1191,56 @@ static void check_single_close(void)
     float x = choice_label_x("CLOSE");
 
     CHECK(x >= 380.0f - 0.51f && x < 580.0f);
-    CHECK(trace_has_rect(380.0f, 366.0f, 200.0f, 40.0f, 0xFF1A1514u));
-    CHECK(trace_has_line(376.0f, 362.0f, 584.0f, 362.0f, C_WHITE));
+    CHECK(trace_has_rect(380.0f, 364.0f, 200.0f, 40.0f, 0xFF1A1514u));
+    CHECK(trace_has_line(376.0f, 360.0f, 584.0f, 360.0f, C_WHITE));
+}
+
+/* KTD6/R11/R19/AE4: the 40 px option row and its 4 px focus ring stay inside
+ * the 320 px card's body, and the warning's last glyph row clears the option
+ * row by at least 12 px. The warning takes the status role, never the title's
+ * EMPHASIS 3.0 step. */
+static void check_confirm_body_containment(const char *warning)
+{
+    unsigned n = 0;
+    const LayoutRect *r = layout_regions(LAYOUT_CONFIRM, &n);
+    LayoutRect b;
+    const TraceText *w = NULL;
+    float slab_top;
+    float slab_bottom;
+    float ring_top;
+    float ring_bottom;
+
+    CHECK(r != NULL && n == 1);
+    if (r == NULL || n < 1)
+        return;
+
+    b = layout_card_body(r[0]);
+    slab_top = (float)b.y + 209.0f;
+    slab_bottom = slab_top + 40.0f;
+    ring_top = slab_top - 4.0f;
+    ring_bottom = slab_bottom + 4.0f;
+
+    CHECK(slab_top > (float)b.y);
+    CHECK(slab_bottom < (float)(b.y + b.h));
+    CHECK(ring_top > (float)b.y);
+    CHECK(ring_bottom < (float)(b.y + b.h));
+
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, warning) == 0) {
+            w = &s_trace_text[i];
+            break;
+        }
+    }
+    CHECK(w != NULL);
+    if (w != NULL) {
+        CHECK(w->role == (int)TEXT_LABEL);
+        CHECK(w->role != (int)TEXT_EMPHASIS);
+        CHECK(w->y + font_height_role(TEXT_LABEL) <=
+              slab_top - 12.0f + 0.51f);
+        CHECK(w->y + font_height_role(TEXT_LABEL) <= (float)(b.y + b.h));
+        CHECK(w->x + font_width_role(TEXT_LABEL, w->text, TEXT_TRACK_NONE) <=
+              (float)(b.x + b.w) + 0.51f);
+    }
 }
 
 static void confirm_reset(UiConfirmKind kind, const char *title,
@@ -1228,13 +1286,13 @@ static void test_confirm(void)
 
     check_confirm_shell("DELETE 3 ITEMS");
     check_confirm_context_data("UX0:/DATA/");
-    CHECK(trace_text_at_face("SCREENSHOTS/", 210.0f, 187.5f, FONT_SYSTEM));
-    CHECK(trace_text_at_face("CONFIG.TXT", 210.0f, 211.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("SCREENSHOTS/", 210.0f, 179.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("CONFIG.TXT", 210.0f, 207.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("NOTES.TXT", 210.0f, 235.5f, FONT_SYSTEM));
-    CHECK(trace_text_right("DIR", 750.0f, 190.5f, TEXT_LABEL, C_DIM));
-    CHECK(trace_text_at("4 ITEMS - 1.5 KB KNOWN", 210.0f, 314.0f));
+    CHECK(trace_text_right("DIR", 750.0f, 182.5f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_at("4 ITEMS - 1.5 KB KNOWN", 210.0f, 321.0f));
     CHECK(trace_has_text_face("4 ITEMS - 1.5 KB KNOWN", FONT_STENCIL));
-    CHECK(trace_text_at_color("THIS CANNOT BE UNDONE.", 210.0f, 336.0f,
+    CHECK(trace_text_at_color("THIS CANNOT BE UNDONE.", 210.0f, 333.0f,
                               C_YELLOW));
     {
         const TraceText *fit = trace_find_text_prefix("A VERY LONG FILE NAME");
@@ -1249,8 +1307,9 @@ static void test_confirm(void)
         }
     }
     check_two_choices("CANCEL", "DELETE", 1);
+    check_confirm_body_containment("THIS CANNOT BE UNDONE.");
 
-    /* Batch conflict: the three-choice slabs and the unchanged body copy. */
+    /* Batch conflict: the three-choice slabs and the body copy. */
     confirm_reset(UI_CONFIRM_CONFLICT, "2 DESTINATIONS EXIST",
                   "UPLOADING 5 ITEMS",
                   "THE REPLACED FILES CANNOT BE RESTORED.");
@@ -1263,11 +1322,11 @@ static void test_confirm(void)
     render();
     check_confirm_shell("2 DESTINATIONS EXIST");
     check_confirm_context_label("UPLOADING 5 ITEMS");
-    CHECK(trace_text_at("2 OF 5 DESTINATIONS ALREADY EXIST.", 210.0f, 196.0f));
-    CHECK(trace_text_at("SKIP KEEPS THE EXISTING FILES.", 210.0f, 220.0f));
-    CHECK(trace_text_at("OVERWRITE REPLACES THEM.", 210.0f, 244.0f));
+    CHECK(trace_text_at("2 OF 5 DESTINATIONS ALREADY EXIST.", 210.0f, 188.0f));
+    CHECK(trace_text_at("SKIP KEEPS THE EXISTING FILES.", 210.0f, 212.0f));
+    CHECK(trace_text_at("OVERWRITE REPLACES THEM.", 210.0f, 236.0f));
     CHECK(trace_text_at_color("THE REPLACED FILES CANNOT BE RESTORED.",
-                              210.0f, 336.0f, C_YELLOW));
+                              210.0f, 333.0f, C_YELLOW));
     check_three_choices("CANCEL", "SKIP EXISTING", "OVERWRITE ALL",
                         0xFF1A1514u, 0xFF1A1514u, C_YELLOW);
 
@@ -1293,11 +1352,11 @@ static void test_confirm(void)
     render();
     check_confirm_shell("ITEMS ALREADY HERE");
     check_confirm_context_data("ux0:data");
-    CHECK(trace_text_at_face("A.TXT", 210.0f, 187.5f, FONT_SYSTEM));
-    CHECK(trace_text_at_face("B.TXT", 210.0f, 211.5f, FONT_SYSTEM));
-    CHECK(trace_text_right("STAYS", 750.0f, 214.5f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_at_face("A.TXT", 210.0f, 179.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("B.TXT", 210.0f, 207.5f, FONT_SYSTEM));
+    CHECK(trace_text_right("STAYS", 750.0f, 210.5f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at_color("SAVE DUPLICATES KEEPS THE ORIGINAL.", 210.0f,
-                              336.0f, C_YELLOW));
+                              333.0f, C_YELLOW));
     check_two_choices("CANCEL", "SAVE DUPLICATES", 1);
 
     /* R15: the move question names the roots and the walk's count, and its
@@ -1321,14 +1380,16 @@ static void test_confirm(void)
     render();
     check_confirm_shell("MOVE");
     check_confirm_context_label("4 ENTRIES");
-    CHECK(trace_text_at_face("SRC", 210.0f, 187.5f, FONT_SYSTEM));
-    CHECK(trace_text_at_face("OTHER", 210.0f, 211.5f, FONT_SYSTEM));
-    CHECK(trace_text_right("DIR", 750.0f, 190.5f, TEXT_LABEL, C_DIM));
-    CHECK(trace_text_at("2 ITEMS", 210.0f, 314.0f));
+    CHECK(trace_text_at_face("SRC", 210.0f, 179.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("OTHER", 210.0f, 207.5f, FONT_SYSTEM));
+    CHECK(trace_text_right("DIR", 750.0f, 182.5f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_at("2 ITEMS", 210.0f, 321.0f));
     CHECK(trace_text_at_color(
         "IF ANY ENTRY IS SKIPPED OR UNVERIFIED, NO SOURCE IS DELETED.",
-        210.0f, 336.0f, C_YELLOW));
+        210.0f, 333.0f, C_YELLOW));
     check_two_choices("CANCEL", "MOVE", 1);
+    check_confirm_body_containment(
+        "IF ANY ENTRY IS SKIPPED OR UNVERIFIED, NO SOURCE IS DELETED.");
 
     confirm_reset(UI_CONFIRM_CANCEL_XFER, "CANCEL THE TRANSFER", "FILE.BIN",
                   "THE TRANSFERRED FILE IS REMOVED.");
@@ -1338,10 +1399,10 @@ static void test_confirm(void)
     render();
     check_confirm_shell("CANCEL THE TRANSFER");
     check_confirm_context_data("FILE.BIN");
-    CHECK(trace_text_at_face("FILE.BIN", 210.0f, 196.5f, FONT_SYSTEM));
-    CHECK(trace_text_at("KEEP LEAVES IT RUNNING.", 210.0f, 220.0f));
+    CHECK(trace_text_at_face("FILE.BIN", 210.0f, 188.5f, FONT_SYSTEM));
+    CHECK(trace_text_at("KEEP LEAVES IT RUNNING.", 210.0f, 212.0f));
     CHECK(trace_text_at_color("THE TRANSFERRED FILE IS REMOVED.", 210.0f,
-                              336.0f, C_YELLOW));
+                              333.0f, C_YELLOW));
     check_two_choices("KEEP DOWNLOADING", "CANCEL", 0);
 
     /* R3: the phase copy rides the same warning slot. */
@@ -1349,7 +1410,7 @@ static void test_confirm(void)
              "THE COPIES STAY. NO SOURCE IS DELETED.");
     render();
     CHECK(trace_text_at_color("THE COPIES STAY. NO SOURCE IS DELETED.", 210.0f,
-                              336.0f, C_YELLOW));
+                              333.0f, C_YELLOW));
 
     confirm_reset(UI_CONFIRM_STOP_SERVER, "STOP THE SERVER", "1 CLIENT",
                   "THE PARTIAL FILE IS REMOVED.");
@@ -1359,9 +1420,9 @@ static void test_confirm(void)
     render();
     check_confirm_shell("STOP THE SERVER");
     check_confirm_context_label("1 CLIENT");
-    CHECK(trace_text_at_face("1 CLIENT", 210.0f, 196.0f, FONT_STENCIL));
-    CHECK(trace_text_at("THE WRITE IS INTERRUPTED.", 210.0f, 220.0f));
-    CHECK(trace_text_at("THE PARTIAL FILE IS REMOVED.", 210.0f, 244.0f));
+    CHECK(trace_text_at_face("1 CLIENT", 210.0f, 188.0f, FONT_STENCIL));
+    CHECK(trace_text_at("THE WRITE IS INTERRUPTED.", 210.0f, 212.0f));
+    CHECK(trace_text_at("THE PARTIAL FILE IS REMOVED.", 210.0f, 236.0f));
     check_two_choices("KEEP RUNNING", "STOP SERVER", 1);
 
     /* The app's server-transfer context is a label plus the name: the label
@@ -1377,17 +1438,17 @@ static void test_confirm(void)
         label_x = 210.0f +
                   font_width_role(TEXT_LABEL, "DOWNLOAD", TEXT_TRACK_NONE) +
                   8.0f;
-        CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 171.0f, FONT_STENCIL));
+        CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 163.0f, FONT_STENCIL));
         CHECK(trace_text_at_face("FILE.BIN", label_x,
-                                 185.0f - font_ascent_role(TEXT_READING),
+                                 177.0f - font_ascent_role(TEXT_READING),
                                  FONT_SYSTEM));
 
         body_x = 210.0f +
                  font_width_role(TEXT_TITLE, "DOWNLOAD", TEXT_TRACK_NONE) +
                  8.0f;
-        CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 196.0f, FONT_STENCIL));
+        CHECK(trace_text_at_face("DOWNLOAD", 210.0f, 188.0f, FONT_STENCIL));
         CHECK(trace_text_at_face("FILE.BIN", body_x,
-                                 210.0f - font_ascent_role(TEXT_READING),
+                                 202.0f - font_ascent_role(TEXT_READING),
                                  FONT_SYSTEM));
     }
 
@@ -1398,7 +1459,7 @@ static void test_confirm(void)
     render();
     check_confirm_shell("DISCARD CHANGES");
     check_confirm_context_data("HOME NAS");
-    CHECK(trace_text_at_color("UNSAVED CHANGES ARE LOST.", 210.0f, 196.0f,
+    CHECK(trace_text_at_color("UNSAVED CHANGES ARE LOST.", 210.0f, 188.0f,
                               C_YELLOW));
     check_two_choices("KEEP EDITING", "DISCARD", 1);
 
@@ -1409,7 +1470,7 @@ static void test_confirm(void)
     confirm->choice_count = 2;
     render();
     check_confirm_shell("DELETE SITE");
-    CHECK(trace_text_at("THE SITE IS REMOVED FROM THE BOOK.", 210.0f, 196.0f));
+    CHECK(trace_text_at("THE SITE IS REMOVED FROM THE BOOK.", 210.0f, 188.0f));
     check_two_choices("CANCEL", "DELETE", 1);
 
     /* R24: a package row's Cross reports the install refusal. The panel names
@@ -1430,7 +1491,7 @@ static void test_confirm(void)
         if (title != NULL) {
             CHECK(strcmp(title->text + strlen(title->text) - 2, "..") == 0);
             CHECK(near(title->x, 202.0f));
-            CHECK(near(title->y, 154.0f -
+            CHECK(near(title->y, 144.0f -
                                    font_ascent_role(TEXT_EMPHASIS)));
             CHECK(title->role == (int)TEXT_EMPHASIS);
             CHECK(title->face == FONT_STENCIL);
@@ -1452,7 +1513,7 @@ static void test_confirm(void)
     check_confirm_shell("PREVIEW THIS FILE");
     check_confirm_context_data("GAME.ISO - 4.2 GB");
     CHECK(trace_text_at_color("LARGE FILES TAKE LONGER TO PREVIEW.", 210.0f,
-                              336.0f, C_YELLOW));
+                              333.0f, C_YELLOW));
     check_two_choices("CANCEL", "PREVIEW", 1);
 
     confirm_reset(UI_CONFIRM_PATH_BUSY, "PATH IN USE", "",
@@ -1464,12 +1525,12 @@ static void test_confirm(void)
     render();
     check_confirm_shell("PATH IN USE");
     CHECK(trace_text_at("THE PATH IS HELD BY ANOTHER OPERATION.", 210.0f,
-                        196.0f));
-    CHECK(trace_text_at("WAIT RESUMES IT WHEN FREE.", 210.0f, 220.0f));
+                        188.0f));
+    CHECK(trace_text_at("WAIT RESUMES IT WHEN FREE.", 210.0f, 212.0f));
     CHECK(trace_text_at("SKIP DROPS THIS ITEM. CANCEL ENDS THE SET.", 210.0f,
-                        244.0f));
+                        236.0f));
     CHECK(trace_text_at_color(
-        "WAIT RESUMES WHEN THE OTHER OPERATION RELEASES IT.", 210.0f, 336.0f,
+        "WAIT RESUMES WHEN THE OTHER OPERATION RELEASES IT.", 210.0f, 333.0f,
         C_YELLOW));
     check_three_choices("WAIT", "SKIP EXISTING", "CANCEL", C_YELLOW,
                         0xFF1A1514u, 0xFF1A1514u);
@@ -1485,10 +1546,10 @@ static void test_confirm(void)
     check_confirm_shell("CANCEL WHICH TRANSFER");
     check_confirm_context_data("EMACS-29.4.TAR.XZ  +  GBS/TRACKS");
     CHECK(trace_text_at("THE NETWORK TRANSFER AND THE LOCAL JOB BOTH RUN.",
-                        210.0f, 196.0f));
-    CHECK(trace_text_at("KEEP LEAVES BOTH RUNNING.", 210.0f, 220.0f));
+                        210.0f, 188.0f));
+    CHECK(trace_text_at("KEEP LEAVES BOTH RUNNING.", 210.0f, 212.0f));
     CHECK(trace_text_at_color("CANCELLED TRANSFERS REMOVE THEIR FILES.",
-                              210.0f, 336.0f, C_YELLOW));
+                              210.0f, 333.0f, C_YELLOW));
     check_three_choices("KEEP", "CANCEL NETWORK", "CANCEL LOCAL", C_YELLOW,
                         0xFF1A1514u, 0xFF1A1514u);
 
@@ -1512,7 +1573,7 @@ static void test_confirm(void)
         if (title != NULL) {
             CHECK(strcmp(title->text + strlen(title->text) - 2, "..") == 0);
             CHECK(near(title->x, 202.0f));
-            CHECK(near(title->y, 154.0f -
+            CHECK(near(title->y, 144.0f -
                                    font_ascent_role(TEXT_EMPHASIS)));
             CHECK(title->role == (int)TEXT_EMPHASIS);
             CHECK(near(title->px, 3.0f));
@@ -1521,14 +1582,24 @@ static void test_confirm(void)
         }
         CHECK(context != NULL);
         if (context != NULL) {
+            int context_lines = 0;
+
             CHECK(strcmp(context->text + strlen(context->text) - 2, "..") ==
                   0);
             CHECK(near(context->x, 210.0f));
-            CHECK(near(context->y, 185.0f -
+            CHECK(near(context->y, 177.0f -
                                    font_ascent_role(TEXT_READING)));
             CHECK(context->role == (int)TEXT_READING);
             CHECK(context->x + font_width_role(TEXT_READING, context->text,
                                                TEXT_TRACK_NONE) <= 750.51f);
+            /* AE4: a context wider than one line occupies at most two and its
+             * baseline stays above the 28 px item list that starts at +24. */
+            for (int i = 0; i < s_trace_text_count; ++i) {
+                if (strncmp(s_trace_text[i].text, "UX0:DATA/A VERY", 15) == 0)
+                    context_lines++;
+            }
+            CHECK(context_lines <= 2);
+            CHECK(context->y + font_ascent_role(TEXT_READING) <= 179.0f + 0.51f);
         }
     }
 
@@ -1546,7 +1617,7 @@ static void test_confirm(void)
                                         TEXT_TRACK_NONE);
         float value_x = 210.0f + label_w + 8.0f;
 
-        CHECK(trace_text_at_face("DOWNLOADING ALL", 210.0f, 171.0f,
+        CHECK(trace_text_at_face("DOWNLOADING ALL", 210.0f, 163.0f,
                                  FONT_STENCIL));
         CHECK(context != NULL);
         if (context != NULL) {
@@ -1652,7 +1723,12 @@ static void test_card_shell(void)
     CHECK(trace_has_line((float)frame.x, (float)frame.y + (float)frame.h,
                          (float)frame.x, (float)frame.y, outline));
     CHECK(trace_has_rect((float)frame.x + 1.0f, (float)frame.y + 1.0f,
-                         (float)frame.w - 1.0f - 14.0f, 31.0f, C_HAIR));
+                         (float)frame.w - 1.0f - 14.0f,
+                         (float)LAYOUT_CARD_TITLE_H - 1.0f, C_HAIR));
+    /* R10: the bar's 4 px leading accent edge. */
+    CHECK(trace_has_rect((float)frame.x + 1.0f, (float)frame.y + 1.0f,
+                         4.0f, (float)LAYOUT_CARD_TITLE_H - 1.0f,
+                         C_YELLOW));
     CHECK(trace_has_rect((float)frame.x + (float)LAYOUT_CARD_BODY_INSET,
                          (float)frame.y + (float)LAYOUT_CARD_TITLE_H,
                          (float)frame.w -
@@ -1661,6 +1737,10 @@ static void test_card_shell(void)
 
     title_top = (float)frame.y + (float)LAYOUT_CARD_TITLE_BASELINE -
                 font_ascent_role(TEXT_TITLE);
+    /* The title baseline sits inside the bar, above its hairline. */
+    CHECK(title_top >= (float)frame.y);
+    CHECK(title_top + font_height_role(TEXT_TITLE) <=
+          (float)frame.y + (float)LAYOUT_CARD_TITLE_H);
     CHECK(trace_text_at_role("PREVIEW",
                              (float)frame.x + (float)LAYOUT_CARD_BODY_INSET,
                              title_top, TEXT_TITLE));
@@ -1770,7 +1850,12 @@ static void test_card_shell(void)
     CHECK(trace_has_line((float)frame.x, (float)frame.y + (float)frame.h,
                          (float)frame.x, (float)frame.y, outline));
     CHECK(trace_has_rect((float)frame.x + 1.0f, (float)frame.y + 1.0f,
-                         (float)frame.w - 1.0f - 14.0f, 31.0f, C_HAIR));
+                         (float)frame.w - 1.0f - 14.0f,
+                         (float)LAYOUT_CARD_TITLE_H - 1.0f, C_HAIR));
+    /* R10: the bar's 4 px leading accent edge. */
+    CHECK(trace_has_rect((float)frame.x + 1.0f, (float)frame.y + 1.0f,
+                         4.0f, (float)LAYOUT_CARD_TITLE_H - 1.0f,
+                         C_YELLOW));
     title_top = (float)frame.y + (float)LAYOUT_CARD_TITLE_BASELINE -
                 font_ascent_role(TEXT_EMPHASIS);
     CHECK(trace_text_at_role("DELETE 3 ITEMS",
@@ -2038,12 +2123,47 @@ static float legend_square_key(const char *label, float x)
            18.0f;
 }
 
+/* R17/R20: every legend label sits beside a keycap plate, so a state can
+ * never leave an orphaned word in the legend. */
+static int legend_label_is_keyed(const TraceText *t)
+{
+    for (int i = 0; i < preview_trace_count(); ++i) {
+        PreviewTrace p;
+
+        if (!preview_trace_get(i, &p))
+            continue;
+        if (p.kind != PREVIEW_TRACE_RECT || p.color != C_HAIR)
+            continue;
+        if (!near(p.y, (float)LAYOUT_LEGEND_Y) ||
+            !near(p.h, UI_KEYCAP_SIZE))
+            continue;
+        if (near(t->x, p.x + p.w + UI_KEYCAP_LABEL_GAP))
+            return 1;
+    }
+    return 0;
+}
+
+static int legend_labels_all_keyed(void)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (s_trace_text[i].role != (int)TEXT_SMALL ||
+            s_trace_text[i].color != C_DIM ||
+            !near(s_trace_text[i].y, 512.0f))
+            continue;
+        if (!legend_label_is_keyed(&s_trace_text[i]))
+            return 0;
+    }
+    return 1;
+}
+
 static void legend_expect_full(const char *key1, const char *label1,
                                const char *key2, const char *label2,
                                int extract, int edit, int scroll)
 {
     float x = (float)LAYOUT_MARGIN;
     int runs = 0;
+
+    CHECK(legend_labels_all_keyed());
 
     if (label1 != NULL) {
         x = legend_key(key1, label1, x);
@@ -2269,12 +2389,12 @@ static void test_preview(void)
     s_state.panes[UI_PANE_LOCAL].selected = 1;
 
     /* R35/R37: the shell's body is the settled rect, and its content starts
-     * below the band at +82. At 289 px the text body shows nine 22 px lines. */
+     * below the band at +82. At 287 px the text body shows seven 26 px lines. */
     body = preview_body_rect();
-    CHECK(body.x == 40.0f && body.y == 117.0f);
-    CHECK(body.w == 880.0f && body.h == 289.0f);
-    CHECK(body.y + PREVIEW_BAND_H == 199.0f);
-    CHECK((int)((body.h - PREVIEW_BAND_H) / PREVIEW_LINE_H) == 9);
+    CHECK(body.x == 40.0f && body.y == 119.0f);
+    CHECK(body.w == 880.0f && body.h == 287.0f);
+    CHECK(body.y + PREVIEW_BAND_H == 201.0f);
+    CHECK((int)((body.h - PREVIEW_BAND_H) / PREVIEW_LINE_H) == 7);
 
     /* R3: the card covers the pane region, the shell carries the title, and
      * the band names the pane, folder, ROW n OF m, the bound row's name, and
@@ -2288,17 +2408,39 @@ static void test_preview(void)
     preview_title_expect("CLOSE");
     CHECK(trace_count_text_color("LOCAL", C_YELLOW) == 1); /* the band; the covered panes are skipped */
     CHECK(trace_has_text_role("LOCAL", TEXT_TITLE));
-    CHECK(trace_text_at("LOCAL", 40.0f, 121.0f));
-    CHECK(trace_text_right("ROW 2 OF 3", 920.0f, 121.0f, TEXT_LABEL, C_DIM));
-    CHECK(trace_text_at_face("ux0:data/PHOTOS", 40.0f, 140.0f, FONT_SYSTEM));
+    CHECK(trace_text_at("LOCAL", 40.0f, 123.0f));
+    CHECK(trace_text_right("ROW 2 OF 3", 920.0f, 123.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_at_face("ux0:data/PHOTOS", 40.0f, 142.0f, FONT_SYSTEM));
     CHECK(trace_has_text_role("ux0:data/PHOTOS", TEXT_READING));
-    CHECK(trace_text_at("PHOTO.JPG", 40.0f, 167.0f));
+    CHECK(trace_text_at("PHOTO.JPG", 40.0f, 169.0f));
     CHECK(trace_has_text_role("PHOTO.JPG", TEXT_READING));
-    CHECK(trace_text_right("4.5 MB  FILE", 920.0f, 170.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_right("4.5 MB  FILE", 920.0f, 172.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_has_text_role("4.5 MB  FILE", TEXT_LABEL));
     CHECK(trace_has_text("DECODING"));
     CHECK(trace_has_text_role("DECODING", TEXT_READING));
     legend_expect(NULL, NULL, NULL, NULL, 0);
+
+    /* R18: the band holds two rules, and the body starts clear of the second
+     * by at least the floor clearance. */
+    {
+        int rules = 0;
+
+        for (int i = 0; i < preview_trace_count(); ++i) {
+            PreviewTrace t;
+
+            if (!preview_trace_get(i, &t))
+                continue;
+            if (t.kind == PREVIEW_TRACE_RECT && t.color == C_RULE &&
+                near(t.w, body.w) && t.y >= body.y - 0.51f &&
+                t.y < body.y + PREVIEW_BAND_H) {
+                rules++;
+                if (near(t.y, body.y + 74.0f))
+                    CHECK(body.y + PREVIEW_BAND_H >=
+                          t.y + (float)LAYOUT_FLOOR_CLEARANCE - 0.51f);
+            }
+        }
+        CHECK(rules == 2);
+    }
 
     /* A subject wider than the band truncates before the facts, not under
      * them and never past the body's right edge. */
@@ -2339,8 +2481,8 @@ static void test_preview(void)
     s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 1;
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at("LOCAL RIGHT", 40.0f, 121.0f));
-    CHECK(trace_text_right("ROW 2 OF 3", 920.0f, 121.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_at("LOCAL RIGHT", 40.0f, 123.0f));
+    CHECK(trace_text_right("ROW 2 OF 3", 920.0f, 123.0f, TEXT_LABEL, C_DIM));
     s_state.right_view = UI_PANE_REMOTE;
 
     preview_band(UI_PREVIEW_DECODING, "PHOTO.JPG", UI_ROW_FILE, 4821130, 1);
@@ -2348,7 +2490,7 @@ static void test_preview(void)
     snprintf(s_state.preview.folder, sizeof(s_state.preview.folder), "/GNU/");
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at("REMOTE", 40.0f, 121.0f));
+    CHECK(trace_text_at("REMOTE", 40.0f, 123.0f));
 
     preview_band(UI_PREVIEW_READING, "INBOX", UI_ROW_DIR, 0, 0);
     render();
@@ -2369,7 +2511,7 @@ static void test_preview(void)
     preview_text_payload("ALPHA\nBRAVO\nCHARLIE\n");
     render();
     preview_title_expect("CANCEL");
-    CHECK(trace_text_at("ALPHA", 40.0f, 199.0f));
+    CHECK(trace_text_at("ALPHA", 40.0f, 201.0f));
     CHECK(trace_has_text("CHARLIE"));
     legend_expect(NULL, NULL, NULL, NULL, 0);
 
@@ -2378,8 +2520,8 @@ static void test_preview(void)
     s_state.preview.scroll_max = 3;
     render();
     preview_title_expect("CANCEL");
-    CHECK(trace_text_at("FIRST LINE", 40.0f, 199.0f));
-    CHECK(trace_text_at("NINTH LINE", 40.0f, 375.0f));
+    CHECK(trace_text_at("FIRST LINE", 40.0f, 201.0f));
+    CHECK(trace_text_at("SEVENTH LINE", 40.0f, 357.0f));
     CHECK(!trace_has_text("TENTH LINE"));
     legend_expect(NULL, NULL, NULL, NULL, 1);
 
@@ -2401,7 +2543,7 @@ static void test_preview(void)
     s_state.preview.scroll_max = 3;
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at("FIRST LINE", 40.0f, 199.0f));
+    CHECK(trace_text_at("FIRST LINE", 40.0f, 201.0f));
     CHECK(trace_has_text("TRUNCATED AT 5 MB"));
     CHECK(trace_has_text_role("TRUNCATED AT 5 MB", TEXT_READING));
     legend_expect(NULL, NULL, NULL, NULL, 0);
@@ -2422,13 +2564,13 @@ static void test_preview(void)
     CHECK(draw_image_upload(s_pv_rgba, 4, 4) == 1);
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_has_rect(376.5f, 199.0f, 207.0f, 207.0f, 0xFFFFFFFFu));
+    CHECK(trace_has_rect(377.5f, 201.0f, 205.0f, 205.0f, 0xFFFFFFFFu));
     CHECK(trace_has_rect_within(body.x, body.y, body.w, body.h, 0xFFFFFFFFu));
     CHECK(trace_count_texture_rect() == 1);
     legend_expect(NULL, NULL, NULL, NULL, 0);
     draw_image_release();
 
-    /* The text window is the body's nine rows; the scroll moves it by whole
+    /* The text window is the body's seven rows; the scroll moves it by whole
      * rows and clamps at the last page. */
     preview_band(UI_PREVIEW_TEXT, "NOTES.TXT", UI_ROW_FILE, 2458, 1);
     preview_text_payload(LINES);
@@ -2436,17 +2578,18 @@ static void test_preview(void)
     s_state.preview.scroll_max = 3;
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at("FIRST LINE", 40.0f, 199.0f));
-    CHECK(trace_text_at("NINTH LINE", 40.0f, 375.0f));
-    CHECK(!trace_has_text("TENTH LINE"));
+    CHECK(trace_text_at("FIRST LINE", 40.0f, 201.0f));
+    CHECK(trace_text_at("SEVENTH LINE", 40.0f, 357.0f));
+    CHECK(!trace_has_text("EIGHTH LINE"));
     legend_expect_edit(NULL, NULL, 1);
 
     s_state.preview.scroll = 3;
     render();
     preview_title_expect("CLOSE");
     CHECK(!trace_has_text("THIRD LINE"));
-    CHECK(trace_text_at("FOURTH LINE", 40.0f, 199.0f));
-    CHECK(trace_text_at("TWELFTH LINE", 40.0f, 375.0f));
+    CHECK(trace_text_at("FOURTH LINE", 40.0f, 201.0f));
+    CHECK(trace_text_at("TENTH LINE", 40.0f, 357.0f));
+    CHECK(!trace_has_text("TWELFTH LINE"));
     legend_expect_edit(NULL, NULL, 1);
 
     /* A wrapped line wider than the body is fitted, not drawn past it. */
@@ -2467,7 +2610,7 @@ static void test_preview(void)
         CHECK(line->x >= 39.49f);
         CHECK(line->x + font_width_role(TEXT_READING, line->text,
                                         TEXT_TRACK_NONE) <= 920.51f);
-        CHECK(line->y == 199.0f);
+        CHECK(line->y == 201.0f);
     }
 
     preview_band(UI_PREVIEW_HEX, "DATA.BIN", UI_ROW_FILE, 4, 1);
@@ -2475,7 +2618,7 @@ static void test_preview(void)
     s_state.preview.scroll_max = 1;
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at("0000  54 45 53 54  TEST", 40.0f, 199.0f));
+    CHECK(trace_text_at("0000  54 45 53 54  TEST", 40.0f, 201.0f));
     legend_expect(NULL, NULL, NULL, NULL, 1);
 
     preview_band(UI_PREVIEW_EMPTY, "EMPTY.TXT", UI_ROW_FILE, 0, 1);
@@ -2491,9 +2634,9 @@ static void test_preview(void)
     preview_entries_payload(2, 2);
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at_face("ux0:data/PHOTOS/GAMES", 40.0f, 199.0f,
+    CHECK(trace_text_at_face("ux0:data/PHOTOS/GAMES", 40.0f, 201.0f,
                              FONT_SYSTEM));
-    CHECK(trace_text_at("A.TXT", 82.0f, 233.5f));
+    CHECK(trace_text_at("A.TXT", 82.0f, 235.5f));
     CHECK(trace_has_text_role("A.TXT", TEXT_READING));
     CHECK(trace_has_text_role("1.2 KB  FILE", TEXT_READING));
     legend_expect("X", "OPEN", NULL, NULL, 0);
@@ -2504,7 +2647,7 @@ static void test_preview(void)
     preview_entries_payload(1, 1);
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at_face("ux0:data", 40.0f, 199.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("ux0:data", 40.0f, 201.0f, FONT_SYSTEM));
     legend_expect("X", "UP", NULL, NULL, 0);
 
     preview_band(UI_PREVIEW_EMPTY_FOLDER, "EMPTY", UI_ROW_DIR, 0, 0);
@@ -2523,11 +2666,11 @@ static void test_preview(void)
     preview_entries_payload(2, 5);
     render();
     preview_title_expect("BACK");
-    CHECK(trace_text_at_face("GAME.VPK / DOCS", 40.0f, 199.0f, FONT_SYSTEM));
-    CHECK(trace_has_rect(40.0f, 257.0f, 880.0f, 32.0f, C_CYAN));
-    CHECK(trace_text_at("HELP.TXT", 82.0f, 265.5f));
-    CHECK(trace_text_right("1.0 KB  FILE", 920.0f, 170.0f, TEXT_LABEL, C_DIM));
-    CHECK(trace_text_right("ROW 2 OF 5", 920.0f, 121.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_at_face("GAME.VPK / DOCS", 40.0f, 201.0f, FONT_SYSTEM));
+    CHECK(trace_has_rect(40.0f, 259.0f, 880.0f, 32.0f, C_CYAN));
+    CHECK(trace_text_at("HELP.TXT", 82.0f, 267.5f));
+    CHECK(trace_text_right("1.0 KB  FILE", 920.0f, 172.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_right("ROW 2 OF 5", 920.0f, 123.0f, TEXT_LABEL, C_DIM));
     legend_expect_full("X", "OPEN", NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_ROOT, "GAME.VPK", UI_ROW_FILE, 303202, 1);
@@ -2537,7 +2680,7 @@ static void test_preview(void)
     preview_entries_payload(2, 2);
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at_face("GAME.VPK", 40.0f, 199.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("GAME.VPK", 40.0f, 201.0f, FONT_SYSTEM));
     legend_expect_full("X", "OPEN", NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_ENTRY, "GAME.VPK", UI_ROW_FILE, 303202, 1);
@@ -2548,8 +2691,8 @@ static void test_preview(void)
     preview_entry_text_payload("HELP BODY\n", 2, 5);
     render();
     preview_title_expect("BACK");
-    CHECK(trace_text_at_face("GAME.VPK / DOCS", 40.0f, 199.0f, FONT_SYSTEM));
-    CHECK(trace_text_at("HELP BODY", 40.0f, 225.0f));
+    CHECK(trace_text_at_face("GAME.VPK / DOCS", 40.0f, 201.0f, FONT_SYSTEM));
+    CHECK(trace_text_at("HELP BODY", 40.0f, 227.0f));
     legend_expect_full(NULL, NULL, NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_EMPTY, "EMPTY.ZIP", UI_ROW_FILE, 22, 1);
@@ -2563,7 +2706,7 @@ static void test_preview(void)
     preview_entries_payload(1, 1);
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at_face("GAME.VPK", 40.0f, 199.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("GAME.VPK", 40.0f, 201.0f, FONT_SYSTEM));
     legend_expect_full("X", "OPEN", NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_PACKAGE_UNLISTABLE, "GAME.PKG", UI_ROW_FILE, 303202,
