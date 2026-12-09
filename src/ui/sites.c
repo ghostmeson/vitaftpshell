@@ -68,7 +68,7 @@ static void card_draw(const UiState *state, const LayoutRect *r)
                          site->anonymous
                              ? "NOT NEEDED"
                              : (site->password_set ? "STORED" : "NOT SET"),
-                         928.0f, host_y, C_WHITE, TEXT_TRACK_NONE);
+                         (float)LAYOUT_RIGHT, host_y, C_WHITE, TEXT_TRACK_NONE);
 
     if (sites->connecting) {
         font_text_role(TEXT_LABEL, "CONNECTING...", 32.0f, footer_y, C_CYAN,
@@ -90,8 +90,8 @@ static void card_draw(const UiState *state, const LayoutRect *r)
                        footer_y, C_DIM, TEXT_TRACK_NONE);
     }
 
-    font_text_role_right(TEXT_LABEL, "SQUARE TO EDIT", 928.0f, footer_y, C_DIM,
-                         TEXT_TRACK_NONE);
+    font_text_role_right(TEXT_LABEL, "SQUARE TO EDIT", (float)LAYOUT_RIGHT,
+                         footer_y, C_DIM, TEXT_TRACK_NONE);
 }
 
 static void row_draw(const UiSiteList *sites, const Rect *body, int index,

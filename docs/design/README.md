@@ -151,3 +151,4 @@ legend while it is open. The sheets still read `[X] OPEN/SEND` and
 `△ ACTIONS TO TRANSFER`. The live layout is `../DESIGN.md` § PREVIEW.
 
 | 2026-12-09 | [TEXT EDITOR](2026-12-09-text-editor.html) | Ninth surface: line list, six-row rail, find/replace cards, dirty close, queued cancel, ACTIONS counts |
+| 2026-12-10 | [UI polish](2026-12-10-ui-polish.html) | The 91-state host render set on the shared rhythm: all nine screens, the two-line header, the re-sorted ledger, and the editor's seven states (D140-D148) |

@@ -17,7 +17,7 @@
 #define DOCK_H ((float)LAYOUT_DOCK_H)
 #define DOCK_WORD_X 32.0f
 #define DOCK_WORD_Y 450.0f
-#define DOCK_RIGHT 928.0f
+#define DOCK_RIGHT ((float)LAYOUT_RIGHT)
 #define DOCK_LINE3_Y 483.0f
 #define DOCK_BAR_Y 473.0f
 #define DOCK_BAR_W 896.0f

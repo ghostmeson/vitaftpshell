@@ -26,7 +26,7 @@
 #define LAYOUT_LEGEND_Y 510
 
 /*
- * The shared vertical rhythm (D139). Every screen reads these instead of its
+ * The shared vertical rhythm (D140). Every screen reads these instead of its
  * own band height, row pitch, right inset, or floor clearance; a value that is
  * not here is a named exception in docs/DESIGN.md.
  */

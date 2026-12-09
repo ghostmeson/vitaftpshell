@@ -210,8 +210,9 @@ static void client_draw(const UiState *state, const LayoutRect *r)
     float path_x = 596.0f + font_width_role(TEXT_TITLE, op, TEXT_TRACK_NONE) +
                    10.0f;
     char fitted_path[PATH_MAX_LEN + 4];
-    font_fit_role(TEXT_READING, server->client_path, 928.0f - path_x,
-                  fitted_path, sizeof(fitted_path), TEXT_TRACK_NONE);
+    font_fit_role(TEXT_READING, server->client_path,
+                  (float)LAYOUT_RIGHT - path_x, fitted_path,
+                  sizeof(fitted_path), TEXT_TRACK_NONE);
     font_text_role_baseline(TEXT_READING, fitted_path, path_x, 144.0f,
                             C_CYAN, TEXT_TRACK_NONE);
 

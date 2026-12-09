@@ -11,7 +11,10 @@ drives and keeps save data out.
 The 2026-12-03 amendment gives the preview, the password card, and every
 CONFIRM prompt one floating card shell (R35-R37). The 2026-12-09 text-editor
 amendment adds the ninth surface, the six-row rail, the find/replace cards, and
-the `[□] EDIT` key (D130-D136). The fixed constraints below bind every screen.
+the `[□] EDIT` key (D130-D136). The 2026-12-10 UI-polish amendment moves all
+nine screens onto one vertical rhythm, one heading role, one two-line header
+grid, and one 928 right edge (D140-D148); the text editor joins that pass as the
+ninth screen. The fixed constraints below bind every screen.
 
 ## Visual authority
 
@@ -33,9 +36,9 @@ settled value is a design change and needs a numbered decision.
 - **Type:** D121. The UI has two zones. The fixed chrome draws the 5x7 stencil
   at the pre-D113 ladder: HERO (5.0 px: the server state and ACTIONS count),
   EMPHASIS (3.0 px: server readouts, the confirm title and warning), TITLE
-  (2.0 px: panel titles, dock words, the header screen name, and the card
-  band's labels), LABEL (1.5 px: labels, values, status lines, and dock
-  readouts), and SMALL (1.5 px: the legend and header status). The wordmark
+  (2.0 px: panel titles, dock words, the header screen name, pane titles, and
+  the card band's labels), LABEL (1.5 px: labels, values, status lines, and
+  dock readouts), and SMALL (1.5 px: the legend and header status). The wordmark
   draws the stencil at 4.0 with its halo and chroma. The reading zone draws the
   console's PVF face at 18 px, the native raster, at 1.0: READING (18 px:
   names, paths, hosts, the two workspace panes, the preview card's body, and
@@ -48,8 +51,9 @@ settled value is a design change and needs a numbered decision.
   destination, target name, and the PREVIEW row's filename description, the
   dock filename subject and path, the preview card's selected-row name and
   folder line, and the header site host. The local dock badge draws `LOCAL n/m`
-  on the stencil at 1.5 and its filename on PVF 18 as a second right-aligned
-  run. Runtime server replies, the SERVER error line, the SITES footer, the dock
+  on the stencil at 1.5 and never carries the local filename while both lanes
+  run; the network lane already owns the subject (D147). Runtime server
+  replies, the SERVER error line, the SITES footer, the dock
   line-three message, and the SERVER client address draw the stencil at their
   recorded step when every codepoint has an exact 5x7 glyph, and PVF 18 at the
   same baseline otherwise. The pane band's error line stays PVF.
@@ -70,6 +74,53 @@ settled value is a design change and needs a numbered decision.
   retirement. D113's wordmark, failure gate, and preview rule and D114's CJK
   and kept-name gates carry forward. The D95 measurement of the native raster,
   the ascent, CJK coverage, and the kept-name count is PENDING.
+
+## Shared rhythm
+
+Every screen reads one token set from `src/gfx/layout.h` and one rule colour
+from `src/gfx/theme.h`; no screen carries its own band height, row pitch, right
+edge, or rule colour (D140).
+
+| Token | Value | Use |
+|---|---|---|
+| `LAYOUT_BAND_STRIP_H` | 22 | the tinted label strip that carries a title and its metric |
+| `LAYOUT_BAND_H` | 52 | the full band: strip, subject or path line, closing rule |
+| `LAYOUT_BAND_COMPACT_H` | 29 | the compact band: strip, closing rule |
+| `LAYOUT_ROW_H` | 32 | list rows on the panes, SITES, SITE EDITOR, and preview entry lists |
+| `LAYOUT_ACTIONS_ROW_H` | 30 | one ACTIONS ledger row |
+| `LAYOUT_INSET` | 14 | every run, rule, and body edge inside a panel |
+| `LAYOUT_RIGHT` | 928 | the shared right edge in a full-width panel |
+| `LAYOUT_FLOOR_CLEARANCE` | 8 | the minimum gap between the last list row and its panel floor |
+| `LAYOUT_CARD_TITLE_H` | 34 | the floating card's filled title bar |
+| `LAYOUT_CARD_BODY_INSET` | 14 | the card body's left, right, and bottom inset |
+| `LAYOUT_CARD_KEYCAP_Y` | 7 | the card's right keycap inside its bar |
+| `C_RULE` | `0x30333F` | the one rule colour, visibly distinct from the panel fill |
+
+The full band draws the 22 px strip at the panel's 14 px inset, the title at
+`+4` and the metric at `+4`, the subject on the 36.5 baseline (draw origin 23,
+`y+23`), and the 1 px `C_RULE` at `height-1`. The compact band draws the strip
+and the rule only. A panel with neither marks nor free space still draws the
+strip, subject, and rule with the metric omitted. The strip wash stays the
+existing 4 % white.
+
+| Screen | Local composition | Rhythm result |
+|---|---|---|
+| WORKSPACE | Header `0,0,960,64`; panes `18,76,456,352` and `486,76,456,352`; dock `18,440,924,64`; legend `18,510,924,16` | Full pane band; nine 32 px rows from the body top, last bottom 416, panel floor 428, 12 px clearance |
+| SITES | Selected-site card `18,76,924,110`; table `18,198,924,230` | Compact band on both; six 32 px table rows from 227, last bottom 419, floor 428, 9 px clearance |
+| SITE EDITOR | Preview card `18,76,924,110`; field panel `18,198,924,230` | Compact bands; six 32 px field rows from 227, last bottom 419, floor 428, 9 px clearance |
+| SERVER | Status `18,76,552,352`; client `582,76,360,352` | Full bands; readouts right-align at 556 for the 552 px column; client facts sit on the shared inset |
+| ACTIONS | Ledger `18,76,552,360`; target `582,76,360,360` | Full bands; ten 30 px rows from 128, last bottom 428, floor 436, 8 px clearance; value column ends at 556 |
+| CONFIRM | Safe area `180,112,600,320`; 34 px card bar; body `202,155,556,255` | Five 28 px item rows from body `+24`; count `+166`; warning `+178`; 40 px options at body `+209` |
+| PREVIEW | Safe area `18,76,924,352`; frame `26,84,908,336`; body `40,119,880,287` | 82 px band; 205 px content; seven 26 px lines |
+| PASSWORD | Safe area `180,122,600,300`; body `202,165,556,235` | One 34 px field at body `+56`; footer `+148`; hint `+182` |
+| TEXT EDITOR | Header `0,0,960,64`; line list `18,76,700,352`; rail `730,76,212,352` | Line list draws no band: fifteen 22 px rows from 76, last bottom 406, floor 428, 22 px clearance; rail takes the compact band and six 30 px rows from 105 |
+| FLOATING CARD | Frame floats 8 px inside its safe area; shadow offset 6 px | 34 px filled bar with a 4 px leading accent edge, body inset 14, `C_RULE` hairline at frame `y+34` |
+
+The settled off-scale values are named exceptions, not invitations:
+`22` for the editor's line pitch and band strip, `26` for the preview body's
+line pitch, `28` for the confirm item pitch and the hero chamfer, `30` for the
+ACTIONS row and the editor rail, `34` for the card bar, and `6` for the card
+shadow offset. Every other inset and gap stays on the 4 px scale.
 
 ## WORKSPACE
 
@@ -114,10 +165,11 @@ Margin 18; pane gutter 12; dock gap 12; legend gap 8. Panes are satellites: a
   a card for `ux0:`, `imc0:`, and `xmc0:`, a drive for `ur0:`, `uma0:`,
   `app0:`, and the system/dev mounts, and a game card for `gro0:` and `grw0:`
   (D105).
-- **Band:** title at `y+4` (PVF 18, tracked 2); the reading path at `y+23`
-  (PVF 18, draw origin 23.0, baseline 36.5); the error line, `FIRST 2000`,
-  and the mark counts are PVF 18; a hairline at `y+43`; rows from `y+48`.
-- **Row:** 30 px pitch; ten visible. A 16×16 icon at `x+14`, `y+7` (D105). Name
+- **Band:** the full 52 px band. The title draws at `y+4` in `TEXT_TITLE`,
+  tracked 2; the reading path draws at `y+23` (PVF 18, draw origin 23.0,
+  baseline 36.5); the error line, `FIRST 2000`, and the mark counts are PVF 18;
+  the 1 px `C_RULE` closes the band at `y+51`; rows start at `y+52`.
+- **Row:** 32 px pitch; nine visible. A 16×16 icon at `x+14`, `y+7` (D105). Name
   at `x+42` in PVF 18, top `y+10` on the 22 px baseline. Type, size, or the
   read-only value right-aligned at `x+w-14` (PVF 18): `DIR`, `UP`, `ASIDE`,
   `DRIVE RO`, a size, or `--`. A kept `.vftp.old` copy draws `ASIDE` in yellow
@@ -174,21 +226,30 @@ With both panes local, the right pane is a full peer of the left: the same
 actions, marks, free space, protection, and one shared clipboard. UPLOAD is dim
 on both with `NO REMOTE VIEW`, and that reason wins over `NO SELECTION`. The
 mode is session state; every launch starts left local plus right remote, and
-neither the mode nor the right local folder is persisted (D97). The seven
-mounts, the right local view, and the local seven-row ACTIONS are drawn in
-[`design/2026-11-17-local-workspace-states.html`](design/2026-11-17-local-workspace-states.html).
-The remote ledger gains MOVE, then COPY: it is nine rows at rest and ten while
-a set is armed, scrolling in place (R10, KTD6, D111).
+neither the mode nor the right local folder is persisted (D97). The historical
+both-local sheet draws seven mounts, the right local view, and the then
+seven-row ledger in
+[`design/2026-11-17-local-workspace-states.html`](design/2026-11-17-local-workspace-states.html);
+the live ledger counts are in ACTIONS.
+The remote ledger follows the operation-class order and the counts in the
+ACTIONS section, and it scrolls in place (R22, D145).
 
 ### Header
+
+The header is a fixed two-line grid, laid out inward from the shared 928 right
+edge (D142).
 
 | Item | Position | Type |
 |---|---|---|
 | Wordmark `VITAFTPSHELL` | 18, 8 | stencil 4.0, yellow, COCKPIT halo and chroma |
 | Screen name | 18, 42 | stencil 2.0, tracked 1, white |
-| Site identity | right 942, y 22 | host PVF 18 cyan at y 22, `:21` stencil 1.5 `C_CYAN_DIM` at y 25.5 |
-| Connection state | right 942, y 25.5 | stencil 1.5, green `CONNECTED` or dim `NOT CONNECTED` |
-| Server | right 942, y 45.5 | stencil 1.5: `SERVER` dim, `ON` green / `OFF` dim, `n CLIENT(S)` white |
+| Address, line one | right 928, y 22 | host PVF 18 cyan; `:port` stencil 1.5 `C_CYAN_DIM` on the 25.5 baseline |
+| State and server, line two | right 928, y 46 | both stencil 1.5: `CONNECTED` green / `NOT CONNECTED` dim, then `SERVER` dim, `ON` green / `OFF` dim, `n CLIENT(S)` white |
+
+Line one is one address, `host:port`, ending on 928; line two carries the
+connection state beside the server block. With no site selected, line one is
+empty and line two carries the state alone. No element is allowed to land on
+another when a host is fitted.
 
 The wordmark is the only loud element; the halo and chroma are the only glow
 allowed outside the hazard band. The screen name, port, connection state, and
@@ -200,8 +261,9 @@ server line are fixed chrome; the host is a user-typed name on PVF 18.
   subject at +16 (stencil 2.0 for a word or count, PVF 18 for a filename);
   path PVF 18 cyan; right readouts right-aligned at 928 (stencil 1.5); a 4 px
   bar at y 473 spanning 32..928; line three at 483 (runtime text: stencil 1.5
-  when exact, PVF 18 otherwise). The local badge splits `LOCAL n/m` (stencil
-  1.5) from its filename (PVF 18) on line three.
+  when exact, PVF 18 otherwise). The local badge draws `LOCAL n/m` (stencil
+  1.5) right-aligned on line three and drops the filename while both lanes run,
+  so the line carries four runs: bytes, percentage, rate, and the count.
 - **Idle:** `IDLE` dim; the active pane and path; the mark count and total on the
   right; the action hint (`△ ACTIONS TO TRANSFER`) on line three.
 - **Active:** `DOWNLOAD` or `UPLOAD` yellow; filename; `n OF m`; a yellow
@@ -256,7 +318,9 @@ server line are fixed chrome; the host is a user-typed name on PVF 18.
   the last row. The dock’s state colours do not change.
 - **Two lanes:** one local job may run beside one network transfer. The
   network lane keeps the word, bar, bytes, and rate; the local lane becomes a
-  compact badge on line three, right-aligned, with the rate moved left. Badge
+  compact badge on line three, right-aligned, with the rate moved left. The
+  badge carries `LOCAL n/m` and no filename, so line three has four runs:
+  bytes, percentage, rate, and the count (D147). Badge
   colours: cyan running, yellow waiting on a held path, white `CANCELLING`
   while the cancel is in flight and `LOCAL CANCELLED` once it lands, red
   `LOCAL FAILED`, dim `LOCAL DONE` on a clean terminal. When the local lane is alone it takes the
@@ -327,11 +391,10 @@ server line are fixed chrome; the host is a user-typed name on PVF 18.
 
 The preview card, the password card, and every CONFIRM prompt draw in one
 floating shell (R35-R37). The shell draws the offset shadow, the raised frame,
-the 32 px title bar, the hairline, and the inset; it returns the body rect and
-holds no state. The chrome is one system for every surface: a cyan frame and a
-yellow stencil title. Only the title string, its role, the optional right
-keycap, and the body change. The numbered decision is recorded with the archive
-plan's documentation unit.
+the 34 px filled title bar with its accent edge, the hairline, and the inset; it
+returns the body rect and holds no state. The chrome is one system for every
+surface: a cyan frame and a yellow stencil title. Only the title string, its
+role, the optional right keycap, and the body change (D143).
 
 ### Geometry
 
@@ -339,18 +402,18 @@ plan's documentation unit.
 |---|---|---|---|---|
 | Preview safe area | 18 | 76 | 924 | 352 |
 | Preview frame | 26 | 84 | 908 | 336 |
-| Preview title bar | 26 | 84 | 908 | 32 |
-| Preview body | 40 | 117 | 880 | 289 |
+| Preview title bar | 26 | 84 | 908 | 34 |
+| Preview body | 40 | 119 | 880 | 287 |
 | Preview shadow | 32 | 90 | 908 | 336 |
-| Confirm safe area | 180 | 122 | 600 | 300 |
-| Confirm frame | 188 | 130 | 584 | 284 |
-| Confirm title bar | 188 | 130 | 584 | 32 |
-| Confirm body | 202 | 163 | 556 | 237 |
-| Confirm shadow | 194 | 136 | 584 | 284 |
+| Confirm safe area | 180 | 112 | 600 | 320 |
+| Confirm frame | 188 | 120 | 584 | 304 |
+| Confirm title bar | 188 | 120 | 584 | 34 |
+| Confirm body | 202 | 155 | 556 | 255 |
+| Confirm shadow | 194 | 126 | 584 | 304 |
 | Password safe area | 180 | 122 | 600 | 300 |
 | Password frame | 188 | 130 | 584 | 284 |
-| Password title bar | 188 | 130 | 584 | 32 |
-| Password body | 202 | 163 | 556 | 237 |
+| Password title bar | 188 | 130 | 584 | 34 |
+| Password body | 202 | 165 | 556 | 235 |
 | Password shadow | 194 | 136 | 584 | 284 |
 
 - **Shadow:** one solid `C_FIELD` rectangle at 72 % alpha, offset 6 px right and
@@ -358,26 +421,28 @@ plan's documentation unit.
   the frame floats 8 px inside it, so the shadow ends 2 px inside the safe area
   and the workspace stays visible around the card.
 - **Frame:** the satellite frame: `C_PANEL` fill, a 14 px top-right chamfer, and
-  a 1 px outline at 45 % of `C_CYAN`. The frame is the safe rect inset 8 px;
-  the title bar fills inside the outline with `C_HAIR` and stops at the
-  chamfer, so the frame cut stays.
-- **Title bar:** 32 px tall. The title draws at frame `x+14` on the frame
-  `y+24` baseline: `PREVIEW` and `PASSWORD` on stencil TITLE 2.0, a confirm on
-  stencil EMPHASIS 3.0, all in `C_YELLOW`. The title keeps at least 96 px and
-  stops 12 px before the right keycap; a wider title ends in `..`. The hairline
-  at frame `y+32` runs from frame `x+14` to frame `x+w-14`.
+  a 1 px outline at 45 % of `C_CYAN`. The frame is the safe rect inset 8 px.
+  The frame fill is one opaque rectangle drawn before the bar and body, so the
+  pane text beneath the card is covered (R35, AE8).
+- **Title bar:** 34 px tall. The bar fills inside the outline with `C_HAIR`,
+  stops at the chamfer, and carries a 4 px `C_YELLOW` leading accent edge. The
+  title draws at frame `x+14` on the frame `y+24` baseline: `PREVIEW` and
+  `PASSWORD` on stencil TITLE 2.0, a confirm on stencil EMPHASIS 3.0, all in
+  `C_YELLOW`. The title keeps at least 96 px and stops 12 px before the right
+  keycap; a wider title ends in `..`. The `C_RULE` hairline at frame `y+34`
+  runs from frame `x+14` to frame `x+w-14`.
 - **Right keycap:** an 18 px keycap and its TEXT_SMALL label, right-aligned to
   frame `x+w-14` and vertically centred at frame `y+7`. The preview and the
   password card supply one; a confirm supplies none. A label too wide for the
   bar truncates so the run stays inside the bar.
 - **Inset and body rows:** the frame floats 8 px inside the safe area; the body
   is inset 14 px from the frame's left, right, and bottom, and its top is frame
-  `y+33`, one pixel below the title hairline. The shell draws no rows: a
+  `y+35`, one pixel below the title hairline. The shell draws no rows: a
   surface draws its own band or rows inside the returned rect. The preview's
   subject name and facts stay on PVF 18 per D121; its band keeps the existing
   4/23/36.5/43/50/63.5/74/82 offsets measured from the body top. A confirm
-  keeps its 24 px item pitch and its context, count, warning, and choice rows
-  inside the body.
+  keeps its 28 px item pitch and its context, count, warning, and choice rows
+  inside the 255 px body (D144).
 
 ## PREVIEW
 
@@ -402,10 +467,10 @@ keycap and label at the right.
   with entries, `EMPTY FOLDER`, an archive listing with the entry slab, an
   archive entry rendering, `EMPTY ARCHIVE - 0 ENTRIES`, `PACKAGE CONTENTS
   CANNOT BE LISTED`, `NETWORK BUSY`, or the failure reason. Content begins at
-  +82 inside the shell body, so the 289 px body leaves 207 px for it: nine
-  22 px text lines, or eight with the truncated footer. The worker wraps text
-  and bounds a decoded image to that 880 × 207 content rect, and the scroll
-  clamp uses the same nine-line window.
+  +82 inside the shell body, so the 287 px body leaves 205 px for it: seven
+  26 px text lines, or six with the truncated footer. The worker wraps text
+  and bounds a decoded image to that 880 × 205 content rect, and the scroll
+  clamp uses the same seven-line window.
 - **Legend:** only the keys that still act. The Circle action for the state
   draws in the title bar (`CLOSE`, `CANCEL`, or `BACK`) and is not repeated in
   the legend. `[X] OPEN` for a folder, a listable package, or a refused peek;
@@ -447,7 +512,7 @@ returns to the same origin and reopens the prompt with `WRONG PASSWORD`.
 ## PASSWORD
 
 The one-field read prompt for an encrypted archive (R25-R28, D123). It uses the
-floating shell (see FLOATING CARD) at the confirm's settled card size, centred
+floating shell (see FLOATING CARD) at its settled 600 × 300 card size, centred
 over the preview card or the workspace. The title bar reads `PASSWORD` at the
 left on stencil TITLE 2.0 and the current Circle keycap and label at the right;
 a confirm keeps EMPHASIS 3.0. The archive name is the band/context on PVF 18,
@@ -501,13 +566,16 @@ five states are in
 
 ### Card
 
-- 28 px hero chamfer, brackets on the two square corners.
-- `SELECTED SITE` at 32, 86 (stencil 1.5, dim); the site name at 32, 104
-  (PVF 18); the host:port at 32, baseline 138.5 (top 125, PVF 18, cyan).
-- `LOGIN` label at 600, 104; the username right-aligned at 928 in PVF 18, or
-  `ANONYMOUS`/`--` in stencil 2.0. `PASSWORD` at 600, 134; its fixed value is
+- 28 px hero chamfer, brackets on the two square corners; the chamfer is the
+  only hero marker (D146).
+- The compact band draws its 22 px strip and the `C_RULE` at `y+28`; the
+  redundant `SELECTED SITE` label is removed. The site name is the subject at
+  32, 113 (PVF 18); the host:port is at 32, top 137, baseline 151.5 (PVF 18,
+  cyan).
+- `LOGIN` label at 600, 113; the username right-aligned at 928 in PVF 18, or
+  `ANONYMOUS`/`--` in stencil 2.0. `PASSWORD` at 600, 137; its fixed value is
   right-aligned at 928 in stencil 2.0 and white.
-- Footer at 160: a login site says `PASSWORDS ARE STORED UNENCRYPTED`; an
+- Footer at 167.5: a login site says `PASSWORDS ARE STORED UNENCRYPTED`; an
   anonymous site says `NO PASSWORD STORED`; a failed login says
   `LOGIN FAILED  -  <reply>` in red. The fixed copy is stencil 1.5; the reply
   is runtime text (stencil when exact, PVF 18 otherwise). `SQUARE TO EDIT` is
@@ -516,15 +584,16 @@ five states are in
 
 ### Table
 
-- `ALL SITES` at 32, 206 (stencil 2.0, tracked 2); the count right-aligned at
+- `ALL SITES` at 32, 202 (stencil 2.0, tracked 2); the count right-aligned at
   928 (stencil 1.5, dim): `n SAVED`, or `n IN MEMORY` when saving is
   unavailable.
-- A hairline at 241; six 30 px rows from 246.
-- Each row: name at `x+32` (PVF 18, white), host:port at `x+300` (PVF 18,
-  `C_CYAN_DIM`), `ANON` (dim) or `LOGIN` (cyan) right-aligned at `x+w-14` at
-  `y+11.5` in stencil 1.5. The selected row is a cyan slab with near-black
-  name, host, and badge. A scrollbar appears only when the book exceeds six
-  rows.
+- The compact band closes with the `C_RULE` at 226; six 32 px rows start at
+  227 and clear the 428 floor by 9 px.
+- Each row: name at `x+32`, top `y+8` (PVF 18, white); host:port at `x+300`
+  (PVF 18, `C_CYAN_DIM`); `ANON` (dim) or `LOGIN` (cyan) right-aligned at
+  `x+w-14`, `y+11.5`, in stencil 1.5. The selected row is a cyan slab with
+  near-black name, host, and badge. A scrollbar appears only when the book
+  exceeds six rows.
 - Up and Down wrap the selection at both ends: Down on the last site selects
   the first and resets the six-row window to the top, and Up on the first
   selects the last. The stick moves the selection by its deflection with the
@@ -537,15 +606,15 @@ five states are in
   auto-connects.
 - **Empty:** the card is not drawn; the table becomes a full-height panel
   (18, 76, 924, 352) with `ALL SITES`, `0 SAVED`, and a centred
-  `NO SITES` + `TRIANGLE TO ADD A SITE`.
+  `NO SITES` + `[△] ADD YOUR FIRST SITE`, which does not repeat the dock hint.
 - **Connecting:** the card footer says `CONNECTING...` in cyan while the
   worker resolves and connects; the selected row stays. A success shows the
   remote listing; a failure replaces the footer with the login-failed reply.
 - **Login failed:** the card footer carries the server reply in yellow; the site
   stays selected and editable; the table is untouched; the header stays
   `NOT CONNECTED`.
-- **Save unavailable:** `SAVE UNAVAILABLE` in yellow beside `ALL SITES`, and the
-  count reads `n IN MEMORY`. The book works; it will not persist.
+- **Save unavailable:** `SAVE UNAVAILABLE` in red at 32, 202 beside the count,
+  and the count reads `n IN MEMORY`. The book works; it will not persist.
 
 ### Dock and legend
 
@@ -575,26 +644,29 @@ four states are in
 
 ### Card
 
-- The SITES card, titled `SITE PREVIEW`.
-- The name at 32, 104 (PVF 18); the host:port at 32, 128 (PVF 18, cyan).
-  `LOGIN` and `PASSWORD` at 600, 104 and 600, 134, in stencil 2.0; the
-  username is PVF 18, the fixed `ANONYMOUS`/`NOT NEEDED`/`SET`/`STORED` values
-  are stencil 2.0, all right-aligned at 928.
-- Footer at 160: the password note or validation error in stencil 1.5. The
+- The SITES card, titled `SITE PREVIEW` at 32, 80 on the compact band; the
+  `C_RULE` closes the band at 104.
+- The name at 32, 113 (PVF 18); the host:port at 32, top 137, baseline 151.5
+  (PVF 18, cyan). `LOGIN` and `PASSWORD` at 600, 113 and 600, 137, in stencil
+  2.0; the username is PVF 18, the fixed
+  `ANONYMOUS`/`NOT NEEDED`/`SET`/`STORED` values are stencil 2.0, all
+  right-aligned at 928.
+- Footer at 167.5: the password note or validation error in stencil 1.5. The
   right side says `UNSAVED` (white) or `NO CHANGES` (dim) in stencil 1.5.
 - A new login site shows `PASSWORD  SET`; a saved one shows `STORED`.
 
 ### Fields
 
-- `SITE FIELDS` at 32, 206; a hairline at 241; six 30 px rows from 246:
-  NAME, HOST, PORT, ANONYMOUS, USERNAME, PASSWORD.
-- Label at 50 (stencil 2.0); value right-aligned at 928. NAME, HOST, and
-  USERNAME values draw PVF 18; PORT, ANONYMOUS, and the password dots draw
-  stencil 2.0. The focused row has a 2 px white bar at 26, a 6 % wash, and a
-  white label.
+- `SITE FIELDS` at 32, 202; the compact band's `C_RULE` at 226; six 32 px rows
+  from 227: NAME, HOST, PORT, ANONYMOUS, USERNAME, PASSWORD. The last row
+  clears the 428 floor by 9 px.
+- Label at 50, top `y+8` (stencil 2.0); value right-aligned at 928, top
+  `y+8`. NAME, HOST, and USERNAME values draw PVF 18; PORT, ANONYMOUS, and the
+  password dots draw stencil 2.0. The focused row has a 2 px white bar at 26, a
+  6 % wash, and a white label.
 - Values: white normally; `--` dim for an empty field; `NOT USED` dim when
   anonymous disables the credential rows; `ON` green and `OFF` dim on the
-  anonymous row; an error turns the field label and value yellow.
+  anonymous row; an error turns the field label and value red.
 - Passwords are ten dots; the 5×7 face has no asterisk. The value is never shown.
 - Anonymous `ON` disables USERNAME and PASSWORD and skips them in the focus
   order. Cross on the anonymous row toggles it.
@@ -609,14 +681,14 @@ four states are in
   and puts the reason on the card footer (`NAME IS REQUIRED`); nothing is
   written.
 - **First save with a password:** the card footer states
-  `PASSWORDS ARE STORED UNENCRYPTED` in yellow before the first save. It is a
+  `PASSWORDS ARE STORED UNENCRYPTED` in red before the first save. It is a
   statement, not a gate; Square still saves.
 
 ### Dock and legend
 
 - Dock: `EDITING` in yellow stencil 2.0; the site name in PVF 18, or `NEW SITE`
-  in stencil 2.0; line three says `SQUARE TO SAVE  -  CIRCLE TO CANCEL`, or
-  `CIRCLE TO CLOSE` when clean.
+  in stencil 2.0; line three says `SQUARE TO SAVE  -  O TO CANCEL`, or
+  `O TO CLOSE` when clean.
 - Legend: `[X] EDIT FIELD  [□] SAVE  [O] CANCEL`.
 - Triangle and Start are not offered while editing, so an unsaved edit cannot be
   lost by opening another screen.
@@ -644,27 +716,31 @@ Direction A: the console layout (D25). The six states are in
 
 ### Status
 
-- `STATUS` at 32, 84. The big state at 32, 108 (stencil 5.0): `OFF` dim,
+- `STATUS` at 32, 80. The big state at 32, 108 (stencil 5.0): `OFF` dim,
   `STARTING` yellow, `ON` green, with no inversion band.
-- Address: the IP at 32, 156 in stencil 3.0 (`C_CYAN` when listening, dim
-  otherwise); `FTP://` and `:port` at 166.5 in stencil 1.5, sharing the IP's
-  baseline. `:port` uses `C_CYAN_DIM`.
+- Address: the host at 32, 156 in stencil 3.0 (`C_CYAN` when listening, dim
+  otherwise); `:port` at 166.5 in stencil 1.5, sharing the host's baseline.
+  `:port` uses `C_CYAN_DIM`; the address carries no protocol prefix (R28).
 - Error line at 32, 190 (runtime text: stencil 1.5 when exact, PVF 18
   otherwise).
 - Readouts at 32, 214 / 244 / 274: PORT, CLIENTS, ACCESS. Labels stencil 2.0
-  dim; values stencil 3.0 white, right-aligned at 538. The PORT row takes a
-  2 px white bar and a 4 % wash when focused.
+  dim; values stencil 3.0 white, right-aligned at 556, the shared 14 px inset
+  of the 552 px column (R13). The PORT row takes a 2 px white bar and a 4 %
+  wash at 210, 30 px high, when focused.
 - The slab is 32, 340, 488 × 40: `START SERVER` yellow when OFF; `STOP SERVER`
   and `CANCEL` dark. A 2 px white outline offset 4 marks focus.
 
 ### Client
 
-A 582, 76, 360 × 352 panel. `CLIENT` at 596, 84; `CONNECTED` green at the
-right when a client is on. With no client, `NO CLIENT` at 108 and
-`UP TO 4 CLIENTS` at 130. With a client: the IP at 108 (runtime text: stencil
-2.0 when exact, PVF 18 otherwise), the operation at 130 in stencil 2.0 and
-its path at 133.5 in PVF 18, the bytes or `NO TRANSFER` at 150 in stencil 1.5,
-and `UP TO 4 CLIENTS` at 170 in stencil 1.5.
+A 582, 76, 360 × 352 panel. `CLIENT` at 596, 80; `CONNECTED` green at the
+right, 928, when a client is on. With no client, `NO CLIENT` at 108 and
+`UP TO 4 CLIENTS` at 130; the panel then states `SERVING` at 160, the exposed
+volume names from the live mount set at 182, `LISTEN` at 210, and
+`host:port` at 232 (R13, AE5). An absent mount is an absent name. With a
+client: the IP at 108 (runtime text: stencil 2.0 when exact, PVF 18 otherwise),
+the operation at 130 in stencil 2.0 and its path on the 144 baseline in PVF 18,
+the bytes or `NO TRANSFER` at 150 in stencil 1.5, and `UP TO 4 CLIENTS` at 170
+in stencil 1.5.
 
 ### Dock and legend
 
@@ -709,8 +785,9 @@ its paste and a MOVE set clears (D109); a remote set dies with its session
 (D110). Remote row actions run over the FTP session; the remote ledger adds
 REFRESH and DISCONNECT (D64/D65). The four early states are in
 [`design/2026-11-08-actions-a-states.html`](design/2026-11-08-actions-a-states.html);
-the both-local state and the ten-row local ledger are in
-[`design/2026-11-17-local-workspace-states.html`](design/2026-11-17-local-workspace-states.html).
+the both-local state and the local ledger counts are in
+[`design/2026-11-17-local-workspace-states.html`](design/2026-11-17-local-workspace-states.html);
+the rhythm and the re-sorted ledger are in the 2026-12-10 UI-polish sheet.
 
 ### Geometry
 
@@ -723,30 +800,38 @@ the both-local state and the ten-row local ledger are in
 
 ### Action panel
 
-- `LOCAL ACTIONS` or `REMOTE ACTIONS` at 32, 84 (stencil 2.0, tracked 2); the
-  path at 32, 102 (PVF 18, cyan); the band state right-aligned at 556: `n
-  ITEM(S)`, `n MARKED`, `COPY n`, `MOVE n`, `NO SELECTION`, `VOLUME ROOT`, or
-  `PROTECTED PATH`, in stencil 1.5.
-- A hairline at 119; rows from 124 at 44 px. Seven whole rows fit inside the
-  panel. At rest the left local ledger is eleven rows (COPY, COMPRESS TO ZIP,
-  MOVE, UPLOAD, NEW FOLDER, RENAME, DELETE, INSTALL, PREVIEW, EDIT, EXTRACT),
-  the right local view twelve (its switch last), and the remote ledger twelve
-  (INSTALL before PREVIEW; EDIT after it). While a set is armed the order is
-  PASTE, COPY, MOVE, CLEAR, then the pane's remaining rows, so the left local
-  ledger is thirteen rows, the right local view fourteen, and the remote
-  thirteen. A local view with more than one marked VPK adds INSTALL ALL between
-  INSTALL and PREVIEW, making the left local ledger twelve at rest and fourteen
-  armed, and the right local view thirteen at rest and fifteen armed. The armed
-  variant keeps INSTALL ALL as an additional row; an earlier count line omitted
-  it. Every
-  ledger scrolls in place by whole rows. The window starts at the top and
-  follows the selection, and a 2 px scroll indicator at the panel's right edge
-  appears when the set overflows. The 44 px pitch never changes.
-- Each row: label at 50 (stencil 2.0), description at 50 (stencil 1.5,
-  `y+23`). Disabled rows
-  are dim and carry the reason (`NO SELECTION`, `PROTECTED PATH`, `VOLUME ROOT`,
-  `READ ONLY`, `READ-ONLY MOUNT`, `SAME FOLDER ONLY`, `NOT AN ARCHIVE`,
-  `NOT A VPK`, `SAME SERVER`, `TRANSFER IN PROGRESS`, `INSTALL IN PROGRESS`).
+- `LOCAL ACTIONS` or `REMOTE ACTIONS` at 32, 80 (stencil 2.0, tracked 2); the
+  path is the subject at 32, top 99 (PVF 18, cyan); the band state
+  right-aligned at 556: `n ITEM(S)`, `n MARKED`, `COPY n`, `MOVE n`,
+  `NO SELECTION`, `VOLUME ROOT`, or `PROTECTED PATH`, in stencil 1.5. The full
+  band closes with the `C_RULE` at 127.
+- Rows are one line at the shared 30 px pitch from 128; ten fit inside the
+  panel and the last bottom clears the floor by 8 px. Rows are ordered by
+  operation class (R22, D145): transfer out (COPY, MOVE, UPLOAD or DOWNLOAD),
+  create (NEW FOLDER, RENAME, COMPRESS TO ZIP), package (INSTALL, INSTALL ALL),
+  inspect (PREVIEW, EDIT, EXTRACT), destructive (DELETE), session (REFRESH,
+  DISCONNECT), and view (SWITCH TO LOCAL or SWITCH TO REMOTE). An armed
+  clipboard puts PASTE, COPY, MOVE, CLEAR at the head, ahead of that tail.
+- At rest a text-file selection is eleven rows at left-local (COPY, MOVE,
+  UPLOAD, NEW FOLDER, RENAME, COMPRESS TO ZIP, INSTALL, PREVIEW, EDIT, EXTRACT,
+  DELETE), twelve at right-local (SWITCH TO REMOTE last), and twelve on the
+  remote pane (DOWNLOAD first; DELETE, REFRESH, DISCONNECT, SWITCH TO LOCAL
+  after PREVIEW and EDIT). A folder selection drops EDIT, so the counts are
+  ten, eleven, and eleven. A local view with more than one marked VPK adds
+  INSTALL ALL between INSTALL and PREVIEW, making the left-local twelve at rest
+  and fourteen armed, and the right-local thirteen at rest and fifteen armed.
+  A text-file selection therefore reads eleven/twelve/twelve at rest and
+  thirteen/fourteen/thirteen armed; each count drops by one on a folder
+  selection. Every ledger scrolls in place by
+  whole rows; the window starts at the top and follows the selection, and a
+  2 px scroll indicator at the panel's right edge appears when the set
+  overflows.
+- Each row: label at 50 on the `y+22` baseline (stencil 2.0); the description
+  or disabled reason right-aligned at 556 on the same baseline (PVF 18), fitted
+  with `..` when it is too wide. Disabled rows are dim and carry the reason
+  (`NO SELECTION`, `PROTECTED PATH`, `VOLUME ROOT`, `READ ONLY`,
+  `READ-ONLY MOUNT`, `SAME FOLDER ONLY`, `NOT AN ARCHIVE`, `NOT A VPK`,
+  `SAME SERVER`, `TRANSFER IN PROGRESS`, `INSTALL IN PROGRESS`).
   `INSTALL` follows the cursor VPK; `INSTALL ALL` is the marked set, ignores
   the cursor and non-VPK marks, and appears only when more than one VPK is
   marked. Both are read-only-source actions: a `.vpk` on `app0:` stays
@@ -766,8 +851,9 @@ the both-local state and the ten-row local ledger are in
 
 ### Target panel
 
-- `TARGET` at 596, 84; the pane at 596, 108 in stencil 2.0 (the switch shows
-  `PANE`); the path at 596, 126 in PVF 18 (the switch shows `--`).
+- `TARGET` at 596, 80; its full band carries the destination as the subject at
+  596, top 99, and closes with the `C_RULE` at 127. The summary below the band
+  begins at 596, 148; the switch shows `PANE`.
 - Multi: the count at 596, 148 in stencil 5.0 with no inversion band; `MARKED`
   sits beside the count at `596 + count width + 14`, 169, in stencil 1.5, and
   the total is right-aligned at 169. Single: the name at 596, 148 in PVF 18 and
@@ -782,9 +868,9 @@ the both-local state and the ten-row local ledger are in
   view's path, like DOWNLOAD. REFRESH shows `--` at 148 and `FOLDER`
   at 178; DISCONNECT shows `--` at 148 and `SESSION` at 178; the switch shows
   `--` at 148 and `PANE` at 178, with `--` as the destination.
-- The selected action at 300 in stencil 2.0 and its consequence at 320 in
-  stencil 1.5; the remote MOVE consequence wraps to a second 1.5 line at 332
-  because it is named in full by R10. The note sits at 400 in stencil 1.5.
+- The selected action at 300 in stencil 2.0 and its consequence at 318 in
+  stencil 1.5; a wrapped consequence takes its second whole-word line at 336.
+  The note sits at 354 in stencil 1.5, under the consequence block (R14).
 - The target is the single source of truth for where an action goes. EXTRACT
   reads the cursor archive even while a marked set is armed: its 148 row names
   that archive and its size. COMPRESS TO ZIP reads the marks in the current
@@ -899,9 +985,9 @@ the both-local state and the ten-row local ledger are in
 
 ## CONFIRM
 
-The one interrupt: the centered 600 × 300 panel (D28). The item list is a fixed
-five-row viewport; a longer set scrolls (D29). It draws in the floating shell
-(see FLOATING CARD) with the confirm's title in the title bar and no right
+The one interrupt: the centered 600 × 320 panel (D28, D144). The item list is a
+fixed five-row viewport; a longer set scrolls (D29). It draws in the floating
+shell (see FLOATING CARD) with the confirm's title in the title bar and no right
 keycap. The original six states are in
 [`design/2026-11-08-confirm-a-states.html`](design/2026-11-08-confirm-a-states.html);
 the later questions (duplicate, move, preview size, install, and the three
@@ -911,34 +997,35 @@ archive kinds) are described below.
 
 | Region | x | y | w | h |
 |---|---|---|---|---|
-| Safe area | 180 | 122 | 600 | 300 |
-| Frame | 188 | 130 | 584 | 284 |
-| Title bar | 188 | 130 | 584 | 32 |
-| Body | 202 | 163 | 556 | 237 |
-| Context | 210 | 171 | 540 | 11 |
-| Item list | 210 | 187 | 540 | 120 |
-| Count and warning | 210 | 314 / 336 | 540 | 25 |
-| Options | 260 / 500, or 210 / 395 / 580 | 366 | 200 or 170 | 40 |
+| Safe area | 180 | 112 | 600 | 320 |
+| Frame | 188 | 120 | 584 | 304 |
+| Title bar | 188 | 120 | 584 | 34 |
+| Body | 202 | 155 | 556 | 255 |
+| Context | 210 | 163 | 540 | 11 |
+| Item list | 210 | 179 | 540 | 140 |
+| Count and warning | 210 | 321 / 333 | 540 | 22 |
+| Options | 260 / 500, or 210 / 395 / 580 | 364 | 200 or 170 | 40 |
 
 ### Panel
 
-- The title draws in the shell's title bar at 202 on the 154 baseline, stencil
-  3.0 in yellow; the bar carries no right keycap. The hairline at 162 runs from
-  202 to 758. The context keeps its 30 px column inset from the safe area
-  (8 px inside the shell body) at 171: stencil 1.5 for a label and PVF 18 for
-  user data, in `C_CYAN_DIM`.
-- The item list is five rows at a 24 px pitch, the first row at 187. Item
+- The title draws in the shell's title bar at 202 on the 144 baseline, stencil
+  3.0 in yellow; the bar carries no right keycap. The `C_RULE` hairline at 154
+  runs from 202 to 758. The context keeps its 30 px column inset from the safe
+  area (8 px inside the shell body) at 163: stencil 1.5 for a label and PVF 18
+  for user data, in `C_CYAN_DIM`.
+- The item list is five rows at a 28 px pitch, the first row at 179. Item
   names draw PVF 18; the sizes are right-aligned at 750 at `y+3.5` in stencil
   1.5; an already-here item in a mixed batch reads `STAYS` there instead
   (R19). A 2 px scrollbar sits at 758 when the set overflows. A long set
   scrolls; the count, known size, warning, and options never move. A prompt
-  with no list draws its body copy from 196 in the same 24 px rows.
+  with no list draws its body copy from 188 on 24 px copy lines.
 - The total is stencil 1.5 dim (`12 ITEMS - 3.7 KB KNOWN`); the warning is
-  stencil 3.0 yellow.
+  stencil 1.5 yellow, and its last glyph row clears the option row by at least
+  12 px (R11).
 - The options: two 200 px slabs at 260 and 500 with a stencil 2.0 label, or
   three 170 px slabs at 210, 395, and 580 with a stencil 1.5 label to keep
-  padding. The 40 px row sits at 366 in the frame's bottom inset, so the 3.0
-  warning above it clears the choice focus outline.
+  padding. The 40 px row sits at 364, inside the 255 px body, so the focus
+  ring and the option row stay inside the card (R19, AE4).
 - The safe option is dark and focused first; the destructive or committing
   option is the yellow slab. The focus outline is 2 px white, offset 4.
 
@@ -1059,9 +1146,10 @@ allowed (D24).
 
 ## TEXT EDITOR
 
-The ninth full-screen surface (D130-D137). The preview card stays read-only;
-`EDIT` leaves it for this screen. The worker owns the document and the claim;
-the screen draws a bounded window and sends commands.
+The ninth full-screen surface (D130-D137), polished with the rest of the pass
+(D148). The preview card stays read-only; `EDIT` leaves it for this screen. The
+worker owns the document and the claim; the screen draws a bounded window and
+sends commands.
 
 ### Geometry
 
@@ -1073,16 +1161,18 @@ the screen draws a bounded window and sends commands.
 | Dock | 18 | 440 | 924 | 64 |
 | Control legend | 18 | 510 | 924 | 16 |
 
-The line list uses a 22 px pitch and sixteen visible lines. A line never wraps;
-a tab expands to four display columns. The rail has six 30 px rows: FIND,
-REPLACE, SAVE, REVERT, INSERT, DELETE.
+The line list uses a 22 px pitch and fifteen visible lines; it draws no band,
+because the screen header above it is its heading. A line never wraps; a tab
+expands to four display columns. The rail takes the compact band and has six
+30 px rows: FIND, REPLACE, SAVE, REVERT, INSERT, DELETE.
 
 ### Header
 
-- The path at 18, 30 in PVF 18, cyan; a fitted path ends in `..` before the
+- The path at 18, 22 in PVF 18, cyan; a fitted path ends in `..` before the
   right facts.
-- `LINE n OF m` at 18, 52 in stencil 1.5, dim.
-- `UNSAVED` at the right in stencil 2.0, white when dirty and dim when clean.
+- `LINE n OF m` at 18, 46 in stencil 1.5, dim.
+- `UNSAVED` right-aligned at 928 on line one in stencil 2.0, white when dirty
+  and dim when clean; `SESSION LOST` takes line two at 928 in red.
 - An off-screen cursor marker sits at the line list's top or bottom edge when
   the cursor is outside the window.
 
@@ -1101,7 +1191,8 @@ REPLACE, SAVE, REVERT, INSERT, DELETE.
 
 ### Command rail
 
-- `COMMANDS` at 730, 84 in stencil 2.0, cyan. Six rows from 112 at 30 px:
+- `COMMANDS` at 744, 80 in stencil 2.0, cyan; the compact band closes with the
+  `C_RULE` at 104. Six rows start at 105 at 30 px and share the 744 left edge:
   FIND, REPLACE, SAVE, REVERT, INSERT, DELETE. The focused row is a cyan slab;
   its label is near black.
 - The rail never changes while a save is running. A clean SAVE reports
@@ -1141,7 +1232,8 @@ REPLACE, SAVE, REVERT, INSERT, DELETE.
 ### Legend
 
 `[X] EDIT  [△] RAIL  [O] CLOSE  L/R PAGE  STICK PAN` on the line list;
-`[X] RUN  [△] LINES  [O] BACK` on the rail.
+`[X] RUN  [△] LINES  [O] BACK` on the rail. Every key, including `L/R` and
+`STICK`, draws the same keycap plate as X, Triangle, and Circle (R20, R34).
 
 ### Queued cancel
 
