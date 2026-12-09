@@ -119,8 +119,10 @@ existing 4 % white.
 The settled off-scale values are named exceptions, not invitations:
 `22` for the editor's line pitch and band strip, `26` for the preview body's
 line pitch, `28` for the confirm item pitch and the hero chamfer, `30` for the
-ACTIONS row and the editor rail, `34` for the card bar, and `6` for the card
-shadow offset. Every other inset and gap stays on the 4 px scale.
+ACTIONS row and the editor rail, `34` for the card bar, `6` for the card
+shadow offset, and `12` for `LAYOUT_GLOW_H`, the emission ramp above a lit
+panel — a depth value, not a layout rhythm token. Every other inset and gap
+stays on the 4 px scale.
 
 ## WORKSPACE
 

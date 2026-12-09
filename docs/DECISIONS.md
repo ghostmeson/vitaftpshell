@@ -4021,3 +4021,161 @@ rhythm and one screen on a private one.
 **Consequences:** The editor is the ninth screen of the pass, not an exception.
 Its interaction, document ownership, reserve lane, and save rules are unchanged;
 only the visible window and the chrome move.
+
+## D149. Emission is one mask layer with a 0.18 coverage bound
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** The wordmark and the active pane had each approximated light with
+offset copies of the shape they lit, so the falloff depended on how many copies
+a site could afford and left visible steps. R36-R38 ask for one tinted mask
+drawn as a scaled quad, a falloff that reaches zero at its edge, and one
+luminance bound for every site.
+
+**Decision:**
+
+1. **Two generated masks own every falloff (KTD9).** A 64x64 radial mask whose
+   alpha is `(1 - r)^2` and an 8x64 vertical ramp whose alpha is `1 - t`, both
+   white with alpha, both linearly filtered, both created once in `draw_init`
+   and freed in `draw_shutdown`.
+2. **Two primitives cover the sites (KTD10).** `draw_glow(x, y, w, h, color,
+   alpha)` and `draw_fade(x, y, w, h, color, alpha_top, alpha_bottom)` each draw
+   one tinted scaled quad under additive blending; a site that needs a different
+   shape is a design change, not a new primitive.
+3. **The peak additive coverage stays at or below 0.18 (R37).** The wordmark
+   glow and the pane bloom draw at 0.12, with headroom for one evidence-based
+   move; a mask's alpha reaches zero at the quad's edge, so no glow shows a
+   rectangle boundary.
+4. **A missing mask degrades (R38).** `draw_glow` draws nothing and `draw_fade`
+   falls back to the mean flat wash; neither crashes, and no frame allocates a
+   texture.
+5. **The host preview samples the same masks (R39).** The shim draws textures
+   bilinearly and honours the tint, so the falloff judged at 2x on the Mac is
+   the falloff the console draws.
+
+**Consequences:** Every emission value lives in one layer with one budget. A
+future glow cannot reintroduce a stack of offset copies without contradicting
+R36, and both masks are released at shutdown. A missing mask costs the site its
+light, not the frame.
+
+## D150. Three sites draw with masks and the hard-offset copies are deleted
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** U11 replaced the three existing approximations. The wordmark drew
+four additive offset copies; the active pane drew two `pane_outline` passes at
+-2 and -1 in addition to its stroke; the band strip drew a flat 4 % white wash.
+The TEXT EDITOR's focused panel had no focus light. KTD12 says three sites and
+one reuse, and the definition of done says the copies are deleted, not disabled.
+
+**Decision:**
+
+1. **The wordmark draws one glow.** A single radial `C_YELLOW` glow at 0.12
+   pads the 284 x 28 stencil by 20 px on every side, ahead of the two chromatic
+   runs at ±2 and the solid `C_YELLOW` run. The four additive copies are gone.
+2. **The active pane draws one 12 px bloom.** The two offset outline passes are
+   deleted; a `draw_fade` spans the pane width, sits directly above the pane's
+   top edge, and runs from 0 at its top to 0.12 at its base. The pane keeps its
+   single 45 % cyan stroke and its focused `C_YELLOW` stroke.
+3. **The band strip draws one vertical fade.** It replaces the flat wash at
+   0.06 at the strip top to 0.02 at its bottom, keeping the retired 4 % mean,
+   and stays inset from the panel's chamfer.
+4. **The editor reuses the pane fade above its focused panel only.** The 700 px
+   line list or the 212 px command rail draws one `C_CYAN` fade at 0.12; the
+   unfocused panel draws none.
+5. **Every mask draws beneath the text it lights, and nothing else changes.**
+   No row, panel, dock, card, preview, or confirm surface joins the pass, and
+   the card shadow keeps its hard offset (R40, R41).
+
+**Consequences:** The three sites now share one falloff and one draw order, and
+the deleted copies cannot be re-enabled by a flag. The active pane's bloom is
+the gap between the header and the pane tops, so light cannot cross the header.
+The strip keeps its old mean tint while reading as light rather than a wash.
+
+## D151. MSAA and a vector drawing library are declined
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** Two routes could also have softened the emission sites: multisample
+anti-aliasing, or a vector drawing library that tessellates each shape with a
+gradient. Each was considered before the mask layer and declined, and the
+reason is recorded so the question is not reopened from memory.
+
+**Decision:**
+
+1. **MSAA is not adopted.** The shipped diagonals are the panel and pane
+   chamfers, one cursor triangle, and one diamond. Every other edge is
+   axis-aligned, which MSAA does not change, so the cost is paid for almost no
+   visible result. If diagonals become a problem, they get their own evidence
+   and decision.
+2. **A vector drawing library is not added.** It would add a dependency and a
+   build and notice surface for the sake of a falloff the two generated masks
+   already provide, and per-shape tessellation is the geometry route R36
+   rejects.
+3. **The mask route stays the only emission mechanism.** Reopening either
+   route requires a new decision with evidence the mask layer lacks.
+
+**Consequences:** The dependency set and the third-party notices do not move,
+and no frame pays for multisampling. A reviewer sees the arithmetic instead of
+reconstructing it.
+
+## D152. The TEXT EDITOR enters the emission pass and keeps its four local values
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** D135 makes the editor a ninth full-screen surface and D148 gives it
+the shared pass. U11 extends the active-pane fade to the focused editor panel,
+so the screen is named in the emission record rather than left as an implicit
+exception.
+
+**Decision:**
+
+1. **The editor is included in the emission pass.** Focus draws one `C_CYAN`
+   fade at 0.12 above the focused panel only: the 700 px line list when the
+   document is focused, the 212 px command rail when the rail is focused.
+2. **The rail keeps its compact band.** `COMMANDS` sits at 744, 80, the
+   `C_RULE` closes at 104, and the six 30 px rows start at 105.
+3. **The header keeps the shared two-line grid.** The path and `UNSAVED` draw on
+   line one, `LINE n OF m` and `SESSION LOST` on line two, and the right facts
+   end at 928.
+4. **The line list keeps fifteen 22 px lines and draws no band.** The screen
+   header is its heading; rows start at the region top at 76 and clear the 428
+   floor by 22 px.
+5. **The editor's interaction is untouched.** The 22 px pitch, the 212 px rail,
+   the document ownership, the reserve lane, and the save rules stay as
+   D130-D138 settled them.
+
+**Consequences:** The ninth screen reads as lit by the same layer as the
+workspace without gaining a fourth primitive. The four local values are the
+emission pass's editor footprint; the rest of the screen is unchanged.
+
+## D153. The EDIT row stays in the inspect class, immediately after PREVIEW
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** R22 sorts the ledger by operation class and R25 counts ten visible
+rows. Adding EDIT to a text-file selection changes whether DELETE stays visible,
+so its position is not incidental.
+
+**Decision:**
+
+1. **EDIT is an inspect row.** It draws immediately after PREVIEW and before
+   EXTRACT and DELETE, in the class R22 defines.
+2. **EDIT appears only for a text file.** It is absent, not dimmed, on a folder,
+   `..`, a volume row, the ALL DRIVES root, a package, or an archive. A text
+   file that cannot be opened stays drawn and carries its reason: `READING`,
+   `UNSAFE NAME`, `PATH TOO LONG`, or the path refusal.
+3. **With ten rows visible, EDIT is row nine.** PREVIEW is row eight, EXTRACT is
+   row ten, and DELETE is row eleven, one step below the fold, so a text-file
+   selection reaches EDIT without scrolling.
+4. **The armed clipboard still takes the head.** PASTE, COPY, MOVE, and CLEAR
+   precede the tail, so the same order holds behind them (D145).
+
+**Consequences:** The inspect class reads PREVIEW, EDIT, EXTRACT on every text
+file, and the ten-row window keeps EDIT reachable while DELETE scrolls into
+view by one step.
