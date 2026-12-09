@@ -16,7 +16,11 @@ the remote clipboard, the two-zone UI type pass (D121), the preview card
 (D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
 installation (D124), the 17-row model-gated drive list (D125), and the shared
 power hold (D126) are host-complete, and the earlier review fixes are applied.
-The console matrix covers M36-M73 at the one pass that runs at v1 code freeze
+The power hold initializes the shell-event system before the first PS-button
+lock (D127) and renews the auto-suspend tick from a dedicated adapter thread
+(D128); a manual power press remains the console's normal standby and is not
+intercepted (D129). The console matrix covers M36-M73 at the one pass that runs
+at v1 code freeze
 (D95); the preview, archive, install, drive, and power rows stay PENDING and the
 project is `building`, not `verified`. M24's `imc0:` row is N/A on the PCH-1000;
 the PCH-2000 row is future hardware. AES password creation and AES decryption
@@ -70,10 +74,12 @@ shape; the transfer dock is where work is visible.
   downloads first. ONE install runs at a time, a self-update runs last, the
   source is kept, and the staging tree is server-private (D124). `.pkg` and
   folder installation stay out.
-- Every active operation holds the console awake: the server, a transfer, a
-  copy/move/delete, an archive job, or an install. The hold takes the PS-button
-  lock and renews the auto-suspend tick; the OLED may blank. A single power
-  press follows VitaShell; the long press is not handled (D126).
+- Every active operation holds the console awake against idle auto-suspend: the
+  server, a transfer, a copy/move/delete, an archive job, or an install. The
+  hold initializes the SceShellUtil event system, takes the PS-button lock, and
+  renews the auto-suspend tick from a dedicated adapter thread; the OLED may
+  blank. A manual power-button press is the console's normal standby and is not
+  intercepted; the long press is not handled (D126-D129).
 - The client is passive FTP only, tries MLSD then LIST, and parses Unix and DOS
   listings.
 - Passwords are always remembered and stored unencrypted; they are never logged.
@@ -344,8 +350,12 @@ D122 records the floating card shell and local archive extraction and ZIP
 creation; D123 records the AES stop condition, the ZipCrypto read prompt, and
 the refused AES creation and decryption. D124 records VPK installation; D125
 records the model-gated drive list and supersedes D96/M24's old visibility rule;
-D126 records the shared power hold. The PVF, preview, archive, install, drive,
-and power console rows remain PENDING.
+D126 records the shared power hold; D127 records the shell-event setup that
+makes the PS-button lock effective; D128 records the dedicated tick thread that
+keeps the tick alive while the display-off main loop is stalled; D129 records
+that the hardware power button remains the console's normal standby and is not
+intercepted. The PVF, preview, archive, install, drive, and power console rows
+remain PENDING.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:
@@ -401,7 +411,7 @@ vitaFTPShell/
     icons/             the vendored icon SVGs, the project masks, and the
                        rasterise recipe
     check_worker_stack.py  linked-ELF worker stack budget check (build gate)
-    test/run.sh        layering guard and host test runner
+    test/run.sh        layering, power-init, and host test runner
     fake/              NetPort, FsPort, input, IME, clock, log, and FTP peers
     preview/           software vita2d shim and the 960x544 renderer (2x mode)
   build/               one VPK and the unstripped ELF; ignored
@@ -410,7 +420,7 @@ vitaFTPShell/
     PROJECT.md         scope, non-goals, roadmap, failure policy
     ARCHITECTURE.md    layers, ports, allowed platform files
     DESIGN.md          the settled layout, states, and input
-    DECISIONS.md       numbered decisions, D1-D126
+    DECISIONS.md       numbered decisions, D1-D129
     FIXES.md           chronological fix index with HW/HOST/PENDING status
     VERIFICATION.md    hardware matrix, build evidence, and the test record
     THIRD_PARTY.md     reused code, licenses, protocol references

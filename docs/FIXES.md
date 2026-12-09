@@ -27,21 +27,29 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b123.vpk`, 1,633,871,
-  SHA-256 `de33f517eda3b75a03df5561a1e4217a9e4df735427800a97e8f54d905757b78`
+- **Current product artifact:** `vitaftpshell-v01.00-b125.vpk`, 1,634,552
   bytes, SHA-256
-  `01e701db852fa2d2c9b4c06b4c793f160cb8a5053e7eecf86a1a5014df87fdab`.
-- **Previous product artifact:** `vitaftpshell-v01.00-b115.vpk`, 1,611,127
+  `5a03b1a05a7cbf0798946797f5302fa04b934c2e16c5ba31a287cf0c4418be0c`.
+  It adds the dedicated auto-suspend tick thread (D128); its console rows are
+  PENDING.
+- **Previous product artifact:** `vitaftpshell-v01.00-b124.vpk`, 1,634,145
   bytes, SHA-256
-  `4d245b3ab91b01566e55a5e376898936f2c13c88657072f4abd85b91e9723a07`.
-  The b116 build pruned it from `build/`; the source and hash stay recorded,
-  and b114 (1,611,077 bytes,
-  `50387111f1703c488ae20bcc1fd1efcd7c09b600cae703628f593d20dee28610`) is the
-  archive build before it.
-  b113 was an intermediate archive build superseded by b114 and pruned; b112 is
-  the earlier two-zone build.
+  `88dc2696ee2519b87f88ac55f0acceb3d149a4d9e79481c412ea93d840a77c6c`;
+  it added the shell-event setup (D127), but the power button still slept.
+- **Earlier archive builds:** b123 (1,633,871 bytes, SHA-256
+  `de33f517eda3b75a03df5561a1e4217a9e4df735427800a97e8f54d905757b78`), b115
+  (1,611,127 bytes, SHA-256
+  `4d245b3ab91b01566e55a5e376898936f2c13c88657072f4abd85b91e9723a07`), b114
+  (1,611,077 bytes,
+  `50387111f1703c488ae20bcc1fd1efcd7c09b600cae703628f593d20dee28610`), the
+  b116 CI build that pruned b115 from `build/`, b113 (superseded by b114), and
+  b112 (the earlier two-zone build). The source and hashes stay recorded.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
-  product build. Its source was reverted; `BUILD_NUMBER` is 116.
+  product build. Its source was reverted; `BUILD_NUMBER` is 125.
+- **Power-button boundary:** D129 records that a manual power press is the
+  console's normal standby and is not intercepted. The b125 artifact and the
+  power hold remain; M67/M68/M70 test idle auto-suspend only. The next build
+  carries the corrected comments; no behavior change is pending.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -74,6 +82,24 @@ passes.
   PART only for a FileZilla rename/delete and the full three-volume browse;
   M10, M13, M14, M25, M26, and M27 are partly observed; every other row awaits
   the code-freeze pass (D95).
+
+## Power tick thread (b125)
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| b125 | b124 initialized the shell events, but the auto-suspend tick was renewed by the main loop, which can stall in `vita2d_end_drawing`'s vblank wait once the display turns off | Move the tick to an adapter-owned 10-second `sceKernelCreateThread` thread, as VitaShell's `power_tick_thread`; keep the main-loop tick as a fallback and log each `power hold on`/`off` transition | `psp2_power.c` thread, the b125 ELF imports `sceKernelCreateThread`/`StartThread`/`DelayThread`, `./tools/test/run.sh`, the `power hold` log line; console: `build=125`, `power hold on`, a manual press still enters standby, accepted by D129 | `HW b125 (hold active; the manual power button is D129; auto-suspend rows PENDING)` |
+
+**Console result:** b125 ran with `app_start ... build=125` and
+`power hold on`; a manual power press still entered standby. D129 accepts that
+as the console's behavior and rewrites M67/M68/M70 to test the auto-suspend
+path with no manual press. The hold, the log line, and the dedicated tick
+remain.
+
+## Power hold shell events (b124)
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| b124 | Pressing the power button once during the server or any job blanked the screen and suspended the console, so the server and transfers stopped | `psp2_power.c` took `sceShellUtilLock(PS_BTN)` without `sceShellUtilInitEvents(0)`, so the lock was inert; the return was discarded and the ten-second tick only covers idle auto-suspend | Add the one-time event setup to `PowerPort.init`, call it from `app_create` before the worker thread, check the lock/tick returns, keep the tick when the lock fails, log a failed setup, and add the `check_power_init.py` host guard | `check_power_init.py`, `test_ports`, `test_integration` (`test_power_init_on_start`, `test_power_hold_server`), `./tools/test/run.sh`; the b123 ELF imports no `sceShellUtilInitEvents`; b124 console: the press still slept | `HW b124 (init fixed the inert lock; the manual power button is D129)` |
 
 ## Two-zone UI type (b112, host)
 
@@ -617,7 +643,8 @@ here so they do not live only in a review report.
   replacing non-ASCII bytes in ZIP names, the archive large-job rows
   (M45-M56), the asynchronous promoter and synthesized `head.bin` (D124), the
   model-gated `os0:`/`vs0:` and PCH-2000 `imc0:` rows (D125), and the PS-button
-  lock plus ten-second tick (D126).
+  lock plus the dedicated tick for idle auto-suspend (D126-D128); the manual
+  power button is accepted behavior, not a remaining claim (D129).
 
 ## Method for the next session
 

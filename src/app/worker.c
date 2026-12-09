@@ -9797,6 +9797,9 @@ static void worker_power_sync(Worker *worker)
         return;
     worker->ports.power->set_hold(worker->ports.power->ctx, held);
     __atomic_store_n(&worker->power_held, held, __ATOMIC_RELEASE);
+    /* D128: the hold transition is the hardware-evidence line. The adapter
+     * thread keeps the tick alive while the main loop may be stalled. */
+    log_detail(worker, LOGEV_LOG, held ? "power hold on" : "power hold off");
 }
 
 /* A WAIT item is head-of-line: retry its reservation every worker step. */

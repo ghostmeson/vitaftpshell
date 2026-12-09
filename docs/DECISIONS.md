@@ -3395,9 +3395,120 @@ seconds; the OLED is allowed to blank.
 4. **Idle screens do not hold.** Listings, previews without a fetch, and short
    reads do not acquire the hold.
 
-**Consequences:** The console screen-off rows prove the cadence, the server
-continuation, the transfer/archive holds, the shared server-plus-install hold,
-and the single-power-press behavior. The host suite proves the state machine and
-the fake port calls, not the platform behavior. The release gate is unchanged:
-zero `app`-class install failures and 95 % completion over attempts that were
-neither cancelled nor network-interrupted (D33).
+**Later:** D129 records the console result. The hold covers idle auto-suspend
+and the PS-button path; a manual power press is the console's normal standby
+and is not intercepted.
+
+**Consequences:** The console screen-off rows prove the auto-suspend behavior,
+the server continuation, the transfer/archive holds, the shared server-plus-install
+hold, and the cadence. D129 supersedes the single-power-press expectation: the
+hardware power button remains the console's standby. The host suite proves the
+state machine and the fake port calls, not the platform behavior. The release
+gate is unchanged: zero `app`-class install failures and 95 % completion over
+attempts that were neither cancelled nor network-interrupted (D33).
+
+## D127. The power adapter initializes SceShellUtil events before the first lock
+
+**Date:** 2026-12-09
+**Status:** accepted; supplies the setup step D126 assumed.
+
+**Context:** b123 shipped the shared power hold with `sceShellUtilLock(PS_BTN)`
+but never called `sceShellUtilInitEvents(0)`. Every working reference does the
+setup first: VitaShell calls it in `init.c` before `powerLock()`, and pkgi,
+h-encore, and Vita_plex do the same. Without it the lock is inert, and the
+adapter discarded the return code, so the failure was silent. On the console a
+short power press entered standby and suspended the whole process, stopping the
+FTP server, transfers, archives, copies, and installs — the behavior the hold
+exists to prevent. The ten-second `DISABLE_AUTO_SUSPEND` tick only cancels the
+idle timer; it cannot answer the button.
+
+**Decision:**
+
+1. **One-time setup is a port member.** `PowerPort.init(ctx)` calls
+   `sceShellUtilInitEvents(0)` once and returns 1 when the hold can be applied.
+   The adapter also calls it lazily and never takes the PS-button lock before
+   it succeeds.
+2. **The app runs it before the worker thread starts.** `app_create` calls
+   `init` after `worker_start` has created the data folder and before
+   `app_start` creates the thread. A failure writes one session-log line.
+3. **The tick survives a failed lock.** The adapter tracks the requested hold
+   and the applied lock separately, so a failed shell lock still renews the
+   auto-suspend tick.
+4. **The sequence is guarded on the host.** `tools/test/check_power_init.py`
+   fails when `psp2_power.c` locks before `sceShellUtilInitEvents(0)`, because
+   the adapter cannot run in the host suites. `test_ports` and the integration
+   start test own the port contract.
+
+**Consequences:** M68/M70 remain the console proof of the button behavior, so
+the b124 fix stays `PENDING` until that run. The OLED-off and dimming timers
+stay enabled, the long press stays unhandled, and no third thread is added.
+
+## D128. The auto-suspend tick runs on a dedicated adapter thread
+
+**Date:** 2026-12-09
+**Status:** accepted; supersedes D126's "no third thread" and main-loop-only
+renewal.
+
+**Context:** b124 added the missing SceShellUtil event setup (D127) and the
+PS-button lock, but the console still entered standby on a single power press.
+VitaShell's only other power mechanism is a dedicated `power_tick_thread`
+created at startup (`utils.c:128-144`) that calls
+`sceKernelPowerTick(DISABLE_AUTO_SUSPEND)` every ten seconds while the lock
+count is positive. b124 kept the tick on the main loop. libvita2d's
+`vita2d_end_drawing` waits for vblank by default, and when the display turns off
+the main loop can stall in that wait; the worker and server keep running, but
+the tick stops and the console follows the sleep timer. The rendered frame is
+not the holder; the operation is.
+
+**Decision:**
+
+1. **The adapter owns the tick thread.** `psp2_power.c` creates a 10-second
+   `sceKernelCreateThread` tick thread once, with the VitaShell priority and
+   stack, and it reads the atomic hold state. It is part of the app process,
+   not a daemon and not a kernel component.
+2. **The PS-button lock and the event setup stay.** D127 is unchanged; the
+   thread and the lock are independent mechanisms.
+3. **The main-loop tick remains a fallback.** If the thread cannot start, the
+   existing main-loop renewal still runs. The thread is the guarantee.
+4. **The worker logs each hold transition.** `power hold on`/`off` in the
+   session log is the hardware evidence that the hold was active at the press.
+
+**Consequences:** The worker model stays two threads; the adapter adds one small
+tick thread, which is why D126's "no third thread" is superseded. The console
+rows M67/M68/M70 settle the auto-suspend path. The b125 console run confirmed
+that a manual power press is not stopped by this userland hold; D129 accepts the
+console's standby and rewrites those rows.
+
+## D129. The hardware power button stays the console's standby
+
+**Date:** 2026-12-09
+**Status:** accepted; supersedes the power-press clauses in D126 and D128 and the
+old M67/M68/M70 expectations.
+
+**Context:** b125 ran on the console (`app_start ... build=125`) with
+`power hold on` and the dedicated tick thread active. A single power press still
+entered standby. The PS-button lock and the auto-suspend tick are userland
+controls for the system's home-button and idle paths; they do not intercept the
+hardware power button. VitaShell has no other power mechanism, and the only
+remaining route is a kernel-level standby hold, which this product forbids. The
+user chose to leave the console's power button alone.
+
+**Decision:**
+
+1. **No power-button interception.** The app does not add
+   `SCE_SHELL_UTIL_LOCK_TYPE_POWEROFF_MENU`, `sceKernelPowerLock`, or a plugin to
+   block the hardware power button. A press is the console's normal standby; an
+   operation may stop.
+2. **The shared hold remains for idle auto-suspend and the PS-button path.** The
+   OLED may blank on its own timer and the operation continues; the hold is
+   process-scoped and releases when the last operation ends.
+3. **The matrix and user-facing copy are rewritten.** M67/M68/M70 test the
+   auto-suspend path with no manual press, and the page copy says the power
+   button is the console's standby (D129).
+4. **This is not a defect.** It is not reopened without a platform-level
+   requirement and a decision that allows a kernel component.
+
+**Consequences:** The power button no longer appears as an acceptance condition,
+a bug, or a failed fix. The b125 build remains the last artifact; the next build
+will carry the corrected comments. The auto-suspend rows stay PENDING until the
+console pass, and the release gate is unchanged.

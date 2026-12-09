@@ -93,6 +93,10 @@ static Worker *make_worker(void)
     ports.power = fake_power_port();
     ports.promoter = fake_promoter_port();
 
+    /* D127: the app initializes the power port before the worker starts;
+     * this harness builds the worker directly, so it does the same. */
+    CHECK(ports.power->init(ports.power->ctx) == 1);
+
     Worker *worker = worker_create(&ports, &s_handoff);
     CHECK(worker != NULL);
     if (worker == NULL)
