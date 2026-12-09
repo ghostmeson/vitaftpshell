@@ -866,8 +866,22 @@ static void test_archive_dock(void)
     CHECK(!trace_has_text("NO PARTIAL KEPT"));
 }
 
+/* R13: feed the screen a local root listing the way the app does, so the idle
+ * panel is drawn from the live mount set rather than only the exposure table. */
+static void give_mounts(const char *const *names, int count)
+{
+    UiPaneState *local = &s_state.panes[UI_PANE_LOCAL];
+    snprintf(local->path, sizeof(local->path), "*");
+    for (int i = 0; i < count; ++i)
+        row_init(i, names[i], UI_ROW_VOLUME, 0, 0);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_rows, count, 0);
+}
+
 static void test_server(void)
 {
+    static const char *const served[] = {"ux0:", "ur0:", "uma0:"};
+    static const char *const two_mounts[] = {"ux0:", "ur0:"};
+
     setup();
     s_state.screen = UI_SCREEN_SERVER;
     s_state.server.run = UI_SERVER_OFF;
@@ -876,6 +890,7 @@ static void test_server(void)
     snprintf(s_state.server.address, sizeof(s_state.server.address),
              "192.168.1.10");
     s_state.server.address_known = 1;
+    give_mounts(served, 3);
     render();
 
     CHECK(trace_has_rect(18.0f, 76.0f, 552.0f, 352.0f, C_PANEL));
@@ -888,25 +903,49 @@ static void test_server(void)
                                               TEXT_TRACK_NONE) +
                                   8.0f,
                               TEXT_PX));
-    CHECK(trace_text_at("FTP://", 32.0f, 166.5f));
-    CHECK(trace_has_text_role("FTP://", TEXT_LABEL));
-    float ip_x = 32.0f + font_width_role(TEXT_LABEL, "FTP://", TEXT_TRACK_NONE) + 8.0f;
-    CHECK(trace_text_at("192.168.1.10", ip_x, 156.0f));
+    /* R28: the listen address is a host, not a URL. The protocol prefix is
+     * gone and the address starts on the panel's left inset. */
+    CHECK(!trace_has_text("FTP://"));
+    CHECK(trace_text_at("192.168.1.10", 32.0f, 156.0f));
     CHECK(trace_has_text_role("192.168.1.10", TEXT_EMPHASIS));
     CHECK(trace_text_at(":1337",
-                        ip_x + font_width_role(TEXT_EMPHASIS, "192.168.1.10", TEXT_TRACK_NONE) + 6.0f,
+                        32.0f + font_width_role(TEXT_EMPHASIS, "192.168.1.10", TEXT_TRACK_NONE) + 6.0f,
                         166.5f));
+    /* R13: values close at the panel's 14 px inset (556), not 538. */
     CHECK(trace_text_at("PORT", 32.0f, 214.0f));
     CHECK(trace_has_text_role("PORT", TEXT_TITLE));
-    CHECK(trace_text_right("1337", 538.0f, 214.0f, TEXT_EMPHASIS, C_WHITE));
+    CHECK(trace_text_right("1337", 556.0f, 214.0f, TEXT_EMPHASIS, C_WHITE));
     CHECK(trace_text_at("CLIENTS", 32.0f, 244.0f));
-    CHECK(trace_text_right("0", 538.0f, 244.0f, TEXT_EMPHASIS, C_WHITE));
+    CHECK(trace_text_right("0", 556.0f, 244.0f, TEXT_EMPHASIS, C_WHITE));
     CHECK(trace_text_at("ACCESS", 32.0f, 274.0f));
-    CHECK(trace_text_right("READ-WRITE", 538.0f, 274.0f, TEXT_EMPHASIS, C_WHITE));
+    CHECK(trace_text_right("READ-WRITE", 556.0f, 274.0f, TEXT_EMPHASIS, C_WHITE));
     CHECK(trace_text_at("CLIENT", 596.0f, 80.0f));
     CHECK(trace_has_text("NO CLIENT"));
     CHECK(trace_text_at("NO CLIENT", 596.0f, 108.0f));
     CHECK(trace_text_at("UP TO 4 CLIENTS", 596.0f, 130.0f));
+    /* R13/AE5: the idle panel names the served volumes and the listen
+     * address. The volume runs share the reading face and are spaced across
+     * one line. */
+    CHECK(trace_text_at("SERVING", 596.0f, 160.0f));
+    float vol_x = 596.0f;
+    CHECK(trace_text_at("UX0:", vol_x, 182.0f));
+    CHECK(trace_has_text_role("UX0:", TEXT_READING));
+    vol_x += font_width_role(TEXT_READING, "UX0:", TEXT_TRACK_NONE) + 12.0f;
+    CHECK(trace_text_at("UR0:", vol_x, 182.0f));
+    vol_x += font_width_role(TEXT_READING, "UR0:", TEXT_TRACK_NONE) + 12.0f;
+    CHECK(trace_text_at("UMA0:", vol_x, 182.0f));
+    CHECK(trace_text_at("LISTEN", 596.0f, 210.0f));
+    CHECK(trace_text_at("192.168.1.10:1337", 596.0f, 232.0f));
+    CHECK(trace_has_text_role("192.168.1.10:1337", TEXT_READING));
+    CHECK(trace_has_text_color("192.168.1.10:1337", C_DIM));
+
+    /* An unmounted volume is an absent name, not a promise. */
+    give_mounts(two_mounts, 2);
+    render();
+    CHECK(trace_has_text("UX0:"));
+    CHECK(trace_has_text("UR0:"));
+    CHECK(!trace_has_text("UMA0:"));
+    give_mounts(served, 3);
     CHECK(trace_text_at_color("START SERVER", 32.0f + (488.0f -
                               font_width_role(TEXT_TITLE, "START SERVER", TEXT_TRACK_NONE)) * 0.5f,
                               340.0f + (40.0f - font_height_role(TEXT_TITLE)) * 0.5f, C_FIELD));
@@ -962,6 +1001,10 @@ static void test_server(void)
     CHECK(trace_has_text("1.2 MB OF 29.5 MB"));
     CHECK(trace_text_at("UP TO 4 CLIENTS", 596.0f, 170.0f));
     CHECK(trace_has_text_color("1 CLIENT", C_WHITE));
+    /* The connected panel keeps its peer block and adds no idle facts. */
+    CHECK(!trace_has_text("SERVING"));
+    CHECK(!trace_has_text("LISTEN"));
+    CHECK(!trace_has_text("UX0:"));
 
     snprintf(s_state.server.client_addr,
              sizeof(s_state.server.client_addr), "fe80::1");
@@ -996,7 +1039,7 @@ static void test_server(void)
     render();
     CHECK(trace_text_at_color("NO NETWORK - CONNECT TO WI-FI", 32.0f, 190.0f,
                               C_RED));
-    CHECK(trace_text_at("--", 32.0f + font_width_role(TEXT_LABEL, "FTP://", TEXT_TRACK_NONE) + 8.0f, 156.0f));
+    CHECK(trace_text_at("--", 32.0f, 156.0f));
 }
 
 static uint32_t confirm_shadow_color(void)

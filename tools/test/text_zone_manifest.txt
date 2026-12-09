@@ -263,14 +263,18 @@ src/ui/server.c	role	TEXT_EMPHASIS	address	2
 src/ui/server.c	role	TEXT_EMPHASIS	value	1
 src/ui/server.c	role	TEXT_EMPHASIS	value	2
 src/ui/server.c	role	TEXT_HERO	state_word(server)	1
-src/ui/server.c	role	TEXT_LABEL	"FTP://"	1
-src/ui/server.c	role	TEXT_LABEL	"FTP://"	2
+src/ui/server.c	role	TEXT_LABEL	"LISTEN"	1
 src/ui/server.c	role	TEXT_LABEL	"NO TRANSFER"	1
+src/ui/server.c	role	TEXT_LABEL	"SERVING"	1
 src/ui/server.c	role	TEXT_LABEL	"UP TO 4 CLIENTS"	1
 src/ui/server.c	role	TEXT_LABEL	"UP TO 4 CLIENTS"	2
 src/ui/server.c	role	TEXT_LABEL	bytes	1
 src/ui/server.c	role	TEXT_LABEL	port	1
+src/ui/server.c	role	TEXT_READING	"--"	1
 src/ui/server.c	role	TEXT_READING	fitted_path	1
+src/ui/server.c	role	TEXT_READING	listen	1
+src/ui/server.c	role	TEXT_READING	name	1
+src/ui/server.c	role	TEXT_READING	name	2
 src/ui/server.c	role	TEXT_READING	server->client_path	1
 src/ui/server.c	role	TEXT_SMALL	"CANCEL"	1
 src/ui/server.c	role	TEXT_SMALL	"CLOSE"	1
