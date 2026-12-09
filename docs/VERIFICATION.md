@@ -1,13 +1,14 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b130.vpk (packaged 2026-12-09)
-**SHA-256:** ed55e25e6da5cb76cb4c83510bf47572247d069cc3098da6403eb2f52ee8dfea
-**ELF:** build/vitaftpshell, 3,222,768 bytes
-**Commit:** `e90348c` on `feat/text-editor` (U6/U7; the host text editor)
+**Build:** vitaftpshell-v01.00-b131.vpk (packaged 2026-12-09)
+**SHA-256:** a656ddf64a61be8ee1b03d3df6ce20330f9b678c999fb19f6504253102b5331e
+**ELF:** build/vitaftpshell, 3,222,944 bytes
+**Commit:** `1404951` on `feat/text-editor` (the simplification pass; the host text editor)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-09
-**Status:** b130 is the current host-tested artifact; it adds the text editor
-(D130-D137) on top of b125's dedicated tick thread (D128). b124 added the
+**Status:** b131 is the current host-tested artifact; it adds the text editor
+(D130-D137) and the simplification pass on top of b125's dedicated tick
+thread (D128). b124 added the
 shell-event setup (D127); a manual power press remains the console's normal
 standby (D129). b123 is the parity artifact, b116 the last archive build, b115
 the review-fix archive build, b114 the previous archive build, b112 the two-zone
@@ -23,7 +24,7 @@ VitaShell-parity rows M57-M73, and the text-editor rows M74-M87 are PENDING
 until the code-freeze pass (D95). M24's `imc0:` row is N/A on this PCH-1000;
 the PCH-2000 row is future hardware.
 
-## Text editor (b130, host)
+## Text editor (b131, host)
 
 **Date:** 2026-12-09
 **Result:** the text editor is host-complete through U8. `./tools/test/run.sh`
@@ -32,7 +33,7 @@ passes, including `test_textbuf`, `test_editplan`, `test_input`, `test_ports`,
 remote editor integration tests. `./tools/test/asan.sh` is clean; `./tools/test/tsan.sh`
 reports the intentional ordering abort and the threaded app and transfer clean.
 `./tools/preview/run.sh` renders 91 states, including the seven editor states.
-`./build.sh` produces b130; the worker stack gate reports 60,748 B, inside the
+`./build.sh` produces b131; the worker stack gate reports 61,100 B, inside the
 192 KiB budget.
 **Console:** none. M74-M87 are PENDING. The multiline/2,048-unit IME claim and the
 16 MB heap measurement remain `[C]` and PENDING; the hardware pass is the only

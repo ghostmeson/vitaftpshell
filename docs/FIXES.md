@@ -27,12 +27,16 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b130.vpk`, 1,674,165
+- **Current product artifact:** `vitaftpshell-v01.00-b131.vpk`, 1,673,916
   bytes, SHA-256
-  `ed55e25e6da5cb76cb4c83510bf47572247d069cc3098da6403eb2f52ee8dfea`.
-  It adds the text editor (D130-D137) on b125's power tick; M74-M87 are PENDING.
-- **Previous product artifact:** `vitaftpshell-v01.00-b125.vpk`, 1,634,552
+  `a656ddf64a61be8ee1b03d3df6ce20330f9b678c999fb19f6504253102b5331e`.
+  It adds the text editor (D130-D137) and the simplification pass on b125's power tick; M74-M87 are PENDING.
+- **Previous product artifact:** `vitaftpshell-v01.00-b130.vpk`, 1,674,165
   bytes, SHA-256
+  `ed55e25e6da5cb76cb4c83510bf47572247d069cc3098da6403eb2f52ee8dfea`;
+  it added the text editor before the simplification pass.
+- **Earlier power artifact:** `vitaftpshell-v01.00-b125.vpk`, 1,634,552 bytes,
+  SHA-256
   `5a03b1a05a7cbf0798946797f5302fa04b934c2e16c5ba31a287cf0c4418be0c`;
   it added the dedicated auto-suspend tick thread (D128), whose console rows are
   PENDING.
@@ -48,9 +52,9 @@ passes.
   b116 CI build that pruned b115 from `build/`, b113 (superseded by b114), and
   b112 (the earlier two-zone build). The source and hashes stay recorded.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
-  product build. Its source was reverted; `BUILD_NUMBER` is 130.
+  product build. Its source was reverted; `BUILD_NUMBER` is 131.
 - **Power-button boundary:** D129 records that a manual power press is the
-  console's normal standby and is not intercepted. The b130 artifact and the
+  console's normal standby and is not intercepted. The b131 artifact and the
   power hold remain; M67/M68/M70 test idle auto-suspend only.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
@@ -86,11 +90,11 @@ passes.
   the code-freeze pass (D95). The matrix is 87 rows: 80 PENDING and 7 PART; the
   text-editor rows M74-M87 are PENDING.
 
-## Text editor (b130, host)
+## Text editor (b131, host)
 
 | Build | Symptom → cause | Fix | Evidence | Status |
 |---|---|---|---|---|
-| b130 | Text could be previewed but not edited; system-path edits had no recovery copy, and a remote edit had no safe temp-plus-rename path | Add the worker-owned line-list document and window lane, the editor job and fourth reserve lane, the 2,048-unit multiline IME carriers, the `.vtps.bkp` pre-edit copy and server-private remote leaf, the local and remote saves, the ninth screen and rail, and the queued cancel | `./tools/test/run.sh`, `./tools/test/asan.sh`, `./tools/test/tsan.sh`, `./tools/preview/run.sh` (91 states), `./build.sh` b130, stack gate 60,748 B | `HOST b130 (M74-M87 PENDING; no console claim)` |
+| b131 | Text could be previewed but not edited; system-path edits had no recovery copy, and a remote edit had no safe temp-plus-rename path | Add the worker-owned line-list document and window lane, the editor job and fourth reserve lane, the 2,048-unit multiline IME carriers, the `.vtps.bkp` pre-edit copy and server-private remote leaf, the local and remote saves, the ninth screen and rail, and the queued cancel | `./tools/test/run.sh`, `./tools/test/asan.sh`, `./tools/test/tsan.sh`, `./tools/preview/run.sh` (91 states), `./build.sh` b131, stack gate 61,100 B | `HOST b131 (M74-M87 PENDING; no console claim)` |
 
 ## Power tick thread (b125)
 
