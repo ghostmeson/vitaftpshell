@@ -1,0 +1,380 @@
+# SPDX-License-Identifier: GPL-3.0-only
+
+# A pushed v* tag builds and publishes exactly one VPK; a manual dispatch proves
+# the same path without publishing unless publish=true (KTD7). Publication is a
+# single `gh release create` transaction with a fail-closed state preflight
+# (KTD1). The build number comes from the CI-only range, never the committed
+# counter (KTD3).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish a GitHub release for the dispatched tag ref'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  # One release at a time per ref, and never cancel a publish in flight.
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  host-tests:
+    uses: ./.github/workflows/host-tests.yml
+
+  build:
+    name: Build the VPK
+    needs: host-tests
+    runs-on: ubuntu-latest
+    # Pinned by digest, not by the mutable `2026.08` or dated tag (KTD8).
+    container:
+      image: vitasdk/vitasdk@sha256:d3a7df4c703701e55b405326791d9d4953f96c6cbeb5d584fec7eb2d3603d3f9
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Seed the release build counter
+        shell: bash
+        run: |
+          # KTD3: a clean checkout would otherwise take the committed
+          # BUILD_NUMBER + 1, so a tagged build could reuse a local number.
+          # Dropping the stamp forces the increment, so build.sh writes
+          # 1000000 + GITHUB_RUN_NUMBER.
+          echo $((999999 + GITHUB_RUN_NUMBER)) > BUILD_NUMBER
+          rm -f .source-stamp
+
+      - name: Build the VPK
+        shell: bash
+        run: ./build.sh
+
+      - name: Assert one VPK with the resolved number
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected=$((1000000 + GITHUB_RUN_NUMBER))
+          resolved=$(tr -d '[:space:]' < BUILD_NUMBER)
+          echo "Seeded $((999999 + GITHUB_RUN_NUMBER)); build.sh wrote $resolved"
+          if [[ "$resolved" != "$expected" ]]; then
+            echo "::error::BUILD_NUMBER is $resolved, expected $expected"
+            exit 1
+          fi
+          shopt -s nullglob
+          vpks=(build/vitaftpshell-v*.vpk)
+          if [[ "${#vpks[@]}" -ne 1 ]]; then
+            echo "::error::expected exactly one build/*.vpk, found ${#vpks[@]}"
+            ls -l build || true
+            exit 1
+          fi
+          asset=$(basename "${vpks[0]}")
+          case "$asset" in
+            *"-b${expected}.vpk") ;;
+            *)
+              echo "::error::$asset does not carry -b${expected}"
+              exit 1
+              ;;
+          esac
+          echo "Built: $asset"
+
+      - name: Upload the VPK
+        uses: actions/upload-artifact@v8
+        with:
+          name: vpk
+          path: build/vitaftpshell-v*.vpk
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: [host-tests, build]
+    runs-on: ubuntu-latest
+    # The only job with write access to the repository.
+    permissions:
+      contents: write
+    if: >-
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish)
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # No checkout is needed: the notes are written inline and every gh call is
+      # an API call. GH_REPO supplies the repository that the release commands
+      # would otherwise read from a local git remote.
+      GH_REPO: ${{ github.repository }}
+
+    steps:
+      - name: Download the VPK
+        uses: actions/download-artifact@v8
+        with:
+          name: vpk
+          path: dl
+
+      - name: Derive the tag and the asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/tags/* ]]; then
+            :
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+              echo "::error::publication requires a tag ref; dispatch on a tag, not $GITHUB_REF"
+              exit 1
+            fi
+          else
+            echo "::error::publication is only valid for a pushed tag or a tag-ref dispatch"
+            exit 1
+          fi
+          tag="$GITHUB_REF_NAME"
+          shopt -s nullglob
+          vpks=(dl/vitaftpshell-v*.vpk)
+          if [[ "${#vpks[@]}" -ne 1 ]]; then
+            echo "::error::expected exactly one downloaded VPK, found ${#vpks[@]}"
+            find dl -maxdepth 1 -type f -print || true
+            exit 1
+          fi
+          asset="${vpks[0]}"
+          name="$(basename "$asset")"
+          case "$name" in
+            vitaftpshell-v*-b*.vpk) ;;
+            *)
+              echo "::error::$name is not a vitaftpshell-v<version>-b<build>.vpk name"
+              exit 1
+              ;;
+          esac
+          build_number="${name##*-b}"
+          build_number="${build_number%.vpk}"
+          case "$build_number" in
+            ''|*[!0-9]*)
+              echo "::error::$name does not carry a numeric build number"
+              exit 1
+              ;;
+          esac
+          # KTD3: release assets live in the CI namespace, above every committed
+          # local number.
+          if [[ "$build_number" -lt 1000000 ]]; then
+            echo "::error::$name is outside the CI build-number range (1000000 and up)"
+            exit 1
+          fi
+          {
+            echo "TAG=$tag"
+            echo "ASSET=$asset"
+            echo "ASSET_NAME=$name"
+          } >> "$GITHUB_ENV"
+          echo "Tag: $tag"
+          echo "Asset: $name"
+
+      - name: Check the release state for the tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          err="$(mktemp)"
+          set +e
+          # `gh release view` sees this job's own drafts; the REST
+          # /releases/tags endpoint does not reliably return a draft.
+          is_draft="$(gh release view "$TAG" --json isDraft --jq '.isDraft' 2>"$err")"
+          rc=$?
+          set -e
+          if [[ $rc -ne 0 ]]; then
+            if grep -qi 'not found' "$err"; then
+              echo "RELEASE_STATE=missing" >> "$GITHUB_ENV"
+              echo "No release exists for $TAG; it will be created."
+            else
+              cat "$err" >&2
+              echo "::error::could not read the release state for $TAG"
+              exit 1
+            fi
+          elif [[ "$is_draft" == "true" ]]; then
+            echo "RELEASE_STATE=draft" >> "$GITHUB_ENV"
+            echo "A stale draft exists for $TAG; it will be deleted and recreated (KTD1)."
+          elif [[ "$is_draft" == "false" ]]; then
+            echo "::error::$TAG is already published; refusing to replace it (KTD1)"
+            exit 1
+          else
+            echo "::error::unexpected draft flag '$is_draft' for $TAG"
+            exit 1
+          fi
+
+      - name: Refuse a build number that is already published
+        shell: bash
+        run: |
+          set -euo pipefail
+          # KTD3: the counter restarts if the workflow is recreated, so the
+          # asset name is the real identity. Drafts are excluded on purpose: a
+          # re-run keeps its run number and may still own its draft, which the
+          # publish step deletes before creating the release.
+          taken="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.draft == false) | .assets[].name')"
+          if printf '%s\n' "$taken" | grep -Fxq "$ASSET_NAME"; then
+            echo "::error::$ASSET_NAME is already attached to a published release"
+            exit 1
+          fi
+          # Log the tag's own asset names so a failed run is diagnosable.
+          gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null || true
+
+      - name: Write the release notes
+        shell: bash
+        # Fixed claim ceiling (KTD4): tag and asset are filled in at runtime, and
+        # nothing here claims a hardware result.
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<EOF
+          # vitaFTPShell $TAG
+
+          **$ASSET_NAME** is the only asset attached to this release.
+
+          vitaFTPShell is one PS Vita app with three roles: a file explorer over
+          the console's mounted drives, a passive FTP client, and an anonymous
+          read-write FTP server. Target: PS Vita on 3.65 Enso.
+
+          Install the VPK with **Enable Unsafe Homebrew** turned on in VitaShell:
+          the app needs the mounted volumes, and the safe authid refuses them.
+          The install keeps the source VPK; the app is not launched by the
+          installer.
+
+          Version mapping: the tag names the release, and the app inside reports
+          version 01.00 because VITA_VERSION in CMakeLists.txt is 01.00, a
+          two-part value that cannot carry the tag's third part. The -b<number>
+          in the filename is the CI build number: release builds run in the
+          1000000 + workflow-run-number range, so a release asset never collides
+          with a local build. send.sh refuses a release asset because its number
+          is not the committed BUILD_NUMBER; copy the file to ux0:data for a
+          hardware session.
+
+          ## What is in this build
+
+          **File explorer.** Two live panes, multi-select, local
+          copy/move/delete, local recursive folder operations with a collision
+          prompt, same-folder duplicate prompting, cancellation cleanup, and a
+          list over the mounted volumes. The right pane can be a second local
+          view or the remote view.
+
+          **VPK installation.** Cross or the ACTIONS INSTALL row opens one
+          confirmation for a local .vpk: app name, title ID, version, category,
+          unpacked size, permission class (FULL marked with the red diamond),
+          install or update state, and source path. The job stages the
+          extraction on ux0:, hands it to the Vita package utility, and keeps
+          the source VPK. INSTALL ALL takes more than one marked .vpk through
+          one confirmation, capped at 32 packages, ignores non-VPK marks and the
+          cursor, runs sequentially, counts package failures, and runs a
+          self-update last with the restart notice. A remote .vpk downloads
+          first and then prompts; a plain download never opens the install card.
+          .pkg files and folders are not installable, and uninstall and app
+          management are out of scope.
+
+          **Model-gated drive list.** The local panes list the 17 table rows in
+          order and show only the mounts the console exposes: imc0: is PCH-2000
+          only, and sd0: and host0: are development-only. The system and
+          development mounts, gro0:, and app0: are read-only and draw DRIVE RO;
+          savedata0: stays out; imc0:, xmc0:, and ux0: form one alias group for
+          same-volume refusals. The FTP server stays at ux0:, ur0:, and uma0:
+          only, and free space is shown only where the platform reports it.
+
+          **Shared power hold.** The server while on, a download or upload, a
+          copy/move/delete, an archive extraction or ZIP creation, an install,
+          and a dirty text editor or an open system text-entry dialog keep the
+          console awake. The OLED may blank; a manual power press is the
+          console's normal standby and is not intercepted. The console sleeps
+          after the last operation, and the hold is process-scoped with no
+          daemon or plugin. The long press is not handled.
+
+          **Archives.** Extraction is local and handles the ZIP family, TAR,
+          single gzip/bzip2/zstd streams, RAR, ISO 9660, and LHA; encrypted RAR
+          and 7z refuse as unsupported, and 7z/XZ need LZMA and stay
+          unsupported. A .vpk lists, extracts as a ZIP, and installs. Creation
+          writes one deflated, unprotected ZIP from a marked set or the cursor
+          item. A ZipCrypto-encrypted ZIP reads through the one-field password
+          prompt. AES password creation and AES decryption are unavailable on
+          the current VitaSDK libarchive.
+
+          **Text editor.** The preview card's EDIT action and the ACTIONS EDIT
+          row open one full-screen editor for a local or remote UTF-8 text
+          file. The rail is FIND, REPLACE, SAVE, REVERT, INSERT, and DELETE;
+          find and replace are literal with a MATCH CASE toggle, and insert and
+          delete work on whole lines. The first save of a session writes a
+          <name>.vtps.bkp pre-edit copy for a local ur0: or tai file, and a
+          remote original is kept in a server-private backup leaf that the
+          anonymous server cannot read, write, list, or delete. Every save is a
+          temp plus rename that leaves the original intact on failure. Local
+          files cap at 16 MB and remote files at 5 MB; an overlong line is
+          refused with LINE TOO LONG while staying visible and pannable; an open
+          file reports PATH BUSY. The preview card stays read-only, and the
+          editor is reached from it.
+
+          **FTP client and server.** Passive mode only, MLSD then LIST, Unix and
+          DOS listings parsed, saved sites, and remembered passwords stored
+          unencrypted. The anonymous read-write server is OFF at launch, accepts
+          up to four clients with one data transfer at a time, and denies
+          ur0:tai/boot_config.txt for every role.
+
+          ## Verification status
+
+          The host suites passed for this commit: ./tools/test/run.sh, the
+          AddressSanitizer and ThreadSanitizer runs, and the preview render.
+
+          These features are **not hardware-verified**. Nothing in this build
+          was run on a console, so the notes above describe host-tested behavior
+          only.
+
+          The console matrix is still pending: M24 and M36-M87 (archive M45-M56;
+          install, drive, and power M57-M73; editor M74-M87). Still unproven on
+          hardware: the package utility's behavior end to end, savedata
+          preservation on update, self-update survival, the model-gated drive
+          visibility, the single-press power cadence, the multiline 2,048-unit
+          system text-entry dialog, the right-stick range, the 16 MB heap
+          reading, and the remote temp-plus-rename behavior.
+
+          The pending rows, the evidence record, and the build history live in
+          docs/VERIFICATION.md and docs/FIXES.md in the repository.
+          EOF
+          echo "Notes written for $TAG / $ASSET_NAME."
+
+      - name: Publish the release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RELEASE_STATE" == "draft" ]]; then
+            # The tag is a pushed git tag and must survive the release. Only
+            # --cleanup-tag deletes it, so that flag is deliberately absent.
+            gh release delete "$TAG" --yes
+          fi
+          # gh owns the draft-upload-publish transaction and removes the draft
+          # if the upload or publish fails (KTD1).
+          gh release create "$TAG" \
+            --verify-tag \
+            --title "vitaFTPShell $TAG" \
+            --notes-file release-notes.md \
+            "$ASSET"
+
+      - name: Verify the published release
+        shell: bash
+        run: |
+          set -euo pipefail
+          summary="$(gh release view "$TAG" --json isDraft,assets,url \
+            --jq '[.isDraft, ([.assets[] | select(.name | endswith(".vpk"))] | length), .url] | @tsv')"
+          IFS=$'\t' read -r is_draft vpk_count url <<< "$summary"
+          echo "isDraft=$is_draft vpk=$vpk_count url=$url"
+          if [[ "$is_draft" != "false" ]]; then
+            echo "::error::$TAG is not published (isDraft=$is_draft)"
+            exit 1
+          fi
+          if [[ "$vpk_count" != "1" ]]; then
+            echo "::error::expected exactly one .vpk asset, found $vpk_count"
+            exit 1
+          fi
+          asset_names="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+          if [[ "$asset_names" != "$ASSET_NAME" ]]; then
+            echo "::error::release asset is '$asset_names', expected '$ASSET_NAME'"
+            exit 1
+          fi
+          echo "Published: $url"
+          {
+            echo "### Published $TAG"
+            echo ""
+            echo "- asset: $ASSET_NAME"
+            echo "- url: $url"
+          } >> "$GITHUB_STEP_SUMMARY"

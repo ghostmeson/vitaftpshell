@@ -1,0 +1,48 @@
+# SPDX-License-Identifier: GPL-3.0-only
+
+# The one host gate. `ci.yml` and `release.yml` both call this workflow, so a
+# pull request and a release run exactly the same suites (KTD2).
+name: Host tests
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Layering guard and host suites
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Install zlib and the preview codecs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zlib1g-dev libpng-dev libjpeg-dev \
+            libwebp-dev libarchive-dev libturbojpeg0-dev libbz2-dev libzstd-dev
+
+      - name: Run host suites
+        run: ./tools/test/run.sh
+
+      - name: Sanitizers over every suite
+        run: ./tools/test/asan.sh
+
+      - name: Render the preview
+        run: ./tools/preview/run.sh
+
+      - name: Ordering check (expected race without release/acquire)
+        run: ./tools/test/tsan.sh
+
+      - name: Upload preview
+        uses: actions/upload-artifact@v7
+        with:
+          # Upload the directory, not one file: the renderer names its states
+          # per surface, and pinning a single filename broke the upload when
+          # that name changed.
+          name: previews
+          path: build/preview
+          if-no-files-found: error
