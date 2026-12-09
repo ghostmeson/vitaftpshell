@@ -657,6 +657,14 @@ static void preview_pump(Worker *worker) __attribute__((noinline));static void p
 static void texteditor_pump(Worker *worker) __attribute__((noinline));
 static int texteditor_power_busy(const Worker *worker);
 static void texteditor_job_free(Worker *worker, TextEditorJob *job);
+static int texteditor_reconnect(Worker *worker, TextEditorJob *job);
+static int texteditor_client_done(Worker *worker, const FtpClientEvent *event);
+static int texteditor_remote_progress(Worker *worker,
+                                      const FtpClientEvent *event);
+static void texteditor_session_lost(Worker *worker);
+static int texteditor_remote_busy(const Worker *worker);
+static int texteditor_owns_lane(const Worker *worker);
+static int texteditor_remote_blocks(Worker *worker, const char *path);
 static void preview_abort(Worker *worker);
 static int preview_owns_lane(const Worker *worker);
 static int preview_body_rect(LayoutRect *body);
@@ -10151,6 +10159,11 @@ static void pump_remote_actions(Worker *worker)
                     sizeof(UiCommand));
         worker->remote_action_count--;
 
+        if (texteditor_remote_blocks(worker, command.path)) {
+            emit_error(worker, UI_PANE_REMOTE, "PATH BUSY", OP_CAUSE_APP,
+                       OP_STAGE_COMMAND);
+            continue;
+        }
         FtpClientResult result = remote_action_begin(worker, &command);
         if (result == FTP_CLIENT_OK)
             return; /* one FTP command at a time; OP_DONE pumps the next */
@@ -10732,6 +10745,13 @@ static void start_transfer_item(Worker *worker, const XferItem *item)
         transfer.total = item->total;
         transfer.total_known = item->total_known;
         result = ftp_client_download(worker->client, &transfer, NULL);
+    } else if (texteditor_remote_blocks(worker, item->destination.text)) {
+        emit_error(worker, UI_PANE_REMOTE, "PATH BUSY", OP_CAUSE_APP,
+                   OP_STAGE_COMMAND);
+        xfer_release(&worker->queue, NULL);
+        worker->batch_done++;
+        batch_finish(worker);
+        return;
     } else {
         FtpClientTransfer transfer;
         transfer.remote_path = item->destination.text;
@@ -10848,6 +10868,8 @@ static UploadRefresh upload_stat_refresh(Worker *worker)
 
 static void pump_queue(Worker *worker)
 {
+    if (texteditor_owns_lane(worker))
+        return;
     /*
      * Iterate instead of calling back into this function after a skipped or
      * failed item. Each frame carries an XferItem, and a 64-item SKIP batch
@@ -11953,6 +11975,7 @@ static int preview_lane_free(const Worker *worker)
            !worker->upload_stat_refresh_active && !worker->pending.valid &&
            !worker_walk_active(worker) && !ftp_server_busy(worker->server) &&
            !ftp_client_busy(worker->client) &&
+           !texteditor_owns_lane(worker) &&
            ftp_client_state(worker->client) == FTP_CLIENT_READY;
 }
 
@@ -13817,6 +13840,7 @@ static void client_event(void *ctx, const FtpClientEvent *event)
         } else if (event->state == FTP_CLIENT_LOST ||
                    event->state == FTP_CLIENT_FAILED ||
                    event->state == FTP_CLIENT_STALLED) {
+            texteditor_session_lost(worker);
             worker->connected = 0;
             if (worker->ports.log != NULL) {
                 LogRecord record;
@@ -13913,6 +13937,9 @@ static void client_event(void *ctx, const FtpClientEvent *event)
         client_listing_end(worker, event);
         break;
     case FTP_CLIENT_EVENT_PROGRESS: {
+        /* U5: the editor's open/save owns the progress while it transfers. */
+        if (texteditor_remote_progress(worker, event))
+            break;
         /* U8: the card's download mirrors this chunk (KTD6). */
         if (worker->preview != NULL && worker->preview->download_active) {
             preview_client_progress(worker, event);
@@ -13956,6 +13983,10 @@ static void client_event(void *ctx, const FtpClientEvent *event)
         break;
     }
     case FTP_CLIENT_EVENT_OPERATION_DONE:
+        /* U5: the editor's STAT/DOWNLOAD/UPLOAD/RENAME/DELETE are claimed
+         * before the pane's preflight and transfer paths see them. */
+        if (texteditor_client_done(worker, event))
+            break;
         /* U8: the preview's own SIZE query and RETR are claimed before the
          * pane's upload preflight and transfer paths see them. */
         if (preview_client_done(worker, event))
@@ -14195,6 +14226,32 @@ typedef enum {
     TE_CLOSE_WAIT
 } TextEditorStage;
 
+/* U5: the remote lane's stages. The local save stages above are not used for a
+ * remote file; the buffer and window stay the same. */
+typedef enum {
+    TE_REMOTE_NONE = 0,
+    TE_REMOTE_QUEUED_OPEN,
+    TE_REMOTE_STAT_OPEN,
+    TE_REMOTE_ASK_OPEN,
+    TE_REMOTE_DOWNLOAD,
+    TE_REMOTE_START_DOWNLOAD,
+    TE_REMOTE_READ,
+    TE_REMOTE_SAVE_STAT,
+    TE_REMOTE_SAVE_ASK,
+    TE_REMOTE_START_REFRESH,
+    TE_REMOTE_SAVE_REFRESH,
+    TE_REMOTE_SAVE_BACKUP,
+    TE_REMOTE_SAVE_SPOOL,
+    TE_REMOTE_SAVE_PROBE,
+    TE_REMOTE_START_UPLOAD,
+    TE_REMOTE_UPLOAD,
+    TE_REMOTE_START_RENAME,
+    TE_REMOTE_RENAME,
+    TE_REMOTE_START_CLEANUP,
+    TE_REMOTE_CLEANUP,
+    TE_REMOTE_RECONNECT
+} TeRemoteStage;
+
 struct TextEditorJob {
     TextEditorStage stage;
     UiPane pane;
@@ -14220,6 +14277,30 @@ struct TextEditorJob {
     char find_term[TEXTBUF_IME_MAX];
     int find_case;
     uint64_t save_start_ms;
+
+    /* U5: the captured site and the remote lane. */
+    int remote;
+    TeRemoteStage remote_stage;
+    Site site;
+    EditPlanClaims claims;
+    int remote_lost;
+    int remote_unknown_ok;
+    int remote_save;
+    int stat_started;
+    int stat_retry_size;
+    int stat_is_save;
+    int stat_probe;
+    uint64_t remote_size;
+    int remote_size_known;
+    uint32_t remote_mtime;
+    int remote_mtime_known;
+    char spool[PATH_MAX_LEN];
+    char backup[PATH_MAX_LEN];
+    char temp_name[PATH_NAME_MAX];
+    int temp_counter;
+    int remote_backup_written;
+    FsFile *spool_file;
+    int remote_cleanup_fail;
 };
 
 static void te_message(TextEditorJob *job, const char *text)
@@ -14258,11 +14339,16 @@ static void te_publish(Worker *worker, TextEditorJob *job,
     memset(&editor, 0, sizeof(editor));
     count = textbuf_line_count(job->buf);
     cursor = textbuf_cursor_line(job->buf);
-    if (cursor >= count)
-        cursor = count - 1u;
     first = job->first_line;
-    if (first > count - 1u)
-        first = count - 1u;
+    if (count > 0) {
+        if (cursor >= count)
+            cursor = count - 1u;
+        if (first > count - 1u)
+            first = count - 1u;
+    } else {
+        cursor = 0;
+        first = 0;
+    }
 
     editor.state = state;
     editor.save = job->save;
@@ -14274,11 +14360,12 @@ static void te_publish(Worker *worker, TextEditorJob *job,
     editor.first_line = first;
     editor.horizontal = job->horizontal;
     editor.dirty = textbuf_dirty(job->buf);
-    editor.overlong = textbuf_line_overlong(job->buf, cursor);
+    editor.overlong =
+        count > 0 ? textbuf_line_overlong(job->buf, cursor) : 0;
     editor.queued_save = job->queued_save;
     fmt_copy(editor.message, sizeof(editor.message), job->message);
 
-    {
+    if (count > 0) {
         size_t len = 0;
         if (textbuf_current_line(job->buf, editor.current_line,
                                  sizeof(editor.current_line), &len) ==
@@ -14286,7 +14373,7 @@ static void te_publish(Worker *worker, TextEditorJob *job,
             editor.current_len = (uint32_t)len;
     }
 
-    for (uint32_t i = 0; i < HANDOFF_TEXTEDITOR_LINES; i++) {
+    for (uint32_t i = 0; i < HANDOFF_TEXTEDITOR_LINES && count > 0; i++) {
         uint32_t line = first + i;
         size_t len = 0;
         TextBufMatch matches[HANDOFF_TEXTEDITOR_MATCHES];
@@ -14367,6 +14454,16 @@ static void texteditor_job_free(Worker *worker, TextEditorJob *job)
         return;
     if (worker != NULL && worker->reserve != NULL)
         reserve_release(worker->reserve, RESERVE_LANE_EDITOR);
+    if (job->remote && worker != NULL) {
+        if (job->spool_file != NULL)
+            (void)worker->ports.fs->close(worker->ports.fs->ctx,
+                                          job->spool_file);
+        if (job->spool[0] != '\0')
+            (void)worker->ports.fs->remove(worker->ports.fs->ctx, job->spool);
+        (void)worker->ports.fs->remove(
+            worker->ports.fs->ctx, PATH_EDITOR_SPOOL_DIR "/save.bin");
+        memset(&job->claims, 0, sizeof(job->claims));
+    }
     if (job->temp_open)
         ftp_temp_abort(worker->ports.fs, &job->temp);
     if (job->check_file != NULL)
@@ -14678,6 +14775,930 @@ static void te_step_saving(Worker *worker, TextEditorJob *job)
     }
 }
 
+/* --- U5: the remote editor lane ------------------------------------------ */
+
+typedef struct {
+    TextBuf *buf;
+    TextBufWriter *writer;
+} TeSerializeCtx;
+
+static int te_serialize(void *ctx, char *out, size_t cap, size_t *len)
+{
+    TeSerializeCtx *c = ctx;
+    TextBufResult r =
+        textbuf_serialize_next(c->buf, c->writer, out, cap, len);
+    if (r != TEXTBUF_OK)
+        return -1;
+    return *len > 0 ? 1 : 0;
+}
+
+static int texteditor_owns_lane(const Worker *worker)
+{
+    if (worker == NULL || worker->texteditor == NULL ||
+        !worker->texteditor->remote)
+        return 0;
+    switch (worker->texteditor->remote_stage) {
+    case TE_REMOTE_STAT_OPEN:
+    case TE_REMOTE_DOWNLOAD:
+    case TE_REMOTE_START_DOWNLOAD:
+    case TE_REMOTE_READ:
+    case TE_REMOTE_SAVE_STAT:
+    case TE_REMOTE_START_REFRESH:
+    case TE_REMOTE_SAVE_REFRESH:
+    case TE_REMOTE_SAVE_BACKUP:
+    case TE_REMOTE_SAVE_SPOOL:
+    case TE_REMOTE_SAVE_PROBE:
+    case TE_REMOTE_START_UPLOAD:
+    case TE_REMOTE_UPLOAD:
+    case TE_REMOTE_START_RENAME:
+    case TE_REMOTE_RENAME:
+    case TE_REMOTE_START_CLEANUP:
+    case TE_REMOTE_CLEANUP:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int texteditor_remote_busy(const Worker *worker)
+{
+    return worker != NULL && worker->texteditor != NULL &&
+           worker->texteditor->remote &&
+           worker->texteditor->remote_stage != TE_REMOTE_NONE;
+}
+
+static int texteditor_remote_blocks(Worker *worker, const char *path)
+{
+    if (worker == NULL || path == NULL || worker->texteditor == NULL ||
+        !worker->texteditor->remote)
+        return 0;
+    return editplan_remote_held(&worker->texteditor->claims,
+                                &worker->texteditor->site, path);
+}
+
+static int te_remote_lane_free(Worker *worker)
+{
+    return !worker->transfer_active && !xfer_busy(&worker->queue) &&
+           worker->folder_job == NULL && !preview_owns_lane(worker) &&
+           !ftp_client_busy(worker->client) && !worker->upload_stat_active &&
+           !worker->upload_stat_refresh_active;
+}
+
+static int te_remote_temp_path(const char *remote, const char *leaf, char *out,
+                               size_t cap)
+{
+    const char *slash = strrchr(remote, '/');
+    size_t dir_len = slash != NULL ? (size_t)(slash - remote) + 1u : 0u;
+    size_t leaf_len = strlen(leaf);
+    if (dir_len + leaf_len >= cap)
+        return 0;
+    memcpy(out, remote, dir_len);
+    memcpy(out + dir_len, leaf, leaf_len + 1u);
+    return 1;
+}
+
+static int te_remote_send_stat(Worker *worker, TextEditorJob *job,
+                               const char *path)
+{
+    FtpClientResult r = job->stat_retry_size
+                            ? ftp_client_size(worker->client, path)
+                            : ftp_client_mlst(worker->client, path);
+    if (r == FTP_CLIENT_BUSY) {
+        job->stat_started = 0;
+        return 0;
+    }
+    if (r != FTP_CLIENT_OK)
+        return -1;
+    job->stat_started = 1;
+    return 1;
+}
+
+static void te_remote_transfer_started(Worker *worker, TextEditorJob *job,
+                                       uint64_t total, int total_known)
+{
+    HandoffEvent event;
+    event_init(&event, HANDOFF_EVT_TRANSFER_STARTED);
+    event.direction = XFER_DIR_EDITOR;
+    event.direction_known = 1;
+    event.pane = UI_PANE_REMOTE;
+    event.total = total;
+    event.total_known = total_known;
+    fmt_copy(event.path, sizeof(event.path), job->path);
+    fmt_copy(event.detail, sizeof(event.detail), "EDIT");
+    emit(worker, &event);
+    job->save_start_ms = now_ms(worker);
+}
+
+static void te_remote_transfer_done(Worker *worker, TextEditorJob *job, int ok,
+                                    uint64_t bytes, uint64_t total,
+                                    int total_known, const char *detail)
+{
+    HandoffEvent event;
+    event_init(&event, HANDOFF_EVT_TRANSFER_DONE);
+    event.direction = XFER_DIR_EDITOR;
+    event.direction_known = 1;
+    event.pane = UI_PANE_REMOTE;
+    event.ok = ok;
+    event.bytes = bytes;
+    event.total = total;
+    event.total_known = total_known;
+    fmt_copy(event.path, sizeof(event.path), job->path);
+    fmt_copy(event.detail, sizeof(event.detail), detail != NULL ? detail : "");
+    emit(worker, &event);
+}
+
+static void te_remote_claim(Worker *worker, TextEditorJob *job)
+{
+    char blocker[PATH_MAX_LEN];
+    char temp_leaf[PATH_NAME_MAX];
+    char temp_path[PATH_MAX_LEN];
+
+    if (!reserve_claim_tree(worker->reserve, RESERVE_LANE_EDITOR,
+                            RESERVE_TREE, PATH_EDITOR_DIR, blocker,
+                            sizeof(blocker))) {
+        te_refuse(worker, job, "PATH BUSY");
+        return;
+    }
+    if (!editplan_remote_claim(&job->claims, &job->site, job->path) ||
+        !editplan_remote_claim(&job->claims, &job->site, job->spool)) {
+        te_refuse(worker, job, "PATH BUSY");
+        return;
+    }
+    if (editplan_remote_temp_name(temp_leaf, sizeof(temp_leaf), job->path,
+                                  0) == EDITPLAN_OK &&
+        te_remote_temp_path(job->path, temp_leaf, temp_path,
+                            sizeof(temp_path)))
+        (void)editplan_remote_claim(&job->claims, &job->site, temp_path);
+}
+
+static void te_remote_download_start(Worker *worker, TextEditorJob *job)
+{
+    FtpClientTransfer transfer;
+    FtpClientResult r;
+
+    if (editplan_ensure_dirs(worker->ports.fs) != FS_OK) {
+        te_refuse(worker, job, "SPOOL UNAVAILABLE");
+        return;
+    }
+    snprintf(job->spool, sizeof(job->spool), "%s/open.bin",
+             PATH_EDITOR_SPOOL_DIR);
+    memset(&transfer, 0, sizeof(transfer));
+    transfer.remote_path = job->path;
+    transfer.local_path = job->spool;
+    transfer.total = job->remote_size_known ? job->remote_size : 0;
+    transfer.total_known = job->remote_size_known;
+    r = ftp_client_download(worker->client, &transfer, NULL);
+    if (r != FTP_CLIENT_OK) {
+        te_refuse(worker, job,
+                  r == FTP_CLIENT_LOCAL_FAILED ? "SPOOL OPEN FAILED"
+                                               : "DOWNLOAD REFUSED");
+        return;
+    }
+    job->remote_stage = TE_REMOTE_DOWNLOAD;
+    te_message(job, "DOWNLOADING");
+    job->save = UI_TEXTEDITOR_SAVE_NONE;
+    te_publish(worker, job, UI_TEXTEDITOR_OPENING);
+    te_remote_transfer_started(worker, job, transfer.total,
+                               transfer.total_known);
+}
+
+static void te_remote_open_stat(Worker *worker, TextEditorJob *job,
+                                const FtpClientEvent *event)
+{
+    if (event->unsupported) {
+        if (!job->stat_retry_size) {
+            job->stat_retry_size = 1;
+            job->stat_started = 0;
+            return;
+        }
+    } else {
+        if (!event->exists) {
+            te_refuse(worker, job, "NOT FOUND");
+            return;
+        }
+        if (event->is_dir) {
+            te_refuse(worker, job, "NOT A FILE");
+            return;
+        }
+        job->remote_size = event->file_size;
+        job->remote_size_known = event->file_size_known;
+        job->remote_mtime = event->file_mtime;
+        job->remote_mtime_known = event->file_mtime_known;
+    }
+
+    if (job->remote_size_known && job->remote_size > WORKER_PREVIEW_GATE_BYTES) {
+        te_refuse(worker, job, "FILE TOO LARGE");
+        return;
+    }
+    if (!job->remote_size_known && !job->remote_unknown_ok) {
+        job->remote_stage = TE_REMOTE_ASK_OPEN;
+        te_message(job, "SIZE UNKNOWN");
+        te_publish(worker, job, UI_TEXTEDITOR_QUEUED);
+        te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_EDIT, "SIZE UNKNOWN");
+        return;
+    }
+    job->remote_stage = TE_REMOTE_START_DOWNLOAD;
+}
+
+static void te_remote_read_step(Worker *worker, TextEditorJob *job)
+{
+    FsPort *fs = worker->ports.fs;
+    size_t got = 0;
+    FsResult r;
+    FsEntry entry;
+
+    if (job->spool_file == NULL) {
+        r = fs->stat(fs->ctx, job->spool, &entry);
+        if (r != FS_OK || entry.type != FS_ENTRY_FILE ||
+            (entry.size_known && entry.size > WORKER_PREVIEW_GATE_BYTES)) {
+            fs->remove(fs->ctx, job->spool);
+            te_refuse(worker, job, "FILE TOO LARGE");
+            return;
+        }
+        r = fs->open(fs->ctx, job->spool, FS_OPEN_READ, &job->spool_file);
+        if (r != FS_OK) {
+            fs->remove(fs->ctx, job->spool);
+            te_refuse(worker, job, "READ FAILED");
+            return;
+        }
+    }
+
+    r = fs->read(fs->ctx, job->spool_file, job->io, 64u * 1024u, &got);
+    if (r == FS_END || got == 0) {
+        (void)fs->close(fs->ctx, job->spool_file);
+        job->spool_file = NULL;
+        fs->remove(fs->ctx, job->spool);
+        job->remote_stage = TE_REMOTE_NONE;
+        job->stage = TE_READY;
+        job->save = UI_TEXTEDITOR_SAVE_NONE;
+        if (textbuf_open_finish(job->buf) != TEXTBUF_OK) {
+            te_refuse(worker, job, "NOT A TEXT FILE");
+            return;
+        }
+        te_remote_claim(worker, job);
+        if (worker->texteditor != job)
+            return;
+        te_message(job, "");
+        log_detail(worker, LOGEV_LOG, "editor: open");
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        return;
+    }
+    if (r != FS_OK) {
+        (void)fs->close(fs->ctx, job->spool_file);
+        job->spool_file = NULL;
+        fs->remove(fs->ctx, job->spool);
+        te_refuse(worker, job, "READ FAILED");
+        return;
+    }
+    if (textbuf_open_feed(job->buf, job->io, got) != TEXTBUF_OK) {
+        (void)fs->close(fs->ctx, job->spool_file);
+        job->spool_file = NULL;
+        fs->remove(fs->ctx, job->spool);
+        te_refuse(worker, job, "NOT A TEXT FILE");
+    }
+}
+
+static int te_site_matches(const Site *a, const Site *b)
+{
+    if (a == NULL || b == NULL)
+        return 0;
+    return path_ci_equal(a->host, b->host) && a->port == b->port &&
+           strcmp(a->username, b->username) == 0;
+}
+
+static int te_remote_site_is_live(Worker *worker, TextEditorJob *job)
+{
+    return worker->connected && worker->connecting_valid &&
+           te_site_matches(&worker->connecting_site, &job->site);
+}
+
+static void te_remote_save_begin(Worker *worker, TextEditorJob *job)
+{
+    if (!te_remote_site_is_live(worker, job)) {
+        job->remote_lost = 1;
+        job->remote_stage = TE_REMOTE_NONE;
+        te_message(job, "SESSION LOST");
+        te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
+        te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_RECONNECT,
+                  "SESSION LOST");
+        return;
+    }
+    job->remote_save = 1;
+    job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
+    job->stat_started = 0;
+    job->stat_retry_size = 0;
+    job->stat_is_save = 1;
+    job->stat_probe = 0;
+    job->save = UI_TEXTEDITOR_SAVE_RUNNING;
+    job->remote_stage = TE_REMOTE_SAVE_STAT;
+    te_message(job, "SAVING");
+    te_publish(worker, job, UI_TEXTEDITOR_SAVING);
+}
+
+static void te_remote_save_stat(Worker *worker, TextEditorJob *job,
+                                const FtpClientEvent *event)
+{
+    EditPlanFacts captured;
+    EditPlanFacts current;
+    EditPlanStale stale;
+
+    if (event->unsupported && !job->stat_retry_size) {
+        job->stat_retry_size = 1;
+        job->stat_started = 0;
+        return;
+    }
+
+    memset(&captured, 0, sizeof(captured));
+    captured.size = job->remote_size;
+    captured.size_known = job->remote_size_known;
+    captured.mtime = job->remote_mtime;
+    captured.mtime_known = job->remote_mtime_known;
+
+    memset(&current, 0, sizeof(current));
+    if (!event->unsupported && event->exists) {
+        current.size = event->file_size;
+        current.size_known = event->file_size_known;
+        current.mtime = event->file_mtime;
+        current.mtime_known = event->file_mtime_known;
+    } else if (!event->unsupported && !event->exists) {
+        current.size_known = captured.size_known;
+        current.size = captured.size + 1u;
+        current.mtime_known = captured.mtime_known;
+        current.mtime = captured.mtime + 1u;
+    }
+
+    stale = editplan_stale(&captured, &current);
+    if (stale == EDITPLAN_STALE_CHANGED && !job->remote_unknown_ok) {
+        job->remote_stage = TE_REMOTE_SAVE_ASK;
+        job->save_prompt = UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED;
+        job->save = UI_TEXTEDITOR_SAVE_NONE;
+        te_message(job, "REMOTE CHANGED");
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED,
+                  "REMOTE CHANGED");
+        return;
+    }
+    if (stale == EDITPLAN_STALE_UNKNOWN && !job->remote_unknown_ok) {
+        job->remote_stage = TE_REMOTE_SAVE_ASK;
+        job->save_prompt = UI_TEXTEDITOR_PROMPT_STATUS_UNKNOWN;
+        job->save = UI_TEXTEDITOR_SAVE_NONE;
+        te_message(job, "REMOTE STATUS UNKNOWN");
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_STATUS_UNKNOWN,
+                  "REMOTE STATUS UNKNOWN");
+        return;
+    }
+    job->remote_stage = stale == EDITPLAN_STALE_SAME
+                            ? TE_REMOTE_SAVE_BACKUP
+                            : TE_REMOTE_START_REFRESH;
+}
+
+static int te_remote_backup_path(Worker *worker, TextEditorJob *job)
+{
+    Path backup;
+    EditPlanResult er;
+
+    if (job->backup[0] != '\0')
+        return 1;
+    er = editplan_remote_backup_path(worker->ports.fs, job->site.host,
+                                     job->path, &backup);
+    if (er != EDITPLAN_OK) {
+        job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_message(job, editplan_result_reason(er));
+        return 0;
+    }
+    fmt_copy(job->backup, sizeof(job->backup), backup.text);
+    return 1;
+}
+
+static void te_remote_write_backup(Worker *worker, TextEditorJob *job)
+{
+    const unsigned char *checkpoint;
+    size_t checkpoint_len = 0;
+    FsResult r;
+
+    if (!job->remote_backup_written) {
+        if (job->backup[0] == '\0') {
+            Path backup;
+            EditPlanResult er = editplan_remote_backup_path(
+                worker->ports.fs, job->site.host, job->path, &backup);
+            if (er != EDITPLAN_OK) {
+                job->remote_stage = TE_REMOTE_SAVE_ASK;
+                job->save = UI_TEXTEDITOR_SAVE_FAILED;
+                te_message(job, editplan_result_reason(er));
+                te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+                te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
+                          editplan_result_reason(er));
+                return;
+            }
+            fmt_copy(job->backup, sizeof(job->backup), backup.text);
+        }
+        checkpoint = textbuf_checkpoint(job->buf, &checkpoint_len);
+        r = editplan_write_file(worker->ports.fs, job->backup, checkpoint,
+                                checkpoint_len);
+        if (r != FS_OK) {
+            job->remote_stage = TE_REMOTE_SAVE_ASK;
+            job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_message(job, "BACKUP FAILED");
+            te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+            te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
+                      "BACKUP FAILED");
+            return;
+        }
+        job->remote_backup_written = 1;
+    }
+    job->remote_stage = TE_REMOTE_SAVE_SPOOL;
+}
+
+static void te_remote_write_spool(Worker *worker, TextEditorJob *job)
+{
+    TeSerializeCtx ctx;
+    TextBufWriter writer;
+    char save_path[PATH_MAX_LEN];
+    FtpCommitStep step = FTP_COMMIT_OK;
+    FsResult r;
+
+    snprintf(save_path, sizeof(save_path), "%s/save.bin",
+             PATH_EDITOR_SPOOL_DIR);
+    if (textbuf_prepare_save(job->buf) != TEXTBUF_OK) {
+        job->remote_stage = TE_REMOTE_SAVE_ASK;
+        job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_message(job, "FILE TOO LARGE");
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        return;
+    }
+    textbuf_serialize_begin(&writer);
+    ctx.buf = job->buf;
+    ctx.writer = &writer;
+    r = editplan_save_local(worker->ports.fs, save_path, te_serialize, &ctx,
+                            &step);
+    if (r != FS_OK) {
+        worker->ports.fs->remove(worker->ports.fs->ctx, save_path);
+        job->remote_stage = TE_REMOTE_SAVE_ASK;
+        job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_message(job, "SAVE FAILED");
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        return;
+    }
+    job->temp_counter = 0;
+    if (editplan_remote_temp_name(job->temp_name, sizeof(job->temp_name),
+                                  job->path, 0) != EDITPLAN_OK ||
+        !te_remote_temp_path(job->path, job->temp_name, job->spool,
+                             sizeof(job->spool))) {
+        job->remote_stage = TE_REMOTE_SAVE_ASK;
+        job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_message(job, "NAME TOO LONG");
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        return;
+    }
+    job->remote_stage = TE_REMOTE_SAVE_PROBE;
+    job->stat_started = 0;
+    job->stat_retry_size = 0;
+    job->stat_probe = 1;
+    job->stat_is_save = 0;
+}
+
+static void te_remote_probe(Worker *worker, TextEditorJob *job,
+                            const FtpClientEvent *event)
+{
+    if (event->unsupported) {
+        if (!job->stat_retry_size) {
+            job->stat_retry_size = 1;
+            job->stat_started = 0;
+            return;
+        }
+    } else if (event->exists) {
+        job->temp_counter++;
+        if (editplan_remote_temp_name(job->temp_name,
+                                      sizeof(job->temp_name), job->path,
+                                      job->temp_counter) != EDITPLAN_OK ||
+            !te_remote_temp_path(job->path, job->temp_name, job->spool,
+                                 sizeof(job->spool))) {
+            job->remote_stage = TE_REMOTE_SAVE_ASK;
+            job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_message(job, "NAME TOO LONG");
+            te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+            return;
+        }
+        job->stat_started = 0;
+        job->stat_retry_size = 0;
+        return;
+    }
+
+    job->remote_stage = TE_REMOTE_START_UPLOAD;
+}
+
+static void te_remote_upload_done(Worker *worker, TextEditorJob *job,
+                                  const FtpClientEvent *event)
+{
+    if (event->ok) {
+        job->remote_stage = TE_REMOTE_START_RENAME;
+        return;
+    }
+
+    if (event->total_known && event->total > 0 && event->bytes == event->total) {
+        job->remote_stage = TE_REMOTE_NONE;
+        job->save = UI_TEXTEDITOR_SAVE_UNCONFIRMED;
+        te_message(job, "SAVE UNCONFIRMED");
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_SAVE_UNCONFIRMED,
+                  "SAVE UNCONFIRMED");
+        te_remote_transfer_done(worker, job, 0, event->bytes, event->total,
+                                event->total_known, "SAVE UNCONFIRMED");
+        return;
+    }
+
+    job->remote_cleanup_fail = 0;
+    job->remote_stage = TE_REMOTE_START_CLEANUP;
+}
+
+static void te_remote_rename_done(Worker *worker, TextEditorJob *job,
+                                  const FtpClientEvent *event)
+{
+    char save_path[PATH_MAX_LEN];
+
+    if (!event->ok) {
+        job->remote_cleanup_fail = 1;
+        job->remote_stage = TE_REMOTE_START_CLEANUP;
+        return;
+    }
+
+    if (textbuf_checkpoint_commit(job->buf) != TEXTBUF_OK) {
+        job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_message(job, "SAVE FAILED");
+        job->remote_stage = TE_REMOTE_NONE;
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        return;
+    }
+    textbuf_mark_saved(job->buf);
+    job->remote_size = textbuf_serialized_size(job->buf);
+    job->remote_size_known = 1;
+    job->remote_mtime_known = 0;
+    job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
+    job->save = UI_TEXTEDITOR_SAVE_SAVED;
+    te_message(job, "SAVED");
+    te_remote_transfer_done(worker, job, 1, job->remote_size,
+                            job->remote_size, 1, "SAVED");
+    log_detail(worker, LOGEV_LOG, "editor: save");
+    snprintf(save_path, sizeof(save_path), "%s/save.bin",
+             PATH_EDITOR_SPOOL_DIR);
+    worker->ports.fs->remove(worker->ports.fs->ctx, save_path);
+    if (job->close_after_save) {
+        te_close(worker, job);
+        return;
+    }
+    job->remote_stage = TE_REMOTE_NONE;
+    te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+}
+
+static void te_remote_cleanup_done(Worker *worker, TextEditorJob *job,
+                                   const FtpClientEvent *event)
+{
+    char save_path[PATH_MAX_LEN];
+    (void)event;
+    snprintf(save_path, sizeof(save_path), "%s/save.bin",
+             PATH_EDITOR_SPOOL_DIR);
+    worker->ports.fs->remove(worker->ports.fs->ctx, save_path);
+    job->remote_stage = TE_REMOTE_NONE;
+    job->save = UI_TEXTEDITOR_SAVE_FAILED;
+    te_message(job, job->remote_cleanup_fail ? "SERVER CANNOT REPLACE"
+                                             : "SAVE FAILED");
+    te_remote_transfer_done(worker, job, 0, 0, 0, 0, job->message);
+    te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+}
+
+static void te_remote_upload_start(Worker *worker, TextEditorJob *job)
+{
+    FtpClientTransfer transfer;
+    char save_path[PATH_MAX_LEN];
+    snprintf(save_path, sizeof(save_path), "%s/save.bin",
+             PATH_EDITOR_SPOOL_DIR);
+    memset(&transfer, 0, sizeof(transfer));
+    transfer.remote_path = job->spool;
+    transfer.local_path = save_path;
+    transfer.total = textbuf_serialized_size(job->buf);
+    transfer.total_known = 1;
+    if (ftp_client_upload(worker->client, &transfer) != FTP_CLIENT_OK) {
+        job->remote_stage = TE_REMOTE_SAVE_ASK;
+        job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_message(job, "UPLOAD REFUSED");
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        return;
+    }
+    job->remote_stage = TE_REMOTE_UPLOAD;
+    te_remote_transfer_started(worker, job, transfer.total,
+                               transfer.total_known);
+}
+
+static void te_remote_rename_start(Worker *worker, TextEditorJob *job)
+{
+    if (ftp_client_rename(worker->client, job->spool, job->path) !=
+        FTP_CLIENT_OK) {
+        job->remote_cleanup_fail = 0;
+        job->remote_stage = TE_REMOTE_START_CLEANUP;
+        return;
+    }
+    job->remote_stage = TE_REMOTE_RENAME;
+}
+
+static void te_remote_cleanup_start(Worker *worker, TextEditorJob *job)
+{
+    if (ftp_client_delete(worker->client, job->spool) != FTP_CLIENT_OK) {
+        te_remote_cleanup_done(worker, job, NULL);
+        return;
+    }
+    job->remote_stage = TE_REMOTE_CLEANUP;
+}
+
+static void te_remote_refresh_start(Worker *worker, TextEditorJob *job)
+{
+    FtpClientTransfer transfer;
+    if (!te_remote_backup_path(worker, job)) {
+        job->remote_stage = TE_REMOTE_SAVE_ASK;
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
+                  job->message);
+        return;
+    }
+    snprintf(job->spool, sizeof(job->spool), "%s/refresh.bin",
+             PATH_EDITOR_SPOOL_DIR);
+    memset(&transfer, 0, sizeof(transfer));
+    transfer.remote_path = job->path;
+    transfer.local_path = job->spool;
+    transfer.total = job->remote_size_known ? job->remote_size : 0;
+    transfer.total_known = job->remote_size_known;
+    if (ftp_client_download(worker->client, &transfer, NULL) !=
+        FTP_CLIENT_OK) {
+        job->remote_stage = TE_REMOTE_SAVE_ASK;
+        job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_message(job, "BACKUP FAILED");
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
+                  "BACKUP FAILED");
+        return;
+    }
+    job->remote_stage = TE_REMOTE_SAVE_REFRESH;
+}
+
+static void te_remote_refresh_done(Worker *worker, TextEditorJob *job,
+                                   const FtpClientEvent *event)
+{
+    FsResult r;
+    if (!event->ok ||
+        (event->total_known && event->bytes > WORKER_PREVIEW_GATE_BYTES)) {
+        worker->ports.fs->remove(worker->ports.fs->ctx, job->spool);
+        job->remote_stage = TE_REMOTE_SAVE_ASK;
+        job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_message(job, "BACKUP FAILED");
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
+                  "BACKUP FAILED");
+        return;
+    }
+    r = editplan_copy_file(worker->ports.fs, job->spool, job->backup);
+    worker->ports.fs->remove(worker->ports.fs->ctx, job->spool);
+    if (r != FS_OK) {
+        job->remote_stage = TE_REMOTE_SAVE_ASK;
+        job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_message(job, "BACKUP FAILED");
+        te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
+                  "BACKUP FAILED");
+        return;
+    }
+    job->remote_backup_written = 1;
+    job->remote_stage = TE_REMOTE_SAVE_SPOOL;
+}
+
+static void te_remote_pump(Worker *worker, TextEditorJob *job)
+{
+    if (job->remote_lost) {
+        if (te_remote_site_is_live(worker, job)) {
+            job->remote_lost = 0;
+            job->remote_stage = TE_REMOTE_NONE;
+            te_message(job, "RECONNECTED");
+            te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        }
+        return;
+    }
+
+    switch (job->remote_stage) {
+    case TE_REMOTE_QUEUED_OPEN:
+        if (te_remote_lane_free(worker)) {
+            job->remote_stage = TE_REMOTE_STAT_OPEN;
+            job->stat_started = 0;
+            job->stat_retry_size = 0;
+            te_message(job, "READING");
+            te_publish(worker, job, UI_TEXTEDITOR_OPENING);
+        }
+        break;
+    case TE_REMOTE_STAT_OPEN:
+        if (!job->stat_started &&
+            te_remote_send_stat(worker, job, job->path) < 0)
+            te_refuse(worker, job, "REMOTE STATUS FAILED");
+        break;
+    case TE_REMOTE_START_DOWNLOAD:
+        if (!ftp_client_busy(worker->client))
+            te_remote_download_start(worker, job);
+        break;
+    case TE_REMOTE_READ:
+        te_remote_read_step(worker, job);
+        break;
+    case TE_REMOTE_SAVE_STAT:
+        if (!job->stat_started &&
+            te_remote_send_stat(worker, job, job->path) < 0) {
+            job->remote_stage = TE_REMOTE_SAVE_ASK;
+            job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_message(job, "REMOTE STATUS FAILED");
+            te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        }
+        break;
+    case TE_REMOTE_START_REFRESH:
+        if (!ftp_client_busy(worker->client))
+            te_remote_refresh_start(worker, job);
+        break;
+    case TE_REMOTE_SAVE_BACKUP:
+        te_remote_write_backup(worker, job);
+        break;
+    case TE_REMOTE_SAVE_SPOOL:
+        te_remote_write_spool(worker, job);
+        break;
+    case TE_REMOTE_START_UPLOAD:
+        if (!ftp_client_busy(worker->client))
+            te_remote_upload_start(worker, job);
+        break;
+    case TE_REMOTE_START_RENAME:
+        if (!ftp_client_busy(worker->client))
+            te_remote_rename_start(worker, job);
+        break;
+    case TE_REMOTE_START_CLEANUP:
+        if (!ftp_client_busy(worker->client))
+            te_remote_cleanup_start(worker, job);
+        break;
+    case TE_REMOTE_SAVE_PROBE:
+        if (!job->stat_started &&
+            te_remote_send_stat(worker, job, job->spool) < 0) {
+            job->remote_stage = TE_REMOTE_SAVE_ASK;
+            job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_message(job, "REMOTE STATUS FAILED");
+            te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static int texteditor_client_done(Worker *worker, const FtpClientEvent *event)
+{
+    TextEditorJob *job = worker->texteditor;
+    if (job == NULL || !job->remote || job->remote_stage == TE_REMOTE_NONE)
+        return 0;
+
+    switch (event->operation) {
+    case FTP_CLIENT_OP_STAT:
+        if (job->remote_stage == TE_REMOTE_STAT_OPEN) {
+            te_remote_open_stat(worker, job, event);
+            return 1;
+        }
+        if (job->remote_stage == TE_REMOTE_SAVE_STAT) {
+            te_remote_save_stat(worker, job, event);
+            return 1;
+        }
+        if (job->remote_stage == TE_REMOTE_SAVE_PROBE) {
+            te_remote_probe(worker, job, event);
+            return 1;
+        }
+        return 0;
+    case FTP_CLIENT_OP_DOWNLOAD:
+        if (job->remote_stage == TE_REMOTE_SAVE_REFRESH) {
+            te_remote_refresh_done(worker, job, event);
+            return 1;
+        }
+        if (job->remote_stage != TE_REMOTE_DOWNLOAD)
+            return 0;
+        if (!event->ok) {
+            job->remote_stage = TE_REMOTE_NONE;
+            te_refuse(worker, job,
+                      event->detail != NULL ? event->detail
+                                            : "DOWNLOAD FAILED");
+            return 1;
+        }
+        job->remote_stage = TE_REMOTE_READ;
+        job->spool_file = NULL;
+        return 1;
+    case FTP_CLIENT_OP_UPLOAD:
+        if (job->remote_stage == TE_REMOTE_UPLOAD) {
+            te_remote_upload_done(worker, job, event);
+            return 1;
+        }
+        return 0;
+    case FTP_CLIENT_OP_RENAME:
+        if (job->remote_stage == TE_REMOTE_RENAME) {
+            te_remote_rename_done(worker, job, event);
+            return 1;
+        }
+        return 0;
+    case FTP_CLIENT_OP_DELETE:
+        if (job->remote_stage == TE_REMOTE_CLEANUP) {
+            te_remote_cleanup_done(worker, job, event);
+            return 1;
+        }
+        return 0;
+    default:
+        return 0;
+    }
+}
+
+static int texteditor_remote_progress(Worker *worker,
+                                      const FtpClientEvent *event)
+{
+    TextEditorJob *job = worker->texteditor;
+    if (job == NULL || !job->remote)
+        return 0;
+    if (job->remote_stage != TE_REMOTE_DOWNLOAD &&
+        job->remote_stage != TE_REMOTE_UPLOAD)
+        return 0;
+    HandoffEvent progress;
+    event_init(&progress, HANDOFF_EVT_PROGRESS);
+    progress.bytes = event->bytes;
+    progress.total = event->total;
+    progress.total_known = event->total_known;
+    emit(worker, &progress);
+    return 1;
+}
+
+static void texteditor_session_lost(Worker *worker)
+{
+    TextEditorJob *job = worker->texteditor;
+    if (job == NULL || !job->remote || job->remote_stage == TE_REMOTE_NONE)
+        return;
+    if (job->spool_file != NULL) {
+        (void)worker->ports.fs->close(worker->ports.fs->ctx, job->spool_file);
+        job->spool_file = NULL;
+    }
+    worker->ports.fs->remove(worker->ports.fs->ctx, job->spool);
+    job->remote_stage = TE_REMOTE_NONE;
+    job->remote_lost = 1;
+    job->save = UI_TEXTEDITOR_SAVE_FAILED;
+    te_message(job, "SESSION LOST");
+    te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
+    te_remote_transfer_done(worker, job, 0, 0, 0, 0, "CONNECTION LOST");
+}
+
+static int texteditor_reconnect(Worker *worker, TextEditorJob *job)
+{
+    unsigned index = 0;
+    const Site *found = NULL;
+    FtpClientLogin login;
+
+    if (job == NULL || !job->remote)
+        return 0;
+    for (unsigned i = 0; i < site_book_count(&worker->book); i++) {
+        const Site *site = site_book_at(&worker->book, i);
+        if (te_site_matches(site, &job->site)) {
+            found = site;
+            index = i;
+            break;
+        }
+    }
+    if (found == NULL) {
+        te_message(job, "SITE NOT FOUND");
+        te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
+        return 1;
+    }
+    if (worker->connected && worker->connecting_valid &&
+        !te_site_matches(&worker->connecting_site, &job->site)) {
+        te_message(job, "SITE CHANGED");
+        te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
+        return 1;
+    }
+
+    if (ftp_client_state(worker->client) != FTP_CLIENT_IDLE)
+        (void)ftp_client_disconnect(worker->client);
+    worker->connecting_site = *found;
+    worker->connecting_valid = 1;
+    worker->last_site_index = (int)index;
+
+    memset(&login, 0, sizeof(login));
+    login.host = worker->connecting_site.host;
+    login.port = worker->connecting_site.port;
+    login.anonymous = worker->connecting_site.anonymous;
+    login.username = worker->connecting_site.username;
+    login.password = worker->connecting_site.password;
+    worker->connected = 0;
+    if (ftp_client_connect(worker->client, &login) != FTP_CLIENT_OK) {
+        te_message(job, "CONNECT REFUSED");
+        te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
+        return 1;
+    }
+    job->remote_stage = TE_REMOTE_NONE;
+    job->remote_lost = 1;
+    te_message(job, "RECONNECTING");
+    te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
+    return 1;
+}
+
 void worker_texteditor_step(Worker *worker)
 {
     TextEditorJob *job;
@@ -14687,6 +15708,10 @@ void worker_texteditor_step(Worker *worker)
     job = worker->texteditor;
     if (job == NULL)
         return;
+    if (job->remote) {
+        te_remote_pump(worker, job);
+        return;
+    }
 
     switch (job->stage) {
     case TE_OPENING:
@@ -14717,6 +15742,8 @@ static int texteditor_power_busy(const Worker *worker)
 {
     if (worker == NULL || worker->texteditor == NULL)
         return 0;
+    if (texteditor_remote_busy(worker))
+        return 1;
     return worker->texteditor->hold ||
            worker->texteditor->stage == TE_SAVING ||
            worker->texteditor->stage == TE_SAVE_CHECK ||
@@ -14759,6 +15786,53 @@ int worker_texteditor_open(Worker *worker, const char *path, UiPane pane)
     if (worker->texteditor != NULL) {
         emit_error(worker, pane, "EDITOR BUSY", OP_CAUSE_APP, OP_STAGE_COMMAND);
         return 0;
+    }
+    if (!ui_pane_is_local(pane)) {
+        const Site *site = NULL;
+        if (!worker->connected) {
+            emit_error(worker, pane, "NOT CONNECTED", OP_CAUSE_APP,
+                       OP_STAGE_COMMAND);
+            return 0;
+        }
+        if (worker->connecting_valid)
+            site = &worker->connecting_site;
+        else if (worker->last_site_index >= 0)
+            site = site_book_at(&worker->book,
+                                (unsigned)worker->last_site_index);
+        if (site == NULL) {
+            emit_error(worker, pane, "SITE NOT FOUND", OP_CAUSE_APP,
+                       OP_STAGE_COMMAND);
+            return 0;
+        }
+        job = calloc(1, sizeof(*job));
+        if (job == NULL) {
+            emit_error(worker, pane, "NO MEMORY", OP_CAUSE_APP,
+                       OP_STAGE_COMMAND);
+            return 0;
+        }
+        job->io = malloc(64u * 1024u);
+        job->buf = textbuf_open_begin(NULL);
+        if (job->io == NULL || job->buf == NULL) {
+            free(job->io);
+            if (job->buf != NULL)
+                textbuf_free(job->buf);
+            free(job);
+            emit_error(worker, pane, "NO MEMORY", OP_CAUSE_APP,
+                       OP_STAGE_COMMAND);
+            return 0;
+        }
+        job->remote = 1;
+        job->site = *site;
+        editplan_claims_init(&job->claims);
+        job->stage = TE_READY;
+        job->remote_stage = TE_REMOTE_QUEUED_OPEN;
+        job->pane = pane;
+        job->save = UI_TEXTEDITOR_SAVE_NONE;
+        fmt_copy(job->path, sizeof(job->path), path);
+        worker->texteditor = job;
+        te_message(job, "WAITING FOR NETWORK LANE");
+        te_publish(worker, job, UI_TEXTEDITOR_QUEUED);
+        return 1;
     }
     if (path_sidecar_kind(path) == PATH_SIDECAR_BKP) {
         emit_error(worker, pane, "RECOVERY COPY", OP_CAUSE_APP,
@@ -14837,9 +15911,21 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
 
     if (worker == NULL || command == NULL)
         return 0;
-    if (command->type == UI_CMD_TEXTEDIT_OPEN)
+    if (command->type == UI_CMD_TEXTEDIT_OPEN) {
+        TextEditorJob *current = worker->texteditor;
+        if (current != NULL && current->remote &&
+            current->remote_stage == TE_REMOTE_ASK_OPEN) {
+            if (command->value) {
+                current->remote_unknown_ok = 1;
+                current->remote_stage = TE_REMOTE_START_DOWNLOAD;
+            } else {
+                te_teardown(worker, current);
+            }
+            return 1;
+        }
         return worker_texteditor_open(worker, command->path,
                                       (UiPane)command->pane);
+    }
 
     job = worker->texteditor;
     if (job == NULL)
@@ -14918,6 +16004,43 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
         return 1;
     }
     case UI_CMD_TEXTEDIT_SAVE:
+        if (job->remote) {
+            if (job->remote_lost) {
+                te_message(job, "SESSION LOST");
+                te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
+                return 1;
+            }
+            if (job->remote_stage == TE_REMOTE_SAVE_ASK) {
+                if (command->value) {
+                    job->remote_unknown_ok = 1;
+                    job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
+                    job->remote_stage = TE_REMOTE_START_REFRESH;
+                    job->save = UI_TEXTEDITOR_SAVE_RUNNING;
+                    te_message(job, "SAVING");
+                    te_publish(worker, job, UI_TEXTEDITOR_SAVING);
+                } else {
+                    job->remote_stage = TE_REMOTE_NONE;
+                    job->remote_unknown_ok = 0;
+                    job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
+                    job->save = UI_TEXTEDITOR_SAVE_NONE;
+                    te_message(job, "SAVE CANCELLED");
+                    te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+                }
+                return 1;
+            }
+            if (job->remote_stage != TE_REMOTE_NONE || job->stage != TE_READY) {
+                te_message(job, "SAVE IN PROGRESS");
+                te_publish(worker, job, UI_TEXTEDITOR_SAVING);
+                return 1;
+            }
+            if (!textbuf_dirty(buf)) {
+                te_message(job, "NO CHANGES");
+                te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+                return 1;
+            }
+            te_remote_save_begin(worker, job);
+            return 1;
+        }
         if (job->stage == TE_READY) {
             if (job->save_prompt == UI_TEXTEDITOR_PROMPT_FILE_CHANGED) {
                 if (command->value) {
@@ -14956,6 +16079,33 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return 1;
     case UI_CMD_TEXTEDIT_CLOSE:
+        if (job->remote) {
+            if (job->remote_stage == TE_REMOTE_DOWNLOAD ||
+                job->remote_stage == TE_REMOTE_READ ||
+                job->remote_stage == TE_REMOTE_SAVE_STAT ||
+                job->remote_stage == TE_REMOTE_START_REFRESH ||
+                job->remote_stage == TE_REMOTE_SAVE_REFRESH ||
+                job->remote_stage == TE_REMOTE_SAVE_BACKUP ||
+                job->remote_stage == TE_REMOTE_SAVE_SPOOL ||
+                job->remote_stage == TE_REMOTE_SAVE_PROBE ||
+                job->remote_stage == TE_REMOTE_START_UPLOAD ||
+                job->remote_stage == TE_REMOTE_UPLOAD ||
+                job->remote_stage == TE_REMOTE_START_RENAME ||
+                job->remote_stage == TE_REMOTE_RENAME ||
+                job->remote_stage == TE_REMOTE_START_CLEANUP ||
+                job->remote_stage == TE_REMOTE_CLEANUP) {
+                te_message(job, "SAVE IN PROGRESS");
+                te_publish(worker, job, UI_TEXTEDITOR_SAVING);
+                return 1;
+            }
+            if (textbuf_dirty(buf) && command->value) {
+                job->close_after_save = 1;
+                te_remote_save_begin(worker, job);
+                return 1;
+            }
+            te_close(worker, job);
+            return 1;
+        }
         if (job->stage == TE_SAVING || job->stage == TE_SAVE_CHECK ||
             job->stage == TE_SAVE_BACKUP || job->stage == TE_CLOSE_WAIT) {
             te_message(job, "SAVE IN PROGRESS");
@@ -14970,6 +16120,36 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
         te_close(worker, job);
         return 1;
     case UI_CMD_TEXTEDIT_CANCEL_SAVE:
+        if (job->remote) {
+            if (job->remote_stage == TE_REMOTE_SAVE_STAT ||
+                job->remote_stage == TE_REMOTE_START_REFRESH ||
+                job->remote_stage == TE_REMOTE_SAVE_REFRESH ||
+                job->remote_stage == TE_REMOTE_SAVE_BACKUP ||
+                job->remote_stage == TE_REMOTE_SAVE_SPOOL ||
+                job->remote_stage == TE_REMOTE_SAVE_PROBE ||
+                job->remote_stage == TE_REMOTE_SAVE_ASK) {
+                worker->ports.fs->remove(
+                    worker->ports.fs->ctx,
+                    PATH_EDITOR_SPOOL_DIR "/save.bin");
+                job->remote_stage = TE_REMOTE_NONE;
+                job->remote_unknown_ok = 0;
+                job->save = UI_TEXTEDITOR_SAVE_NONE;
+                te_message(job, "SAVE CANCELLED");
+                te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+                return 1;
+            }
+            if (job->remote_stage == TE_REMOTE_START_UPLOAD ||
+                job->remote_stage == TE_REMOTE_UPLOAD ||
+                job->remote_stage == TE_REMOTE_START_RENAME ||
+                job->remote_stage == TE_REMOTE_RENAME ||
+                job->remote_stage == TE_REMOTE_START_CLEANUP ||
+                job->remote_stage == TE_REMOTE_CLEANUP) {
+                te_message(job, "SAVE IN PROGRESS");
+                te_publish(worker, job, UI_TEXTEDITOR_SAVING);
+                return 1;
+            }
+            return 1;
+        }
         if (job->stage == TE_SAVING || job->stage == TE_SAVE_CHECK ||
             job->stage == TE_SAVE_BACKUP) {
             te_message(job, "SAVE IN PROGRESS");
@@ -14985,6 +16165,19 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return 1;
     case UI_CMD_TEXTEDIT_CANCEL_OPEN:
+        if (job->remote &&
+            (job->remote_stage == TE_REMOTE_QUEUED_OPEN ||
+             job->remote_stage == TE_REMOTE_ASK_OPEN)) {
+            te_teardown(worker, job);
+            return 1;
+        }
+        if (job->remote &&
+            (job->remote_stage == TE_REMOTE_DOWNLOAD ||
+             job->remote_stage == TE_REMOTE_READ)) {
+            te_message(job, "TRANSFER IN PROGRESS");
+            te_publish(worker, job, UI_TEXTEDITOR_OPENING);
+            return 1;
+        }
         if (job->stage == TE_OPENING) {
             te_teardown(worker, job);
             return 1;
@@ -15005,6 +16198,8 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
     case UI_CMD_TEXTEDIT_HOLD:
         job->hold = command->value ? 1 : 0;
         return 1;
+    case UI_CMD_TEXTEDIT_RECONNECT:
+        return texteditor_reconnect(worker, job);
     default:
         return 0;
     }
@@ -15013,7 +16208,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
 static void handle_command(Worker *worker, const UiCommand *command)
 {
     if (command->type >= UI_CMD_TEXTEDIT_OPEN &&
-        command->type <= UI_CMD_TEXTEDIT_HOLD) {
+        command->type <= UI_CMD_TEXTEDIT_RECONNECT) {
         (void)worker_texteditor_command(worker, command);
         return;
     }

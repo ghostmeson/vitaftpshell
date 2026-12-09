@@ -152,6 +152,8 @@ struct FtpClient {
     int stat_unsupported;
     uint64_t stat_size;
     int stat_size_known;
+    uint32_t stat_mtime;
+    int stat_mtime_known;
     int stat_perm_known;
     uint8_t stat_perm_mask;
 
@@ -330,6 +332,8 @@ static void client_emit_op_done(FtpClient *client, int ok, FtpCause cause,
         event.unsupported = client->stat_unsupported;
         event.file_size = client->stat_size;
         event.file_size_known = client->stat_size_known;
+        event.file_mtime = client->stat_mtime;
+        event.file_mtime_known = client->stat_mtime_known;
         event.perm_known = client->stat_perm_known;
         event.perm_mask = client->stat_perm_mask;
     }
@@ -981,6 +985,8 @@ static void client_parse_mlst(FtpClient *client, const Reply *reply)
     client->stat_is_dir = 0;
     client->stat_size = 0;
     client->stat_size_known = 0;
+    client->stat_mtime = 0;
+    client->stat_mtime_known = 0;
     client->stat_perm_known = 0;
     client->stat_perm_mask = 0;
 
@@ -1011,6 +1017,8 @@ static void client_parse_mlst(FtpClient *client, const Reply *reply)
         client->stat_is_dir = entry.type == LISTING_DIR;
         client->stat_size = entry.size;
         client->stat_size_known = entry.size_known;
+        client->stat_mtime = entry.mtime;
+        client->stat_mtime_known = entry.mtime_known;
     }
     /* The perm facts survive a line without `type=`; the folder is still the
      * one the server just described (R18). */
@@ -1490,6 +1498,8 @@ static void client_reset_session(FtpClient *client)
     client->stat_unsupported = 0;
     client->stat_size = 0;
     client->stat_size_known = 0;
+    client->stat_mtime = 0;
+    client->stat_mtime_known = 0;
     client->stat_perm_known = 0;
     client->stat_perm_mask = 0;
     client->final_seen = 0;
@@ -1876,6 +1886,8 @@ FtpClientResult ftp_client_mlst(FtpClient *client, const char *path)
     client->stat_unsupported = 0;
     client->stat_size = 0;
     client->stat_size_known = 0;
+    client->stat_mtime = 0;
+    client->stat_mtime_known = 0;
     client->stat_perm_known = 0;
     client->stat_perm_mask = 0;
     client->stage = FTP_STAGE_COMMAND;
@@ -1910,6 +1922,8 @@ FtpClientResult ftp_client_size(FtpClient *client, const char *path)
     client->stat_unsupported = 0;
     client->stat_size = 0;
     client->stat_size_known = 0;
+    client->stat_mtime = 0;
+    client->stat_mtime_known = 0;
     client->stat_perm_known = 0;
     client->stat_perm_mask = 0;
     client->stage = FTP_STAGE_COMMAND;

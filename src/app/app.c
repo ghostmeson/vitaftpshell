@@ -305,6 +305,8 @@ static UiPane pane_for_direction(XferDirection direction)
     case XFER_DIR_LOCAL_INSTALL:
     case XFER_DIR_LOCAL_SAVE:
         return UI_PANE_LOCAL;
+    case XFER_DIR_EDITOR:
+        return UI_PANE_REMOTE;
     default:
         return UI_PANE_REMOTE;
     }
@@ -328,6 +330,7 @@ static void drain_events(App *app)
                 event.direction == XFER_DIR_UPLOAD ||
                 (event.direction >= XFER_DIR_LOCAL_COPY &&
                  event.direction <= XFER_DIR_LOCAL_SAVE) ||
+                event.direction == XFER_DIR_EDITOR ||
                 event.direction == XFER_DIR_SERVER_DOWNLOAD ||
                 event.direction == XFER_DIR_SERVER_UPLOAD ||
                 event.direction == XFER_DIR_PREVIEW;

@@ -447,6 +447,7 @@ typedef enum {
 /* The prompt the worker asks the origin or the editor to open. */
 typedef enum {
     UI_TEXTEDITOR_PROMPT_NONE = 0,
+    UI_TEXTEDITOR_PROMPT_EDIT,
     UI_TEXTEDITOR_PROMPT_FILE_CHANGED,
     UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
     UI_TEXTEDITOR_PROMPT_SAVE_UNCONFIRMED,

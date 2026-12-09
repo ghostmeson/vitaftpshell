@@ -1097,6 +1097,8 @@ TextBufResult textbuf_current_line(const TextBuf *buf, char *out, size_t cap,
         *out_len = 0;
     if (buf == NULL || out == NULL || cap == 0)
         return TEXTBUF_ERR_NULL;
+    if (buf->count == 0 || buf->cursor_line >= buf->count)
+        return TEXTBUF_ERR_NULL;
     if ((size_t)buf->lines[buf->cursor_line].len + 1u > cap)
         return TEXTBUF_ERR_LINE_TOO_LONG;
     memcpy(out, buf->lines[buf->cursor_line].text,

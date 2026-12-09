@@ -37,6 +37,9 @@ typedef enum {
     XFER_DIR_LOCAL_INSTALL,
     /* U4/KTD10: an editor save stays local and out of the batch counters. */
     XFER_DIR_LOCAL_SAVE,
+    /* U5: a remote editor open or save borrows the network lane under its own
+     * word and stays out of the batch counters. */
+    XFER_DIR_EDITOR,
     XFER_DIR_SERVER_DOWNLOAD,
     XFER_DIR_SERVER_UPLOAD,
     /*

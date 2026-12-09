@@ -2197,6 +2197,232 @@ static void test_remote_peek_lists(void)
     app_destroy(app);
 }
 
+/* U5: the remote editor opens, saves through a temp and RNTO, refuses a
+ * rename, and asks before overwriting a changed remote file. */
+static void push_editor(App *app, UiCommandType type, const char *path,
+                        int index, int value, const char *text)
+{
+    UiCommand c;
+    memset(&c, 0, sizeof(c));
+    c.type = type;
+    c.pane = UI_PANE_REMOTE;
+    c.index = index;
+    c.value = value;
+    if (path != NULL)
+        snprintf(c.path, sizeof(c.path), "%s", path);
+    if (text != NULL)
+        snprintf(c.text, sizeof(c.text), "%s", text);
+    CHECK(handoff_command_push(app_handoff(app), &c) == 1);
+}
+
+static int wait_editor_state(App *app, UiTextEditorState want,
+                             HandoffTextEditor *out, int limit)
+{
+    for (int i = 0; i < limit; ++i) {
+        (void)app_tick(app);
+        HandoffTextEditor ed;
+        if (handoff_texteditor_adopt(app_handoff(app), &ed)) {
+            if (ed.state == want) {
+                if (out != NULL)
+                    *out = ed;
+                handoff_texteditor_release(app_handoff(app));
+                return 1;
+            }
+            handoff_texteditor_release(app_handoff(app));
+        }
+    }
+    return 0;
+}
+
+static int wait_editor_saved(App *app, HandoffTextEditor *out, int limit)
+{
+    for (int i = 0; i < limit; ++i) {
+        (void)app_tick(app);
+        HandoffTextEditor ed;
+        if (handoff_texteditor_adopt(app_handoff(app), &ed)) {
+            if (ed.state == UI_TEXTEDITOR_OPEN &&
+                ed.save == UI_TEXTEDITOR_SAVE_SAVED) {
+                if (out != NULL)
+                    *out = ed;
+                handoff_texteditor_release(app_handoff(app));
+                return 1;
+            }
+            handoff_texteditor_release(app_handoff(app));
+        }
+    }
+    return 0;
+}
+
+static int wait_editor_prompt(App *app, UiTextEditorPrompt prompt,
+                              HandoffTextEditor *out, int limit)
+{
+    for (int i = 0; i < limit; ++i) {
+        (void)app_tick(app);
+        HandoffTextEditor ed;
+        if (handoff_texteditor_adopt(app_handoff(app), &ed)) {
+            if (ed.prompt == prompt) {
+                if (out != NULL)
+                    *out = ed;
+                handoff_texteditor_release(app_handoff(app));
+                return 1;
+            }
+            handoff_texteditor_release(app_handoff(app));
+        }
+    }
+    return 0;
+}
+
+static int wait_error_detail(App *app, const char *detail, int limit)
+{
+    for (int i = 0; i < limit; ++i) {
+        (void)app_tick(app);
+        HandoffEvent event;
+        while (handoff_event_pop(app_handoff(app), &event)) {
+            if (event.kind == HANDOFF_EVT_ERROR &&
+                strcmp(event.detail, detail) == 0)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+static void test_remote_editor(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=12;modify=20240101000000; NOTES.TXT\r\n"
+        "type=file;size=100;modify=20240101000000; BIG.BIN\r\n";
+    static const char *payload = "ALPHA\nBRAVO\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    if (script.peer == NULL) {
+        app_destroy(app);
+        return;
+    }
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, payload);
+    fake_peer_set_exists_path(script.peer, "/NOTES.TXT");
+    fake_peer_set_exists_size(script.peer, 12);
+    fake_peer_set_mlst_mtime(script.peer, 1000u, 1);
+
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+    connect_site(app);
+
+    push_editor(app, UI_CMD_TEXTEDIT_OPEN, "/NOTES.TXT", 0, 0, NULL);
+    HandoffTextEditor ed;
+    if (!wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 6000)) {
+        HandoffTextEditor last;
+        memset(&last, 0, sizeof(last));
+        if (handoff_texteditor_adopt(app_handoff(app), &last)) {
+            fprintf(stderr, "editor state=%d prompt=%d msg=[%s] path=[%s]\n",
+                    (int)last.state, (int)last.prompt, last.message, last.path);
+            handoff_texteditor_release(app_handoff(app));
+        } else {
+            fprintf(stderr, "editor lane empty\n");
+        }
+        HandoffEvent event;
+        while (handoff_event_pop(app_handoff(app), &event))
+            fprintf(stderr, "event kind=%d detail=[%s]\n", (int)event.kind,
+                    event.detail);
+        CHECK(0);
+        if (peer_started)
+            stop_peer_thread(&script, thread);
+        fake_peer_destroy(script.peer);
+        app_destroy(app);
+        return;
+    }
+    CHECK(ed.line_count == 2);
+    CHECK(ed.dirty == 0);
+    CHECK(strcmp(ed.lines[0].text, "ALPHA") == 0);
+    CHECK(strcmp(ed.lines[1].text, "BRAVO") == 0);
+
+    /* A remote delete of the open path is refused while the claim is held. */
+    {
+        UiCommand del;
+        memset(&del, 0, sizeof(del));
+        del.type = UI_CMD_RUN_ACTION;
+        del.pane = UI_PANE_REMOTE;
+        del.action = UI_ACTION_DELETE;
+        del.source_type = UI_ROW_FILE;
+        snprintf(del.path, sizeof(del.path), "%s", "/NOTES.TXT");
+        CHECK(handoff_command_push(app_handoff(app), &del) == 1);
+        CHECK(wait_error_detail(app, "PATH BUSY", 2000));
+    }
+
+    push_editor(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "ALPHA2");
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 1000));
+    CHECK(ed.dirty == 1);
+
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_saved(app, &ed, 6000));
+    CHECK(!ed.dirty);
+    CHECK(strcmp(fake_peer_last_stor(script.peer), "/NOTES.TXT.vtps.part") ==
+          0);
+    CHECK(fake_peer_rename_count(script.peer) >= 1);
+    {
+        char stored[64];
+        size_t n = fake_peer_stor_bytes(script.peer, stored, sizeof(stored));
+        CHECK(n == 13);
+        CHECK(memcmp(stored, "ALPHA2\nBRAVO\n", 13) == 0);
+    }
+    fake_peer_set_exists_size(script.peer, 13);
+
+    /* A refused RNTO deletes the temp and leaves the editor dirty. */
+    fake_peer_set_rename_fail(script.peer, 1);
+    push_editor(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "ALPHA3");
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 1000));
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    {
+        int saw = 0;
+        for (int i = 0; i < 6000 && !saw; ++i) {
+            (void)app_tick(app);
+            HandoffTextEditor cur;
+            if (handoff_texteditor_adopt(app_handoff(app), &cur)) {
+                if (cur.state == UI_TEXTEDITOR_OPEN &&
+                    strcmp(cur.message, "SERVER CANNOT REPLACE") == 0) {
+                    ed = cur;
+                    saw = 1;
+                }
+                handoff_texteditor_release(app_handoff(app));
+            }
+        }
+        CHECK(saw);
+        CHECK(ed.dirty == 1);
+    }
+    fake_peer_set_rename_fail(script.peer, 0);
+    fake_peer_set_exists_size(script.peer, 13);
+
+    /* A changed remote asks before overwrite; the second SAVE accepts. */
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_saved(app, &ed, 6000));
+    fake_peer_set_exists_size(script.peer, 13);
+    fake_peer_set_exists_size(script.peer, 14);
+    push_editor(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "ALPHA4");
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 1000));
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_prompt(app, UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED, &ed,
+                             6000));
+    CHECK(ed.dirty == 1);
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 1, NULL);
+    CHECK(wait_editor_saved(app, &ed, 6000));
+    fake_peer_set_exists_size(script.peer, 13);
+
+    push_editor(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_CLOSED, &ed, 2000));
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
 int main(void)
 {
     test_download_completes();
@@ -2223,6 +2449,7 @@ int main(void)
     test_remote_cursor_move_cancels();
     test_preview_keeps_batch_counter();
     test_remote_peek_lists();
+    test_remote_editor();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_app_thread_xfer: %d failure(s)\n", s_failures);
