@@ -53,13 +53,13 @@
 /*
  * The floating card shell (R35-R37). Every card-like surface draws in this
  * anatomy inside its settled surface rect: an 8 px floating inset leaves the
- * workspace visible, a 32 px stencil title bar sits in the frame, and a
+ * workspace visible, a 34 px stencil title bar sits in the frame, and a
  * hairline divides it from the body. The body is inset on the left, right, and
  * bottom only, so a surface's own band begins at the body top. The shadow
  * offset, colour, and alpha live in gfx/theme.h.
  */
 #define LAYOUT_CARD_FLOAT 8
-#define LAYOUT_CARD_TITLE_H 32
+#define LAYOUT_CARD_TITLE_H 34
 #define LAYOUT_CARD_TITLE_BASELINE 24
 #define LAYOUT_CARD_BODY_INSET 14
 #define LAYOUT_CARD_HAIRLINE_H 1

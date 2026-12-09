@@ -220,7 +220,7 @@ static void test_layout(void)
 
     const LayoutRect *c = layout_regions(LAYOUT_CONFIRM, &n);
     CHECK(n == 1);
-    CHECK(c[0].x == 180 && c[0].y == 122 && c[0].w == 600 && c[0].h == 300);
+    CHECK(c[0].x == 180 && c[0].y == 112 && c[0].w == 600 && c[0].h == 320);
 }
 
 static void test_font_spleen(void)
@@ -524,7 +524,7 @@ static void test_file_icons(void)
 static void test_card_geometry(void)
 {
     LayoutRect preview = {18, 76, 924, 352};
-    LayoutRect confirm = {180, 122, 600, 300};
+    LayoutRect confirm = {180, 112, 600, 320};
     LayoutRect surfaces[2] = {preview, confirm};
     LayoutRect frame;
     LayoutRect bar;
@@ -547,6 +547,8 @@ static void test_card_geometry(void)
         bar = layout_card_title_bar(safe);
         CHECK(bar.x == frame.x && bar.y == frame.y);
         CHECK(bar.w == frame.w && bar.h == LAYOUT_CARD_TITLE_H);
+        /* R10: the card bar grows to 34 px. */
+        CHECK(LAYOUT_CARD_TITLE_H == 34);
         CHECK(LAYOUT_CARD_TITLE_BASELINE > 0);
         CHECK(LAYOUT_CARD_TITLE_BASELINE < LAYOUT_CARD_TITLE_H);
         /* The 3.0 confirm title must sit inside the one shared bar. */
@@ -577,18 +579,18 @@ static void test_card_geometry(void)
     frame = layout_card_frame(preview);
     CHECK(frame.x == 26 && frame.y == 84 && frame.w == 908 && frame.h == 336);
     body = layout_card_body(preview);
-    CHECK(body.x == 40 && body.y == 117 && body.w == 880 && body.h == 289);
+    CHECK(body.x == 40 && body.y == 119 && body.w == 880 && body.h == 287);
     shadow = layout_card_shadow(preview);
     CHECK(shadow.x == 32 && shadow.y == 90);
     CHECK(shadow.x + shadow.w == preview.x + preview.w - 2);
     CHECK(shadow.y + shadow.h == preview.y + preview.h - 2);
 
     frame = layout_card_frame(confirm);
-    CHECK(frame.x == 188 && frame.y == 130 && frame.w == 584 && frame.h == 284);
+    CHECK(frame.x == 188 && frame.y == 120 && frame.w == 584 && frame.h == 304);
     body = layout_card_body(confirm);
-    CHECK(body.x == 202 && body.y == 163 && body.w == 556 && body.h == 237);
+    CHECK(body.x == 202 && body.y == 155 && body.w == 556 && body.h == 255);
     shadow = layout_card_shadow(confirm);
-    CHECK(shadow.x == 194 && shadow.y == 136);
+    CHECK(shadow.x == 194 && shadow.y == 126);
     CHECK(shadow.x + shadow.w == confirm.x + confirm.w - 2);
     CHECK(shadow.y + shadow.h == confirm.y + confirm.h - 2);
 

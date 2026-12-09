@@ -17,31 +17,31 @@
 /*
  * The shell draws the title bar and returns the body rect; these are the
  * confirm's own rows, measured from that rect. The context sits 8 px inside
- * the body, the five-row list starts 24 px down, the count and warning sit
- * above the choices, and the 40 px choice slabs end on the body's bottom
- * edge. Nothing here draws the frame, shadow, title bar, hairline, or inset.
+ * the body, the five-row list starts 24 px down on a 28 px pitch, the count
+ * and warning sit above the choices, and the 40 px choice slabs end inside the
+ * body. Nothing here draws the frame, shadow, title bar, hairline, or inset.
  */
 #define CONFIRM_BODY_PAD 8.0f
 #define CONFIRM_CONTEXT_Y 8.0f
 #define CONFIRM_CONTEXT_BASELINE (CONFIRM_CONTEXT_Y + 14.0f)
 #define CONFIRM_LABEL_GAP 8.0f
 #define CONFIRM_ITEM_TOP 24.0f
-#define CONFIRM_ITEM_PITCH 24.0f
+#define CONFIRM_ITEM_PITCH 28.0f
 #define CONFIRM_ITEM_BASELINE 14.0f
 #define CONFIRM_SIZE_Y 3.5f
 #define CONFIRM_SIZE_GAP 12.0f
 #define CONFIRM_ITEM_VIEW 5
 #define CONFIRM_BODY_COPY_Y 33.0f
-#define CONFIRM_COUNT_Y 151.0f
-#define CONFIRM_WARNING_Y 173.0f
-/* The 3.0 warning needs its own row: the choices sit in the shell's bottom
- * inset so the warning's last glyph row clears the focus outline. */
+#define CONFIRM_COUNT_Y 166.0f
+#define CONFIRM_WARNING_Y 178.0f
+/* R11: the warning draws on the status role, never at the title's 3.0 step, and
+ * its last glyph row clears the option row by at least 12 px. */
 #define CONFIRM_FACT_PITCH 22.0f
 #define CONFIRM_FACT_RIGHT_X 280.0f
 #define CONFIRM_FACT_VALUE_GAP 96.0f
 #define CONFIRM_FACT_BASELINE 14.0f
 #define CONFIRM_FACT_DIAMOND 6.0f
-#define CONFIRM_OPTIONS_Y 203.0f
+#define CONFIRM_OPTIONS_Y 209.0f
 #define CONFIRM_OPTIONS_H 40.0f
 #define CONFIRM_SLAB_W 200.0f
 #define CONFIRM_SLAB_W3 170.0f
@@ -797,7 +797,7 @@ void confirm_draw(const UiState *state)
     panel_draw(state, confirm, body);
 
     if (confirm->warning[0] != '\0')
-        font_text_role(TEXT_EMPHASIS, confirm->warning, x,
+        font_text_role(TEXT_LABEL, confirm->warning, x,
                        body.y + CONFIRM_WARNING_Y, C_YELLOW, TEXT_TRACK_NONE);
 
     options_draw(confirm, body);

@@ -53,11 +53,11 @@ src/ui/actions.c	role	TEXT_TITLE	size	2
 src/ui/actions.c	role	TEXT_TITLE	size	3
 src/ui/card.c	role	title_role	fitted	1
 src/ui/card.c	role	title_role	title	1
-src/ui/confirm.c	role	TEXT_EMPHASIS	confirm->warning	1
 src/ui/confirm.c	role	TEXT_LABEL	"MATCH CASE"	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context_label	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context_label	2
+src/ui/confirm.c	role	TEXT_LABEL	confirm->warning	1
 src/ui/confirm.c	role	TEXT_LABEL	editor->match_case ? "ON" : "OFF"	1
 src/ui/confirm.c	role	TEXT_LABEL	label	1
 src/ui/confirm.c	role	TEXT_LABEL	labels[i]	1

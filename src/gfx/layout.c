@@ -51,8 +51,10 @@ static const LayoutRect ACTIONS[] = {
     {18, 510, 924, 16},
 };
 
+/* R11/R19/AE4: the confirm safe area gains 20 px so the 28 px item pitch and
+ * the option row stay inside the body; the card bar carries the 34 px shell. */
 static const LayoutRect CONFIRM[] = {
-    {180, 122, 600, 300},
+    {180, 112, 600, 320},
 };
 
 /* The system IME owns the screen; the app draws no region for it. */
