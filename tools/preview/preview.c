@@ -1430,7 +1430,7 @@ int main(int argc, char **argv)
         return 1;
     }
     preview_set_scale(scale);
-    (void)draw_text_init();
+    (void)draw_init();
 
     if (!layout_is_inside())
         return 1;

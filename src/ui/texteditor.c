@@ -37,6 +37,7 @@
 #define EDITOR_HEADER_PATH_Y 22.0f
 #define EDITOR_HEADER_LINE_Y 46.0f
 #define EDITOR_HEADER_PATH_MAX 790.0f
+#define EDITOR_GLOW_ALPHA 0.12f
 
 static const char *const rail_labels[UI_TEXTEDITOR_ROW_COUNT] = {
     "FIND", "REPLACE", "SAVE", "REVERT", "INSERT", "DELETE",
@@ -405,17 +406,30 @@ static void legend_draw(const UiState *state)
 
 void texteditor_draw(const UiState *state)
 {
+    const UiTextEditor *editor;
     unsigned count = 0;
     const LayoutRect *r;
 
     if (state == NULL)
         return;
 
+    editor = &state->texteditor;
     r = layout_regions(LAYOUT_TEXT_EDITOR, &count);
     if (r == NULL || count < 5)
         return;
 
     header_draw(state, &r[0]);
+
+    /* R36/KTD12: the active-pane fade is reused above the focused panel only,
+     * so focus reads as lit on the line list and on the command rail alike. */
+    {
+        const LayoutRect *focused = editor->rail_focus ? &r[2] : &r[1];
+
+        draw_fade((float)focused->x,
+                  (float)focused->y - (float)LAYOUT_GLOW_H,
+                  (float)focused->w, (float)LAYOUT_GLOW_H, C_CYAN,
+                  0.0f, EDITOR_GLOW_ALPHA);
+    }
 
     {
         Rect panel = {(float)r[1].x, (float)r[1].y, (float)r[1].w,

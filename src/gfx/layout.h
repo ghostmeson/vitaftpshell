@@ -39,6 +39,10 @@
 #define LAYOUT_FLOOR_CLEARANCE 8
 #define LAYOUT_RIGHT (LAYOUT_SCREEN_W - LAYOUT_MARGIN - LAYOUT_INSET)
 
+/* The bloom's settled height (U11/R37): it is exactly the gap between the
+ * header and the pane tops, so a pane's fade cannot cross the header. */
+#define LAYOUT_GLOW_H 12
+
 #define LAYOUT_ROW_NAME_X 42
 #define LAYOUT_ROW_VALUE_INSET 14
 #define LAYOUT_ROW_ICON_X 14

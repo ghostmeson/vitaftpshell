@@ -61,9 +61,10 @@ void draw_image_release(void);
  *
  * draw_glow's peak is the tint times the mask, whose centre is about 0.96 of
  * the request; a site keeps it at or below 0.18 (R37). draw_fade maps the ramp
- * between alpha_top at y and alpha_bottom at y + h. A missing mask makes
- * draw_glow draw nothing; a missing mask or a fade whose bottom is brighter
- * than its top draws the mean of the two alphas as a flat wash (R38).
+ * between alpha_top at y and alpha_bottom at y + h in either direction: when
+ * the bottom is the brighter end the quad flips so the requested pair still
+ * runs top to bottom. A missing mask makes draw_glow draw nothing and a
+ * draw_fade fall back to the mean flat wash (R38).
  */
 void draw_glow(float x, float y, float w, float h, uint32_t color,
                float alpha);

@@ -54,7 +54,7 @@ static void setup(void)
                                     s_local_right_marks};
     int caps[UI_PANE_COUNT] = {16, 16, 16};
     ui_state_init(&s_state, marks, caps);
-    (void)draw_text_init();
+    (void)draw_init();
     draw_text_set_ready_for_test(1);
     row_init(0, "..", UI_ROW_UP, 0, 0);
     row_init(1, "FILE.BIN", UI_ROW_FILE, 1024, 1);
@@ -128,7 +128,7 @@ static void test_sites(void)
     /* R12/R26: the hero card takes the compact band, its site name is the
      * subject line, and the redundant SELECTED SITE heading is gone. */
     CHECK(!trace_has_text("SELECTED SITE"));
-    CHECK(trace_has_rect(32.0f, 76.0f, 896.0f, 22.0f, 0x0AFFFFFFu));
+    CHECK(trace_has_rect(32.0f, 76.0f, 896.0f, 22.0f, C_WHITE));
     CHECK(trace_has_rect(32.0f, 104.0f, 896.0f, 1.0f, C_RULE));
     CHECK(trace_text_at("HOME NAS", 32.0f, 113.0f));
     CHECK(trace_has_text_role("HOME NAS", TEXT_READING));
@@ -1058,6 +1058,15 @@ static uint32_t confirm_shadow_color(void)
 {
     return (CARD_SHADOW_COLOR & 0x00FFFFFFu) |
            ((uint32_t)(CARD_SHADOW_ALPHA * 255.0f + 0.5f) << 24);
+}
+
+/* R41: the emission pass changes no shadow constant and adds no soft shadow. */
+static void test_card_shadow_unchanged(void)
+{
+    CHECK(CARD_SHADOW_DX == 6.0f);
+    CHECK(CARD_SHADOW_DY == 6.0f);
+    CHECK(CARD_SHADOW_ALPHA == 0.72f);
+    CHECK(CARD_SHADOW_COLOR == C_FIELD);
 }
 
 /* The chrome every confirm draws: the offset shadow, the raised frame, the
@@ -3033,9 +3042,26 @@ static void test_texteditor(void)
 
     /* R1/R34: the screen header is the list's heading, so the list draws no
      * strip and no rule of its own and starts at the region top. */
-    CHECK(!trace_has_rect(32.0f, 76.0f, 672.0f, 22.0f, 0x0AFFFFFFu));
+    CHECK(!trace_has_rect(32.0f, 76.0f, 672.0f, 22.0f, C_WHITE));
     CHECK(!trace_has_rect(32.0f, 104.0f, 672.0f, 1.0f, C_RULE));
     CHECK(!trace_has_rect(32.0f, 127.0f, 672.0f, 1.0f, C_RULE));
+
+    /* R36/KTD12: the same active-pane fade sits above the focused line list,
+     * and no fade is drawn above the unfocused rail. */
+    CHECK(trace_has_rect(18.0f, 76.0f - (float)LAYOUT_GLOW_H, 700.0f,
+                         (float)LAYOUT_GLOW_H, C_CYAN));
+    CHECK(!trace_has_rect(730.0f, 76.0f - (float)LAYOUT_GLOW_H, 212.0f,
+                          (float)LAYOUT_GLOW_H, C_CYAN));
+    /* R37: the fade's base beside the panel is the bright end, so the light
+     * dies into the header gap rather than starting at a hard edge there. */
+    {
+        const uint32_t *fb = preview_pixels();
+        int width = preview_width();
+        int gap = (int)((fb[65 * width + 350] >> 8) & 0xFFu);
+        int base = (int)((fb[75 * width + 350] >> 8) & 0xFFu);
+
+        CHECK(base > gap);
+    }
 
     /* AE1: fifteen rows at the 22 px pitch from 76; the fifteenth bottom is
      * 406, which clears the 428 floor by 22 px. */
@@ -3083,7 +3109,7 @@ static void test_texteditor(void)
     /* R1/R34: the rail takes the compact band at the 14 px inset, so its
      * strip runs 744..928, its rule closes at 104, and the six 30 px rows
      * start at the returned body top of 105. */
-    CHECK(trace_has_rect(744.0f, 76.0f, 184.0f, 22.0f, 0x0AFFFFFFu));
+    CHECK(trace_has_rect(744.0f, 76.0f, 184.0f, 22.0f, C_WHITE));
     CHECK(trace_has_rect(744.0f, 104.0f, 184.0f, 1.0f, C_RULE));
     CHECK(trace_text_at("COMMANDS", 744.0f, 80.0f));
     CHECK(trace_text_at_color("COMMANDS", 744.0f, 80.0f, C_CYAN));
@@ -3113,6 +3139,13 @@ static void test_texteditor(void)
     check_editor_legend(NULL, 1);
     CHECK(trace_text_right("UNSAVED", (float)LAYOUT_RIGHT, 22.0f, TEXT_TITLE,
                            C_DIM));
+
+    /* R36/KTD12: the fade follows focus to the rail, and only the focused
+     * panel draws one. */
+    CHECK(trace_has_rect(730.0f, 76.0f - (float)LAYOUT_GLOW_H, 212.0f,
+                         (float)LAYOUT_GLOW_H, C_CYAN));
+    CHECK(!trace_has_rect(18.0f, 76.0f - (float)LAYOUT_GLOW_H, 700.0f,
+                          (float)LAYOUT_GLOW_H, C_CYAN));
 
     /* A held find relabels the shoulder key MATCH, still as a keycap. */
     s_state.texteditor.rail_focus = 0;
@@ -3270,6 +3303,7 @@ int main(void)
     test_confirm();
     test_archive_confirms();
     test_card_shell();
+    test_card_shadow_unchanged();
     test_textentry();
     test_password_card();
     test_preview();
