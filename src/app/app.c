@@ -980,10 +980,11 @@ App *app_create(const AppPorts *ports, int worker_thread)
     worker_start(app->worker);
 
     /* D127: SceShellUtil events must be initialized before the adapter's
-     * first PS-button lock, or the lock is inert and a short power press
-     * suspends the whole process (b123). The app owns the one-time sequence
-     * so a failure is a session-log fact; the auto-suspend tick is
-     * independent and still renews. */
+     * first PS-button lock, or the lock is inert and the home-button path is
+     * unprotected. The hardware power button is the console's standby and is
+     * not intercepted (D129). The app owns the one-time sequence so a failure
+     * is a session-log fact; the auto-suspend tick is independent and still
+     * renews. */
     if (ports->power->init(ports->power->ctx) != 1) {
         static const char line[] =
             "power: shell events unavailable; PS-button hold disabled";

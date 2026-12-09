@@ -3395,12 +3395,17 @@ seconds; the OLED is allowed to blank.
 4. **Idle screens do not hold.** Listings, previews without a fetch, and short
    reads do not acquire the hold.
 
-**Consequences:** The console screen-off rows prove the cadence, the server
-continuation, the transfer/archive holds, the shared server-plus-install hold,
-and the single-power-press behavior. The host suite proves the state machine and
-the fake port calls, not the platform behavior. The release gate is unchanged:
-zero `app`-class install failures and 95 % completion over attempts that were
-neither cancelled nor network-interrupted (D33).
+**Later:** D129 records the console result. The hold covers idle auto-suspend
+and the PS-button path; a manual power press is the console's normal standby
+and is not intercepted.
+
+**Consequences:** The console screen-off rows prove the auto-suspend behavior,
+the server continuation, the transfer/archive holds, the shared server-plus-install
+hold, and the cadence. D129 supersedes the single-power-press expectation: the
+hardware power button remains the console's standby. The host suite proves the
+state machine and the fake port calls, not the platform behavior. The release
+gate is unchanged: zero `app`-class install failures and 95 % completion over
+attempts that were neither cancelled nor network-interrupted (D33).
 
 ## D127. The power adapter initializes SceShellUtil events before the first lock
 
@@ -3470,6 +3475,40 @@ not the holder; the operation is.
 
 **Consequences:** The worker model stays two threads; the adapter adds one small
 tick thread, which is why D126's "no third thread" is superseded. The console
-rows M67/M68/M70 settle it. If a single press still suspends immediately, the
-button is handled below userland; a kernel-level standby hold is outside this
-product's identity.
+rows M67/M68/M70 settle the auto-suspend path. The b125 console run confirmed
+that a manual power press is not stopped by this userland hold; D129 accepts the
+console's standby and rewrites those rows.
+
+## D129. The hardware power button stays the console's standby
+
+**Date:** 2026-12-09
+**Status:** accepted; supersedes the power-press clauses in D126 and D128 and the
+old M67/M68/M70 expectations.
+
+**Context:** b125 ran on the console (`app_start ... build=125`) with
+`power hold on` and the dedicated tick thread active. A single power press still
+entered standby. The PS-button lock and the auto-suspend tick are userland
+controls for the system's home-button and idle paths; they do not intercept the
+hardware power button. VitaShell has no other power mechanism, and the only
+remaining route is a kernel-level standby hold, which this product forbids. The
+user chose to leave the console's power button alone.
+
+**Decision:**
+
+1. **No power-button interception.** The app does not add
+   `SCE_SHELL_UTIL_LOCK_TYPE_POWEROFF_MENU`, `sceKernelPowerLock`, or a plugin to
+   block the hardware power button. A press is the console's normal standby; an
+   operation may stop.
+2. **The shared hold remains for idle auto-suspend and the PS-button path.** The
+   OLED may blank on its own timer and the operation continues; the hold is
+   process-scoped and releases when the last operation ends.
+3. **The matrix and user-facing copy are rewritten.** M67/M68/M70 test the
+   auto-suspend path with no manual press, and the page copy says the power
+   button is the console's standby (D129).
+4. **This is not a defect.** It is not reopened without a platform-level
+   requirement and a decision that allows a kernel component.
+
+**Consequences:** The power button no longer appears as an acceptance condition,
+a bug, or a failed fix. The b125 build remains the last artifact; the next build
+will carry the corrected comments. The auto-suspend rows stay PENDING until the
+console pass, and the release gate is unchanged.

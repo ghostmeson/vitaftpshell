@@ -7,10 +7,12 @@
 #include <psp2/shellutil.h>
 
 /*
- * The power hold follows VitaShell: `sceShellUtilLock(PS_BTN)` stops the
- * short power press from suspending, and a one-shot
+ * The power hold follows VitaShell: `sceShellUtilLock(PS_BTN)` covers the
+ * system's home-button path, and a one-shot
  * `sceKernelPowerTick(DISABLE_AUTO_SUSPEND)` renewed every ten seconds stops
- * auto-suspend. OLED-off and dimming are untouched, so the panel may blank.
+ * idle auto-suspend. OLED-off and dimming are untouched, so the panel may
+ * blank. The hardware power button is left to the console: a manual press is
+ * its normal standby (D129).
  *
  * The tick must not share the main loop. VitaShell runs it on a dedicated
  * `power_tick_thread` (`utils.c`), because the main loop can stall in the
@@ -21,12 +23,13 @@
  *
  * The shell-event system must be initialized before the first lock:
  * `sceShellUtilInitEvents(0)` creates the events the lock acts on. b123
- * skipped it, the lock silently failed, and the power button suspended the
- * process with every job in it. VitaShell (`init.c`), pkgi, and h-encore all
- * initialize the events before their first shell lock (D127).
+ * skipped it, the lock silently failed, and the system home-button path was
+ * unprotected. VitaShell (`init.c`), pkgi, and h-encore all initialize the
+ * events before their first shell lock (D127).
  *
  * [C] VitaShell's `utils.c` is the evidence for this pair, not a console run
- * by this project. The M68/M70 screen-off rows settle it.
+ * by this project. The M68/M70 auto-suspend rows settle it. The b125 console
+ * run confirmed the manual power press still sleeps; D129 accepts it.
  */
 
 #define PSP2_POWER_EVENTS_UNKNOWN 0

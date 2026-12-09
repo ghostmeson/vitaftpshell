@@ -8,8 +8,9 @@ thread)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-09
 **Status:** b125 is the current host-tested artifact; it adds the dedicated
-tick thread (D128). b124 added the shell-event setup (D127) but did not cure the
-power press. b123 is the parity artifact, b116 the last archive
+tick thread (D128). b124 added the shell-event setup (D127); a manual power
+press remains the console's normal standby (D129). b123 is the parity artifact,
+b116 the last archive
 build, b115 the review-fix archive build, b114 the previous archive build, b112
 the two-zone build, and b101 a throwaway face/size specimen the operator looked
 at on the PCH-1000. b77 remains the latest product build observed on hardware
@@ -45,9 +46,13 @@ main-loop tick stays as a fallback; the worker writes `power hold on`/`off` to
 the session log on every transition so the next console run records whether the
 hold was active at the press. `./tools/test/run.sh`, `./tools/test/asan.sh`,
 `./tools/test/tsan.sh`, `./tools/preview/run.sh`, and `./build.sh` (b125) pass.
-The console rows M67, M68, and M70 remain PENDING until the press is observed;
-if the press still sleeps immediately, the button is handled below userland and
-a kernel standby hold is outside this product's identity.
+
+**Console result:** b125 ran with `app_start ... build=125` and
+`power hold on`; a manual power press still entered standby. The PS-button lock
+and the auto-suspend tick are userland controls for the home-button and idle
+paths, not the hardware power button. D129 accepts that behavior: the power
+button is left to the console, M67/M68/M70 test the auto-suspend path with no
+manual press, and no kernel-level standby hold is added.
 
 ## Power hold shell events (b124, host)
 
@@ -71,10 +76,9 @@ sequence because the adapter cannot run in the host suites; `test_ports` covers
 the init contract and the failed-init path, and `test_power_init_on_start`
 covers the app's one-time call. `./tools/test/run.sh`, `./tools/test/asan.sh`,
 and `./tools/test/tsan.sh` pass. The console rows M67, M68, and M70 remain
-PENDING: the power-press behavior and the screen-off continuation are hardware
-facts (D95, D127). **Console result:** b124 ran on the PCH-1000 and a single
-power press still entered standby, so the setup was necessary but not
-sufficient; the b125 tick thread records the remaining difference.
+PENDING for the auto-suspend path (D95, D127). **Console result:** b124 ran on
+the PCH-1000 and a single power press still entered standby, so the setup was
+necessary but not sufficient; the b125 tick thread and D129 record the boundary.
 
 ## VitaShell parity: install, drives, and power (b123, host)
 
@@ -89,10 +93,11 @@ preview, and `./build.sh` (b121, one VPK, stack gate 24,048 B). The artifact is
 and dock render cases, the 17-row drive list, the PCH-1000 absence case, the
 read-only action gates, and the power hold/tick cases. The console rows
 M57-M73 are PENDING: the promoter, savedata preservation, self-update survival,
-the staging denial on a real server, the model-gated drive visibility, the
-screen-off hold, and the single power press are hardware facts. No `verified`
-claim is made. The VitaShell `head.bin` template and the asynchronous promoter
-are `[C]` claims (D124, `THIRD_PARTY.md`).
+the staging denial on a real server, the model-gated drive visibility, and the
+screen-off auto-suspend hold are hardware facts. The manual power button is the
+console's standby (D129), not a pending feature. No `verified` claim is made.
+The VitaShell `head.bin` template and the asynchronous promoter are `[C]` claims
+(D124, `THIRD_PARTY.md`).
 
 ## VitaShell parity code review (b123, host)
 
@@ -746,7 +751,9 @@ remote clipboard; M33-M34 cover the launcher and LiveArea art shipped in
 `sce_sys/`; M45-M56 cover the floating card shell and local archive extraction
 and ZIP creation; M57-M73 cover VPK installation, the model-gated drive list,
 and the power hold. All are PENDING. A row's title names the behavior; the build
-it was observed on lives in its evidence. M24 records the model-gated rule:
+it was observed on lives in its evidence. The manual power button is the
+console's normal standby and is not intercepted (D129); M67/M68/M70 test idle
+auto-suspend only. M24 records the model-gated rule:
 `imc0:` is N/A on the PCH-1000, and the PCH-2000 row is future hardware.
 
 **Open exit condition.** `verified` requires every row PASS, but M24's
@@ -825,10 +832,10 @@ N/A. Until the choice is recorded with a hardware pass, the project stays
 | M64 | Marked batch | Three VPKs and two text files marked on `ux0:`. Passes when: INSTALL ALL lists the three packages and ignores the text files and cursor; the batch runs sequentially; a forced failure counts and the batch continues; the dock ends `N INSTALLED, M FAILED`; the sources stay | pending | pending | PENDING |
 | M65 | Second install and free space | An install running; a known `ux0:` shortfall. Passes when: a second request reports INSTALL IN PROGRESS and leaves the job untouched; the shortfall refuses before extraction with the required and available sizes | pending | pending | PENDING |
 | M66 | Server denial and unchanged mounts | The server ON while an install runs. Passes when: the LAN client cannot list, read, write, rename, or delete the staging leaf or the app data root; the target `ux0:app/<TITLE_ID>` is denied; other `ux0:data` app folders and the three server mounts still work | pending | pending | PENDING |
-| M67 | Install with the screen off | An install whose extraction and promote outlast the auto-suspend timeout. Passes when: the OLED blanks, the console does not suspend, the promote completes, and the hold releases afterwards | pending | pending | PENDING |
-| M68 | Server with the screen off | The server ON with a LAN client listing and transferring while the OLED blanks. Passes when: the console does not suspend and the transfer completes; stopping the server releases the hold and the console may sleep | pending | pending | PENDING |
+| M67 | Install with the screen off | An install whose extraction and promote outlast the auto-suspend timeout, with no manual power press. Passes when: the OLED blanks on its own timer, the console does not auto-suspend, the promote completes, and the hold releases afterwards | pending | pending | PENDING |
+| M68 | Server with the screen off | The server ON with a LAN client listing and transferring while the OLED blanks on its own timer, with no manual power press. Passes when: the console does not auto-suspend and the transfer completes; stopping the server releases the hold and the console may sleep. A manual power press is the console's normal standby (D129) | pending | pending | PENDING |
 | M69 | Shared hold | The server ON and an install batch. Passes when: the batch end does not release the hold while the server runs; the server stop is the last release | pending | pending | PENDING |
-| M70 | Transfer, archive, and copy holds | A download, a ZIP creation, and a local copy, each outlasting the timeout. Passes when: each holds the console, the OLED may blank, and the last terminal releases; a short power press blanks the screen and the operation continues | pending | pending | PENDING |
+| M70 | Transfer, archive, and copy holds | A download, a ZIP creation, and a local copy, each outlasting the auto-suspend timeout, with no manual power press. Passes when: each holds the console, the OLED may blank, and the last terminal releases. A manual power press is the console's normal standby and is out of scope (D129) | pending | pending | PENDING |
 | M71 | Idle sleep | An idle workspace, a listing, and a preview without a fetch. Passes when: none holds the console and the console sleeps on its timer | pending | pending | PENDING |
 | M72 | Server stays at three | The wider local list with the server ON. Passes when: the server root still shows UX0, UR0, and UMA0 only and `CWD /OS0:` is refused | pending | pending | PENDING |
 | M73 | Preview and extract unchanged | A VPK row. Passes when: ACTIONS PREVIEW opens the contents card and EXTRACT unpacks it exactly as before the install feature | pending | pending | PENDING |

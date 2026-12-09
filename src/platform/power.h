@@ -5,9 +5,10 @@
 
 /*
  * The one power-hold port (U3, KTD7; D127). Policy decides when the console
- * must stay awake; the adapter takes the platform lock and renews the tick.
- * The OLED-off and dimming timers are deliberately outside this contract, so
- * the screen may blank while an operation continues.
+ * must stay awake against idle auto-suspend; the adapter takes the platform
+ * lock and renews the tick. The OLED-off and dimming timers are deliberately
+ * outside this contract, so the screen may blank while an operation continues.
+ * The hardware power button is not intercepted (D129).
  */
 typedef struct PowerPort PowerPort;
 

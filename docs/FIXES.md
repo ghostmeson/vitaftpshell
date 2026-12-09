@@ -46,6 +46,10 @@ passes.
   b112 (the earlier two-zone build). The source and hashes stay recorded.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
   product build. Its source was reverted; `BUILD_NUMBER` is 125.
+- **Power-button boundary:** D129 records that a manual power press is the
+  console's normal standby and is not intercepted. The b125 artifact and the
+  power hold remain; M67/M68/M70 test idle auto-suspend only. The next build
+  carries the corrected comments; no behavior change is pending.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
   panes; the remote client and the server work; the ACTIONS menu works; the
@@ -83,13 +87,19 @@ passes.
 
 | Build | Symptom → cause | Fix | Evidence | Status |
 |---|---|---|---|---|
-| b125 | b124 initialized the shell events, but a single power press still put the console to sleep: the auto-suspend tick was renewed by the main loop, which can stall in `vita2d_end_drawing`'s vblank wait once the display turns off | Move the tick to an adapter-owned 10-second `sceKernelCreateThread` thread, as VitaShell's `power_tick_thread`; keep the main-loop tick as a fallback and log each `power hold on`/`off` transition | `psp2_power.c` thread, the b125 ELF imports `sceKernelCreateThread`/`StartThread`/`DelayThread`, `./tools/test/run.sh`, the `power hold` log line; console M67/M68/M70 | `PENDING b125` |
+| b125 | b124 initialized the shell events, but the auto-suspend tick was renewed by the main loop, which can stall in `vita2d_end_drawing`'s vblank wait once the display turns off | Move the tick to an adapter-owned 10-second `sceKernelCreateThread` thread, as VitaShell's `power_tick_thread`; keep the main-loop tick as a fallback and log each `power hold on`/`off` transition | `psp2_power.c` thread, the b125 ELF imports `sceKernelCreateThread`/`StartThread`/`DelayThread`, `./tools/test/run.sh`, the `power hold` log line; console: `build=125`, `power hold on`, a manual press still enters standby, accepted by D129 | `HW b125 (hold active; the manual power button is D129; auto-suspend rows PENDING)` |
+
+**Console result:** b125 ran with `app_start ... build=125` and
+`power hold on`; a manual power press still entered standby. D129 accepts that
+as the console's behavior and rewrites M67/M68/M70 to test the auto-suspend
+path with no manual press. The hold, the log line, and the dedicated tick
+remain.
 
 ## Power hold shell events (b124)
 
 | Build | Symptom → cause | Fix | Evidence | Status |
 |---|---|---|---|---|
-| b124 | Pressing the power button once during the server or any job blanked the screen and suspended the console, so the server and transfers stopped | `psp2_power.c` took `sceShellUtilLock(PS_BTN)` without `sceShellUtilInitEvents(0)`, so the lock was inert; the return was discarded and the ten-second tick only covers idle auto-suspend | Add the one-time event setup to `PowerPort.init`, call it from `app_create` before the worker thread, check the lock/tick returns, keep the tick when the lock fails, log a failed setup, and add the `check_power_init.py` host guard | `check_power_init.py`, `test_ports`, `test_integration` (`test_power_init_on_start`, `test_power_hold_server`), `./tools/test/run.sh`; the b123 ELF imports no `sceShellUtilInitEvents`; b124 console: the press still slept | `HW b124 (no cure; see b125)` |
+| b124 | Pressing the power button once during the server or any job blanked the screen and suspended the console, so the server and transfers stopped | `psp2_power.c` took `sceShellUtilLock(PS_BTN)` without `sceShellUtilInitEvents(0)`, so the lock was inert; the return was discarded and the ten-second tick only covers idle auto-suspend | Add the one-time event setup to `PowerPort.init`, call it from `app_create` before the worker thread, check the lock/tick returns, keep the tick when the lock fails, log a failed setup, and add the `check_power_init.py` host guard | `check_power_init.py`, `test_ports`, `test_integration` (`test_power_init_on_start`, `test_power_hold_server`), `./tools/test/run.sh`; the b123 ELF imports no `sceShellUtilInitEvents`; b124 console: the press still slept | `HW b124 (init fixed the inert lock; the manual power button is D129)` |
 
 ## Two-zone UI type (b112, host)
 
@@ -633,7 +643,8 @@ here so they do not live only in a review report.
   replacing non-ASCII bytes in ZIP names, the archive large-job rows
   (M45-M56), the asynchronous promoter and synthesized `head.bin` (D124), the
   model-gated `os0:`/`vs0:` and PCH-2000 `imc0:` rows (D125), and the PS-button
-  lock plus ten-second tick (D126).
+  lock plus the dedicated tick for idle auto-suspend (D126-D128); the manual
+  power button is accepted behavior, not a remaining claim (D129).
 
 ## Method for the next session
 
