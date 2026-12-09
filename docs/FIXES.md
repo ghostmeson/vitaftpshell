@@ -27,12 +27,17 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b132.vpk`, 1,674,445
+- **Current product artifact:** `vitaftpshell-v01.00-b133.vpk`, 1,674,046
   bytes, SHA-256
-  `1f61e4ab5de9e1443170cb2ef7b69f12ecde8b2cbbc51db8a617431b0aed1b16`.
-  It adds the text editor (D130-D137), the simplification pass, and the
-  code-review fixes (D138) on b125's power tick; M74-M87 are PENDING.
-- **Previous product artifact:** `vitaftpshell-v01.00-b131.vpk`, 1,673,916
+  `037f36338c93a6746a17a7ec86830249b74e8e9367385785370054180647613c`.
+  It adds the text editor (D130-D137), the simplification pass, the code-review
+  fixes (D138), and the horizontal-pan fix on b125's power tick; M74-M87 are
+  PENDING.
+- **Previous product artifact:** `vitaftpshell-v01.00-b132.vpk`, 1,674,445
+  bytes, SHA-256
+  `1f61e4ab5de9e1443170cb2ef7b69f12ecde8b2cbbc51db8a617431b0aed1b16`;
+  it added the code-review fixes.
+- **Earlier editor artifact:** `vitaftpshell-v01.00-b131.vpk`, 1,673,916
   bytes, SHA-256
   `a656ddf64a61be8ee1b03d3df6ce20330f9b678c999fb19f6504253102b5331e`;
   it added the text editor and the simplification pass.
@@ -57,9 +62,9 @@ passes.
   b116 CI build that pruned b115 from `build/`, b113 (superseded by b114), and
   b112 (the earlier two-zone build). The source and hashes stay recorded.
 - **Specimen:** the b101 three-band face/size VPK was pruned by the b106
-  product build. Its source was reverted; `BUILD_NUMBER` is 132.
+  product build. Its source was reverted; `BUILD_NUMBER` is 133.
 - **Power-button boundary:** D129 records that a manual power press is the
-  console's normal standby and is not intercepted. The b132 artifact and the
+  console's normal standby and is not intercepted. The b133 artifact and the
   power hold remain; M67/M68/M70 test idle auto-suspend only.
 - **Latest hardware-observed build:** b77 (operator report, 2026-11-17,
   PCH-1000): copy, paste, new folder, rename, and delete work across both local
@@ -95,10 +100,11 @@ passes.
   the code-freeze pass (D95). The matrix is 87 rows: 80 PENDING and 7 PART; the
   text-editor rows M74-M87 are PENDING.
 
-## Text editor (b132, host)
+## Text editor (b133, host)
 
 | Build | Symptom → cause | Fix | Evidence | Status |
 |---|---|---|---|---|
+| b133 | The horizontal pan scrolled without bound and, once the text was out of frame, could not be brought back: the step was measured from the already-sliced visible window, so it became zero at the end, and the offset was never clamped | Move the pan math to `textbuf_pan` over the longest line with a byte clamp; `UI_CMD_TEXTEDIT_PAN` carries a signed column delta and the worker publishes the clamped offset | `./tools/test/run.sh` (reducer regression with sliced republishes, `textbuf_pan` unit test, 7,000-byte line clamp), `./tools/test/asan.sh`, `./tools/test/tsan.sh`, `./tools/preview/run.sh` (91 states), `./build.sh` b133, stack gate 61,092 B | `HOST b133 (M74-M87 PENDING; no console claim)` |
 | b132 | The code review found that a text change applied while a local save streamed could tear the write and be marked saved; a remote OVERWRITE answer silenced later REMOTE CHANGED prompts; a pane STAT could be consumed as the editor's; a reconnect never deleted a leftover `.vtps.part` and the remote listing showed it | Refuse the mutating commands while the local save streams and mark saved at the generation captured at stream start (D138); split the open-size and save-overwrite acceptances and clear the save latch at every terminal; claim a STAT only when the editor started it; delete the remembered temp on reconnect with `TEMP LEFT AS <name>` on failure; hide `.vtps.part` rows; add the multiline IME `[C]`; fold the spool spellings and drop the two pass-through helpers | `./tools/test/run.sh` (mid-save refusal, second REMOTE CHANGED prompt, temp-name match, shrunken-writer bound, reducer guards, card render), `./tools/test/asan.sh`, `./tools/test/tsan.sh`, `./tools/preview/run.sh` (91 states), `./build.sh` b132, stack gate 61,092 B | `HOST b132 (M74-M87 PENDING; no console claim)` |
 | b131 | Text could be previewed but not edited; system-path edits had no recovery copy, and a remote edit had no safe temp-plus-rename path | Add the worker-owned line-list document and window lane, the editor job and fourth reserve lane, the 2,048-unit multiline IME carriers, the `.vtps.bkp` pre-edit copy and server-private remote leaf, the local and remote saves, the ninth screen and rail, and the queued cancel | `./tools/test/run.sh`, `./tools/test/asan.sh`, `./tools/test/tsan.sh`, `./tools/preview/run.sh` (91 states), `./build.sh` b131, stack gate 61,100 B | `HOST b131 (M74-M87 PENDING; no console claim)` |
 

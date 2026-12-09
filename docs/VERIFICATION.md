@@ -1,12 +1,12 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b132.vpk (packaged 2026-12-09)
-**SHA-256:** 1f61e4ab5de9e1443170cb2ef7b69f12ecde8b2cbbc51db8a617431b0aed1b16
-**ELF:** build/vitaftpshell, 3,223,216 bytes
-**Commit:** `977d535` on `feat/text-editor` (the review fixes; the host text editor)
+**Build:** vitaftpshell-v01.00-b133.vpk (packaged 2026-12-09)
+**SHA-256:** 037f36338c93a6746a17a7ec86830249b74e8e9367385785370054180647613c
+**ELF:** build/vitaftpshell, 3,223,288 bytes
+**Commit:** `fe93702` on `feat/text-editor` (the horizontal-pan fix; the host text editor)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-09
-**Status:** b132 is the current host-tested artifact; it adds the text editor
+**Status:** b133 is the current host-tested artifact; it adds the text editor
 (D130-D137), the simplification pass, and the code-review fixes (D138) on top of
 b125's dedicated tick thread (D128). b124 added the
 shell-event setup (D127); a manual power press remains the console's normal
@@ -24,7 +24,7 @@ VitaShell-parity rows M57-M73, and the text-editor rows M74-M87 are PENDING
 until the code-freeze pass (D95). M24's `imc0:` row is N/A on this PCH-1000;
 the PCH-2000 row is future hardware.
 
-## Text editor (b132, host)
+## Text editor (b133, host)
 
 **Date:** 2026-12-09
 **Result:** the text editor is host-complete through U8. `./tools/test/run.sh`
@@ -33,8 +33,10 @@ passes, including `test_textbuf`, `test_editplan`, `test_input`, `test_ports`,
 remote editor integration tests. `./tools/test/asan.sh` is clean; `./tools/test/tsan.sh`
 reports the intentional ordering abort and the threaded app and transfer clean.
 `./tools/preview/run.sh` renders 91 states, including the seven editor states.
-`./build.sh` produces b132; the worker stack gate reports 61,092 B, inside the
-192 KiB budget. The independent `ce-code-review` pass (8 reviewers, full depth,
+`./build.sh` produces b133; the worker stack gate reports 61,092 B, inside the
+192 KiB budget. The horizontal pan is bounded by the longest line and always
+reversible (the reducer regression, the `textbuf_pan` unit test, and the 7,000-byte
+line clamp). The independent `ce-code-review` pass (8 reviewers, full depth,
 17 confirmed findings) is recorded in the run receipt; the P1 mid-save mutation,
 the remote overwrite latch, the STAT ownership race, the reconnect temp cleanup,
 and the `.vtps.part` listing hide are fixed in b132, and the remaining
