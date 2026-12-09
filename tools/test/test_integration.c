@@ -9515,6 +9515,16 @@ static void test_texteditor_local(void)
     CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 50));
     CHECK(ed.overlong == 1);
     CHECK(ed.current_len == 0);
+    /* The pan stops at the longest line (7,000 bytes) and comes back. */
+    te_push(app, UI_CMD_TEXTEDIT_PAN, NULL, 0, 100000, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    CHECK(ed.horizontal == 7000);
+    te_push(app, UI_CMD_TEXTEDIT_PAN, NULL, 0, -4, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    CHECK(ed.horizontal == 6996);
+    te_push(app, UI_CMD_TEXTEDIT_PAN, NULL, 0, -100000, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    CHECK(ed.horizontal == 0);
     te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
     CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
 

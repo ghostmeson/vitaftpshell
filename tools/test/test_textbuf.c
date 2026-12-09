@@ -308,6 +308,49 @@ static void test_edit_split(void)
     }
 }
 
+/* R4/KTD7: the horizontal pan is measured on the longest line and clamped to
+ * its byte length, so it cannot scroll past the text and can always come
+ * back. */
+static void test_pan(void)
+{
+    TextBufResult r;
+    TextBuf *buf = open_bytes("ABCDEFGH\nshort\n", 15, &r);
+
+    CHECK(r == TEXTBUF_OK && buf != NULL);
+    if (buf == NULL)
+        return;
+
+    CHECK(textbuf_pan(buf, 0, 4, 1) == 4);
+    CHECK(textbuf_pan(buf, 4, 4, 1) == 8);
+    /* The longest line is 8 bytes; a huge step stops at its end. */
+    CHECK(textbuf_pan(buf, 8, 100000, 1) == 8);
+    CHECK(textbuf_pan(buf, 8, 4, -1) == 4);
+    CHECK(textbuf_pan(buf, 4, 100000, -1) == 0);
+    CHECK(textbuf_pan(buf, 0, 4, -1) == 0);
+    /* A stale offset past the longest line is pulled back in. */
+    CHECK(textbuf_pan(buf, 9999, 1, -1) == 7);
+    textbuf_free(buf);
+
+    /* A tab is four columns; a UTF-8 code point is one. */
+    buf = open_bytes("\tabc\n", 5, &r);
+    CHECK(r == TEXTBUF_OK && buf != NULL);
+    if (buf != NULL) {
+        CHECK(textbuf_pan(buf, 0, 1, 1) == 1);
+        CHECK(textbuf_pan(buf, 1, 1, -1) == 0);
+        CHECK(textbuf_pan(buf, 0, 4, 1) == 1);
+        textbuf_free(buf);
+    }
+    buf = open_bytes("\xc3\xa9x\n", 4, &r);
+    CHECK(r == TEXTBUF_OK && buf != NULL);
+    if (buf != NULL) {
+        CHECK(textbuf_pan(buf, 0, 1, 1) == 2);
+        CHECK(textbuf_pan(buf, 2, 1, 1) == 3);
+        CHECK(textbuf_pan(buf, 3, 1, -1) == 2);
+        CHECK(textbuf_pan(buf, 2, 1, -1) == 0);
+        textbuf_free(buf);
+    }
+}
+
 /* R30 defence: a writer that outlived a shrinking edit stops at the end of
  * the line list instead of indexing past it. */
 static void test_serialize_shrunk(void)
@@ -594,6 +637,7 @@ int main(void)
     test_open_refusals();
     test_limits_and_overlong();
     test_edit_split();
+    test_pan();
     test_serialize_shrunk();
     test_insert_delete();
     test_find();

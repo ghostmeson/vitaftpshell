@@ -555,6 +555,60 @@ uint32_t textbuf_generation(const TextBuf *buf)
     return buf == NULL ? 0u : buf->generation;
 }
 
+uint32_t textbuf_pan(const TextBuf *buf, uint32_t offset, uint32_t columns,
+                     int direction)
+{
+    uint32_t longest = 0;
+    uint32_t line = 0;
+    uint32_t i;
+    uint32_t used;
+    const char *text;
+    uint32_t len;
+
+    if (buf == NULL || buf->count == 0 || columns == 0)
+        return offset;
+    /* The bound is the longest line in the document, not the visible window:
+     * the worker publishes already-sliced lines, so a window cannot measure
+     * the end it has scrolled past. */
+    for (uint32_t n = 0; n < buf->count; ++n) {
+        if (buf->lines[n].len > longest) {
+            longest = buf->lines[n].len;
+            line = n;
+        }
+    }
+    text = buf->lines[line].text;
+    len = buf->lines[line].len;
+    if (offset > len)
+        offset = len;
+
+    if (direction > 0) {
+        i = offset;
+        used = 0;
+        while (i < len && used < columns) {
+            unsigned char c = (unsigned char)text[i];
+            if ((c & 0xC0u) == 0x80u) {
+                i++;
+                continue;
+            }
+            used += c == '\t' ? 4u : 1u;
+            i++;
+            while (i < len && ((unsigned char)text[i] & 0xC0u) == 0x80u)
+                i++;
+        }
+        return i;
+    }
+
+    i = offset;
+    used = 0;
+    while (i > 0 && used < columns) {
+        i--;
+        while (i > 0 && ((unsigned char)text[i] & 0xC0u) == 0x80u)
+            i--;
+        used += text[i] == '\t' ? 4u : 1u;
+    }
+    return i;
+}
+
 static void update_final_newline(TextBuf *buf)
 {
     buf->final_newline =

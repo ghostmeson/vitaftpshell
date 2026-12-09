@@ -100,6 +100,12 @@ TextBufResult textbuf_cursor_set(TextBuf *buf, uint32_t line,
  * starts and marks that value saved at the terminal, so an edit that lands
  * while the save is in flight stays dirty (R30). */
 uint32_t textbuf_generation(const TextBuf *buf);
+
+/* R4/KTD7: one horizontal pan of `columns` display columns over the longest
+ * line, clamped to its byte length. A tab is four columns and a UTF-8
+ * continuation byte adds none. `direction` < 0 moves left. */
+uint32_t textbuf_pan(const TextBuf *buf, uint32_t offset, uint32_t columns,
+                     int direction);
 int textbuf_dirty(const TextBuf *buf);
 void textbuf_mark_saved_at(TextBuf *buf, uint32_t generation);
 

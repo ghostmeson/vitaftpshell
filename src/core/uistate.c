@@ -2013,47 +2013,6 @@ static void texteditor_reveal(UiTextEditor *editor)
     }
 }
 
-/* Byte offset of `columns` display columns inside one visible slice. A tab is
- * four columns; a UTF-8 continuation byte adds none. The worker's window keeps
- * a byte offset, so the reducer converts the settled column step here. */
-static uint32_t texteditor_columns_to_bytes(const char *text, uint32_t len,
-                                            uint32_t columns)
-{
-    uint32_t col = 0;
-    uint32_t i = 0;
-
-    while (i < len && col < columns) {
-        unsigned char c = (unsigned char)text[i];
-        i++;
-        if (c == '\t')
-            col += 4;
-        else if ((c & 0xC0u) != 0x80u)
-            col += 1;
-        while (i < len && ((unsigned char)text[i] & 0xC0u) == 0x80u)
-            i++;
-    }
-    return i;
-}
-
-/* The largest advance any visible line can still offer, so one short line
- * cannot stop a pan the others can follow. */
-static uint32_t texteditor_pan_bytes(const UiTextEditor *editor,
-                                     uint32_t columns)
-{
-    uint32_t best = 0;
-
-    for (int i = 0; i < UI_TEXTEDITOR_LINES; ++i) {
-        const UiTextEditorLine *line = &editor->view.lines[i];
-        uint32_t advance;
-        if (line->len == 0)
-            continue;
-        advance = texteditor_columns_to_bytes(line->text, line->len, columns);
-        if (advance > best)
-            best = advance;
-    }
-    return best;
-}
-
 static void texteditor_emit_cursor(UiState *state, UiCommand *out, int max,
                                    int *count)
 {
@@ -2067,33 +2026,36 @@ static void texteditor_emit_cursor(UiState *state, UiCommand *out, int max,
 }
 
 static void texteditor_emit_pan(UiState *state, UiCommand *out, int max,
-                                int *count)
+                                int *count, int columns_delta)
 {
     UiTextEditor *editor = &state->texteditor;
     UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_PAN);
 
     if (c != NULL) {
         c->index = (int)editor->first_line;
-        c->value = (int)editor->horizontal;
+        c->value = columns_delta;
     }
 }
 
-/* A horizontal pan in display columns; the worker stores the byte offset. */
+/* R4/KTD7: a horizontal pan in display columns. The worker owns the byte
+ * offset and clamps it to the longest line; the reducer only sends the
+ * direction and mirrors it until the next window adoption. */
 static void texteditor_pan(UiState *state, UiCommand *out, int max, int *count,
                            int direction, uint32_t columns)
 {
     UiTextEditor *editor = &state->texteditor;
-    uint32_t step = texteditor_pan_bytes(editor, columns);
 
-    if (step == 0)
+    if (columns == 0)
         return;
     if (direction < 0) {
-        editor->horizontal =
-            editor->horizontal > step ? editor->horizontal - step : 0;
+        editor->horizontal = editor->horizontal > columns
+                                 ? editor->horizontal - columns
+                                 : 0;
     } else {
-        editor->horizontal += step;
+        editor->horizontal += columns;
     }
-    texteditor_emit_pan(state, out, max, count);
+    texteditor_emit_pan(state, out, max, count,
+                        direction < 0 ? -(int)columns : (int)columns);
 }
 
 /* R13: FIND with the held term and a direction steps the match instead of
@@ -2327,7 +2289,7 @@ static void handle_texteditor_key(UiState *state, const UiStateEvent *event,
             editor->cursor_column = 0;
             texteditor_reveal(editor);
             texteditor_emit_cursor(state, out, max, count);
-            texteditor_emit_pan(state, out, max, count);
+            texteditor_emit_pan(state, out, max, count, 0);
         }
         return;
     }
@@ -2374,7 +2336,7 @@ static void handle_texteditor_key(UiState *state, const UiStateEvent *event,
             if (first == editor->first_line)
                 return;
             editor->first_line = first;
-            texteditor_emit_pan(state, out, max, count);
+            texteditor_emit_pan(state, out, max, count, 0);
         }
         return;
     }
@@ -2398,6 +2360,7 @@ static void texteditor_stick(UiState *state, const UiStateEvent *event,
                                           : 0;
     int row = (int)editor->first_line + event->stick_y;
     int changed = 0;
+    int pan_columns = 0;
 
     if (event->stick_y != 0) {
         if (row < 0)
@@ -2412,18 +2375,17 @@ static void texteditor_stick(UiState *state, const UiStateEvent *event,
     if (event->stick_x != 0) {
         uint32_t columns =
             (uint32_t)(event->stick_x < 0 ? -event->stick_x : event->stick_x);
-        uint32_t step = texteditor_pan_bytes(editor, columns);
-        if (step > 0) {
-            if (event->stick_x < 0)
-                editor->horizontal =
-                    editor->horizontal > step ? editor->horizontal - step : 0;
-            else
-                editor->horizontal += step;
-            changed = 1;
-        }
+        if (event->stick_x < 0)
+            editor->horizontal = editor->horizontal > columns
+                                     ? editor->horizontal - columns
+                                     : 0;
+        else
+            editor->horizontal += columns;
+        pan_columns = event->stick_x;
+        changed = 1;
     }
     if (changed)
-        texteditor_emit_pan(state, out, max, count);
+        texteditor_emit_pan(state, out, max, count, pan_columns);
 }
 
 /* The FIND/REPLACE field-focus keys (KTD9). Up/Down moves the fields,

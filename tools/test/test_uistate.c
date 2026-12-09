@@ -6120,7 +6120,48 @@ static void test_texteditor_keys(void)
         CHECK(s_state.texteditor.horizontal > 0);
     }
 
+    /* REGRESSION: the worker republishes each visible line already sliced at
+     * the horizontal offset. Once every slice is empty, the pan step must not
+     * come from the slices, or a right pan strands the view and a left pan is
+     * dead. The pan is bounded by the longest line and always comes back. */
+    {
+        UiTextEditorView view;
+        static const char *const bodies[] = {"ABCDEFGH", "EFGH", ""};
+        int i;
+
+        s_state.texteditor.first_line = 0;
+        s_state.texteditor.horizontal = 0;
+        for (i = 0; i < 3; ++i) {
+            memset(&view, 0, sizeof(view));
+            view.generation = ++s_te_generation;
+            view.state = UI_TEXTEDITOR_OPEN;
+            view.save = UI_TEXTEDITOR_SAVE_NONE;
+            snprintf(view.path, sizeof(view.path), "ux0:data/A.TXT");
+            view.line_count = 1;
+            view.cursor_line = 0;
+            view.visible_lines = 1;
+            view.horizontal = s_state.texteditor.horizontal;
+            snprintf(view.lines[0].text, sizeof(view.lines[0].text), "%s",
+                     bodies[i]);
+            view.lines[0].len = (uint16_t)strlen(bodies[i]);
+            ui_state_set_texteditor_view(&s_state, &view);
+            {
+                UiCommand hold;
+                (void)ui_state_texteditor_hold(&s_state, &hold);
+            }
+            if (i < 2)
+                send_key(UI_KEY_RIGHT);
+        }
+        CHECK(s_state.texteditor.horizontal == 8);
+        s_command_count = send_key(UI_KEY_LEFT);
+        CHECK(s_command_count == 1);
+        CHECK(command(UI_CMD_TEXTEDIT_PAN) != NULL);
+        CHECK(s_state.texteditor.horizontal == 4);
+    }
+
     /* L/R page while no find is active. */
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 40, 1,
+                         "");
     s_state.texteditor.first_line = 0;
     s_state.texteditor.horizontal = 0;
     send_key(UI_KEY_R1);

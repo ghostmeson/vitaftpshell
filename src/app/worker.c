@@ -16300,7 +16300,13 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
         return 1;
     case UI_CMD_TEXTEDIT_PAN:
         job->first_line = (uint32_t)command->index;
-        job->horizontal = (uint32_t)command->value;
+        if (command->value != 0) {
+            uint32_t columns = (uint32_t)(command->value < 0
+                                              ? -command->value
+                                              : command->value);
+            job->horizontal = textbuf_pan(job->buf, job->horizontal, columns,
+                                          command->value < 0 ? -1 : 1);
+        }
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return 1;
     case UI_CMD_TEXTEDIT_HOLD:
