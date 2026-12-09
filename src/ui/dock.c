@@ -358,16 +358,13 @@ static void idle_dock(const UiState *state, DockPanel *p)
     } else if (no_session) {
         p->left = "NO SELECTION";
     } else if (pane->mark_count > 0) {
-        snprintf(left, sizeof(left), "X TO %s %d ITEM%s",
-                 ui_pane_is_local(state->active_pane) ? "UPLOAD" : "DOWNLOAD",
+        snprintf(left, sizeof(left), "X TO SEND %d ITEM%s",
                  pane->mark_count, pane->mark_count == 1 ? "" : "S");
         p->left = left;
     } else {
         const UiRow *row = ui_state_selected_row(state, state->active_pane);
         if (row != NULL && row->type == UI_ROW_FILE) {
-            snprintf(left, sizeof(left), "X TO %s",
-                     ui_pane_is_local(state->active_pane) ? "UPLOAD"
-                                                         : "DOWNLOAD");
+            snprintf(left, sizeof(left), "X TO SEND");
         } else {
             snprintf(left, sizeof(left), "X TO OPEN");
         }

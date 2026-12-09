@@ -22,8 +22,8 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     Rect card = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(card, 1, C_CYAN);
 
-    font_text_role(TEXT_LABEL, "SITE PREVIEW", 32.0f, 86.0f, C_DIM,
-                   TEXT_TRACK_NONE);
+    font_text_role(TEXT_TITLE, "SITE PREVIEW", 32.0f, 86.0f, C_DIM,
+                   TEXT_TRACK_TITLE);
 
     char name[128];
     int named = editor->name[0] != '\0';
@@ -151,9 +151,18 @@ static void fields_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text_role(TEXT_TITLE, "SITE FIELDS", 32.0f, 206.0f, C_DIM,
-                   TEXT_TRACK_TITLE);
-    ui_hair(32.0f, 241.0f, 896.0f);
+    UiBand title_band = {
+        "SITE FIELDS",
+        C_DIM,
+        NULL,
+        0,
+        NULL,
+        0,
+        NULL,
+        0,
+        0,
+    };
+    (void)ui_band(panel, &title_band);
 
     for (int i = 0; i < UI_FIELD_COUNT; ++i) {
         float y = 246.0f + (float)i * 30.0f;
@@ -201,8 +210,8 @@ static void dock_editor(const UiState *state)
     p.word_color = C_YELLOW;
     p.subject = editor->name[0] != '\0' ? editor->name : "NEW SITE";
     p.subject_is_name = editor->name[0] != '\0';
-    p.left = editor->dirty ? "SQUARE TO SAVE  -  CIRCLE TO CANCEL"
-                           : "CIRCLE TO CLOSE";
+    p.left = editor->dirty ? "SQUARE TO SAVE  -  O TO CANCEL"
+                           : "O TO CLOSE";
     p.left_color = C_WHITE;
     p.right_a = editor->dirty ? "UNSAVED" : "NO CHANGES";
     p.right_a_color = editor->dirty ? C_WHITE : C_DIM;

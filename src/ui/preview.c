@@ -862,7 +862,5 @@ void preview_legend_draw(const UiState *state)
         x = ui_keycap("SQUARE", "EDIT", x, (float)LAYOUT_LEGEND_Y);
     /* R22: the stick appears only when the body actually scrolls. */
     if (scroll)
-        font_text_role(TEXT_SMALL, "STICK SCROLL", x,
-                       (float)LAYOUT_LEGEND_Y + 2.0f, C_DIM,
-                       TEXT_TRACK_NONE);
+        (void)ui_keycap("STICK", "SCROLL", x, (float)LAYOUT_LEGEND_Y);
 }

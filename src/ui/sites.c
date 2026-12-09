@@ -22,8 +22,8 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     Rect card = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(card, 1, C_CYAN);
 
-    font_text_role(TEXT_LABEL, "SELECTED SITE", 32.0f, 86.0f, C_DIM,
-                   TEXT_TRACK_NONE);
+    font_text_role(TEXT_TITLE, "SELECTED SITE", 32.0f, 86.0f, C_DIM,
+                   TEXT_TRACK_TITLE);
 
     if (site == NULL) {
         font_text_role(TEXT_EMPHASIS, "NO SITE", 32.0f, 104.0f, C_DIM,
@@ -122,19 +122,25 @@ static void table_draw(const UiState *state, const LayoutRect *r)
     Rect table = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(table, 0, C_CYAN);
 
-    font_text_role(TEXT_TITLE, "ALL SITES", 32.0f, 206.0f, C_DIM,
-                   TEXT_TRACK_TITLE);
-    if (sites->save_unavailable)
-        font_text_role(TEXT_TITLE, "SAVE UNAVAILABLE", 178.0f, 206.0f, C_RED,
-                   TEXT_TRACK_NONE);
-
     char count[32];
     snprintf(count, sizeof(count), "%d %s", sites->count,
              sites->save_unavailable ? "IN MEMORY" : "SAVED");
-    font_text_role_right(TEXT_LABEL, count, 928.0f, 206.0f, C_DIM,
-                         TEXT_TRACK_NONE);
+    UiBand title_band = {
+        "ALL SITES",
+        C_DIM,
+        count,
+        C_DIM,
+        NULL,
+        0,
+        NULL,
+        0,
+        0,
+    };
+    (void)ui_band(table, &title_band);
 
-    ui_hair(32.0f, 241.0f, 896.0f);
+    if (sites->save_unavailable)
+        font_text_role(TEXT_TITLE, "SAVE UNAVAILABLE", 178.0f, 202.0f, C_RED,
+                   TEXT_TRACK_NONE);
 
     int first = sites->first;
     if (first < 0)
@@ -167,13 +173,21 @@ static void empty_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {18.0f, 76.0f, 924.0f, 352.0f};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text_role(TEXT_TITLE, "ALL SITES", 32.0f, 84.0f, C_DIM,
-                   TEXT_TRACK_TITLE);
-    font_text_role_right(TEXT_LABEL,
-                         state->sites.save_unavailable ? "0 IN MEMORY"
-                                                       : "0 SAVED",
-                         928.0f, 84.0f, C_DIM, TEXT_TRACK_NONE);
-    ui_hair(32.0f, 119.0f, 896.0f);
+    char count[32];
+    snprintf(count, sizeof(count), "%s",
+             state->sites.save_unavailable ? "0 IN MEMORY" : "0 SAVED");
+    UiBand title_band = {
+        "ALL SITES",
+        C_DIM,
+        count,
+        C_DIM,
+        NULL,
+        0,
+        NULL,
+        0,
+        0,
+    };
+    (void)ui_band(panel, &title_band);
 
     float y = 76.0f + (352.0f - 44.0f) * 0.5f - 8.0f;
     ui_center(TEXT_TITLE, "NO SITES", 18.0f, 924.0f, y, C_DIM);
@@ -221,17 +235,12 @@ static void dock_sites(const UiState *state)
 static void legend_draw(void)
 {
     float x = (float)LAYOUT_MARGIN;
-    x = ui_keycap("X", "CONNECT", x, 510.0f);
-    x = ui_keycap("SQUARE", "EDIT", x, 510.0f);
-    x = ui_keycap("TRIANGLE", "NEW", x, 510.0f);
-    font_text_role(TEXT_SMALL, "SELECT", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "SELECT", TEXT_TRACK_NONE) + 8.0f;
-    font_text_role(TEXT_SMALL, "DELETE", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "DELETE", TEXT_TRACK_NONE) + 20.0f;
-    x = ui_keycap("O", "CLOSE", x, 510.0f);
-    font_text_role(TEXT_SMALL, "START", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "START", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, "SERVER", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+    x = ui_keycap("X", "CONNECT", x, (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("SQUARE", "EDIT", x, (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("TRIANGLE", "NEW", x, (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("SELECT", "DELETE", x, (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("O", "CLOSE", x, (float)LAYOUT_LEGEND_Y);
+    (void)ui_keycap("START", "SERVER", x, (float)LAYOUT_LEGEND_Y);
 }
 
 void sites_draw(const UiState *state)

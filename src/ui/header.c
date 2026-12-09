@@ -10,9 +10,9 @@
 #include "ui/parts.h"
 #include "ui/render.h"
 
-#define HEADER_RIGHT 942.0f
 #define HEADER_NAME_Y 42.0f
-#define HEADER_SERVER_Y 42.0f
+#define HEADER_SERVER_Y 46.0f
+#define HEADER_GROUP_GAP 24.0f
 
 static uint32_t alpha_color(uint32_t color, float alpha)
 {
@@ -45,11 +45,13 @@ static void wordmark(void)
 
 static void server_line(const UiState *state)
 {
+    int connected = state->panes[ui_pane_remote_view()].connected;
+    const char *connection = connected ? "CONNECTED" : "NOT CONNECTED";
     int on = state->server.run != UI_SERVER_OFF;
     const char *word = state->server.run == UI_SERVER_STARTING
                            ? "STARTING"
                            : (on ? "ON" : "OFF");
-    float rx = HEADER_RIGHT;
+    float rx = (float)LAYOUT_RIGHT;
 
     if (state->server.run == UI_SERVER_ON) {
         char clients[24];
@@ -73,6 +75,18 @@ static void server_line(const UiState *state)
     float server_right = rx - word_w - 12.0f;
     font_text_role_right(TEXT_SMALL, "SERVER", server_right, HEADER_SERVER_Y,
                          C_DIM, TEXT_TRACK_NONE);
+
+    /* The connection state shares the line, laid out inward from the server
+     * block so the two measured runs cannot meet. */
+    float block_left =
+        server_right -
+        font_width_role(TEXT_SMALL, "SERVER", TEXT_TRACK_NONE);
+    float connection_w = font_width_role(TEXT_SMALL, connection,
+                                         TEXT_TRACK_NONE);
+    float connection_x = block_left - HEADER_GROUP_GAP - connection_w;
+    if (connection_x >= (float)LAYOUT_MARGIN)
+        font_text_role(TEXT_SMALL, connection, connection_x, HEADER_SERVER_Y,
+                       connected ? C_GREEN : C_DIM, TEXT_TRACK_NONE);
 }
 
 void header_draw(const UiState *state)
@@ -86,7 +100,7 @@ void header_draw(const UiState *state)
                    TEXT_TRACK_SCREEN);
 
     int connected = state->panes[ui_pane_remote_view()].connected;
-    ui_header_identity(state->site_host, state->site_port, "CONNECTED",
-                       connected);
+    if (connected)
+        ui_header_identity(state->site_host, state->site_port);
     server_line(state);
 }

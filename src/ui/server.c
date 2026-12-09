@@ -45,8 +45,9 @@ static void status_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text_role(TEXT_TITLE, "STATUS", 32.0f, 84.0f, C_DIM,
-                   TEXT_TRACK_TITLE);
+    UiBand title_band = {"STATUS", C_DIM, NULL, 0, NULL, 0, NULL, 0, 0};
+    (void)ui_band(panel, &title_band);
+
     font_text_role(TEXT_HERO, state_word(server), 32.0f, 108.0f,
                    state_color(server), TEXT_TRACK_NONE);
 
@@ -119,8 +120,18 @@ static void client_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text_role(TEXT_TITLE, "CLIENT", 596.0f, 84.0f, C_DIM,
-                   TEXT_TRACK_TITLE);
+    UiBand title_band = {
+        "CLIENT",
+        C_DIM,
+        server->client_active ? "CONNECTED" : NULL,
+        C_GREEN,
+        NULL,
+        0,
+        NULL,
+        0,
+        0,
+    };
+    (void)ui_band(panel, &title_band);
 
     if (!server->client_active) {
         font_text_role(TEXT_TITLE, "NO CLIENT", 596.0f, 108.0f, C_DIM,
@@ -130,8 +141,6 @@ static void client_draw(const UiState *state, const LayoutRect *r)
         return;
     }
 
-    font_text_role_right(TEXT_LABEL, "CONNECTED", 928.0f, 84.0f, C_GREEN,
-                         TEXT_TRACK_NONE);
     font_text_runtime(TEXT_TITLE,
                       server->client_addr[0] != '\0' ? server->client_addr
                                                      : "--",
@@ -215,18 +224,15 @@ static void legend_draw(const UiState *state)
 {
     float x = (float)LAYOUT_MARGIN;
     if (state->server.run == UI_SERVER_STARTING)
-        x = ui_keycap("X", "CANCEL", x, 510.0f);
+        x = ui_keycap("X", "CANCEL", x, (float)LAYOUT_LEGEND_Y);
     else if (state->server.run == UI_SERVER_ON)
-        x = ui_keycap("X", "STOP SERVER", x, 510.0f);
+        x = ui_keycap("X", "STOP SERVER", x, (float)LAYOUT_LEGEND_Y);
     else
-        x = ui_keycap("X", "START SERVER", x, 510.0f);
+        x = ui_keycap("X", "START SERVER", x, (float)LAYOUT_LEGEND_Y);
 
-    x = ui_keycap("O", "CLOSE", x, 510.0f);
-
-    font_text_role(TEXT_SMALL, "UP/DOWN", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "UP/DOWN", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, state->server.focus_start ? "START" : "PORT", x,
-                   512.0f, C_DIM, TEXT_TRACK_NONE);
+    x = ui_keycap("O", "CLOSE", x, (float)LAYOUT_LEGEND_Y);
+    (void)ui_keycap("UP/DOWN", state->server.focus_start ? "START" : "PORT", x,
+                    (float)LAYOUT_LEGEND_Y);
 }
 
 void server_draw(const UiState *state)

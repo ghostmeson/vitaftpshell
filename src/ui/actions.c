@@ -191,49 +191,59 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text_role(TEXT_TITLE, local ? "LOCAL ACTIONS" : "REMOTE ACTIONS", 32.0f, 84.0f, C_DIM, TEXT_TRACK_TITLE);
     char fitted_path[PATH_MAX_LEN + 4];
-    font_fit_role(TEXT_READING, actions->path, (float)(r->x + r->w) - 14.0f - 32.0f, fitted_path, sizeof(fitted_path), TEXT_TRACK_NONE);
-    font_text_role_baseline(TEXT_READING, fitted_path, 32.0f, 112.5f, C_CYAN, TEXT_TRACK_NONE);
+    font_fit_role(TEXT_READING, actions->path,
+                  (float)(r->x + r->w - 2 * LAYOUT_INSET), fitted_path,
+                  sizeof(fitted_path), TEXT_TRACK_NONE);
 
-    char band[40];
-    uint32_t band_color = C_DIM;
+    char metric[40];
+    uint32_t metric_color = C_DIM;
     if (state->clip_mode != UI_CLIP_NONE) {
-        snprintf(band, sizeof(band), "%s %d",
+        snprintf(metric, sizeof(metric), "%s %d",
                  state->clip_mode == UI_CLIP_MOVE ? "MOVE" : "COPY",
                  state->clip_count);
-        band_color = C_YELLOW;
+        metric_color = C_YELLOW;
     } else if (actions->marked > 0) {
-        snprintf(band, sizeof(band), "%d MARKED", actions->marked);
-        band_color = C_YELLOW;
+        snprintf(metric, sizeof(metric), "%d MARKED", actions->marked);
+        metric_color = C_YELLOW;
     } else if ((actions->reason[UI_ACTION_DOWNLOAD][0] != '\0' &&
                 strcmp(actions->reason[UI_ACTION_DOWNLOAD], "UNSAFE NAME") ==
                     0) ||
                (actions->reason[UI_ACTION_DELETE][0] != '\0' &&
                 strcmp(actions->reason[UI_ACTION_DELETE], "UNSAFE NAME") == 0)) {
-        snprintf(band, sizeof(band), "UNSAFE NAME");
-        band_color = C_YELLOW;
+        snprintf(metric, sizeof(metric), "UNSAFE NAME");
+        metric_color = C_YELLOW;
     } else if (!actions->has_selection) {
-        snprintf(band, sizeof(band), "NO SELECTION");
-        band_color = C_DIM;
+        snprintf(metric, sizeof(metric), "NO SELECTION");
+        metric_color = C_DIM;
     } else if (actions->reason[UI_ACTION_DELETE][0] != '\0' &&
                actions->protected_root) {
-        snprintf(band, sizeof(band), "%s",
+        snprintf(metric, sizeof(metric), "%s",
                  actions->reason[UI_ACTION_DELETE]);
-        band_color = C_YELLOW;
+        metric_color = C_YELLOW;
     } else {
-        snprintf(band, sizeof(band), "1 ITEM");
+        snprintf(metric, sizeof(metric), "1 ITEM");
     }
-    font_text_role_right(TEXT_LABEL, band, 556.0f, 84.0f, band_color, TEXT_TRACK_NONE);
 
-    ui_hair(32.0f, 119.0f, 512.0f);
+    UiBand title_band = {
+        local ? "LOCAL ACTIONS" : "REMOTE ACTIONS",
+        C_DIM,
+        metric,
+        metric_color,
+        fitted_path,
+        C_CYAN,
+        NULL,
+        0,
+        1,
+    };
+    Rect body = ui_band(panel, &title_band);
 
     int count = actions->visible_count;
     if (count <= 0 || count > UI_ACTION_COUNT) {
         count = UI_ACTION_COUNT;
     }
 
-    const float row_top = 124.0f;
+    const float row_top = body.y;
     const float row_pitch = 44.0f;
     int fit = UI_ACTIONS_VISIBLE;
     int first = actions->first;
@@ -354,12 +364,23 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text_role(TEXT_LABEL, "TARGET", 596.0f, 84.0f, C_DIM, TEXT_TRACK_NONE);
-    font_text_role(TEXT_TITLE, switches ? "PANE"
-                       : (ui_pane_is_local(pane) ? "LOCAL" : "REMOTE"), 596.0f, 108.0f, C_WHITE, TEXT_TRACK_NONE);
     char fitted_dest[PATH_MAX_LEN + 4];
-    font_fit_role(TEXT_READING, switches ? "--" : actions->dest, 928.0f - 596.0f, fitted_dest, sizeof(fitted_dest), TEXT_TRACK_NONE);
-    font_text_role_baseline(TEXT_READING, fitted_dest, 596.0f, 136.5f, C_CYAN, TEXT_TRACK_NONE);
+    font_fit_role(TEXT_READING, switches ? "--" : actions->dest,
+                  (float)(r->w - 2 * LAYOUT_INSET), fitted_dest,
+                  sizeof(fitted_dest), TEXT_TRACK_NONE);
+
+    UiBand title_band = {
+        "TARGET",
+        C_DIM,
+        switches ? "PANE" : (ui_pane_is_local(pane) ? "LOCAL" : "REMOTE"),
+        C_WHITE,
+        fitted_dest,
+        C_CYAN,
+        NULL,
+        0,
+        1,
+    };
+    (void)ui_band(panel, &title_band);
 
     int protected_root = actions->protected_root;
 
@@ -543,11 +564,9 @@ static void dock_actions(const UiState *state)
 static void legend_draw(void)
 {
     float x = (float)LAYOUT_MARGIN;
-    x = ui_keycap("X", "RUN", x, 510.0f);
-    x = ui_keycap("O", "CLOSE", x, 510.0f);
-    font_text_role(TEXT_SMALL, "UP/DOWN", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "UP/DOWN", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, "ACTION", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+    x = ui_keycap("X", "RUN", x, (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("O", "CLOSE", x, (float)LAYOUT_LEGEND_Y);
+    (void)ui_keycap("UP/DOWN", "ACTION", x, (float)LAYOUT_LEGEND_Y);
 }
 
 void actions_draw(const UiState *state)

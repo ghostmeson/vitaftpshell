@@ -9,6 +9,7 @@
 #include "gfx/theme.h"
 #include "render_trace.h"
 #include "ui/dock.h"
+#include "ui/parts.h"
 #include "ui/render.h"
 #include "ui/workspace.h"
 
@@ -107,19 +108,19 @@ static void test_ten_rows_and_scroll(void)
     s_state.panes[UI_PANE_LOCAL].scroll = 0;
     render();
 
-    /* Ten rows at the shared pitch from y+48; the name's draw origin is
-     * y+8.5. The count falls to nine in U3. */
-    CHECK(trace_text_at("F00", 60.0f, 132.5f));
-    CHECK(trace_text_at_face("F00", 60.0f, 132.5f, FONT_SYSTEM));
-    CHECK(trace_text_at("F07", 60.0f, 132.5f + 7.0f * (float)LAYOUT_ROW_H));
-    CHECK(trace_text_at("F08", 60.0f, 132.5f + 8.0f * (float)LAYOUT_ROW_H));
+    /* Ten rows at the shared pitch from the band's body top y+52; the name's
+     * draw origin is y+8.5. The count falls to nine in U3. */
+    CHECK(trace_text_at("F00", 60.0f, 136.5f));
+    CHECK(trace_text_at_face("F00", 60.0f, 136.5f, FONT_SYSTEM));
+    CHECK(trace_text_at("F07", 60.0f, 136.5f + 7.0f * (float)LAYOUT_ROW_H));
+    CHECK(trace_text_at("F08", 60.0f, 136.5f + 8.0f * (float)LAYOUT_ROW_H));
     CHECK(!trace_has_text("F10"));
 
     s_state.panes[UI_PANE_LOCAL].scroll = 2;
     render();
-    CHECK(trace_text_at("F02", 60.0f, 132.5f));
-    CHECK(trace_text_at("F09", 60.0f, 132.5f + 7.0f * (float)LAYOUT_ROW_H));
-    CHECK(!trace_text_at("F00", 60.0f, 132.5f));
+    CHECK(trace_text_at("F02", 60.0f, 136.5f));
+    CHECK(trace_text_at("F09", 60.0f, 136.5f + 7.0f * (float)LAYOUT_ROW_H));
+    CHECK(!trace_text_at("F00", 60.0f, 136.5f));
 }
 
 /* A kept aside names itself instead of showing a size (D81). */
@@ -146,10 +147,10 @@ static void test_truncation_and_value(void)
     render();
 
     CHECK(trace_has_text_suffix(".."));
-    CHECK(trace_text_at_face("SHORT.BIN", 60.0f, 164.5f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("SHORT.BIN", 60.0f, 168.5f, FONT_SYSTEM));
     CHECK(!trace_has_text("THIS IS A VERY LONG FILE NAME THAT CANNOT FIT IN THE COLUMN"));
-    CHECK(trace_text_right("12.4 MB", 460.0f, 132.0f, TEXT_READING, C_WHITE));
-    CHECK(trace_text_right("--", 460.0f, 164.0f, TEXT_READING, C_DIM));
+    CHECK(trace_text_right("12.4 MB", 460.0f, 136.0f, TEXT_READING, C_WHITE));
+    CHECK(trace_text_right("--", 460.0f, 168.0f, TEXT_READING, C_DIM));
 }
 
 static void test_active_pane(void)
@@ -163,7 +164,7 @@ static void test_active_pane(void)
                           C_YELLOW));
     CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_YELLOW));
     CHECK(trace_text_at_color("REMOTE", 500.0f, 80.0f, C_DIM));
-    CHECK(trace_has_text_role("LOCAL", TEXT_READING));
+    CHECK(trace_has_text_role("LOCAL", TEXT_TITLE));
 
     s_state.active_pane = UI_PANE_REMOTE;
     render();
@@ -172,7 +173,7 @@ static void test_active_pane(void)
     CHECK(!trace_has_line(18.0f, 76.0f, 18.0f + 456.0f - 14.0f, 76.0f,
                           C_YELLOW));
     CHECK(trace_text_at_color("REMOTE", 500.0f, 80.0f, C_YELLOW));
-    CHECK(trace_text_at_face("REMOTE", 500.0f, 80.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("REMOTE", 500.0f, 80.0f, FONT_STENCIL));
     CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_DIM));
 }
 
@@ -183,9 +184,8 @@ static void test_first_2000(void)
     s_state.active_pane = UI_PANE_LOCAL;
     render();
 
-    CHECK(trace_text_at_color("FIRST 2000",
-                              460.0f - font_width_role(TEXT_READING, "FIRST 2000", TEXT_TRACK_NONE),
-                              80.0f, C_YELLOW));
+    CHECK(trace_text_right("FIRST 2000", 460.0f, 80.0f, TEXT_LABEL,
+                           C_YELLOW));
 
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     s_state.panes[UI_PANE_LOCAL].marks = s_local_marks;
@@ -194,10 +194,13 @@ static void test_first_2000(void)
              "ux0:data/A.TXT");
     s_local_marks[0].size = 10;
     s_local_marks[0].size_known = 1;
+    s_state.panes[UI_PANE_LOCAL].marked_bytes = 10;
+    s_state.panes[UI_PANE_LOCAL].marked_bytes_known = 1;
     render();
-    CHECK(trace_has_text("1 MARKED"));
-    CHECK(trace_has_text_color("FIRST 2000", C_YELLOW));
-    CHECK(trace_has_text_role("FIRST 2000", TEXT_READING));
+    CHECK(trace_has_text_prefix("1 MARKED"));
+    CHECK(trace_has_text_prefix_color("FIRST 2000", C_YELLOW));
+    CHECK(trace_text_right("FIRST 2000  1 MARKED  10 B", 460.0f, 80.0f,
+                           TEXT_LABEL, C_YELLOW));
 }
 
 static void test_risk_mark(void)
@@ -207,11 +210,11 @@ static void test_risk_mark(void)
     s_state.panes[UI_PANE_LOCAL].selected = 1;
     render();
 
-    CHECK(trace_has_rect_within(49.0f, 160.0f, 8.0f, 8.0f, C_RED));
-    CHECK(!trace_has_rect_within(49.0f, 160.0f, 8.0f, 8.0f, C_YELLOW));
-    CHECK(trace_has_rect_within(48.0f, 159.0f, 10.0f, 10.0f, C_FIELD));
-    CHECK(trace_text_at("BOOT_CONFIG.TXT", 60.0f, 164.5f));
-    CHECK(!trace_has_rect_within(49.0f, 128.0f, 8.0f, 8.0f, C_RED));
+    CHECK(trace_has_rect_within(49.0f, 164.0f, 8.0f, 8.0f, C_RED));
+    CHECK(!trace_has_rect_within(49.0f, 164.0f, 8.0f, 8.0f, C_YELLOW));
+    CHECK(trace_has_rect_within(48.0f, 163.0f, 10.0f, 10.0f, C_FIELD));
+    CHECK(trace_text_at("BOOT_CONFIG.TXT", 60.0f, 168.5f));
+    CHECK(!trace_has_rect_within(49.0f, 132.0f, 8.0f, 8.0f, C_RED));
 }
 
 static void test_dock_states(void)
@@ -516,6 +519,51 @@ static void test_dock_states(void)
     CHECK(trace_has_text("NO SELECTION"));
 }
 
+/* The identity lines are the runs at y 22, 25.5, and 46. Runs on one line must
+ * not overlap horizontally; the two lines are separated vertically. */
+static int header_identity_runs_disjoint(void)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        float yi = s_trace_text[i].y;
+        if (!near(yi, 22.0f) && !near(yi, 25.5f) && !near(yi, 46.0f))
+            continue;
+        for (int j = i + 1; j < s_trace_text_count; ++j) {
+            float yj = s_trace_text[j].y;
+            int line_i;
+            int line_j;
+            float wi;
+            float wj;
+
+            if (!near(yj, 22.0f) && !near(yj, 25.5f) && !near(yj, 46.0f))
+                continue;
+            line_i = yi < 32.0f ? 0 : 1;
+            line_j = yj < 32.0f ? 0 : 1;
+            if (line_i != line_j)
+                continue;
+            wi = font_width_role((TextRole)s_trace_text[i].role,
+                                 s_trace_text[i].text,
+                                 s_trace_text[i].track);
+            wj = font_width_role((TextRole)s_trace_text[j].role,
+                                 s_trace_text[j].text,
+                                 s_trace_text[j].track);
+            if (s_trace_text[i].x < s_trace_text[j].x + wj &&
+                s_trace_text[j].x < s_trace_text[i].x + wi)
+                return 0;
+        }
+    }
+    return 1;
+}
+
+static float header_server_x(const char *word)
+{
+    float rx = (float)LAYOUT_RIGHT;
+
+    rx -= font_width_role(TEXT_SMALL, "1 CLIENT", TEXT_TRACK_NONE) + 12.0f;
+    rx -= font_width_role(TEXT_SMALL, word, TEXT_TRACK_NONE);
+    return rx - 12.0f -
+           font_width_role(TEXT_SMALL, "SERVER", TEXT_TRACK_NONE);
+}
+
 static void test_header(void)
 {
     setup();
@@ -526,28 +574,65 @@ static void test_header(void)
 
     CHECK(trace_text_at("WORKSPACE", 18.0f, 42.0f));
     CHECK(trace_has_text_role("WORKSPACE", TEXT_TITLE));
-    CHECK(trace_has_text("CONNECTED"));
-    CHECK(trace_has_text_role("CONNECTED", TEXT_SMALL));
-    CHECK(trace_has_text("ftp.gnu.org"));
-    CHECK(trace_has_text_role("ftp.gnu.org", TEXT_READING));
-    CHECK(trace_has_text(":21"));
-    CHECK(trace_has_text_role(":21", TEXT_SMALL));
+
+    /* Line one is one address ending on the shared right edge. */
     {
-        float state_w = font_width_role(TEXT_SMALL, "CONNECTED",
-                                        TEXT_TRACK_NONE);
         float port_w = font_width_role(TEXT_SMALL, ":21", TEXT_TRACK_NONE);
-        float state_x = 942.0f - state_w;
-        CHECK(trace_text_at("CONNECTED", state_x, 25.5f));
-        CHECK(trace_text_at(":21", state_x - 12.0f - port_w, 25.5f));
+        float port_x = (float)LAYOUT_RIGHT - port_w;
+        float host_w = font_width_role(TEXT_READING, "ftp.gnu.org",
+                                       TEXT_TRACK_NONE);
+        CHECK(trace_text_at(":21", port_x, 25.5f));
+        CHECK(trace_has_text_role(":21", TEXT_SMALL));
+        CHECK(trace_text_at("ftp.gnu.org", port_x - host_w, 22.0f));
+        CHECK(trace_has_text_role("ftp.gnu.org", TEXT_READING));
+        CHECK(trace_text_at_face("ftp.gnu.org", port_x - host_w, 22.0f,
+                                 FONT_SYSTEM));
     }
-    CHECK(trace_text_at_face("ftp.gnu.org", 600.0f, 22.0f, FONT_SYSTEM));
-    CHECK(trace_has_text("SERVER"));
-    CHECK(trace_has_text_role("SERVER", TEXT_SMALL));
-    CHECK(trace_has_text_color("ON", C_GREEN));
-    CHECK(trace_has_text_role("ON", TEXT_SMALL));
-    CHECK(trace_has_text("1 CLIENT"));
-    CHECK(trace_has_text_role("1 CLIENT", TEXT_SMALL));
+
+    /* Line two is the connection state beside the server block. */
+    {
+        float server_x = header_server_x("ON");
+        float connection_w = font_width_role(TEXT_SMALL, "CONNECTED",
+                                             TEXT_TRACK_NONE);
+        float connection_x = server_x - 24.0f - connection_w;
+        float word_x = (float)LAYOUT_RIGHT -
+                       font_width_role(TEXT_SMALL, "1 CLIENT",
+                                       TEXT_TRACK_NONE) - 12.0f -
+                       font_width_role(TEXT_SMALL, "ON", TEXT_TRACK_NONE);
+        float clients_x = (float)LAYOUT_RIGHT -
+                          font_width_role(TEXT_SMALL, "1 CLIENT",
+                                          TEXT_TRACK_NONE);
+
+        CHECK(trace_text_at("CONNECTED", connection_x, 46.0f));
+        CHECK(trace_has_text_role("CONNECTED", TEXT_SMALL));
+        CHECK(trace_text_at("SERVER", server_x, 46.0f));
+        CHECK(trace_has_text_role("SERVER", TEXT_SMALL));
+        CHECK(trace_text_at_color("ON", word_x, 46.0f, C_GREEN));
+        CHECK(trace_has_text_role("ON", TEXT_SMALL));
+        CHECK(trace_text_at("1 CLIENT", clients_x, 46.0f));
+        CHECK(trace_has_text_role("1 CLIENT", TEXT_SMALL));
+        CHECK(header_identity_runs_disjoint());
+    }
     CHECK(trace_count_text_face("VITAFTPSHELL", FONT_STENCIL) == 7);
+
+    /* A fitted host still ends at the port, and no line crosses another. */
+    snprintf(s_state.site_host, sizeof(s_state.site_host),
+             "FTP.A.VERY.LONG.HOSTNAME.THAT.CANNOT.FIT.EXAMPLE.ORG.AND.MORE.AND.MORE.AND.MORE.AND.MORE.AND.MORE.AND.MORE.AND.MORE.AND.MORE.AND.MORE");
+    render();
+    {
+        const TraceText *host = trace_find_text_prefix("FTP.A.VERY");
+        CHECK(host != NULL);
+        if (host != NULL) {
+            CHECK(strcmp(host->text + strlen(host->text) - 2, "..") == 0);
+            float port_w = font_width_role(TEXT_SMALL, ":21",
+                                           TEXT_TRACK_NONE);
+            float port_x = (float)LAYOUT_RIGHT - port_w;
+            CHECK(host->x + font_width_role(TEXT_READING, host->text,
+                                            TEXT_TRACK_NONE) <= port_x);
+            CHECK(host->x >= 18.0f);
+        }
+        CHECK(header_identity_runs_disjoint());
+    }
 
     s_state.server.run = UI_SERVER_OFF;
     s_state.server.clients = 0;
@@ -556,6 +641,9 @@ static void test_header(void)
     render();
     CHECK(trace_has_text_color("OFF", C_DIM));
     CHECK(trace_has_text("NOT CONNECTED"));
+    CHECK(!trace_has_text("ftp.gnu.org"));
+    CHECK(trace_has_text_role("NOT CONNECTED", TEXT_SMALL));
+    CHECK(header_identity_runs_disjoint());
 }
 
 static void test_regions(void)
@@ -566,9 +654,108 @@ static void test_regions(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 456.0f, 352.0f, C_PANEL));
     CHECK(trace_has_rect(486.0f, 76.0f, 456.0f, 352.0f, C_PANEL));
     CHECK(trace_has_rect(18.0f, 440.0f, 924.0f, 64.0f, C_PANEL));
-    CHECK(trace_has_rect(32.0f, 119.0f, 428.0f, 1.0f, C_HAIR));
-    CHECK(trace_has_rect(500.0f, 119.0f, 428.0f, 1.0f, C_HAIR));
+    CHECK(trace_has_rect(32.0f, 127.0f, 428.0f, 1.0f, C_RULE));
+    CHECK(trace_has_rect(500.0f, 127.0f, 428.0f, 1.0f, C_RULE));
     CHECK(trace_has_rect(18.0f, 76.0f, 456.0f, 352.0f, C_PANEL));
+}
+
+/* R27: the Cross key names the state's single verb, never OPEN/SEND. */
+static void test_open_verb(void)
+{
+    setup();
+    s_state.right_view = UI_PANE_REMOTE;
+    s_state.active_pane = UI_PANE_REMOTE;
+
+    s_state.panes[UI_PANE_REMOTE].selected = 1; /* a folder */
+    render();
+    CHECK(trace_text_at("OPEN", 40.0f, 512.0f));
+    CHECK(!trace_has_text("SEND"));
+
+    s_state.panes[UI_PANE_REMOTE].selected = 2; /* a file */
+    render();
+    CHECK(trace_text_at("SEND", 40.0f, 512.0f));
+    CHECK(!trace_has_text("OPEN/SEND"));
+
+    /* An armed marked set is a send even when the cursor is on a folder. */
+    s_state.panes[UI_PANE_REMOTE].selected = 1;
+    s_state.panes[UI_PANE_REMOTE].marks = s_remote_marks;
+    s_state.panes[UI_PANE_REMOTE].mark_count = 1;
+    snprintf(s_remote_marks[0].path.text, sizeof(s_remote_marks[0].path.text),
+             "/FILE.BIN");
+    render();
+    CHECK(trace_text_at("SEND", 40.0f, 512.0f));
+}
+
+/* R20/R29: every workspace key draws the same keycap plate and its label. */
+static float expect_legend_key(const char *glyph, const char *label, float x)
+{
+    float width = ui_keycap_plate_width(glyph);
+    float label_x = x + width + UI_KEYCAP_LABEL_GAP;
+
+    CHECK(trace_has_rect(x, (float)LAYOUT_LEGEND_Y, width, UI_KEYCAP_SIZE,
+                         C_HAIR));
+    CHECK(trace_has_rect(x + 1.0f, (float)LAYOUT_LEGEND_Y + 1.0f,
+                         width - 2.0f, UI_KEYCAP_SIZE - 2.0f, C_FIELD));
+    if (strcmp(glyph, "SQUARE") != 0 && strcmp(glyph, "TRIANGLE") != 0) {
+        float gw = font_width_role(TEXT_SMALL, glyph, TEXT_TRACK_NONE);
+        CHECK(trace_text_at_color(glyph, x + (width - gw) * 0.5f,
+                                  (float)LAYOUT_LEGEND_Y + 2.0f, C_WHITE));
+    }
+    CHECK(trace_text_at_color(label, label_x, (float)LAYOUT_LEGEND_Y + 2.0f,
+                              C_DIM));
+    return label_x + font_width_role(TEXT_SMALL, label, TEXT_TRACK_NONE) +
+           18.0f;
+}
+
+static void test_legend_keycaps(void)
+{
+    float x = (float)LAYOUT_MARGIN;
+
+    setup();
+    s_state.active_pane = UI_PANE_LOCAL;
+    s_state.panes[UI_PANE_LOCAL].selected = 1; /* a folder: OPEN */
+    render();
+
+    x = expect_legend_key("X", "OPEN", x);
+    x = expect_legend_key("O", "UP", x);
+    x = expect_legend_key("SQUARE", "MARK", x);
+    x = expect_legend_key("TRIANGLE", "ACTIONS", x);
+    x = expect_legend_key("L/R", "PANE", x);
+    x = expect_legend_key("START", "SERVER", x);
+    (void)expect_legend_key("SELECT", "SITES", x);
+
+    /* The wide keys are wider than the single-character plate. */
+    CHECK(ui_keycap_plate_width("L/R") > UI_KEYCAP_SIZE);
+    CHECK(ui_keycap_plate_width("START") > UI_KEYCAP_SIZE);
+    CHECK(ui_keycap_plate_width("SELECT") > UI_KEYCAP_SIZE);
+}
+
+static void test_pane_band(void)
+{
+    setup();
+    s_state.active_pane = UI_PANE_LOCAL;
+    s_state.panes[UI_PANE_LOCAL].marks = s_local_marks;
+    s_state.panes[UI_PANE_LOCAL].mark_count = 1;
+    snprintf(s_local_marks[0].path.text, sizeof(s_local_marks[0].path.text),
+             "ux0:data/A.TXT");
+    s_local_marks[0].size = 1024;
+    s_local_marks[0].size_known = 1;
+    s_state.panes[UI_PANE_LOCAL].marked_bytes = 1024;
+    s_state.panes[UI_PANE_LOCAL].marked_bytes_known = 1;
+    render();
+
+    CHECK(trace_has_rect(32.0f, 76.0f, 428.0f, (float)LAYOUT_BAND_STRIP_H,
+                         (10u << 24) | 0x00FFFFFFu));
+    CHECK(trace_text_at("LOCAL", 32.0f, 80.0f));
+    CHECK(trace_text_at_role("LOCAL", 32.0f, 80.0f, TEXT_TITLE));
+    CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_YELLOW));
+    CHECK(trace_text_right("1 MARKED  1.0 KB", 460.0f, 80.0f, TEXT_LABEL,
+                           C_YELLOW));
+    CHECK(trace_text_at_face("ux0:data", 32.0f, 99.0f, FONT_SYSTEM));
+    CHECK(trace_text_right("FREE 23.4 GB", 460.0f, 98.5f, TEXT_READING,
+                           C_WHITE));
+    CHECK(trace_has_rect(32.0f, 76.0f + (float)LAYOUT_BAND_H - 1.0f, 428.0f,
+                         1.0f, C_RULE));
 }
 
 static void test_session_lost(void)
@@ -592,9 +779,9 @@ static void test_pane_error(void)
              sizeof(s_state.panes[UI_PANE_REMOTE].error), "CWD FAILED");
     render();
 
-    CHECK(trace_text_at_color("CWD FAILED", 500.0f, 98.5f, C_RED));
-    CHECK(trace_text_at_face("CWD FAILED", 500.0f, 98.5f, FONT_SYSTEM));
-    CHECK(!trace_text_at("/GNU/", 500.0f, 98.5f));
+    CHECK(trace_text_at_color("CWD FAILED", 500.0f, 99.0f, C_RED));
+    CHECK(trace_text_at_face("CWD FAILED", 500.0f, 99.0f, FONT_SYSTEM));
+    CHECK(!trace_text_at("/GNU/", 500.0f, 99.0f));
 }
 
 /* A successful rename with a kept aside keeps the green operation word and
@@ -636,7 +823,7 @@ static void test_both_local(void)
     CHECK(trace_text_at_color("LOCAL", 500.0f, 80.0f, C_YELLOW));
     CHECK(!trace_has_text("REMOTE"));
     CHECK(trace_text_at_face("ur0:data", 500.0f, 99.0f, FONT_SYSTEM));
-    CHECK(trace_has_text("3.1 GB"));
+    CHECK(trace_has_text("FREE 3.1 GB"));
     CHECK(trace_has_line(486.0f, 76.0f, 486.0f + 456.0f - 14.0f, 76.0f,
                          C_YELLOW));
     CHECK(!trace_has_line(18.0f, 76.0f, 18.0f + 456.0f - 14.0f, 76.0f,
@@ -725,16 +912,15 @@ static void test_reading_face_paths(void)
         CHECK(near(p->px, 18.0f));
         CHECK(near(p->x, 32.0f) && near(p->y, 99.0f));
         CHECK(strcmp(p->text + strlen(p->text) - 2, "..") == 0);
-        float free_w = font_width_role(TEXT_READING, "23.4 GB",
-                                       TEXT_TRACK_NONE);
-        float free_label = font_width_role(TEXT_READING, "FREE",
-                                           TEXT_TRACK_NONE);
-        float path_max = 460.0f - free_w - 8.0f - free_label - 8.0f - 32.0f;
+        float value_w = font_width_role(TEXT_READING, "FREE 23.4 GB",
+                                        TEXT_TRACK_NONE);
+        float path_max = 460.0f - 8.0f - value_w - 32.0f;
         CHECK(font_width_role(TEXT_READING, p->text, TEXT_TRACK_NONE) <=
               path_max);
     }
-    CHECK(trace_has_text_color("FREE", C_DIM));
-    CHECK(trace_text_right("23.4 GB", 460.0f, 98.5f, TEXT_READING, C_WHITE));
+    CHECK(trace_has_text_color("FREE 23.4 GB", C_WHITE));
+    CHECK(trace_text_right("FREE 23.4 GB", 460.0f, 98.5f, TEXT_READING,
+                           C_WHITE));
 
     setup();
     UiPaneState *remote = &s_state.panes[UI_PANE_REMOTE];
@@ -747,24 +933,12 @@ static void test_reading_face_paths(void)
     const TraceText *host = trace_find_text_prefix("FTP.SOME");
     CHECK(host != NULL);
     if (host != NULL) {
-        CHECK(host->role == TEXT_READING && host->color == C_DIM);
+        CHECK(host->role == TEXT_READING && host->color == C_CYAN_DIM);
         CHECK(near(host->x, 500.0f));
+        CHECK(strstr(host->text, "/A/VERY") != NULL);
         CHECK(strcmp(host->text + strlen(host->text) - 2, "..") == 0);
-        /* The right pane's edge is 928; keep 12 cells for the path. */
         CHECK(host->x + font_width_role(TEXT_READING, host->text,
-                                            TEXT_TRACK_NONE) <= 820.0f);
-    }
-
-    const TraceText *path = trace_find_text_prefix("/A/VERY");
-    CHECK(path != NULL);
-    if (path != NULL && host != NULL) {
-        CHECK(path->role == TEXT_READING);
-        CHECK(near(path->x, host->x +
-                    font_width_role(TEXT_READING, host->text,
-                                    TEXT_TRACK_NONE) + 8.0f));
-        CHECK(path->x + font_width_role(TEXT_READING, path->text,
-                                            TEXT_TRACK_NONE) <= 928.0f);
-        CHECK(strcmp(path->text + strlen(path->text) - 2, "..") == 0);
+                                        TEXT_TRACK_NONE) <= 928.0f);
     }
 }
 
@@ -772,18 +946,18 @@ static void test_icon_rail(void)
 {
     setup();
     render();
-    CHECK(trace_has_rect(39.0f, 133.0f, 2.0f, 1.0f, C_FIELD));
+    CHECK(trace_has_rect(39.0f, 137.0f, 2.0f, 1.0f, C_FIELD));
 
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     render();
-    CHECK(trace_has_rect(39.0f, 133.0f, 2.0f, 1.0f, C_WHITE));
-    CHECK(trace_has_rect(35.0f, 197.0f, 7.0f, 1.0f, C_FIELD));
-    CHECK(trace_text_at_face("A.TXT", 60.0f, 196.5f, FONT_SYSTEM));
+    CHECK(trace_has_rect(39.0f, 137.0f, 2.0f, 1.0f, C_WHITE));
+    CHECK(trace_has_rect(35.0f, 201.0f, 7.0f, 1.0f, C_FIELD));
+    CHECK(trace_text_at_face("A.TXT", 60.0f, 200.5f, FONT_SYSTEM));
 
     /* A file mark is dim when the selection is elsewhere. */
     s_state.panes[UI_PANE_LOCAL].selected = 1;
     render();
-    CHECK(trace_has_rect(35.0f, 197.0f, 7.0f, 1.0f, C_DIM));
+    CHECK(trace_has_rect(35.0f, 201.0f, 7.0f, 1.0f, C_DIM));
 
     /* A marked row: the 6x6 square at x+31, y+18, with its field cutout. */
     setup();
@@ -795,8 +969,8 @@ static void test_icon_rail(void)
     s_local_marks[0].size = 10;
     s_local_marks[0].size_known = 1;
     render();
-    CHECK(trace_has_rect(49.0f, 206.0f, 6.0f, 6.0f, C_YELLOW));
-    CHECK(trace_has_rect(48.0f, 205.0f, 8.0f, 8.0f, C_FIELD));
+    CHECK(trace_has_rect(49.0f, 210.0f, 6.0f, 6.0f, C_YELLOW));
+    CHECK(trace_has_rect(48.0f, 209.0f, 8.0f, 8.0f, C_FIELD));
 }
 
 static void test_reading_cjk(void)
@@ -823,6 +997,8 @@ int main(void)
     test_active_pane();
     test_both_local();
     test_both_local_hint();
+    test_open_verb();
+    test_legend_keycaps();
     test_clipboard_hint();
     test_first_2000();
     test_risk_mark();
@@ -831,6 +1007,7 @@ int main(void)
     test_aside_notice_done();
     test_header();
     test_regions();
+    test_pane_band();
     test_session_lost();
 
     if (s_failures != 0) {

@@ -648,15 +648,12 @@ static void options_draw(const UiConfirm *confirm, Rect body)
 
 static void legend_draw(const UiConfirm *confirm)
 {
+    float y = (float)LAYOUT_LEGEND_Y;
     float x = (float)LAYOUT_MARGIN;
-    x = ui_keycap("X", "SELECT", x, 510.0f);
-    x = ui_keycap("O", "CANCEL", x, 510.0f);
-    if (confirm->item_count > CONFIRM_ITEM_VIEW) {
-        font_text_role(TEXT_SMALL, "UP/DOWN", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-        x += font_width_role(TEXT_SMALL, "UP/DOWN", TEXT_TRACK_NONE) + 6.0f;
-        font_text_role(TEXT_SMALL, "SCROLL", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-        x += font_width_role(TEXT_SMALL, "SCROLL", TEXT_TRACK_NONE) + 20.0f;
-    }
+    x = ui_keycap("X", "SELECT", x, y);
+    x = ui_keycap("O", "CANCEL", x, y);
+    if (confirm->item_count > CONFIRM_ITEM_VIEW)
+        x = ui_keycap("UP/DOWN", "SCROLL", x, y);
     if (confirm->kind == UI_CONFIRM_TEXTEDIT_CLOSE ||
         confirm->kind == UI_CONFIRM_TEXTEDIT_REVERT ||
         confirm->kind == UI_CONFIRM_TEXTEDIT_SIZE ||
@@ -671,26 +668,13 @@ static void legend_draw(const UiConfirm *confirm)
         confirm->kind == UI_CONFIRM_TEXTEDIT_REPLACE) {
         if (confirm->kind == UI_CONFIRM_TEXTEDIT_FIND ||
             confirm->kind == UI_CONFIRM_TEXTEDIT_REPLACE) {
-            x = ui_keycap("SQUARE", "MATCH CASE", x,
-                          (float)LAYOUT_LEGEND_Y);
-            font_text_role(TEXT_SMALL, "UP/DOWN", x, 512.0f, C_DIM,
-                           TEXT_TRACK_NONE);
-            x += font_width_role(TEXT_SMALL, "UP/DOWN", TEXT_TRACK_NONE) +
-                 6.0f;
-            font_text_role(TEXT_SMALL, "FIELD", x, 512.0f, C_DIM,
-                           TEXT_TRACK_NONE);
-            x += font_width_role(TEXT_SMALL, "FIELD", TEXT_TRACK_NONE) + 20.0f;
+            x = ui_keycap("SQUARE", "MATCH CASE", x, y);
+            x = ui_keycap("UP/DOWN", "FIELD", x, y);
         }
-        font_text_role(TEXT_SMALL, "LEFT/RIGHT", x, 512.0f, C_DIM,
-                       TEXT_TRACK_NONE);
-        x += font_width_role(TEXT_SMALL, "LEFT/RIGHT", TEXT_TRACK_NONE) + 6.0f;
-        font_text_role(TEXT_SMALL, "CHOOSE", x, 512.0f, C_DIM,
-                       TEXT_TRACK_NONE);
+        (void)ui_keycap("LEFT/RIGHT", "CHOOSE", x, y);
         return;
     }
-    font_text_role(TEXT_SMALL, "LEFT/RIGHT", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "LEFT/RIGHT", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, "CHOOSE", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+    (void)ui_keycap("LEFT/RIGHT", "CHOOSE", x, y);
 }
 
 /* A prompt shows its item list when it has one and its body otherwise. The

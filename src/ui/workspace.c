@@ -16,14 +16,8 @@
 #include "ui/preview.h"
 
 #define PANE_Y 76.0f
-#define PANE_TITLE_Y 4.0f
-#define PANE_INFO_Y 22.5f
-#define PANE_PATH_BASELINE 36.5f
-#define PANE_READOUT_GAP 8.0f
-#define PANE_PATH_GAP 8.0f
 #define PANE_PATH_RESERVE_CELLS 12.0f
-#define PANE_RULE_Y 43.0f
-#define PANE_ROWS_Y 48.0f
+#define PANE_PATH_GAP 8.0f
 #define PANE_INSET 14.0f
 #define PANE_CHAMFER 14.0f
 
@@ -60,8 +54,9 @@ static void pane_frame(const UiPaneState *p, const LayoutRect *r, int active)
             draw_set_additive(0);
         }
     } else {
-        ui_wash((float)r->x + 2.0f, (float)r->y + PANE_RULE_Y + 1.0f,
-                (float)r->w - 4.0f, (float)r->h - PANE_RULE_Y - 1.0f, 0.025f);
+        ui_wash((float)r->x + 2.0f, (float)r->y + (float)LAYOUT_BAND_H,
+                (float)r->w - 4.0f,
+                (float)r->h - (float)LAYOUT_BAND_H, 0.025f);
     }
 }
 
@@ -113,130 +108,130 @@ static void risk_cutout(float x, float y)
     diamond(x + 4.0f, y + 4.0f, 5.0f, C_FIELD);
 }
 
-static void band_path(const char *text, const LayoutRect *r, float x,
-                      float max, uint32_t color)
+static void append(char *out, size_t cap, const char *text)
 {
-    char fitted[PATH_MAX_LEN + 4];
+    size_t used = strlen(out);
+    size_t len = strlen(text);
 
-    font_fit_role(TEXT_READING, text, max, fitted, sizeof(fitted),
-                  TEXT_TRACK_NONE);
-    font_text_role_baseline(TEXT_READING, fitted, x, (float)r->y + 36.5f,
-                            color, TEXT_TRACK_NONE);
+    if (used + len + 1 > cap)
+        return;
+    memcpy(out + used, text, len + 1);
 }
 
-static void band(const UiState *state, UiPane pane, const LayoutRect *r)
+static Rect band(const UiState *state, UiPane pane, const LayoutRect *r)
 {
     const UiPaneState *p = &state->panes[pane];
     int active = state->active_pane == pane;
     uint32_t title_color = active ? C_YELLOW : C_DIM;
     uint32_t path_color = active ? C_CYAN : C_CYAN_DIM;
+    char metric[96];
+    char subject[PATH_MAX_LEN + 192];
+    char value[48];
+    uint32_t metric_color = C_DIM;
+    uint32_t value_color = C_WHITE;
+    float left = (float)r->x + PANE_INSET;
+    float right = (float)(r->x + r->w) - PANE_INSET;
+    float width = right - left;
 
     if (p->session_lost)
         path_color = C_DIM;
 
-    const char *title = ui_pane_is_local(pane) ? "LOCAL" : "REMOTE";
-    font_text_role(TEXT_READING, title, (float)r->x + PANE_INSET,
-                   (float)r->y + PANE_TITLE_Y, title_color, TEXT_TRACK_TITLE);
+    metric[0] = '\0';
+    subject[0] = '\0';
+    value[0] = '\0';
 
-    float right = (float)(r->x + r->w) - PANE_INSET;
-    float mark_left = right;
-
+    if (p->truncated) {
+        append(metric, sizeof(metric), "FIRST 2000");
+        metric_color = C_YELLOW;
+    }
     if (p->mark_count > 0) {
         char size[32];
         char count[32];
+
         fmt_size(size, sizeof(size), p->marked_bytes, p->marked_bytes_known);
         snprintf(count, sizeof(count), "%d MARKED", p->mark_count);
-        font_text_role_right(TEXT_READING, size, right, (float)r->y + 4.0f,
-                             C_WHITE, TEXT_TRACK_NONE);
-        float size_w = font_width_role(TEXT_READING, size, TEXT_TRACK_NONE);
-        font_text_role_right(TEXT_READING, count, right - size_w - 12.0f,
-                             (float)r->y + 4.0f, C_YELLOW, TEXT_TRACK_NONE);
-        mark_left = right - size_w - 12.0f -
-                    font_width_role(TEXT_READING, count, TEXT_TRACK_NONE);
+        if (metric[0] != '\0')
+            append(metric, sizeof(metric), "  ");
+        append(metric, sizeof(metric), count);
+        append(metric, sizeof(metric), "  ");
+        append(metric, sizeof(metric), size);
+        metric_color = C_YELLOW;
     }
 
-    if (p->truncated) {
-        float first_w = font_width_role(TEXT_READING, "FIRST 2000",
-                                        TEXT_TRACK_NONE);
-        float first_x = mark_left - 12.0f - first_w;
-        if (p->mark_count == 0)
-            first_x = right - first_w;
-        font_text_role(TEXT_READING, "FIRST 2000", first_x,
-                       (float)r->y + 4.0f, C_YELLOW, TEXT_TRACK_NONE);
-    }
-
-    int show_error = p->error[0] != '\0' && !p->loading && !p->session_lost;
-    if (show_error) {
+    if (p->error[0] != '\0' && !p->loading && !p->session_lost) {
         /* A failed action keeps its rows, so the inline failure lives in the
-         * path line instead of the empty-pane state. It stays until the next
-         * key or a successful listing. */
-        char fitted[128];
-        font_fit_role(TEXT_READING, p->error, (float)r->w - 2.0f * PANE_INSET,
-                      fitted, sizeof(fitted), TEXT_TRACK_NONE);
-        font_text_role(TEXT_READING, fitted, (float)r->x + PANE_INSET,
-                       (float)r->y + PANE_INFO_Y, C_RED,
-                       TEXT_TRACK_NONE);
+         * subject line instead of the empty-pane state. It stays until the
+         * next key or a successful listing. */
+        font_fit_role(TEXT_READING, p->error, width, subject, sizeof(subject),
+                      TEXT_TRACK_NONE);
+        path_color = C_RED;
     } else if (ui_pane_is_local(pane)) {
         const char *path_text = strcmp(p->path, "*") == 0 ? "ALL DRIVES"
                                                           : p->path;
-        float text_x = (float)r->x + PANE_INSET;
-        float text_max = right - text_x;
+        float text_max = width;
 
-        char free_text[32];
-        float free_w = 0.0f;
         if (p->free_known) {
-            snprintf(free_text, sizeof(free_text), "%s", p->free_text);
-            free_w = font_width_role(TEXT_READING, free_text, TEXT_TRACK_NONE);
-            float readout = right - free_w - PANE_READOUT_GAP -
-                            font_width_role(TEXT_READING, "FREE",
-                                            TEXT_TRACK_NONE);
-            text_max = readout - PANE_PATH_GAP - text_x;
+            snprintf(value, sizeof(value), "FREE %s", p->free_text);
+            text_max -= font_width_role(TEXT_READING, value,
+                                        TEXT_TRACK_NONE) +
+                        PANE_PATH_GAP;
         }
         if (text_max < 0.0f)
             text_max = 0.0f;
-
-        band_path(path_text, r, text_x, text_max, path_color);
-
-        if (p->free_known) {
-            font_text_role_right(TEXT_READING, free_text, right,
-                                 (float)r->y + PANE_INFO_Y, C_WHITE,
-                                 TEXT_TRACK_NONE);
-            font_text_role_right(TEXT_READING, "FREE",
-                                 right - free_w - PANE_READOUT_GAP,
-                                 (float)r->y + PANE_INFO_Y, C_DIM,
-                                 TEXT_TRACK_NONE);
-        }
+        font_fit_role(TEXT_READING, path_text, text_max, subject,
+                      sizeof(subject), TEXT_TRACK_NONE);
     } else {
-        float text_x = (float)r->x + PANE_INSET;
-        float text_max = right - text_x;
+        float text_max = width;
 
         if (p->site[0] != '\0') {
+            char host[128];
+            const char *separator = "  ";
+            float separator_w = font_width_role(TEXT_READING, separator,
+                                                TEXT_TRACK_NONE);
             float reserve = PANE_PATH_RESERVE_CELLS *
                             font_advance_role(TEXT_READING);
-            char host[128];
-            float host_max = text_max - PANE_PATH_GAP - reserve;
+            float host_max = text_max - separator_w - reserve;
+
             if (host_max < 0.0f)
                 host_max = 0.0f;
             font_fit_role(TEXT_READING, p->site, host_max, host,
                           sizeof(host), TEXT_TRACK_NONE);
-            font_text_role_baseline(TEXT_READING, host, text_x,
-                                    (float)r->y + PANE_PATH_BASELINE,
-                                    C_DIM, TEXT_TRACK_NONE);
-            text_x += font_width_role(TEXT_READING, host, TEXT_TRACK_NONE) +
-                      PANE_PATH_GAP;
-            text_max = right - text_x;
+            append(subject, sizeof(subject), host);
+            append(subject, sizeof(subject), separator);
+            text_max -= font_width_role(TEXT_READING, host, TEXT_TRACK_NONE) +
+                        separator_w;
         }
         if (text_max < 0.0f)
             text_max = 0.0f;
 
-        band_path(p->path, r, text_x, text_max, path_color);
+        {
+            char fitted[PATH_MAX_LEN + 4];
+
+            font_fit_role(TEXT_READING, p->path, text_max, fitted,
+                          sizeof(fitted), TEXT_TRACK_NONE);
+            append(subject, sizeof(subject), fitted);
+        }
     }
 
-    draw_rect((float)r->x + PANE_INSET, (float)r->y + PANE_RULE_Y,
-              (float)r->w - 2.0f * PANE_INSET, 1.0f, C_HAIR);
+    {
+        Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
+        UiBand band = {
+            ui_pane_is_local(pane) ? "LOCAL" : "REMOTE",
+            title_color,
+            metric[0] != '\0' ? metric : NULL,
+            metric_color,
+            subject[0] != '\0' ? subject : NULL,
+            path_color,
+            value[0] != '\0' ? value : NULL,
+            value_color,
+            1,
+        };
+
+        return ui_band(panel, &band);
+    }
 }
 
-static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
+static void row_draw(const UiState *state, UiPane pane, const Rect *body,
                      int index)
 {
     const UiPaneState *p = &state->panes[pane];
@@ -251,17 +246,17 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
         ui_state_is_marked(state, pane, full))
         marked = 1;
 
-    float row_y = (float)r->y + PANE_ROWS_Y +
+    float row_y = (float)body->y +
                   (float)(index - p->scroll) * (float)LAYOUT_ROW_H;
 
     int slab = selected && active;
     if (slab) {
-        ui_row_select((float)r->x + 1.0f, row_y, (float)r->w - 2.0f,
+        ui_row_select((float)body->x + 1.0f, row_y, (float)body->w - 2.0f,
                       (float)LAYOUT_ROW_H);
     } else if (selected) {
-        ui_wash((float)r->x + 1.0f, row_y, (float)r->w - 2.0f,
+        ui_wash((float)body->x + 1.0f, row_y, (float)body->w - 2.0f,
                 (float)LAYOUT_ROW_H, 0.025f);
-        draw_rect((float)r->x + LAYOUT_ROW_CURSOR_X, row_y, 2.0f,
+        draw_rect((float)body->x + LAYOUT_ROW_CURSOR_X, row_y, 2.0f,
                   (float)LAYOUT_ROW_H, C_HAIR);
     }
 
@@ -272,18 +267,18 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
                                    row->type == UI_ROW_UP)
                                       ? C_WHITE
                                       : C_DIM);
-    file_icon_draw(icon, (float)r->x + LAYOUT_ROW_ICON_X,
+    file_icon_draw(icon, (float)body->x + LAYOUT_ROW_ICON_X,
                    row_y + LAYOUT_ROW_ICON_Y, icon_color);
 
     if (marked) {
         if (slab)
-            draw_rect((float)r->x + LAYOUT_ROW_MARK_X - 1.0f,
+            draw_rect((float)body->x + LAYOUT_ROW_MARK_X - 1.0f,
                       row_y + LAYOUT_ROW_MARK_Y - 1.0f, 8.0f, 8.0f, C_FIELD);
-        draw_rect((float)r->x + LAYOUT_ROW_MARK_X,
+        draw_rect((float)body->x + LAYOUT_ROW_MARK_X,
                   row_y + LAYOUT_ROW_MARK_Y, 6.0f, 6.0f, C_YELLOW);
     }
     if (pane_risk(row)) {
-        float x = (float)r->x + LAYOUT_ROW_RISK_X;
+        float x = (float)body->x + LAYOUT_ROW_RISK_X;
         float y = row_y + LAYOUT_ROW_RISK_Y;
 
         if (slab)
@@ -291,7 +286,7 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
         risk_diamond(x, y, C_RED);
     }
 
-    float value_right = (float)(r->x + r->w) - PANE_INSET;
+    float value_right = (float)(body->x + body->w) - PANE_INSET;
     char value[32];
     uint32_t value_color = slab ? C_FIELD : C_DIM;
     if (row->type == UI_ROW_UP) {
@@ -311,7 +306,7 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
         value_color = row->size_known ? C_WHITE : C_DIM;
     }
 
-    float name_x = (float)r->x + LAYOUT_ROW_NAME_X;
+    float name_x = (float)body->x + LAYOUT_ROW_NAME_X;
     float name_max = value_right -
                      font_width_role(TEXT_READING, value, TEXT_TRACK_NONE) -
                      12.0f - name_x;
@@ -329,7 +324,7 @@ static void row_draw(const UiState *state, UiPane pane, const LayoutRect *r,
                          value_color, TEXT_TRACK_NONE);
 }
 
-static void rows_draw(const UiState *state, UiPane pane, const LayoutRect *r)
+static void rows_draw(const UiState *state, UiPane pane, const Rect *body)
 {
     const UiPaneState *p = &state->panes[pane];
 
@@ -339,10 +334,10 @@ static void rows_draw(const UiState *state, UiPane pane, const LayoutRect *r)
     int shown = 0;
     for (int i = p->scroll;
          i < p->row_count && shown < LAYOUT_ROWS_VISIBLE; ++i, ++shown)
-        row_draw(state, pane, r, i);
+        row_draw(state, pane, body, i);
 
     if (p->row_count > LAYOUT_ROWS_VISIBLE) {
-        float track_y = (float)r->y + PANE_ROWS_Y;
+        float track_y = (float)body->y;
         float track_h =
             (float)LAYOUT_ROWS_VISIBLE * (float)LAYOUT_ROW_H;
         float thumb = track_h * (float)LAYOUT_ROWS_VISIBLE /
@@ -352,10 +347,10 @@ static void rows_draw(const UiState *state, UiPane pane, const LayoutRect *r)
         float max_scroll = (float)(p->row_count - LAYOUT_ROWS_VISIBLE);
         float pos = (track_h - thumb) * (float)p->scroll /
                     (max_scroll > 0.0f ? max_scroll : 1.0f);
-        draw_rect((float)(r->x + r->w) - 6.0f, track_y, 2.0f, track_h,
+        draw_rect((float)(body->x + body->w) - 6.0f, track_y, 2.0f, track_h,
                   C_HAIR);
-        draw_rect((float)(r->x + r->w) - 6.0f, track_y + pos, 2.0f, thumb,
-                  C_DIM);
+        draw_rect((float)(body->x + body->w) - 6.0f, track_y + pos, 2.0f,
+                  thumb, C_DIM);
     }
 }
 
@@ -365,7 +360,7 @@ static void centered_state(const UiState *state, UiPane pane,
     const UiPaneState *p = &state->panes[pane];
     float x = (float)r->x;
     float w = (float)r->w;
-    float top = (float)r->y + PANE_ROWS_Y;
+    float top = (float)r->y + (float)LAYOUT_BAND_H;
     float bottom = (float)(r->y + r->h);
     float y = top + (bottom - top) * 0.5f - 20.0f;
 
@@ -411,9 +406,10 @@ static void pane_draw(const UiState *state, UiPane pane, const LayoutRect *r)
 {
     const UiPaneState *p = &state->panes[pane];
     int active = state->active_pane == pane;
+    Rect body;
 
     pane_frame(p, r, active);
-    band(state, pane, r);
+    body = band(state, pane, r);
 
     if (p->session_lost) {
         centered_state(state, pane, r);
@@ -431,28 +427,42 @@ static void pane_draw(const UiState *state, UiPane pane, const LayoutRect *r)
         ui_center(TEXT_READING, "EMPTY FOLDER", (float)r->x, (float)r->w,
                   (float)r->y + 180.0f, C_DIM);
     } else {
-        rows_draw(state, pane, r);
+        rows_draw(state, pane, &body);
     }
 }
 
-static void legend_standard(int both_local)
+static const char *open_verb(const UiState *state, int both_local)
+{
+    const UiPaneState *pane;
+    const UiRow *row;
+
+    if (both_local)
+        return "OPEN";
+    pane = &state->panes[state->active_pane];
+    if (pane->mark_count > 0)
+        return "SEND";
+    row = ui_state_selected_row(state, state->active_pane);
+    return row != NULL && row->type == UI_ROW_FILE ? "SEND" : "OPEN";
+}
+
+static float legend_static_keys(float x)
+{
+    x = ui_keycap("L/R", "PANE", x, (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("START", "SERVER", x, (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("SELECT", "SITES", x, (float)LAYOUT_LEGEND_Y);
+    return x;
+}
+
+static void legend_standard(const UiState *state, int both_local)
 {
     float x = (float)LAYOUT_MARGIN;
-    x = ui_keycap("X", both_local ? "OPEN" : "OPEN/SEND", x, 510.0f);
-    x = ui_keycap("O", "UP", x, 510.0f);
-    x = ui_keycap("SQUARE", "MARK", x, 510.0f);
-    x = ui_keycap("TRIANGLE", "ACTIONS", x, 510.0f);
-    font_text_role(TEXT_SMALL, "L/R", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "L/R", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, "PANE", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "PANE", TEXT_TRACK_NONE) + 20.0f;
-    font_text_role(TEXT_SMALL, "START", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "START", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, "SERVER", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "SERVER", TEXT_TRACK_NONE) + 20.0f;
-    font_text_role(TEXT_SMALL, "SELECT", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "SELECT", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, "SITES", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+
+    x = ui_keycap("X", open_verb(state, both_local), x,
+                  (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("O", "UP", x, (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("SQUARE", "MARK", x, (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("TRIANGLE", "ACTIONS", x, (float)LAYOUT_LEGEND_Y);
+    (void)legend_static_keys(x);
 }
 
 static void legend_font_failure(void)
@@ -465,19 +475,10 @@ static void legend_font_failure(void)
 static void legend_reconnect(void)
 {
     float x = (float)LAYOUT_MARGIN;
-    x = ui_keycap("X", "RECONNECT", x, 510.0f);
-    x = ui_keycap("O", "DISMISS", x, 510.0f);
-    font_text_role(TEXT_SMALL, "L/R", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "L/R", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, "PANE", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "PANE", TEXT_TRACK_NONE) + 20.0f;
-    font_text_role(TEXT_SMALL, "START", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "START", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, "SERVER", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "SERVER", TEXT_TRACK_NONE) + 20.0f;
-    font_text_role(TEXT_SMALL, "SELECT", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "SELECT", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, "SITES", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+
+    x = ui_keycap("X", "RECONNECT", x, (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("O", "DISMISS", x, (float)LAYOUT_LEGEND_Y);
+    (void)legend_static_keys(x);
 }
 
 void workspace_draw(const UiState *state)
@@ -508,5 +509,5 @@ void workspace_draw(const UiState *state)
     else if (state->panes[state->active_pane].session_lost)
         legend_reconnect();
     else
-        legend_standard(state->right_view != ui_pane_remote_view());
+        legend_standard(state, state->right_view != ui_pane_remote_view());
 }
