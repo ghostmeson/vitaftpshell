@@ -43,7 +43,7 @@ void ui_panel_frame(Rect r, int hero, uint32_t accent)
 
 void ui_hair(float x, float y, float w)
 {
-    draw_rect(x, y, w, 1.0f, C_HAIR);
+    draw_rect(x, y, w, 1.0f, C_RULE);
 }
 
 void ui_slab(TextRole role, float x, float y, float w, float h,

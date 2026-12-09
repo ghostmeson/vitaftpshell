@@ -138,7 +138,7 @@ static void test_sites(void)
     CHECK(trace_text_right("SQUARE TO EDIT", 928.0f, 160.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at("ALL SITES", 32.0f, 206.0f));
     CHECK(trace_text_right("3 SAVED", 928.0f, 206.0f, TEXT_LABEL, C_DIM));
-    CHECK(trace_has_rect(32.0f, 241.0f, 896.0f, 1.0f, C_HAIR));
+    CHECK(trace_has_rect(32.0f, 241.0f, 896.0f, 1.0f, C_RULE));
     CHECK(trace_text_at("FTP.GNU.ORG", 50.0f, 254.0f));
     CHECK(trace_text_at_face("ftp.gnu.org:21", 318.0f, 254.5f, FONT_SYSTEM));
     CHECK(trace_text_at_face("192.168.1.20:2121", 318.0f, 284.5f, FONT_SYSTEM));
@@ -264,7 +264,7 @@ static void test_editor(void)
     CHECK(trace_text_at("PASSWORDS ARE STORED UNENCRYPTED", 32.0f, 160.0f));
     CHECK(trace_text_right("UNSAVED", 928.0f, 160.0f, TEXT_LABEL, C_WHITE));
     CHECK(trace_text_at("SITE FIELDS", 32.0f, 206.0f));
-    CHECK(trace_has_rect(32.0f, 241.0f, 896.0f, 1.0f, C_HAIR));
+    CHECK(trace_has_rect(32.0f, 241.0f, 896.0f, 1.0f, C_RULE));
     CHECK(trace_text_at("NAME", 50.0f, 254.0f));
     CHECK(trace_text_at("HOST", 50.0f, 284.0f));
     CHECK(trace_text_at("PORT", 50.0f, 314.0f));
@@ -939,7 +939,7 @@ static void check_confirm_shell_chrome(void)
                          confirm_shadow_color()));
     CHECK(trace_has_rect(188.0f, 130.0f, 584.0f, 284.0f, C_PANEL));
     CHECK(trace_has_rect(189.0f, 131.0f, 569.0f, 31.0f, C_HAIR));
-    CHECK(trace_has_rect(202.0f, 162.0f, 556.0f, 1.0f, C_HAIR));
+    CHECK(trace_has_rect(202.0f, 162.0f, 556.0f, 1.0f, C_RULE));
 
     for (int i = 0; i < s_trace_text_count; ++i) {
         if (s_trace_text[i].role != (int)TEXT_SMALL)
@@ -1524,7 +1524,7 @@ static void test_card_shell(void)
                          (float)frame.y + (float)LAYOUT_CARD_TITLE_H,
                          (float)frame.w -
                              2.0f * (float)LAYOUT_CARD_BODY_INSET,
-                         1.0f, C_HAIR));
+                         1.0f, C_RULE));
 
     title_top = (float)frame.y + (float)LAYOUT_CARD_TITLE_BASELINE -
                 font_ascent_role(TEXT_TITLE);
@@ -1742,7 +1742,7 @@ static void test_password_card(void)
                              body.y + 36.5f -
                                  font_ascent_role(TEXT_READING),
                              TEXT_READING));
-    CHECK(trace_has_rect(body.x, body.y + 43.0f, body.w, 1.0f, C_HAIR));
+    CHECK(trace_has_rect(body.x, body.y + 43.0f, body.w, 1.0f, C_RULE));
 
     /* One focused field: label column, ten-dot value right-aligned. */
     CHECK(trace_has_rect(body.x, field_y, body.w, 34.0f,
@@ -2386,8 +2386,8 @@ static void test_preview(void)
     render();
     preview_title_expect("BACK");
     CHECK(trace_text_at_face("GAME.VPK / DOCS", 40.0f, 199.0f, FONT_SYSTEM));
-    CHECK(trace_has_rect(40.0f, 255.0f, 880.0f, 30.0f, C_CYAN));
-    CHECK(trace_text_at("HELP.TXT", 82.0f, 263.5f));
+    CHECK(trace_has_rect(40.0f, 257.0f, 880.0f, 32.0f, C_CYAN));
+    CHECK(trace_text_at("HELP.TXT", 82.0f, 265.5f));
     CHECK(trace_text_right("1.0 KB  FILE", 920.0f, 170.0f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_right("ROW 2 OF 5", 920.0f, 121.0f, TEXT_LABEL, C_DIM));
     legend_expect_full("X", "OPEN", NULL, NULL, 1, 0, 0);

@@ -25,7 +25,20 @@
 #define LAYOUT_DOCK_Y 440
 #define LAYOUT_LEGEND_Y 510
 
-#define LAYOUT_ROW_H 30
+/*
+ * The shared vertical rhythm (D139). Every screen reads these instead of its
+ * own band height, row pitch, right inset, or floor clearance; a value that is
+ * not here is a named exception in docs/DESIGN.md.
+ */
+#define LAYOUT_BAND_STRIP_H 22
+#define LAYOUT_BAND_H 52
+#define LAYOUT_BAND_COMPACT_H 29
+#define LAYOUT_ROW_H 32
+#define LAYOUT_ACTIONS_ROW_H 30
+#define LAYOUT_INSET 14
+#define LAYOUT_FLOOR_CLEARANCE 8
+#define LAYOUT_RIGHT (LAYOUT_SCREEN_W - LAYOUT_MARGIN - LAYOUT_INSET)
+
 #define LAYOUT_ROWS_VISIBLE 10
 #define LAYOUT_ROW_NAME_X 42
 #define LAYOUT_ROW_VALUE_INSET 14

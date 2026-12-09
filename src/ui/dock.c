@@ -11,10 +11,10 @@
 #include "gfx/theme.h"
 #include "ui/parts.h"
 
-#define DOCK_X 18.0f
-#define DOCK_Y 440.0f
-#define DOCK_W 924.0f
-#define DOCK_H 64.0f
+#define DOCK_X ((float)LAYOUT_MARGIN)
+#define DOCK_Y ((float)LAYOUT_DOCK_Y)
+#define DOCK_W ((float)(LAYOUT_SCREEN_W - 2 * LAYOUT_MARGIN))
+#define DOCK_H ((float)LAYOUT_DOCK_H)
 #define DOCK_WORD_X 32.0f
 #define DOCK_WORD_Y 450.0f
 #define DOCK_RIGHT 928.0f
