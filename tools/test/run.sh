@@ -160,7 +160,7 @@ for test_src in "${tests[@]}"; do
     continue
   fi
 
-  if [[ "$name" == "test_gfx" ]]; then
+  if [[ "$name" == "test_gfx" || "$name" == "test_draw_masks" ]]; then
     "$CC" -std=c99 -O1 -g -Wall -Wextra -pthread \
       -I"$ROOT/src" -I"$ROOT/tools/preview" \
       ${CODEC_CFLAGS[@]+"${CODEC_CFLAGS[@]}"} \

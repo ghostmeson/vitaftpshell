@@ -53,6 +53,24 @@ void draw_image(float x, float y, float w, float h);
 void draw_image_release(void);
 
 /*
+ * The emission layer (R36-R39, KTD9/KTD10). Two resident masks, a 64x64
+ * radial falloff and an 8x64 vertical ramp, are created in draw_init and freed
+ * in draw_shutdown, so no frame allocates. Both primitives draw one tinted
+ * scaled quad under additive blending and restore normal blending; the colour
+ * argument is opaque and the alpha arguments own the coverage.
+ *
+ * draw_glow's peak is the tint times the mask, whose centre is about 0.96 of
+ * the request; a site keeps it at or below 0.18 (R37). draw_fade maps the ramp
+ * between alpha_top at y and alpha_bottom at y + h. A missing mask makes
+ * draw_glow draw nothing; a missing mask or a fade whose bottom is brighter
+ * than its top draws the mean of the two alphas as a flat wash (R38).
+ */
+void draw_glow(float x, float y, float w, float h, uint32_t color,
+               float alpha);
+void draw_fade(float x, float y, float w, float h, uint32_t color,
+               float alpha_top, float alpha_bottom);
+
+/*
  * The system-face text port. The renderer owns the PVF handle so no platform
  * type crosses into the type policy. A draw takes a baseline; the role layer
  * derives it from the face ascent. The host shim implements the same port with

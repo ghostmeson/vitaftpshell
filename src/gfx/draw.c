@@ -45,16 +45,123 @@ static vita2d_texture *s_image;
 static int s_image_w;
 static int s_image_h;
 
+/* The two resident emission masks (KTD9). White with alpha; the draw tints. */
+#define MASK_GLOW_DIM 64
+#define MASK_FADE_W 8
+#define MASK_FADE_H 64
+
+static vita2d_texture *s_glow_mask;
+static vita2d_texture *s_fade_mask;
+
+/*
+ * The radial mask's alpha is (1 - r)^2 with r measured from the quad's centre
+ * to its edge midpoint, so the edge texels are zero and no rectangle boundary
+ * can show (R37).
+ */
+static vita2d_texture *create_glow_mask(void)
+{
+    const float half = (float)MASK_GLOW_DIM * 0.5f;
+    unsigned stride;
+    unsigned char *data;
+    vita2d_texture *texture = vita2d_create_empty_texture(MASK_GLOW_DIM,
+                                                          MASK_GLOW_DIM);
+
+    if (texture == NULL)
+        return NULL;
+    stride = vita2d_texture_get_stride(texture);
+    data = vita2d_texture_get_datap(texture);
+    if (data == NULL) {
+        vita2d_free_texture(texture);
+        return NULL;
+    }
+
+    for (int y = 0; y < MASK_GLOW_DIM; ++y) {
+        for (int x = 0; x < MASK_GLOW_DIM; ++x) {
+            float dx = ((float)x + 0.5f) / half - 1.0f;
+            float dy = ((float)y + 0.5f) / half - 1.0f;
+            float r = sqrtf(dx * dx + dy * dy);
+            float a = r < 1.0f ? (1.0f - r) * (1.0f - r) : 0.0f;
+            unsigned char *p = data + (size_t)y * stride + (size_t)x * 4;
+
+            p[0] = 0xFF;
+            p[1] = 0xFF;
+            p[2] = 0xFF;
+            p[3] = (unsigned char)(a * 255.0f + 0.5f);
+        }
+    }
+    vita2d_texture_set_filters(texture, SCE_GXM_TEXTURE_FILTER_LINEAR,
+                               SCE_GXM_TEXTURE_FILTER_LINEAR);
+    return texture;
+}
+
+/*
+ * The vertical ramp's alpha is 1 - t from the top row to the bottom row. A
+ * draw samples the part whose alpha runs from alpha_top to alpha_bottom, so one
+ * quad covers any pair.
+ */
+static vita2d_texture *create_fade_mask(void)
+{
+    unsigned stride;
+    unsigned char *data;
+    vita2d_texture *texture = vita2d_create_empty_texture(MASK_FADE_W,
+                                                          MASK_FADE_H);
+
+    if (texture == NULL)
+        return NULL;
+    stride = vita2d_texture_get_stride(texture);
+    data = vita2d_texture_get_datap(texture);
+    if (data == NULL) {
+        vita2d_free_texture(texture);
+        return NULL;
+    }
+
+    for (int y = 0; y < MASK_FADE_H; ++y) {
+        float t = ((float)y + 0.5f) / (float)MASK_FADE_H;
+        unsigned char alpha = (unsigned char)((1.0f - t) * 255.0f + 0.5f);
+
+        for (int x = 0; x < MASK_FADE_W; ++x) {
+            unsigned char *p = data + (size_t)y * stride + (size_t)x * 4;
+
+            p[0] = 0xFF;
+            p[1] = 0xFF;
+            p[2] = 0xFF;
+            p[3] = alpha;
+        }
+    }
+    vita2d_texture_set_filters(texture, SCE_GXM_TEXTURE_FILTER_LINEAR,
+                               SCE_GXM_TEXTURE_FILTER_LINEAR);
+    return texture;
+}
+
+static void draw_mask_release(void)
+{
+    if (s_glow_mask != NULL)
+        vita2d_free_texture(s_glow_mask);
+    if (s_fade_mask != NULL)
+        vita2d_free_texture(s_fade_mask);
+    s_glow_mask = NULL;
+    s_fade_mask = NULL;
+}
+
+static void draw_mask_init(void)
+{
+    draw_mask_release();
+    s_glow_mask = create_glow_mask();
+    s_fade_mask = create_fade_mask();
+}
+
 int draw_init(void)
 {
     vita2d_init();
     vita2d_set_clear_color(0xFF000000u); /* C_FIELD; theme.h includes us. */
+    draw_mask_init();
     (void)draw_text_init();
     return 1;
 }
 
 void draw_shutdown(void)
 {
+    draw_mask_release();
     draw_image_release();
     draw_text_shutdown();
     vita2d_fini();
@@ -446,5 +553,90 @@ void draw_tri(float x0, float y0, float x1, float y1, float x2, float y2,
 void draw_set_additive(int on)
 {
     vita2d_set_blend_mode_add(on ? 1 : 0);
+}
+
+static uint32_t draw_alpha_color(uint32_t color, float alpha)
+{
+    if (alpha <= 0.0f)
+        return 0;
+    if (alpha > 1.0f)
+        alpha = 1.0f;
+    return ((uint32_t)(alpha * 255.0f + 0.5f) << 24) |
+           (color & 0x00FFFFFFu);
+}
+
+static void draw_flat_wash(float x, float y, float w, float h, uint32_t color,
+                           float alpha)
+{
+    uint32_t tint = draw_alpha_color(color, alpha);
+
+    if ((tint >> 24) == 0)
+        return;
+    draw_set_additive(1);
+    draw_rect(x, y, w, h, tint);
+    draw_set_additive(0);
+}
+
+void draw_glow(float x, float y, float w, float h, uint32_t color, float alpha)
+{
+    uint32_t tint;
+
+    if (s_glow_mask == NULL || w <= 0.0f || h <= 0.0f)
+        return;
+    tint = draw_alpha_color(color, alpha);
+    if ((tint >> 24) == 0)
+        return;
+
+    draw_set_additive(1);
+    vita2d_draw_texture_tint_scale(s_glow_mask, x, y,
+                                   w / (float)MASK_GLOW_DIM,
+                                   h / (float)MASK_GLOW_DIM, tint);
+    draw_set_additive(0);
+}
+
+void draw_fade(float x, float y, float w, float h, uint32_t color,
+               float alpha_top, float alpha_bottom)
+{
+    float span;
+    float tex_y;
+    float tex_h;
+
+    if (w <= 0.0f || h <= 0.0f)
+        return;
+    if (alpha_top < 0.0f)
+        alpha_top = 0.0f;
+    if (alpha_top > 1.0f)
+        alpha_top = 1.0f;
+    if (alpha_bottom < 0.0f)
+        alpha_bottom = 0.0f;
+    if (alpha_bottom > 1.0f)
+        alpha_bottom = 1.0f;
+
+    /*
+     * A missing mask falls back to the mean flat wash (R38). The ramp runs from
+     * one alpha down to another, so a fade that asks to brighten downward has no
+     * part of it to sample and takes the same documented fallback.
+     */
+    if (s_fade_mask == NULL || alpha_bottom >= alpha_top) {
+        draw_flat_wash(x, y, w, h, color,
+                       (alpha_top + alpha_bottom) * 0.5f);
+        return;
+    }
+
+    /*
+     * The mask's alpha at texture coordinate v is 1 - v. Sampling the part
+     * from (1 - alpha_top) to (1 - alpha_bottom) makes one quad run between the
+     * two requested alphas (KTD10).
+     */
+    span = alpha_top - alpha_bottom;
+    tex_y = (1.0f - alpha_top) * (float)MASK_FADE_H;
+    tex_h = span * (float)MASK_FADE_H;
+
+    draw_set_additive(1);
+    vita2d_draw_texture_tint_part_scale(s_fade_mask, x, y, 0.0f, tex_y,
+                                        (float)MASK_FADE_W, tex_h,
+                                        w / (float)MASK_FADE_W, h / tex_h,
+                                        draw_alpha_color(color, 1.0f));
+    draw_set_additive(0);
 }
 
