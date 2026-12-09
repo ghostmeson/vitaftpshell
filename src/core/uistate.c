@@ -4634,11 +4634,38 @@ static void prune_marks(UiPaneState *pane, int remote)
     recompute_marks(pane);
 }
 
+/*
+ * R13: the local root listing is the one place the UI sees the live mount set.
+ * Capture it when that listing lands so the SERVER idle panel can omit an
+ * absent mount. A folder listing never qualifies: the root is the only local
+ * view whose rows are all volume rows.
+ */
+static void capture_mounts(UiState *state, UiPane pane, const UiRow *rows,
+                           int count)
+{
+    if (!ui_pane_is_local(pane) || count <= 0 || rows == NULL)
+        return;
+    if (strcmp(state->panes[pane].path, "*") != 0)
+        return;
+
+    uint32_t mounts = 0;
+    for (int i = 0; i < count; ++i) {
+        Volume volume;
+        if (rows[i].type != UI_ROW_VOLUME)
+            return;
+        if (path_volume(rows[i].name, &volume))
+            mounts |= 1u << (unsigned)volume;
+    }
+    state->mounts = mounts;
+    state->mounts_known = 1;
+}
+
 void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
                        int count, int truncated)
 {
     if (state == NULL || pane >= UI_PANE_COUNT)
         return;
+    capture_mounts(state, pane, rows, count);
     UiPaneState *p = &state->panes[pane];
     int restored = -1;
     if (p->cursor_valid) {

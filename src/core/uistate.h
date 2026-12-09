@@ -642,6 +642,14 @@ typedef struct {
     UiFocus focus;
 
     UiPaneState panes[UI_PANE_COUNT];
+
+    /* R13: the live mount set, captured from the last local root listing so
+     * the SERVER idle panel can name only volumes the console actually has
+     * (a bit per Volume). `mounts_known` separates "no listing yet" from "the
+     * root listed and this is the set". */
+    uint32_t mounts;
+    int mounts_known;
+
     UiDock dock;
     /* The local lane is background: it takes the full dock when it is alone and
      * collapses to a badge while the network lane runs (D72, KTD22). */
