@@ -13,6 +13,7 @@ unit; do not use this folder as a scratchpad.
 |---|---|---|
 | [`2026-11-08-1103-feat-vitaftpshell-v1-plan.md`](2026-11-08-1103-feat-vitaftpshell-v1-plan.md) | Implementation-ready unified plan | Behavior source of truth; the 2026-11-14 and 2026-11-16 correction passes applied; R22/R23 are built on the host and the console matrix is the open row |
 | [`2026-12-03-1350-docs-github-readme-release-plan.md`](2026-12-03-1350-docs-github-readme-release-plan.md) | Implementation-ready unified plan | Future documentation and release job: the public README, the v0.1.0 release, and a tag-triggered VPK workflow from current main. Revised 2026-12-09 to present the merged VPK installation, model-gated drive list, shared power hold, and archive extraction/ZIP creation, with the console matrix still PENDING; not executed |
+| [`2026-12-09-1036-feat-text-editor-plan.md`](2026-12-09-1036-feat-text-editor-plan.md) | Implementation-ready unified plan | Full-screen text editor with a worker-owned line buffer and window lane, local and remote UTF-8 editing, find/replace, `.vtps.bkp` backups, a server-private remote store, and safe saves. Eight implementation units; not executed |
 
 Completed plans move to [`archive/`](archive/README.md), one index row each.
 A plan is archived only after its units are absorbed by `../DECISIONS.md`,

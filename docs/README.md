@@ -21,7 +21,7 @@ discovery.
 | `VERIFICATION.md` | Hardware matrix, build evidence, and the per-build test record | Engineering |
 | `THIRD_PARTY.md` | Reused code, licenses, and protocol references | Engineering |
 | `../tools/icons/README.md` | The icon sources, the conversion recipe, and the mask provenance | Engineering |
-| `plans/` | The v1 plan and the future README/release plan with their index; completed plans move to the archive | Planning |
+| `plans/` | The active plans (v1, README/release, text editor) with their index; completed plans move to the archive | Planning |
 | `features/` | Future feature documents, one dated document per feature | Product |
 | `design/` | The screen-by-screen design sheets, the settled renders, and the launcher note; rejected directions move to the archive | Design |
 
