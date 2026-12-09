@@ -287,8 +287,9 @@ and [verification matrix](docs/VERIFICATION.md) hold the deep material.
   transfer stops when the app closes. One network transfer and one local job
   at a time; no remote-to-remote relay.
 - **Bounded work.** Listings cap at 2,000 rows (`FIRST 2000`), a whole-tree
-  plan refuses past 4,096 entries before the first byte, and a file too
-  large for the listing arena does not start.
+  plan refuses past 4,096 entries before the first byte, and an editor
+  document above 16 MB local or 5 MB remote is refused (`FILE TOO LARGE`)
+  rather than truncated.
 - **Known refusals, stated plainly:** AES archive creation/decryption
   unavailable and 7z/XZ unsupported without LZMA (archive section above);
   `.pkg` and folder installation refused; no uninstall or app management;
