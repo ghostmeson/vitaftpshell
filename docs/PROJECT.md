@@ -16,13 +16,14 @@ card to a PC, without making the PC the workspace.
 <!-- status:begin -->
 `building`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
 client, a local file manager over the model-gated mounted volumes, and an
-anonymous read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The eight
+anonymous read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The nine
 screens, the app/worker runtime, and the eight Vita adapters are implemented,
 and the host suites pass. The local workspace, the cross-pane folder transfer,
 the remote clipboard, the two-zone UI type pass (D121), the preview card
 (D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
-installation (D124), the 17-row model-gated drive list (D125), and the shared
-power hold (D126) are host-complete, and the earlier review fixes are applied.
+installation (D124), the 17-row model-gated drive list (D125), the shared
+power hold (D126), and the text editor (D130-D137) are host-complete, and the
+earlier review fixes are applied.
 The power hold initializes the shell-event system before the first PS-button
 lock (D127) and renews the auto-suspend tick from a dedicated adapter thread
 (D128); a manual power press remains the console's normal standby and is not

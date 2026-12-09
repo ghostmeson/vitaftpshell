@@ -9,7 +9,7 @@ it, and one graphics layer is adapted rather than invented.
 | Project | License | Use | Status |
 |---|---|---|---|
 | COCKPIT — Copyright (c) 2026 ghostmeson | MIT | `src/gfx/` is adapted from its `draw`, `font`, and `theme` | Adapted, with the notice in [`LICENSES/COCKPIT-MIT.txt`](../LICENSES/COCKPIT-MIT.txt) |
-| [VitaShell](https://github.com/TheOfficialFloW/VitaShell) | GPLv3 | Behavioral reference for the file manager and server commands; the 1,072-byte package-header template and its HMAC construction drive the installer | Template vendored as `tools/install/head.bin`; `src/core/head_bin.c` is generated from it and `src/core/pkg_header.c` reproduces the construction. The rest remains reference only |
+| [VitaShell](https://github.com/TheOfficialFloW/VitaShell) | GPLv3 | Behavioral reference for the file manager and server commands; the 1,072-byte package-header template and its HMAC construction drive the installer; the line-list text editor and the multiline IME call are the text-editor behavioral reference | Template vendored as `tools/install/head.bin`; `src/core/head_bin.c` is generated from it and `src/core/pkg_header.c` reproduces the construction. The editor is new policy code; no VitaShell text or IME code is copied. The rest remains reference only |
 | [libftpvita](https://github.com/xerpi/libftpvita) | MIT | Behavioral reference for server commands | Reference only; not used |
 
 The FTP server is written in `src/core/ftp/` so that both roles share one path
