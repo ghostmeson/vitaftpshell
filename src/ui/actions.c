@@ -243,8 +243,11 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
         count = UI_ACTION_COUNT;
     }
 
+    /* U6/KTD5: ten single-line rows at the shared 30 px pitch. */
     const float row_top = body.y;
-    const float row_pitch = 44.0f;
+    const float row_pitch = (float)LAYOUT_ACTIONS_ROW_H;
+    const float label_x = 50.0f;
+    const float value_right = (float)(r->x + r->w) - LAYOUT_INSET;
     int fit = UI_ACTIONS_VISIBLE;
     int first = actions->first;
     if (first < 0)
@@ -264,9 +267,14 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
         int enabled = actions->enabled[action];
 
         if (selected)
-            ui_row_select((float)r->x + 1.0f, y, (float)r->w - 2.0f, 44.0f);
+            ui_row_select((float)r->x + 1.0f, y, (float)r->w - 2.0f,
+                          row_pitch);
 
-        font_text_role(TEXT_TITLE, action_label(action), 50.0f, y + 4.0f, selected ? C_FIELD : (enabled ? C_WHITE : C_DIM), TEXT_TRACK_NONE);
+        const char *label = action_label(action);
+        font_text_role_baseline(TEXT_TITLE, label, label_x, y + 22.0f,
+                                selected ? C_FIELD
+                                         : (enabled ? C_WHITE : C_DIM),
+                                TEXT_TRACK_NONE);
 
         const char *desc =
             enabled ? action_desc(state, action, local)
@@ -276,20 +284,23 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
                      : (enabled
                             ? (action == UI_ACTION_DELETE ? C_YELLOW : C_DIM)
                             : C_DIM);
-        if (action == UI_ACTION_PREVIEW ||
-            action == UI_ACTION_EDIT_TEXT) {
-            /* The detail is the cursor row's name, which the listing does not
-             * bound; fit it to the ledger column like a path. */
-            char fitted_desc[PATH_NAME_MAX + 4];
-            float desc_max = (float)(r->x + r->w) - 50.0f - 14.0f;
-            font_fit_role(TEXT_READING, desc, desc_max, fitted_desc,
-                          sizeof(fitted_desc), TEXT_TRACK_NONE);
-            font_text_role(TEXT_READING, fitted_desc, 50.0f, y + 24.0f,
-                           desc_color, TEXT_TRACK_NONE);
-        } else {
-            font_text_role(TEXT_LABEL, desc, 50.0f, y + 24.0f, desc_color,
-                           TEXT_TRACK_NONE);
-        }
+        /* R24: the description is the row's value, right-aligned. The fit is
+         * the column left after the measured label, so a long cursor name or
+         * a refusal never lands on the label. */
+        float desc_max = value_right - (label_x +
+                                        font_width_role(TEXT_TITLE, label,
+                                                        TEXT_TRACK_NONE) +
+                                        12.0f);
+        if (desc_max < 24.0f)
+            desc_max = 24.0f;
+        char fitted_desc[PATH_NAME_MAX + 4];
+        font_fit_role(TEXT_READING, desc, desc_max, fitted_desc,
+                      sizeof(fitted_desc), TEXT_TRACK_NONE);
+        float desc_x = value_right -
+                       font_width_role(TEXT_READING, fitted_desc,
+                                       TEXT_TRACK_NONE);
+        font_text_role_baseline(TEXT_READING, fitted_desc, desc_x, y + 22.0f,
+                                desc_color, TEXT_TRACK_NONE);
     }
 
     if (count > fit) {
@@ -369,11 +380,14 @@ static void target_draw(const UiState *state, const LayoutRect *r)
                   (float)(r->w - 2 * LAYOUT_INSET), fitted_dest,
                   sizeof(fitted_dest), TEXT_TRACK_NONE);
 
+    /* R26: the pane word is already in the ledger title, so the target band
+     * carries no third LOCAL/REMOTE. The summary below still names a pane for
+     * the switch. */
     UiBand title_band = {
         "TARGET",
         C_DIM,
-        switches ? "PANE" : (ui_pane_is_local(pane) ? "LOCAL" : "REMOTE"),
-        C_WHITE,
+        NULL,
+        0,
         fitted_dest,
         C_CYAN,
         NULL,
@@ -480,20 +494,26 @@ static void target_draw(const UiState *state, const LayoutRect *r)
     font_fit_role(TEXT_READING, destination, 928.0f - dest_x, fitted_destination, sizeof(fitted_destination), TEXT_TRACK_NONE);
     font_text_role_right(TEXT_READING, fitted_destination, 928.0f, 224.0f, C_CYAN, TEXT_TRACK_NONE);
 
+    /* R14: the action name, its consequence, and its note are one block on the
+     * same 18 px line stride. The consequence wraps at a space rather than
+     * being fitted, so it never ends mid-word. */
     font_text_role(TEXT_TITLE, action_label(selected), 596.0f, 300.0f, C_WHITE, TEXT_TRACK_NONE);
-    char consequence[128];
-    if (selected == UI_ACTION_MOVE && !local) {
-        /* R10 names this consequence in full; it is wider than the panel's
-         * one-line fit, so it wraps as two micro lines. */
-        font_text_role(TEXT_LABEL, "DELETES THE SOURCE AFTER", 596.0f, 320.0f, C_DIM, TEXT_TRACK_NONE);
-        font_text_role(TEXT_LABEL, "THE COPY VERIFIES.", 596.0f, 338.0f, C_DIM, TEXT_TRACK_NONE);
-    } else {
-        font_fit_role(TEXT_LABEL, action_consequence(state, selected, local), 344.0f, consequence, sizeof(consequence), TEXT_TRACK_NONE);
-        font_text_role(TEXT_LABEL, consequence, 596.0f, 320.0f, C_DIM, TEXT_TRACK_NONE);
-    }
+    char line1[128];
+    char line2[128];
+    int lines = font_wrap_role(TEXT_LABEL,
+                               action_consequence(state, selected, local),
+                               332.0f, line1, sizeof(line1), line2,
+                               sizeof(line2), TEXT_TRACK_NONE);
+    font_text_role(TEXT_LABEL, line1, 596.0f, 318.0f, C_DIM,
+                   TEXT_TRACK_NONE);
+    if (lines > 1)
+        font_text_role(TEXT_LABEL, line2, 596.0f, 336.0f, C_DIM,
+                       TEXT_TRACK_NONE);
 
     if (actions->marked > 1)
-        font_text_role(TEXT_LABEL, "MARKS STAY AFTER THE OPERATION", 596.0f, 400.0f, C_DIM, TEXT_TRACK_NONE);
+        font_text_role(TEXT_LABEL, "MARKS STAY AFTER THE OPERATION", 596.0f,
+                       318.0f + 18.0f * (float)(lines > 0 ? lines : 1),
+                       C_DIM, TEXT_TRACK_NONE);
 }
 
 static void dock_actions(const UiState *state)

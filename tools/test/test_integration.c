@@ -623,7 +623,7 @@ static void test_local_rename_aside_notice(void)
     select_local_named(app, "OLD.TXT");
     fake_ime_queue_text("NEW.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 4; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1014,7 +1014,7 @@ static void test_local_file_actions(void)
     CHECK(app_state(app)->screen == UI_SCREEN_ACTIONS);
     CHECK(strcmp(app_state(app)->actions.path, "ux0:data/OLD.TXT") == 0);
     CHECK(app_state(app)->actions.enabled[UI_ACTION_DELETE] == 1);
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 10; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1028,7 +1028,7 @@ static void test_local_file_actions(void)
     /* New folder through the IME. */
     fake_ime_queue_text("NEWDIR");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 3; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_NEW_FOLDER);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1041,7 +1041,7 @@ static void test_local_file_actions(void)
     select_local_named(app, "NEWDIR");
     fake_ime_queue_text("RENAMED");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 4; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1106,7 +1106,7 @@ static void test_local_new_folder_without_selection(void)
 
     /* NEW FOLDER is the only live action; it still creates in this folder. */
     fake_ime_queue_text("SUB");
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 3; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_NEW_FOLDER);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1166,8 +1166,7 @@ static void test_clipboard_move(void)
     select_local_named(app, "SRC.TXT");
     press(app, INPUT_BIT(INPUT_SQUARE));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    press(app, INPUT_BIT(INPUT_DOWN)); /* COPY -> COMPRESS */
-    press(app, INPUT_BIT(INPUT_DOWN)); /* -> MOVE */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* COPY -> MOVE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_MOVE);
     press(app, INPUT_BIT(INPUT_CROSS));
     CHECK(app_state(app)->clip_mode == UI_CLIP_MOVE);
@@ -1200,7 +1199,7 @@ static void test_delete_confirm_fresh(void)
     select_local_named(app, "A.TXT");
     press(app, INPUT_BIT(INPUT_SQUARE));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 10; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* COPY..DELETE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1217,7 +1216,7 @@ static void test_delete_confirm_fresh(void)
     /* The next delete must name B, never the removed A. */
     select_local_named(app, "B.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 10; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     CHECK(app_state(app)->screen == UI_SCREEN_CONFIRM);
@@ -1246,7 +1245,7 @@ static void test_delete_inside_tai_and_protected(void)
      * high-risk gate. */
     select_local_named(app, "x.suprx");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 10; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     CHECK(app_state(app)->screen == UI_SCREEN_CONFIRM);
@@ -1261,7 +1260,7 @@ static void test_delete_inside_tai_and_protected(void)
     /* Confirm it. */
     select_local_named(app, "x.suprx");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 10; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     press(app, INPUT_BIT(INPUT_RIGHT));
@@ -1272,7 +1271,7 @@ static void test_delete_inside_tai_and_protected(void)
     /* boot_config.txt is denied before a confirmation can open. */
     select_local_named(app, "boot_config.txt");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 10; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     CHECK(app_state(app)->confirm.kind == UI_CONFIRM_NONE);
@@ -1679,7 +1678,7 @@ static void test_remote_mutations(void)
     press(app, INPUT_BIT(INPUT_UP));
     press(app, INPUT_BIT(INPUT_UP));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 7; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* -> DELETE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1704,9 +1703,9 @@ static void test_remote_disconnect_and_reconnect(void)
     connect_site(app, peer);
     select_remote(app);
 
-    /* DISCONNECT is the eighth remote action. */
+    /* DISCONNECT is the eleventh remote action. */
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 10; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DISCONNECT);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1848,7 +1847,7 @@ static void test_remote_refresh(void)
     fake_peer_set_listing(peer, fresh);
 
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 6; ++i) /* DOWNLOAD, COPY, MOVE, ... -> REFRESH */
+    for (int i = 0; i < 9; ++i) /* DOWNLOAD, COPY, MOVE, ... -> REFRESH */
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_REFRESH);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1911,7 +1910,6 @@ static void test_upload_conflict(void)
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
-    press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_UPLOAD);
     press(app, INPUT_BIT(INPUT_CROSS));
     for (int i = 0; i < 120; ++i) {
@@ -1930,7 +1928,6 @@ static void test_upload_conflict(void)
 
     /* Second attempt: OVERWRITE. */
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1966,7 +1963,6 @@ static void test_upload_conflict(void)
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
-    press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     for (int i = 0; i < 120; ++i) {
         (void)app_tick(app);
@@ -1986,7 +1982,6 @@ static void test_upload_conflict(void)
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
-    press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     for (int i = 0; i < 120; ++i) {
         (void)app_tick(app);
@@ -2004,7 +1999,6 @@ static void test_upload_conflict(void)
 static void start_upload(App *app, FakePeer *peer)
 {
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_UPLOAD);
@@ -2119,7 +2113,6 @@ static void start_upload_until_size(App *app, FakePeer *peer)
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
-    press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_UPLOAD);
     press(app, INPUT_BIT(INPUT_CROSS));
 
@@ -2199,7 +2192,6 @@ static void test_upload_preflight_refresh_not_for_listed_file(void)
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
-    press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_UPLOAD);
     press(app, INPUT_BIT(INPUT_CROSS));
     for (int i = 0; i < 120; ++i) {
@@ -2249,7 +2241,6 @@ static void test_upload_preflight_refresh_not_needed(void)
     fake_peer_set_exists_path(peer, "/OTHER.TXT");
 
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_UPLOAD);
@@ -2494,7 +2485,6 @@ static void test_upload_preflight_refresh_once_per_item(void)
     fake_peer_set_listing(peer, "type=dir;modify=20240101000000; A.TXT\r\n");
 
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_UPLOAD);
@@ -3366,7 +3356,7 @@ static void test_deferred_worker_confirmation(void)
     enter_ux0_data(app);
     select_local_named(app, "DEL.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 10; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3415,7 +3405,7 @@ static void test_local_rename_conflict(void)
     select_local_named(app, "OLD.TXT");
     fake_ime_queue_text("NEW.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 4; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3434,7 +3424,7 @@ static void test_local_rename_conflict(void)
     select_local_named(app, "OLD.TXT");
     fake_ime_queue_text("NEW.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 4; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     pump(app, NULL, 20);
@@ -3687,7 +3677,7 @@ static void test_cross_view_delete_reload(void)
     /* The left pane deletes A.TXT through ACTIONS. */
     select_view_named(app, UI_PANE_LOCAL, "A.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 10; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* COPY..DELETE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3733,7 +3723,7 @@ static void test_unaffected_local_view_stays(void)
 
     select_view_named(app, UI_PANE_LOCAL, "A.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < 10; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3772,8 +3762,7 @@ static void test_move_reloads_both_parents(void)
     select_view_named(app, UI_PANE_LOCAL, "B.TXT");
     CHECK(app_state(app)->panes[UI_PANE_LOCAL].selected == 3);
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    press(app, INPUT_BIT(INPUT_DOWN)); /* COPY -> COMPRESS */
-    press(app, INPUT_BIT(INPUT_DOWN)); /* -> MOVE */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* COPY -> MOVE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_MOVE);
     press(app, INPUT_BIT(INPUT_CROSS));
 
@@ -3877,7 +3866,7 @@ static void test_rename_reloads_parent(void)
     select_view_named(app, UI_PANE_LOCAL, "B.TXT");
     fake_ime_queue_text("C.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 5; ++i)
+    for (int i = 0; i < 4; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* COPY..RENAME */
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));

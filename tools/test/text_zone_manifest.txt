@@ -10,15 +10,12 @@ src/ui/actions.c	role	TEXT_EMPHASIS	"--"	6
 src/ui/actions.c	role	TEXT_EMPHASIS	"--"	7
 src/ui/actions.c	role	TEXT_HERO	count	1
 src/ui/actions.c	role	TEXT_HERO	count	2
-src/ui/actions.c	role	TEXT_LABEL	"DELETES THE SOURCE AFTER"	1
 src/ui/actions.c	role	TEXT_LABEL	"DESTINATION"	1
 src/ui/actions.c	role	TEXT_LABEL	"DESTINATION"	2
 src/ui/actions.c	role	TEXT_LABEL	"MARKS STAY AFTER THE OPERATION"	1
-src/ui/actions.c	role	TEXT_LABEL	"THE COPY VERIFIES."	1
-src/ui/actions.c	role	TEXT_LABEL	action_consequence(state,selected,local)	1
-src/ui/actions.c	role	TEXT_LABEL	consequence	1
-src/ui/actions.c	role	TEXT_LABEL	desc	1
 src/ui/actions.c	role	TEXT_LABEL	label	1
+src/ui/actions.c	role	TEXT_LABEL	line1	1
+src/ui/actions.c	role	TEXT_LABEL	line2	1
 src/ui/actions.c	role	TEXT_LABEL	total	1
 src/ui/actions.c	role	TEXT_LABEL	total	2
 src/ui/actions.c	role	TEXT_READING	actions->path	1
@@ -28,6 +25,7 @@ src/ui/actions.c	role	TEXT_READING	fitted	1
 src/ui/actions.c	role	TEXT_READING	fitted	2
 src/ui/actions.c	role	TEXT_READING	fitted	3
 src/ui/actions.c	role	TEXT_READING	fitted_desc	1
+src/ui/actions.c	role	TEXT_READING	fitted_desc	2
 src/ui/actions.c	role	TEXT_READING	fitted_destination	1
 src/ui/actions.c	role	TEXT_READING	name	1
 src/ui/actions.c	role	TEXT_READING	name	2
@@ -45,9 +43,10 @@ src/ui/actions.c	role	TEXT_TITLE	"NO SELECTION"	2
 src/ui/actions.c	role	TEXT_TITLE	"NO SELECTION"	3
 src/ui/actions.c	role	TEXT_TITLE	"PANE"	1
 src/ui/actions.c	role	TEXT_TITLE	"SESSION"	1
-src/ui/actions.c	role	TEXT_TITLE	action_label(action)	1
 src/ui/actions.c	role	TEXT_TITLE	action_label(selected)	1
 src/ui/actions.c	role	TEXT_TITLE	actions->reason[UI_ACTION_DELETE]	1
+src/ui/actions.c	role	TEXT_TITLE	label	1
+src/ui/actions.c	role	TEXT_TITLE	label	2
 src/ui/actions.c	role	TEXT_TITLE	size	1
 src/ui/actions.c	role	TEXT_TITLE	size	2
 src/ui/actions.c	role	TEXT_TITLE	size	3

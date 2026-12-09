@@ -8,6 +8,7 @@
 #include "gfx/font.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "gfx/draw.h"
@@ -668,6 +669,116 @@ void font_fit_role(TextRole role, const char *s, float max_w, char *out,
     out[used] = '.';
     out[used + 1] = '.';
     out[used + 2] = '\0';
+}
+
+/* U6/R14: one whole-line run for the wrap. It writes the words that fit and
+ * returns the start of the first word that did not; a single word wider than
+ * the line is fitted so the caller can never loop forever. */
+static int wrap_line(TextRole role, const char *s, float max_w, float track,
+                     char *out, size_t out_n, const char **rest)
+{
+    const char *p = s;
+    int any = 0;
+
+    out[0] = '\0';
+    for (;;) {
+        char cand[256];
+        char word[256];
+        size_t len;
+
+        while (*p == ' ')
+            ++p;
+        if (*p == '\0') {
+            *rest = p;
+            return any;
+        }
+
+        len = strcspn(p, " ");
+        if (len >= sizeof(word))
+            len = sizeof(word) - 1;
+        snprintf(word, sizeof(word), "%.*s", (int)len, p);
+
+        if (any)
+            snprintf(cand, sizeof(cand), "%s %s", out, word);
+        else
+            snprintf(cand, sizeof(cand), "%s", word);
+
+        if (font_width_role(role, cand, track) > max_w) {
+            if (!any) {
+                font_fit_role(role, word, max_w, out, out_n, track);
+                p += len;
+                *rest = p;
+                return 1;
+            }
+            *rest = p;
+            return 1;
+        }
+
+        snprintf(out, out_n, "%s", cand);
+        any = 1;
+        p += len;
+    }
+}
+
+/* Drop whole words until the appended `..` fits; a lone over-wide word keeps
+ * the role fit, which is the only place a word may be cut. */
+static void wrap_ellipsis(TextRole role, float max_w, float track,
+                          char *line, size_t line_n, const char *rest)
+{
+    char cand[256];
+
+    if (line[0] == '\0') {
+        if (rest != NULL)
+            font_fit_role(role, rest, max_w, line, line_n, track);
+        return;
+    }
+
+    for (;;) {
+        char *space;
+
+        snprintf(cand, sizeof(cand), "%s..", line);
+        if (font_width_role(role, cand, track) <= max_w) {
+            snprintf(line, line_n, "%s", cand);
+            return;
+        }
+        space = strrchr(line, ' ');
+        if (space == NULL) {
+            font_fit_role(role, line, max_w, line, line_n, track);
+            return;
+        }
+        *space = '\0';
+    }
+}
+
+int font_wrap_role(TextRole role, const char *s, float max_w, char *line1,
+                   size_t line1_n, char *line2, size_t line2_n, float track)
+{
+    const char *rest = NULL;
+    const char *rest2 = NULL;
+
+    if (line1 == NULL || line1_n == 0)
+        return 0;
+    line1[0] = '\0';
+    if (line2 != NULL && line2_n > 0)
+        line2[0] = '\0';
+    if (s == NULL || s[0] == '\0' || max_w <= 0.0f)
+        return 0;
+
+    if (font_width_role(role, s, track) <= max_w) {
+        strncpy(line1, s, line1_n - 1);
+        line1[line1_n - 1] = '\0';
+        return 1;
+    }
+
+    if (!wrap_line(role, s, max_w, track, line1, line1_n, &rest))
+        return 0;
+    if (rest == NULL || *rest == '\0' || line2 == NULL || line2_n == 0)
+        return 1;
+
+    (void)wrap_line(role, rest, max_w, track, line2, line2_n, &rest2);
+    if (rest2 != NULL && *rest2 != '\0')
+        wrap_ellipsis(role, max_w, track, line2, line2_n, rest2);
+    return 2;
 }
 
 int font_stencil_supports_exact(const char *s)

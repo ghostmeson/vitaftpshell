@@ -74,6 +74,16 @@ float font_height_role(TextRole role);
 float font_ascent_role(TextRole role);
 void font_fit_role(TextRole role, const char *s, float max_w, char *out,
                    size_t out_n, float track);
+
+/*
+ * Greedy word wrap to at most two lines at the role's own face and width.
+ * Returns the number of lines written (0, 1, or 2). A line breaks at a space,
+ * never inside a word, and a string longer than two lines ends its second line
+ * with `..` on a word boundary. The buffers must hold a whole line; 128 bytes
+ * is enough for every sentence the UI draws.
+ */
+int font_wrap_role(TextRole role, const char *s, float max_w, char *line1,
+                   size_t line1_n, char *line2, size_t line2_n, float track);
 void font_stencil_text(const char *s, float x, float y, float px, uint32_t c);
 
 /*

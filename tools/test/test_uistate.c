@@ -1828,29 +1828,49 @@ static void test_archive_dock_and_directions(void)
     CHECK(s_state.dock.active == 0);
 }
 
-/* KTD6: the local ledger carries both archive rows and scrolls to seven. */
+/* U6/R22/R25: the local ledger carries both archive rows in operation-class
+ * order. A folder is exactly ten rows, so DELETE is the last visible row; a
+ * text file adds EDIT and the ledger scrolls one row. */
 static void test_archive_ledger_rows(void)
 {
     reset();
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.visible_count == 10);
     CHECK(s_state.actions.visible[0] == UI_ACTION_COPY);
-    CHECK(s_state.actions.visible[1] == UI_ACTION_COMPRESS);
-    CHECK(s_state.actions.visible[2] == UI_ACTION_MOVE);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[1] == UI_ACTION_MOVE);
+    CHECK(s_state.actions.visible[2] == UI_ACTION_UPLOAD);
+    CHECK(s_state.actions.visible[3] == UI_ACTION_NEW_FOLDER);
+    CHECK(s_state.actions.visible[4] == UI_ACTION_RENAME);
+    CHECK(s_state.actions.visible[5] == UI_ACTION_COMPRESS);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_INSTALL);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
     CHECK(s_state.actions.selected == UI_ACTION_COPY);
     CHECK(s_state.actions.first == 0);
 
+    /* Ten rows fit, so the whole ledger moves without a scroll. */
     for (int i = 0; i < 9; ++i)
         send_key(UI_KEY_DOWN);
-    CHECK(s_state.actions.selected == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.first == 3);
+    CHECK(s_state.actions.selected == UI_ACTION_DELETE);
+    CHECK(s_state.actions.first == 0);
 
     for (int i = 0; i < 9; ++i)
         send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_COPY);
     CHECK(s_state.actions.first == 0);
+
+    /* A text file's eleventh row puts DELETE below the fold and scrolls. */
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EDIT_TEXT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
+    for (int i = 0; i < 10; ++i)
+        send_key(UI_KEY_DOWN);
+    CHECK(s_state.actions.selected == UI_ACTION_DELETE);
+    CHECK(s_state.actions.first == 1);
 
     reset();
     send_key(UI_KEY_L1);
@@ -3220,7 +3240,7 @@ static void test_dock_cancel_and_site_delete(void)
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
     send_key(UI_KEY_DOWN);
-    CHECK(s_state.actions.selected == UI_ACTION_COMPRESS);
+    CHECK(s_state.actions.selected == UI_ACTION_MOVE);
     send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_COPY);
 }
@@ -3516,7 +3536,7 @@ static void test_action_switch(void)
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_REMOTE);
     CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
     CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
 
@@ -3534,8 +3554,9 @@ static void test_action_switch(void)
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_LOCAL_RIGHT);
     CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
     CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_REMOTE);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_REMOTE] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_REMOTE;
@@ -4535,50 +4556,56 @@ static void test_folder_move_prompt_and_dock(void)
     CHECK(s_state.dock.phase == XFER_PHASE_DELETE);
 }
 
-/* KTD6/R10: the remote ledger has ten rows in an explicit order and scrolls
- * one whole row at a time; the left local ledger keeps its seven. */
+/* U6/R22/R25: the remote ledger sorts by operation class and scrolls one whole
+ * row at a time; the left local ledger is ten rows with no switch. */
 static void test_remote_ledger_order_and_scroll(void)
 {
     reset();
     send_key(UI_KEY_L1);
     send_key(UI_KEY_TRIANGLE);
     static const UiAction order[] = {
-        UI_ACTION_DOWNLOAD,   UI_ACTION_COPY,       UI_ACTION_MOVE,
-        UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,     UI_ACTION_DELETE,
-        UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT, UI_ACTION_INSTALL,
-        UI_ACTION_PREVIEW,    UI_ACTION_SWITCH_LOCAL,
+        UI_ACTION_DOWNLOAD,   UI_ACTION_COPY,      UI_ACTION_MOVE,
+        UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,    UI_ACTION_INSTALL,
+        UI_ACTION_PREVIEW,    UI_ACTION_DELETE,    UI_ACTION_REFRESH,
+        UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
     };
     CHECK(s_state.actions.visible_count == 11);
     for (int i = 0; i < 11; ++i)
         CHECK(s_state.actions.visible[i] == (int)order[i]);
     CHECK(s_state.actions.first == 0);
 
+    /* Ten rows draw; the switch is the one below the fold. */
     for (int i = 0; i < 9; ++i)
         send_key(UI_KEY_DOWN);
-    CHECK(s_state.actions.selected == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.first == 3);
+    CHECK(s_state.actions.selected == UI_ACTION_DISCONNECT);
+    CHECK(s_state.actions.first == 0);
+    send_key(UI_KEY_DOWN);
+    CHECK(s_state.actions.selected == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.first == 1);
 
     send_key(UI_KEY_UP);
-    CHECK(s_state.actions.selected == UI_ACTION_INSTALL);
-    CHECK(s_state.actions.first == 3);
-    for (int i = 0; i < 8; ++i)
+    CHECK(s_state.actions.selected == UI_ACTION_DISCONNECT);
+    CHECK(s_state.actions.first == 1);
+    for (int i = 0; i < 9; ++i)
         send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_DOWNLOAD);
     CHECK(s_state.actions.first == 0);
 
-    /* The left local ledger is ten rows with no switch: COPY and COMPRESS
-     * lead, INSTALL, PREVIEW, and EXTRACT close it. */
+    /* The left local ledger is ten rows with no switch: transfer out, create,
+     * package, inspect, destructive. */
     reset();
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.visible_count == 10);
     CHECK(s_state.actions.visible[0] == UI_ACTION_COPY);
-    CHECK(s_state.actions.visible[1] == UI_ACTION_COMPRESS);
-    CHECK(s_state.actions.visible[2] == UI_ACTION_MOVE);
-    CHECK(s_state.actions.visible[3] == UI_ACTION_UPLOAD);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_DELETE);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_INSTALL);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[1] == UI_ACTION_MOVE);
+    CHECK(s_state.actions.visible[2] == UI_ACTION_UPLOAD);
+    CHECK(s_state.actions.visible[3] == UI_ACTION_NEW_FOLDER);
+    CHECK(s_state.actions.visible[4] == UI_ACTION_RENAME);
+    CHECK(s_state.actions.visible[5] == UI_ACTION_COMPRESS);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_INSTALL);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
     CHECK(!visible_has(UI_ACTION_SWITCH_LOCAL));
     CHECK(s_state.actions.first == 0);
 
@@ -4588,8 +4615,9 @@ static void test_remote_ledger_order_and_scroll(void)
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
     CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_REMOTE);
 }
 
@@ -4606,10 +4634,12 @@ static void test_armed_ledger_orders(void)
 
     send_key(UI_KEY_TRIANGLE);
     static const UiAction left[] = {
-        UI_ACTION_PASTE,  UI_ACTION_COPY, UI_ACTION_MOVE,
-        UI_ACTION_CLEAR_CLIPBOARD, UI_ACTION_COMPRESS, UI_ACTION_UPLOAD,
-        UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME, UI_ACTION_DELETE,
-        UI_ACTION_INSTALL, UI_ACTION_PREVIEW, UI_ACTION_EXTRACT,
+        UI_ACTION_PASTE,           UI_ACTION_COPY,
+        UI_ACTION_MOVE,            UI_ACTION_CLEAR_CLIPBOARD,
+        UI_ACTION_UPLOAD,          UI_ACTION_NEW_FOLDER,
+        UI_ACTION_RENAME,          UI_ACTION_COMPRESS,
+        UI_ACTION_INSTALL,         UI_ACTION_PREVIEW,
+        UI_ACTION_EXTRACT,         UI_ACTION_DELETE,
     };
     CHECK(s_state.actions.visible_count == 12);
     for (int i = 0; i < 12; ++i)
@@ -4627,8 +4657,9 @@ static void test_armed_ledger_orders(void)
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.visible_count == 13);
     CHECK(s_state.actions.visible[0] == UI_ACTION_PASTE);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[11] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_DELETE);
     CHECK(s_state.actions.visible[12] == UI_ACTION_SWITCH_REMOTE);
 
     reset();
@@ -4640,10 +4671,12 @@ static void test_armed_ledger_orders(void)
     send_key(UI_KEY_L1);
     send_key(UI_KEY_TRIANGLE);
     static const UiAction remote[] = {
-        UI_ACTION_PASTE,      UI_ACTION_COPY,     UI_ACTION_MOVE,
-        UI_ACTION_CLEAR_CLIPBOARD, UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,
-        UI_ACTION_DELETE,     UI_ACTION_REFRESH,  UI_ACTION_DISCONNECT,
-        UI_ACTION_INSTALL,    UI_ACTION_PREVIEW,  UI_ACTION_SWITCH_LOCAL,
+        UI_ACTION_PASTE,      UI_ACTION_COPY,
+        UI_ACTION_MOVE,       UI_ACTION_CLEAR_CLIPBOARD,
+        UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,
+        UI_ACTION_INSTALL,    UI_ACTION_PREVIEW,
+        UI_ACTION_DELETE,     UI_ACTION_REFRESH,
+        UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
     };
     CHECK(s_state.actions.visible_count == 12);
     for (int i = 0; i < 12; ++i)
@@ -4653,7 +4686,7 @@ static void test_armed_ledger_orders(void)
     for (int i = 0; i < 11; ++i)
         send_key(UI_KEY_DOWN);
     CHECK(s_state.actions.selected == UI_ACTION_SWITCH_LOCAL);
-    CHECK(s_state.actions.first == 5);
+    CHECK(s_state.actions.first == 2);
 }
 
 /* R10/R12: the remote MOVE row is live for a file and a folder, reaches the
@@ -5738,9 +5771,10 @@ static void test_edit_text_ledger(void)
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_EDIT_TEXT);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EDIT_TEXT);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
     CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 1);
 
     /* A folder, `..`, a package, and an archive have no row at all. */
@@ -5843,8 +5877,8 @@ static void test_edit_text_ledger(void)
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.visible_count == 12);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_EDIT_TEXT);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_EDIT_TEXT);
     CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 1);
     s_state.panes[UI_PANE_REMOTE].perm_known = 1;
@@ -5943,6 +5977,20 @@ static void test_edit_text_ledger_counts(void)
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.visible_count == 13);
     CHECK(visible_has(UI_ACTION_INSTALL_ALL));
+
+    /* The remote ledger never carries INSTALL ALL, even with marked VPKs. */
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
+    s_state.panes[UI_PANE_REMOTE].selected = 2;
+    s_state.panes[UI_PANE_REMOTE].mark_count = 2;
+    snprintf(s_remote_marks[0].path.text, sizeof(s_remote_marks[0].path.text),
+             "/A.VPK");
+    snprintf(s_remote_marks[1].path.text, sizeof(s_remote_marks[1].path.text),
+             "/B.VPK");
+    send_key(UI_KEY_L1);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 11);
+    CHECK(!visible_has(UI_ACTION_INSTALL_ALL));
 
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
