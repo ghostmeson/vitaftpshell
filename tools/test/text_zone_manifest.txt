@@ -184,10 +184,6 @@ src/ui/header.c	role	TEXT_TITLE	ui_screen_name(state->screen)	1
 src/ui/header.c	wordmark	WORDMARK	text	1
 src/ui/header.c	wordmark	WORDMARK	text	2
 src/ui/header.c	wordmark	WORDMARK	text	3
-src/ui/header.c	wordmark	WORDMARK	text	4
-src/ui/header.c	wordmark	WORDMARK	text	5
-src/ui/header.c	wordmark	WORDMARK	text	6
-src/ui/header.c	wordmark	WORDMARK	text	7
 src/ui/parts.c	role	TEXT_LABEL	band->metric	1
 src/ui/parts.c	role	TEXT_READING	band->subject	1
 src/ui/parts.c	role	TEXT_READING	band->value	1

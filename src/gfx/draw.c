@@ -600,6 +600,8 @@ void draw_fade(float x, float y, float w, float h, uint32_t color,
     float span;
     float tex_y;
     float tex_h;
+    float quad_y;
+    float y_scale;
 
     if (w <= 0.0f || h <= 0.0f)
         return;
@@ -612,30 +614,39 @@ void draw_fade(float x, float y, float w, float h, uint32_t color,
     if (alpha_bottom > 1.0f)
         alpha_bottom = 1.0f;
 
-    /*
-     * A missing mask falls back to the mean flat wash (R38). The ramp runs from
-     * one alpha down to another, so a fade that asks to brighten downward has no
-     * part of it to sample and takes the same documented fallback.
-     */
-    if (s_fade_mask == NULL || alpha_bottom >= alpha_top) {
+    /* A missing mask falls back to the mean flat wash (R38). */
+    if (s_fade_mask == NULL || alpha_top == alpha_bottom) {
         draw_flat_wash(x, y, w, h, color,
                        (alpha_top + alpha_bottom) * 0.5f);
         return;
     }
 
     /*
-     * The mask's alpha at texture coordinate v is 1 - v. Sampling the part
-     * from (1 - alpha_top) to (1 - alpha_bottom) makes one quad run between the
-     * two requested alphas (KTD10).
+     * The mask's alpha at texture coordinate v is 1 - v, so sampling the part
+     * from (1 - alpha_top) to (1 - alpha_bottom) makes one quad run between
+     * the two requested alphas (KTD10). A fade whose bright end is the base
+     * flips the quad vertically, so the bright end sits at the base and the
+     * free edge keeps the requested alpha (R37).
+     * [C] The negative y scale is a vertical flip on the console; the host
+     * shim mirrors it, and the console run is the evidence.
      */
-    span = alpha_top - alpha_bottom;
-    tex_y = (1.0f - alpha_top) * (float)MASK_FADE_H;
+    if (alpha_top > alpha_bottom) {
+        span = alpha_top - alpha_bottom;
+        tex_y = (1.0f - alpha_top) * (float)MASK_FADE_H;
+        quad_y = y;
+        y_scale = h / (span * (float)MASK_FADE_H);
+    } else {
+        span = alpha_bottom - alpha_top;
+        tex_y = (1.0f - alpha_bottom) * (float)MASK_FADE_H;
+        quad_y = y + h;
+        y_scale = -h / (span * (float)MASK_FADE_H);
+    }
     tex_h = span * (float)MASK_FADE_H;
 
     draw_set_additive(1);
-    vita2d_draw_texture_tint_part_scale(s_fade_mask, x, y, 0.0f, tex_y,
+    vita2d_draw_texture_tint_part_scale(s_fade_mask, x, quad_y, 0.0f, tex_y,
                                         (float)MASK_FADE_W, tex_h,
-                                        w / (float)MASK_FADE_W, h / tex_h,
+                                        w / (float)MASK_FADE_W, y_scale,
                                         draw_alpha_color(color, 1.0f));
     draw_set_additive(0);
 }

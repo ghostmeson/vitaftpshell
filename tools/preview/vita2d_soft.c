@@ -245,9 +245,23 @@ static void draw_texture_quad(const vita2d_texture *texture, float x, float y,
     int dw;
     int dh;
 
-    if (texture == NULL || texture->data == NULL || w <= 0.0f || h <= 0.0f ||
-        tex_w <= 0.0f || tex_h <= 0.0f)
+    if (texture == NULL || texture->data == NULL || w <= 0.0f || h == 0.0f ||
+        tex_w == 0.0f || tex_h == 0.0f)
         return;
+
+    /*
+     * A negative height is a vertically flipped quad: normalise the
+     * destination and walk the source region upward. draw_fade's inverted
+     * ramp uses this so a bloom anchored at the bottom still samples the
+     * one-way ramp in its forward direction.
+     */
+    if (h < 0.0f) {
+        y += h;
+        h = -h;
+        tex_y += tex_h;
+        tex_h = -tex_h;
+    }
+
     ++s_draw_calls;
     trace_push(PREVIEW_TRACE_RECT, x, y, w, h,
                tinted ? tint : 0xFFFFFFFFu);
@@ -308,8 +322,8 @@ void vita2d_draw_texture_tint_part_scale(const vita2d_texture *texture,
                                          float tex_h, float x_scale,
                                          float y_scale, unsigned int color)
 {
-    if (texture == NULL || x_scale <= 0.0f || y_scale <= 0.0f ||
-        tex_w <= 0.0f || tex_h <= 0.0f)
+    if (texture == NULL || x_scale == 0.0f || y_scale == 0.0f ||
+        tex_w == 0.0f || tex_h == 0.0f)
         return;
     draw_texture_quad(texture, x, y, tex_w * x_scale, tex_h * y_scale, tex_x,
                       tex_y, tex_w, tex_h, color, 1);

@@ -15,7 +15,9 @@
 #define BAND_METRIC_Y 4.0f
 #define BAND_SUBJECT_BASELINE 36.5f
 #define BAND_VALUE_Y 22.5f
-#define BAND_STRIP_ALPHA 0.04f
+/* R36: the strip's one vertical fade keeps the retired 4 % wash's mean tint. */
+#define BAND_STRIP_ALPHA_TOP 0.06f
+#define BAND_STRIP_ALPHA_BOTTOM 0.02f
 
 void ui_panel_frame(Rect r, int hero, uint32_t accent)
 {
@@ -66,8 +68,10 @@ Rect ui_band(Rect r, const UiBand *band)
         body.h = 0.0f;
 
     /* The strip is inset like the rule, so a panel's top-right chamfer keeps
-     * its cut. */
-    ui_wash(left, r.y, width, (float)LAYOUT_BAND_STRIP_H, BAND_STRIP_ALPHA);
+     * its cut. One vertical fade replaces the flat wash (R36); its mean is the
+     * retired 4 % tint. */
+    draw_fade(left, r.y, width, (float)LAYOUT_BAND_STRIP_H, C_WHITE,
+              BAND_STRIP_ALPHA_TOP, BAND_STRIP_ALPHA_BOTTOM);
 
     if (band != NULL) {
         if (band->title != NULL && band->title[0] != '\0')

@@ -30,6 +30,12 @@ static UiMark s_local_marks[16];
 static UiMark s_remote_marks[16];
 static UiMark s_local_right_marks[16];
 
+static uint32_t trace_tint(uint32_t color, float alpha)
+{
+    return ((uint32_t)(alpha * 255.0f + 0.5f) << 24) |
+           (color & 0x00FFFFFFu);
+}
+
 static void row_init(int i, const char *name, UiRowType type, uint64_t size,
                      int size_known, int risk)
 {
@@ -53,7 +59,7 @@ static void setup(void)
                                     s_local_right_marks};
     int caps[UI_PANE_COUNT] = {16, 16, 16};
     ui_state_init(&s_state, marks, caps);
-    (void)draw_text_init();
+    (void)draw_init();
     draw_text_set_ready_for_test(1);
 
     row_init(0, "..", UI_ROW_UP, 0, 0, 0);
@@ -89,9 +95,30 @@ static void setup(void)
     trace_reset();
 }
 
+static int s_wordmark_text_seen;
+static int s_wordmark_marks_before_text;
+
+/* The font trace and the draw trace are separate arrays, so the header's draw
+ * order is observed live: when the first wordmark run is traced, the glow must
+ * already be in the draw trace (R40). */
+static void trace_order_hook(const char *text, float x, float y, float px,
+                             uint32_t color, FontFace face, int role,
+                             float track)
+{
+    if (!s_wordmark_text_seen && text != NULL && face == FONT_STENCIL &&
+        strcmp(text, "VITAFTPSHELL") == 0) {
+        s_wordmark_text_seen = 1;
+        s_wordmark_marks_before_text = preview_trace_count();
+    }
+    trace_text_hook(text, x, y, px, color, face, role, track);
+}
+
 static void render(void)
 {
+    s_wordmark_text_seen = 0;
+    s_wordmark_marks_before_text = 0;
     trace_reset();
+    font_set_trace(trace_order_hook);
     ui_render(&s_state);
 }
 
@@ -197,6 +224,27 @@ static void test_active_pane(void)
     CHECK(trace_text_at_color("REMOTE", 500.0f, 80.0f, C_DIM));
     CHECK(trace_has_text_role("LOCAL", TEXT_TITLE));
 
+    /* R36/KTD12: one fade above the active pane, its base at the pane's top
+     * edge, and the two additive offset outlines are gone. */
+    CHECK(trace_has_rect(18.0f, 76.0f - (float)LAYOUT_GLOW_H, 456.0f,
+                         (float)LAYOUT_GLOW_H, C_YELLOW));
+    CHECK(!trace_has_rect(486.0f, 76.0f - (float)LAYOUT_GLOW_H, 456.0f,
+                          (float)LAYOUT_GLOW_H, C_YELLOW));
+    CHECK(!trace_has_line(16.0f, 74.0f, 16.0f + 456.0f - 14.0f, 74.0f,
+                          draw_dim(C_YELLOW, 0.22f)));
+    CHECK(!trace_has_line(17.0f, 75.0f, 17.0f + 456.0f - 14.0f, 75.0f,
+                          draw_dim(C_YELLOW, 0.14f)));
+    /* The fade's base is the bright end: the pixel beside the pane's top edge
+     * is warmer than the one at the header gap. */
+    {
+        const uint32_t *fb = preview_pixels();
+        int width = preview_width();
+        int gap = (int)(fb[65 * width + 250] & 0xFFu);
+        int base = (int)(fb[75 * width + 250] & 0xFFu);
+
+        CHECK(base > gap);
+    }
+
     s_state.active_pane = UI_PANE_REMOTE;
     render();
     CHECK(trace_has_line(486.0f, 76.0f, 486.0f + 456.0f - 14.0f, 76.0f,
@@ -206,6 +254,10 @@ static void test_active_pane(void)
     CHECK(trace_text_at_color("REMOTE", 500.0f, 80.0f, C_YELLOW));
     CHECK(trace_text_at_face("REMOTE", 500.0f, 80.0f, FONT_STENCIL));
     CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_DIM));
+    CHECK(trace_has_rect(486.0f, 76.0f - (float)LAYOUT_GLOW_H, 456.0f,
+                         (float)LAYOUT_GLOW_H, C_YELLOW));
+    CHECK(!trace_has_rect(18.0f, 76.0f - (float)LAYOUT_GLOW_H, 456.0f,
+                          (float)LAYOUT_GLOW_H, C_YELLOW));
 }
 
 static void test_first_2000(void)
@@ -617,6 +669,46 @@ static void test_header(void)
     CHECK(trace_text_at("WORKSPACE", 18.0f, 42.0f));
     CHECK(trace_has_text_role("WORKSPACE", TEXT_TITLE));
 
+    /* R36/R40/KTD12: one radial glow behind the stencil, the chromatic pair at
+     * +-2, the solid run, and no hard-offset copy. The glow must already be in
+     * the draw trace when the first wordmark run is measured. */
+    {
+        const float pad = 20.0f;
+        float text_w = font_width("VITAFTPSHELL", PX_HERO);
+        float text_h = (float)FONT_GLYPH_H * PX_HERO;
+        uint32_t glow = trace_tint(C_YELLOW, 0.12f);
+        int glow_index = -1;
+
+        CHECK(trace_has_rect(18.0f - pad, 8.0f - pad,
+                             text_w + 2.0f * pad, text_h + 2.0f * pad, glow));
+        CHECK(trace_count_text_face("VITAFTPSHELL", FONT_STENCIL) == 3);
+        CHECK(trace_text_at_color_face("VITAFTPSHELL", 16.0f, 8.0f,
+                                       trace_tint(C_YELLOW, 0.45f),
+                                       FONT_STENCIL));
+        CHECK(trace_text_at_color_face("VITAFTPSHELL", 20.0f, 8.0f,
+                                       trace_tint(C_CYAN, 0.35f),
+                                       FONT_STENCIL));
+        CHECK(trace_text_at_color_face("VITAFTPSHELL", 18.0f, 8.0f, C_YELLOW,
+                                       FONT_STENCIL));
+        CHECK(!trace_text_at("VITAFTPSHELL", 18.0f, 6.0f));
+        CHECK(!trace_text_at("VITAFTPSHELL", 18.0f, 10.0f));
+
+        for (int i = 0; i < preview_trace_count(); ++i) {
+            PreviewTrace t;
+
+            if (!preview_trace_get(i, &t))
+                continue;
+            if (t.kind == PREVIEW_TRACE_RECT && t.color == glow &&
+                near(t.x, 18.0f - pad) && near(t.y, 8.0f - pad) &&
+                near(t.w, text_w + 2.0f * pad) &&
+                near(t.h, text_h + 2.0f * pad))
+                glow_index = i;
+        }
+        CHECK(glow_index >= 0);
+        CHECK(s_wordmark_text_seen);
+        CHECK(glow_index < s_wordmark_marks_before_text);
+    }
+
     /* Line one is one address ending on the shared right edge. */
     {
         float port_w = font_width_role(TEXT_SMALL, ":21", TEXT_TRACK_NONE);
@@ -655,7 +747,7 @@ static void test_header(void)
         CHECK(trace_has_text_role("1 CLIENT", TEXT_SMALL));
         CHECK(header_identity_runs_disjoint());
     }
-    CHECK(trace_count_text_face("VITAFTPSHELL", FONT_STENCIL) == 7);
+    CHECK(trace_count_text_face("VITAFTPSHELL", FONT_STENCIL) == 3);
 
     /* A fitted host still ends at the port, and no line crosses another. */
     snprintf(s_state.site_host, sizeof(s_state.site_host),
@@ -787,7 +879,17 @@ static void test_pane_band(void)
     render();
 
     CHECK(trace_has_rect(32.0f, 76.0f, 428.0f, (float)LAYOUT_BAND_STRIP_H,
-                         (10u << 24) | 0x00FFFFFFu));
+                         C_WHITE));
+    /* R36: the strip is a fade whose top is brighter than its bottom. Sample a
+     * column clear of the title and metric; the field under it is C_PANEL. */
+    {
+        const uint32_t *fb = preview_pixels();
+        int width = preview_width();
+        int top = (int)(fb[77 * width + 250] & 0xFFu);
+        int bottom = (int)(fb[96 * width + 250] & 0xFFu);
+
+        CHECK(top > bottom);
+    }
     CHECK(trace_text_at("LOCAL", 32.0f, 80.0f));
     CHECK(trace_text_at_role("LOCAL", 32.0f, 80.0f, TEXT_TITLE));
     CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_YELLOW));

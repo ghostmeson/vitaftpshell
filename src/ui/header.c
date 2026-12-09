@@ -14,6 +14,17 @@
 #define HEADER_SERVER_Y 46.0f
 #define HEADER_GROUP_GAP 24.0f
 
+/* The wordmark's pool: the stencil is 284 x 28 at the 4.0 step, and the glow
+ * quad pads it by 20 px on every side so the radial falloff reaches zero
+ * before the header's edges (R37, KTD12). */
+#define WORDMARK_TEXT "VITAFTPSHELL"
+#define WORDMARK_Y 8.0f
+#define WORDMARK_W ((float)(sizeof(WORDMARK_TEXT) - 1u) * (float)FONT_ADVANCE * \
+                        PX_HERO - PX_HERO)
+#define WORDMARK_H ((float)FONT_GLYPH_H * PX_HERO)
+#define WORDMARK_GLOW_PAD 20.0f
+#define WORDMARK_GLOW_ALPHA 0.12f
+
 static uint32_t alpha_color(uint32_t color, float alpha)
 {
     if (alpha <= 0.0f)
@@ -26,16 +37,16 @@ static uint32_t alpha_color(uint32_t color, float alpha)
 
 static void wordmark(void)
 {
-    const char *text = "VITAFTPSHELL";
+    const char *text = WORDMARK_TEXT;
     const float x = (float)LAYOUT_MARGIN;
-    const float y = 8.0f;
+    const float y = WORDMARK_Y;
 
-    draw_set_additive(1);
-    font_wordmark(text, x - 2.0f, y, alpha_color(C_YELLOW, 0.10f));
-    font_wordmark(text, x + 2.0f, y, alpha_color(C_YELLOW, 0.10f));
-    font_wordmark(text, x, y - 2.0f, alpha_color(C_YELLOW, 0.10f));
-    font_wordmark(text, x, y + 2.0f, alpha_color(C_YELLOW, 0.10f));
-    draw_set_additive(0);
+    /* One radial pool behind the stencil; the four hard-offset copies are
+     * retired (R36, R40). */
+    draw_glow(x - WORDMARK_GLOW_PAD, y - WORDMARK_GLOW_PAD,
+              WORDMARK_W + 2.0f * WORDMARK_GLOW_PAD,
+              WORDMARK_H + 2.0f * WORDMARK_GLOW_PAD, C_YELLOW,
+              WORDMARK_GLOW_ALPHA);
 
     /* Chroma: one offset per side, as in the settled header. */
     font_wordmark(text, x - 2.0f, y, alpha_color(C_YELLOW, 0.45f));
