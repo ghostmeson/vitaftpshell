@@ -11,13 +11,13 @@
 #include "gfx/theme.h"
 #include "ui/parts.h"
 
-#define DOCK_X 18.0f
-#define DOCK_Y 440.0f
-#define DOCK_W 924.0f
-#define DOCK_H 64.0f
+#define DOCK_X ((float)LAYOUT_MARGIN)
+#define DOCK_Y ((float)LAYOUT_DOCK_Y)
+#define DOCK_W ((float)(LAYOUT_SCREEN_W - 2 * LAYOUT_MARGIN))
+#define DOCK_H ((float)LAYOUT_DOCK_H)
 #define DOCK_WORD_X 32.0f
 #define DOCK_WORD_Y 450.0f
-#define DOCK_RIGHT 928.0f
+#define DOCK_RIGHT ((float)LAYOUT_RIGHT)
 #define DOCK_LINE3_Y 483.0f
 #define DOCK_BAR_Y 473.0f
 #define DOCK_BAR_W 896.0f
@@ -358,16 +358,13 @@ static void idle_dock(const UiState *state, DockPanel *p)
     } else if (no_session) {
         p->left = "NO SELECTION";
     } else if (pane->mark_count > 0) {
-        snprintf(left, sizeof(left), "X TO %s %d ITEM%s",
-                 ui_pane_is_local(state->active_pane) ? "UPLOAD" : "DOWNLOAD",
+        snprintf(left, sizeof(left), "X TO SEND %d ITEM%s",
                  pane->mark_count, pane->mark_count == 1 ? "" : "S");
         p->left = left;
     } else {
         const UiRow *row = ui_state_selected_row(state, state->active_pane);
         if (row != NULL && row->type == UI_ROW_FILE) {
-            snprintf(left, sizeof(left), "X TO %s",
-                     ui_pane_is_local(state->active_pane) ? "UPLOAD"
-                                                         : "DOWNLOAD");
+            snprintf(left, sizeof(left), "X TO SEND");
         } else {
             snprintf(left, sizeof(left), "X TO OPEN");
         }
@@ -620,8 +617,8 @@ static int local_terminal_visible(const UiDock *d)
            d->state == UI_DOCK_FAILED;
 }
 
-static void badge_fill(const UiDock *d, char *prefix, size_t prefix_cap,
-                       char *name, size_t name_cap)
+static void badge_fill(const UiDock *d, int both_active, char *prefix,
+                       size_t prefix_cap, char *name, size_t name_cap)
 {
     prefix[0] = '\0';
     if (name != NULL && name_cap > 0)
@@ -648,7 +645,9 @@ static void badge_fill(const UiDock *d, char *prefix, size_t prefix_cap,
                  d->item_total);
     else
         snprintf(prefix, prefix_cap, "LOCAL");
-    if (name != NULL && name_cap > 0)
+    /* R21: with both lanes active the network lane owns the subject, so the
+     * badge keeps its count and drops the local filename. */
+    if (!both_active && name != NULL && name_cap > 0)
         font_fit_role(TEXT_READING, d->name, 160.0f, name, name_cap,
                       TEXT_TRACK_NONE);
 }
@@ -696,8 +695,9 @@ void dock_draw(const UiState *state)
                      local_terminal_visible(&state->local_dock);
     if (state->local_shown && !local_full &&
         local_terminal_visible(&state->local_dock)) {
-        badge_fill(&state->local_dock, badge, sizeof(badge), badge_name,
-                   sizeof(badge_name));
+        int both_active = state->dock.active && state->local_dock.active;
+        badge_fill(&state->local_dock, both_active, badge, sizeof(badge),
+                   badge_name, sizeof(badge_name));
         p.badge = badge;
         p.badge_name = badge_name;
         p.badge_color = badge_color(&state->local_dock);
@@ -719,6 +719,8 @@ void dock_badge_draw(const UiState *state)
 
     static char badge[256];
     static char badge_name[128];
-    badge_fill(d, badge, sizeof(badge), badge_name, sizeof(badge_name));
+    int both_active = state->dock.active && d->active;
+    badge_fill(d, both_active, badge, sizeof(badge), badge_name,
+               sizeof(badge_name));
     badge_draw_parts(badge, badge_name, badge_color(d));
 }

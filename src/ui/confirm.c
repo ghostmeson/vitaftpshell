@@ -17,36 +17,42 @@
 /*
  * The shell draws the title bar and returns the body rect; these are the
  * confirm's own rows, measured from that rect. The context sits 8 px inside
- * the body, the five-row list starts 24 px down, the count and warning sit
- * above the choices, and the 40 px choice slabs end on the body's bottom
- * edge. Nothing here draws the frame, shadow, title bar, hairline, or inset.
+ * the body, the five-row list starts 24 px down on a 28 px pitch, the count
+ * and warning sit above the choices, and the 40 px choice slabs end inside the
+ * body. Nothing here draws the frame, shadow, title bar, hairline, or inset.
  */
 #define CONFIRM_BODY_PAD 8.0f
 #define CONFIRM_CONTEXT_Y 8.0f
 #define CONFIRM_CONTEXT_BASELINE (CONFIRM_CONTEXT_Y + 14.0f)
 #define CONFIRM_LABEL_GAP 8.0f
 #define CONFIRM_ITEM_TOP 24.0f
-#define CONFIRM_ITEM_PITCH 24.0f
+#define CONFIRM_ITEM_PITCH 28.0f
 #define CONFIRM_ITEM_BASELINE 14.0f
 #define CONFIRM_SIZE_Y 3.5f
 #define CONFIRM_SIZE_GAP 12.0f
 #define CONFIRM_ITEM_VIEW 5
 #define CONFIRM_BODY_COPY_Y 33.0f
-#define CONFIRM_COUNT_Y 151.0f
-#define CONFIRM_WARNING_Y 173.0f
-/* The 3.0 warning needs its own row: the choices sit in the shell's bottom
- * inset so the warning's last glyph row clears the focus outline. */
+#define CONFIRM_COUNT_Y 166.0f
+#define CONFIRM_WARNING_Y 178.0f
 #define CONFIRM_FACT_PITCH 22.0f
 #define CONFIRM_FACT_RIGHT_X 280.0f
 #define CONFIRM_FACT_VALUE_GAP 96.0f
 #define CONFIRM_FACT_BASELINE 14.0f
 #define CONFIRM_FACT_DIAMOND 6.0f
-#define CONFIRM_OPTIONS_Y 203.0f
+#define CONFIRM_OPTIONS_Y 209.0f
 #define CONFIRM_OPTIONS_H 40.0f
 #define CONFIRM_SLAB_W 200.0f
 #define CONFIRM_SLAB_W3 170.0f
 #define CONFIRM_SCROLLBAR_W 2.0f
 #define CONFIRM_SCROLLBAR_MIN 24.0f
+
+void confirm_option_row(Rect body, float *top, float *height)
+{
+    if (top != NULL)
+        *top = body.y + CONFIRM_OPTIONS_Y;
+    if (height != NULL)
+        *height = CONFIRM_OPTIONS_H;
+}
 
 static void item_size(const UiConfirm *confirm, const UiConfirmItem *item,
                       char *out, size_t cap, uint32_t *color)
@@ -431,7 +437,8 @@ static void body_draw(const UiState *state, const UiConfirm *confirm, Rect body)
 
 static void options_draw(const UiConfirm *confirm, Rect body)
 {
-    float y = body.y + CONFIRM_OPTIONS_Y;
+    float y;
+    confirm_option_row(body, &y, NULL);
 
     if (confirm->choice_count == 3) {
         static const float xs[3] = {210.0f, 395.0f, 580.0f};
@@ -648,15 +655,12 @@ static void options_draw(const UiConfirm *confirm, Rect body)
 
 static void legend_draw(const UiConfirm *confirm)
 {
+    float y = (float)LAYOUT_LEGEND_Y;
     float x = (float)LAYOUT_MARGIN;
-    x = ui_keycap("X", "SELECT", x, 510.0f);
-    x = ui_keycap("O", "CANCEL", x, 510.0f);
-    if (confirm->item_count > CONFIRM_ITEM_VIEW) {
-        font_text_role(TEXT_SMALL, "UP/DOWN", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-        x += font_width_role(TEXT_SMALL, "UP/DOWN", TEXT_TRACK_NONE) + 6.0f;
-        font_text_role(TEXT_SMALL, "SCROLL", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-        x += font_width_role(TEXT_SMALL, "SCROLL", TEXT_TRACK_NONE) + 20.0f;
-    }
+    x = ui_keycap("X", "SELECT", x, y);
+    x = ui_keycap("O", "CANCEL", x, y);
+    if (confirm->item_count > CONFIRM_ITEM_VIEW)
+        x = ui_keycap("UP/DOWN", "SCROLL", x, y);
     if (confirm->kind == UI_CONFIRM_TEXTEDIT_CLOSE ||
         confirm->kind == UI_CONFIRM_TEXTEDIT_REVERT ||
         confirm->kind == UI_CONFIRM_TEXTEDIT_SIZE ||
@@ -671,26 +675,13 @@ static void legend_draw(const UiConfirm *confirm)
         confirm->kind == UI_CONFIRM_TEXTEDIT_REPLACE) {
         if (confirm->kind == UI_CONFIRM_TEXTEDIT_FIND ||
             confirm->kind == UI_CONFIRM_TEXTEDIT_REPLACE) {
-            x = ui_keycap("SQUARE", "MATCH CASE", x,
-                          (float)LAYOUT_LEGEND_Y);
-            font_text_role(TEXT_SMALL, "UP/DOWN", x, 512.0f, C_DIM,
-                           TEXT_TRACK_NONE);
-            x += font_width_role(TEXT_SMALL, "UP/DOWN", TEXT_TRACK_NONE) +
-                 6.0f;
-            font_text_role(TEXT_SMALL, "FIELD", x, 512.0f, C_DIM,
-                           TEXT_TRACK_NONE);
-            x += font_width_role(TEXT_SMALL, "FIELD", TEXT_TRACK_NONE) + 20.0f;
+            x = ui_keycap("SQUARE", "MATCH CASE", x, y);
+            x = ui_keycap("UP/DOWN", "FIELD", x, y);
         }
-        font_text_role(TEXT_SMALL, "LEFT/RIGHT", x, 512.0f, C_DIM,
-                       TEXT_TRACK_NONE);
-        x += font_width_role(TEXT_SMALL, "LEFT/RIGHT", TEXT_TRACK_NONE) + 6.0f;
-        font_text_role(TEXT_SMALL, "CHOOSE", x, 512.0f, C_DIM,
-                       TEXT_TRACK_NONE);
+        (void)ui_keycap("LEFT/RIGHT", "CHOOSE", x, y);
         return;
     }
-    font_text_role(TEXT_SMALL, "LEFT/RIGHT", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "LEFT/RIGHT", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, "CHOOSE", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
+    (void)ui_keycap("LEFT/RIGHT", "CHOOSE", x, y);
 }
 
 /* A prompt shows its item list when it has one and its body otherwise. The
@@ -812,9 +803,14 @@ void confirm_draw(const UiState *state)
 
     panel_draw(state, confirm, body);
 
-    if (confirm->warning[0] != '\0')
-        font_text_role(TEXT_EMPHASIS, confirm->warning, x,
-                       body.y + CONFIRM_WARNING_Y, C_YELLOW, TEXT_TRACK_NONE);
+    if (confirm->warning[0] != '\0') {
+        char fitted[160];
+        float warning_right = (float)(body.x + body.w) - (float)LAYOUT_INSET;
+        font_fit_role(TEXT_LABEL, confirm->warning, warning_right - x, fitted,
+                      sizeof(fitted), TEXT_TRACK_NONE);
+        font_text_role(TEXT_LABEL, fitted, x, body.y + CONFIRM_WARNING_Y,
+                       C_YELLOW, TEXT_TRACK_NONE);
+    }
 
     options_draw(confirm, body);
     legend_draw(confirm);

@@ -10,46 +10,46 @@
 #include "ui/parts.h"
 #include "ui/render.h"
 
-#define HEADER_RIGHT 942.0f
 #define HEADER_NAME_Y 42.0f
-#define HEADER_SERVER_Y 42.0f
+#define HEADER_SERVER_Y 46.0f
+#define HEADER_GROUP_GAP 24.0f
 
-static uint32_t alpha_color(uint32_t color, float alpha)
-{
-    if (alpha <= 0.0f)
-        return 0;
-    if (alpha > 1.0f)
-        alpha = 1.0f;
-    uint32_t a = (uint32_t)(alpha * 255.0f + 0.5f);
-    return (a << 24) | (color & 0x00FFFFFFu);
-}
+/* The wordmark's pool: the stencil is 284 x 28 at the 4.0 step, and the glow
+ * quad pads it by 20 px on every side so the radial falloff reaches zero
+ * before the header's edges (R37, KTD12). */
+#define WORDMARK_TEXT "VITAFTPSHELL"
+#define WORDMARK_Y 8.0f
+#define WORDMARK_W font_wordmark_width(WORDMARK_TEXT, PX_HERO)
+#define WORDMARK_H ((float)FONT_GLYPH_H * PX_HERO)
+#define WORDMARK_GLOW_PAD 20.0f
+#define WORDMARK_GLOW_ALPHA 0.12f
 
 static void wordmark(void)
 {
-    const char *text = "VITAFTPSHELL";
+    const char *text = WORDMARK_TEXT;
     const float x = (float)LAYOUT_MARGIN;
-    const float y = 8.0f;
+    const float y = WORDMARK_Y;
 
-    draw_set_additive(1);
-    font_wordmark(text, x - 2.0f, y, alpha_color(C_YELLOW, 0.10f));
-    font_wordmark(text, x + 2.0f, y, alpha_color(C_YELLOW, 0.10f));
-    font_wordmark(text, x, y - 2.0f, alpha_color(C_YELLOW, 0.10f));
-    font_wordmark(text, x, y + 2.0f, alpha_color(C_YELLOW, 0.10f));
-    draw_set_additive(0);
+    /* One radial pool behind the stencil (R36, R40). */
+    draw_glow(x - WORDMARK_GLOW_PAD, y - WORDMARK_GLOW_PAD,
+              WORDMARK_W + 2.0f * WORDMARK_GLOW_PAD,
+              WORDMARK_H + 2.0f * WORDMARK_GLOW_PAD, C_YELLOW,
+              WORDMARK_GLOW_ALPHA);
 
     /* Chroma: one offset per side, as in the settled header. */
-    font_wordmark(text, x - 2.0f, y, alpha_color(C_YELLOW, 0.45f));
-    font_wordmark(text, x + 2.0f, y, alpha_color(C_CYAN, 0.35f));
+    font_wordmark(text, x - 2.0f, y, draw_alpha(C_YELLOW, 0.45f));
+    font_wordmark(text, x + 2.0f, y, draw_alpha(C_CYAN, 0.35f));
     font_wordmark(text, x, y, C_YELLOW);
 }
 
-static void server_line(const UiState *state)
+static void server_line(const UiState *state, int connected)
 {
+    const char *connection = connected ? "CONNECTED" : "NOT CONNECTED";
     int on = state->server.run != UI_SERVER_OFF;
     const char *word = state->server.run == UI_SERVER_STARTING
                            ? "STARTING"
                            : (on ? "ON" : "OFF");
-    float rx = HEADER_RIGHT;
+    float rx = (float)LAYOUT_RIGHT;
 
     if (state->server.run == UI_SERVER_ON) {
         char clients[24];
@@ -73,6 +73,18 @@ static void server_line(const UiState *state)
     float server_right = rx - word_w - 12.0f;
     font_text_role_right(TEXT_SMALL, "SERVER", server_right, HEADER_SERVER_Y,
                          C_DIM, TEXT_TRACK_NONE);
+
+    /* The connection state shares the line, laid out inward from the server
+     * block so the two measured runs cannot meet. */
+    float block_left =
+        server_right -
+        font_width_role(TEXT_SMALL, "SERVER", TEXT_TRACK_NONE);
+    float connection_w = font_width_role(TEXT_SMALL, connection,
+                                         TEXT_TRACK_NONE);
+    float connection_x = block_left - HEADER_GROUP_GAP - connection_w;
+    if (connection_x >= (float)LAYOUT_MARGIN)
+        font_text_role(TEXT_SMALL, connection, connection_x, HEADER_SERVER_Y,
+                       connected ? C_GREEN : C_DIM, TEXT_TRACK_NONE);
 }
 
 void header_draw(const UiState *state)
@@ -86,7 +98,7 @@ void header_draw(const UiState *state)
                    TEXT_TRACK_SCREEN);
 
     int connected = state->panes[ui_pane_remote_view()].connected;
-    ui_header_identity(state->site_host, state->site_port, "CONNECTED",
-                       connected);
-    server_line(state);
+    if (connected)
+        ui_header_identity(state->site_host, state->site_port);
+    server_line(state, connected);
 }

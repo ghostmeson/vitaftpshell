@@ -8,7 +8,7 @@ This file is an **index**, not the full evidence record:
 - [`VERIFICATION.md`](VERIFICATION.md) owns the hardware matrix, the logs, the
   core-dump analysis, and the host-test evidence.
 - [`DECISIONS.md`](DECISIONS.md) owns the numbered product and architecture
-  choices (D53–D137 for this period).
+  choices (D53–D153 for this period).
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) owns the layering and port rules.
 - [`DESIGN.md`](DESIGN.md) owns the settled layout, states, and input.
 
@@ -137,6 +137,13 @@ silently.
 
 The deferred items stay open as editor follow-ups; none of them is a
 correctness, safety, or requirement gap.
+
+## UI polish (host)
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| host | The CONFIRM option row and its 4 px focus ring drew 6 px outside the card body: the 300 px card still carried the 32 px bar and the old insets, so the 40 px slabs at body `+209` crossed the body's bottom edge | Grow the safe area to 600 × 320 at y 112, move the body to `{202, 155, 556, 255}`, keep the option row at body `+209`, and assert body containment in `test_render_screens` (D144) | `test_render_screens` (`check_confirm_body_containment`, the editor cards), `./tools/test/run.sh`, the 91-state preview sheet | `HOST` |
+| host | The ACTIONS target rule was inset 14 px on its left and 26 px on its right, so it did not match the panel's shared right edge | Draw the rule through `ui_hair` from 596, 332 px wide, ending at 928; every screen's right edge now reads `LAYOUT_RIGHT` (D140) | `test_render_screens` (`trace_has_line`/rule checks), the host sweep for literal 928, `./tools/test/run.sh` | `HOST` |
 
 ## Power tick thread (b125)
 

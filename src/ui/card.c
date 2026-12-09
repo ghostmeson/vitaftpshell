@@ -11,13 +11,16 @@
  * The shared floating card shell (R35-R37). The geometry lives in layout.h and
  * the shadow's offset, colour, and alpha in theme.h; this file only draws that
  * anatomy. The frame floats inside the surface rect, so the workspace shows
- * around it and the offset shadow has something to fall on. The title bar fill
- * stops at the frame's top-right chamfer instead of repainting the corner, so
- * the satellite frame stays the one owner of the cut.
+ * around it and the offset shadow has something to fall on. The title bar is a
+ * filled strip with a 4 px leading accent edge (R10); the fill stops at the
+ * frame's top-right chamfer instead of repainting the corner, so the satellite
+ * frame stays the one owner of the cut.
  */
 
 /* The satellite frame's chamfer; ui_panel_frame draws the same cut. */
 #define CARD_CHAMFER 14.0f
+/* R10: the leading accent edge of the filled bar. */
+#define CARD_BAR_ACCENT_W 4.0f
 /* Keep a useful run of the surface title beside the right keycap. */
 #define CARD_MIN_TITLE_W 96.0f
 /* One shell means one chrome: the frame is the structural cyan and the title
@@ -25,6 +28,9 @@
  * change. */
 #define CARD_FRAME_ACCENT C_CYAN
 #define CARD_TITLE_COLOR C_YELLOW
+/* The bar's edge is the title's accent, so the strip and the title read as one
+ * heading block rather than a second frame line. */
+#define CARD_BAR_ACCENT CARD_TITLE_COLOR
 
 static uint32_t shadow_fill(void)
 {
@@ -70,9 +76,12 @@ Rect ui_card_draw(Rect safe, const char *title, TextRole title_role,
     draw_rect(shadow.x, shadow.y, shadow.w, shadow.h, shadow_fill());
     ui_panel_frame(frame, 0, CARD_FRAME_ACCENT);
 
+    /* R10: the filled strip, then its 4 px leading accent edge. */
     draw_rect(frame.x + 1.0f, frame.y + 1.0f,
               frame.w - 1.0f - CARD_CHAMFER,
               (float)LAYOUT_CARD_TITLE_H - 1.0f, C_HAIR);
+    draw_rect(frame.x + 1.0f, frame.y + 1.0f, CARD_BAR_ACCENT_W,
+              (float)LAYOUT_CARD_TITLE_H - 1.0f, CARD_BAR_ACCENT);
     ui_hair(left, frame.y + (float)LAYOUT_CARD_TITLE_H,
             frame.w - 2.0f * (float)LAYOUT_CARD_BODY_INSET);
 

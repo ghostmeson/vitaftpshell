@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "core/fmt.h"
+#include "core/path.h"
 #include "gfx/font.h"
 #include "gfx/layout.h"
 #include "gfx/theme.h"
@@ -23,6 +24,13 @@ static const char *state_word(const UiServer *server)
     default:
         return "OFF";
     }
+}
+
+static const char *server_address(const UiServer *server)
+{
+    return server->address_known && server->address[0] != '\0'
+               ? server->address
+               : "--";
 }
 
 static uint32_t state_color(const UiServer *server)
@@ -45,27 +53,23 @@ static void status_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text_role(TEXT_TITLE, "STATUS", 32.0f, 84.0f, C_DIM,
-                   TEXT_TRACK_TITLE);
+    UiBand title_band = {"STATUS", C_DIM, NULL, 0, NULL, 0, NULL, 0, 0};
+    (void)ui_band(panel, &title_band);
+
     font_text_role(TEXT_HERO, state_word(server), 32.0f, 108.0f,
                    state_color(server), TEXT_TRACK_NONE);
 
-    font_text_role(TEXT_LABEL, "FTP://", 32.0f, 166.5f, C_DIM,
-                   TEXT_TRACK_NONE);
-    float ip_x = 32.0f + font_width_role(TEXT_LABEL, "FTP://",
-                                        TEXT_TRACK_NONE) + 8.0f;
-    const char *address =
-        server->address_known && server->address[0] != '\0'
-            ? server->address
-            : "--";
-    font_text_role(TEXT_EMPHASIS, address, ip_x, 156.0f,
+    /* R28: the address the console reports is already a host, not a URL, so
+     * it reads as `host:port` with no protocol prefix. */
+    const char *address = server_address(server);
+    font_text_role(TEXT_EMPHASIS, address, 32.0f, 156.0f,
                    server->run == UI_SERVER_ON ? C_CYAN : C_DIM,
                    TEXT_TRACK_NONE);
     char port[16];
     snprintf(port, sizeof(port), ":%d", server->port);
     font_text_role(TEXT_LABEL, port,
-                   ip_x + font_width_role(TEXT_EMPHASIS, address,
-                                          TEXT_TRACK_NONE) + 6.0f,
+                   32.0f + font_width_role(TEXT_EMPHASIS, address,
+                                           TEXT_TRACK_NONE) + 6.0f,
                    166.5f, server->run == UI_SERVER_ON ? C_CYAN_DIM : C_DIM,
                    TEXT_TRACK_NONE);
 
@@ -74,8 +78,11 @@ static void status_draw(const UiState *state, const LayoutRect *r)
                           190.0f + font_ascent_role(TEXT_LABEL), C_RED,
                           TEXT_TRACK_NONE);
 
+    /* R13: the readouts close on the same 14 px inset as every other panel
+     * in the column, not the panel-local width. */
+    float right = (float)(r->x + r->w - LAYOUT_INSET);
     if (server->port_focus) {
-        ui_wash(26.0f, 210.0f, 516.0f, 30.0f, 0.04f);
+        ui_wash(26.0f, 210.0f, right - 26.0f, 30.0f, 0.04f);
         draw_rect(26.0f, 210.0f, 2.0f, 30.0f, C_WHITE);
     }
 
@@ -83,18 +90,18 @@ static void status_draw(const UiState *state, const LayoutRect *r)
     snprintf(value, sizeof(value), "%d", server->port);
     font_text_role(TEXT_TITLE, "PORT", 32.0f, 214.0f, C_DIM,
                    TEXT_TRACK_NONE);
-    font_text_role_right(TEXT_EMPHASIS, value, 538.0f, 214.0f, C_WHITE,
+    font_text_role_right(TEXT_EMPHASIS, value, right, 214.0f, C_WHITE,
                          TEXT_TRACK_NONE);
 
     snprintf(value, sizeof(value), "%d", server->clients);
     font_text_role(TEXT_TITLE, "CLIENTS", 32.0f, 244.0f, C_DIM,
                    TEXT_TRACK_NONE);
-    font_text_role_right(TEXT_EMPHASIS, value, 538.0f, 244.0f, C_WHITE,
+    font_text_role_right(TEXT_EMPHASIS, value, right, 244.0f, C_WHITE,
                          TEXT_TRACK_NONE);
 
     font_text_role(TEXT_TITLE, "ACCESS", 32.0f, 274.0f, C_DIM,
                    TEXT_TRACK_NONE);
-    font_text_role_right(TEXT_EMPHASIS, "READ-WRITE", 538.0f, 274.0f,
+    font_text_role_right(TEXT_EMPHASIS, "READ-WRITE", right, 274.0f,
                          C_WHITE, TEXT_TRACK_NONE);
 
     const char *slab_label;
@@ -112,6 +119,56 @@ static void status_draw(const UiState *state, const LayoutRect *r)
             server->focus_start);
 }
 
+/* The server lists its roots in the upper-case spelling it answers with. */
+static void volume_label(Volume volume, char *out, size_t cap)
+{
+    snprintf(out, cap, "%s", path_volume_name(volume));
+    for (char *p = out; *p != '\0'; ++p) {
+        if (*p >= 'a' && *p <= 'z')
+            *p = (char)(*p - 'a' + 'A');
+    }
+}
+
+/*
+ * R13/AE5: the idle client panel states what the server serves. The volume
+ * names come from the same exposure table the server resolves against,
+ * filtered by the live mount set the local root listing captured. Before that
+ * listing lands the table is the only fact the UI has; once it has landed an
+ * absent mount is an absent name.
+ */
+static void idle_facts_draw(const UiState *state, const UiServer *server)
+{
+    const float x = 596.0f;
+
+    font_text_role(TEXT_LABEL, "SERVING", x, 160.0f, C_DIM, TEXT_TRACK_NONE);
+
+    float cursor = x;
+    int named = 0;
+    for (int v = 0; v < VOLUME_COUNT; ++v) {
+        if (!path_volume_is_server_exposed((Volume)v))
+            continue;
+        if (state->mounts_known && (state->mounts & (1u << v)) == 0)
+            continue;
+        char name[16];
+        volume_label((Volume)v, name, sizeof(name));
+        font_text_role(TEXT_READING, name, cursor, 182.0f, C_WHITE,
+                       TEXT_TRACK_NONE);
+        cursor += font_width_role(TEXT_READING, name, TEXT_TRACK_NONE) + 12.0f;
+        ++named;
+    }
+    if (!named)
+        font_text_role(TEXT_READING, "--", x, 182.0f, C_DIM, TEXT_TRACK_NONE);
+
+    font_text_role(TEXT_LABEL, "LISTEN", x, 210.0f, C_DIM, TEXT_TRACK_NONE);
+
+    const char *address = server_address(server);
+    char listen[48];
+    snprintf(listen, sizeof(listen), "%s:%d", address, server->port);
+    font_text_role(TEXT_READING, listen, x, 232.0f,
+                   server->run == UI_SERVER_ON ? C_CYAN : C_DIM,
+                   TEXT_TRACK_NONE);
+}
+
 static void client_draw(const UiState *state, const LayoutRect *r)
 {
     const UiServer *server = &state->server;
@@ -119,19 +176,28 @@ static void client_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     ui_panel_frame(panel, 0, C_CYAN);
 
-    font_text_role(TEXT_TITLE, "CLIENT", 596.0f, 84.0f, C_DIM,
-                   TEXT_TRACK_TITLE);
+    UiBand title_band = {
+        "CLIENT",
+        C_DIM,
+        server->client_active ? "CONNECTED" : NULL,
+        C_GREEN,
+        NULL,
+        0,
+        NULL,
+        0,
+        0,
+    };
+    (void)ui_band(panel, &title_band);
 
     if (!server->client_active) {
         font_text_role(TEXT_TITLE, "NO CLIENT", 596.0f, 108.0f, C_DIM,
                    TEXT_TRACK_NONE);
         font_text_role(TEXT_LABEL, "UP TO 4 CLIENTS", 596.0f, 130.0f, C_DIM,
                    TEXT_TRACK_NONE);
+        idle_facts_draw(state, server);
         return;
     }
 
-    font_text_role_right(TEXT_LABEL, "CONNECTED", 928.0f, 84.0f, C_GREEN,
-                         TEXT_TRACK_NONE);
     font_text_runtime(TEXT_TITLE,
                       server->client_addr[0] != '\0' ? server->client_addr
                                                      : "--",
@@ -145,8 +211,9 @@ static void client_draw(const UiState *state, const LayoutRect *r)
     float path_x = 596.0f + font_width_role(TEXT_TITLE, op, TEXT_TRACK_NONE) +
                    10.0f;
     char fitted_path[PATH_MAX_LEN + 4];
-    font_fit_role(TEXT_READING, server->client_path, 928.0f - path_x,
-                  fitted_path, sizeof(fitted_path), TEXT_TRACK_NONE);
+    font_fit_role(TEXT_READING, server->client_path,
+                  (float)LAYOUT_RIGHT - path_x, fitted_path,
+                  sizeof(fitted_path), TEXT_TRACK_NONE);
     font_text_role_baseline(TEXT_READING, fitted_path, path_x, 144.0f,
                             C_CYAN, TEXT_TRACK_NONE);
 
@@ -215,18 +282,15 @@ static void legend_draw(const UiState *state)
 {
     float x = (float)LAYOUT_MARGIN;
     if (state->server.run == UI_SERVER_STARTING)
-        x = ui_keycap("X", "CANCEL", x, 510.0f);
+        x = ui_keycap("X", "CANCEL", x, (float)LAYOUT_LEGEND_Y);
     else if (state->server.run == UI_SERVER_ON)
-        x = ui_keycap("X", "STOP SERVER", x, 510.0f);
+        x = ui_keycap("X", "STOP SERVER", x, (float)LAYOUT_LEGEND_Y);
     else
-        x = ui_keycap("X", "START SERVER", x, 510.0f);
+        x = ui_keycap("X", "START SERVER", x, (float)LAYOUT_LEGEND_Y);
 
-    x = ui_keycap("O", "CLOSE", x, 510.0f);
-
-    font_text_role(TEXT_SMALL, "UP/DOWN", x, 512.0f, C_DIM, TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, "UP/DOWN", TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, state->server.focus_start ? "START" : "PORT", x,
-                   512.0f, C_DIM, TEXT_TRACK_NONE);
+    x = ui_keycap("O", "CLOSE", x, (float)LAYOUT_LEGEND_Y);
+    (void)ui_keycap("UP/DOWN", state->server.focus_start ? "START" : "PORT", x,
+                    (float)LAYOUT_LEGEND_Y);
 }
 
 void server_draw(const UiState *state)
