@@ -584,10 +584,14 @@ typedef struct {
     int pane; /* UiPane, or -1 for a pane-less error */
     UiKey key;
     int repeat;
+    int stick_x; /* signed column step, -5..5 */
     int stick_y; /* signed row step, -5..5 */
     int ok;
     char path[PATH_MAX_LEN];
     char text[256];
+    /* KTD5: the IME result is a transient pointer valid only during feed. */
+    const char *ime_text;
+    size_t ime_len;
     const UiRow *rows;
     int row_count;
     int truncated;

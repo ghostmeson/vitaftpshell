@@ -200,6 +200,9 @@ static void open_ime(App *app, const UiCommand *command)
     request.initial = command->text;
     request.password = command->index;
     request.max_length = command->value > 0 ? (size_t)command->value : 255;
+    /* U7 sets this for the editor's field ids; the 256-byte carriers keep the
+     * single-line dialog. */
+    request.multiline = 0;
 
     ImeBeginResult result =
         app->ports.ime->begin(app->ports.ime->ctx, &request);
@@ -655,6 +658,7 @@ static void poll_input(App *app)
                          NULL, NULL, NULL, 0, 0, 0, 0);
         } else {
             event.kind = UI_EVT_STICK;
+            event.stick_x = events[i].stick_x;
             event.stick_y = events[i].stick_y;
         }
         feed(app, &event);

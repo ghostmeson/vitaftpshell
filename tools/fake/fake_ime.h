@@ -18,6 +18,9 @@ void fake_ime_reset(void);
 TextInputPort *fake_ime_port(void);
 
 void fake_ime_queue_text(const char *text);
+/* A platform result that did not fit the adapter's carrier. */
+void fake_ime_queue_truncated(size_t len);
+int fake_ime_last_multiline(void);
 void fake_ime_queue_cancel(void);
 void fake_ime_queue_unavailable(void);
 void fake_ime_queue_error(void);

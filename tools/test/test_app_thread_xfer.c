@@ -537,7 +537,7 @@ static App *make_app(const char *seed_path, const char *seed_text)
 
 static void press(App *app, uint32_t button)
 {
-    fake_input_set(button, 0, 0, 0);
+    fake_input_set(button, 0, 0, 0, 0, 0);
     (void)app_tick(app);
 }
 

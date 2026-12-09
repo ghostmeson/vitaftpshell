@@ -120,7 +120,7 @@ static App *make_app(void)
 
 static void press(App *app, uint32_t button)
 {
-    fake_input_set(button, 0, 0, 0);
+    fake_input_set(button, 0, 0, 0, 0, 0);
     (void)app_tick(app);
 }
 

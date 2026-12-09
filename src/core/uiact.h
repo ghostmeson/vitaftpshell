@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "core/path.h"
+#include "platform/ime.h"
 #include "core/site.h"
 
 /*
@@ -229,7 +230,7 @@ typedef struct {
     int install_intent;
     char path[PATH_MAX_LEN];
     char path2[PATH_MAX_LEN];
-    char text[256];
+    char text[IME_TEXT_MAX];
     char title[64];
     Site site; /* SAVE_SITE carries the whole site, never a pointer */
 } UiCommand;

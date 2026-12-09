@@ -72,7 +72,7 @@ void input_repeat_init(InputRepeat *repeat)
 }
 
 static int push(UiInputEvent *out, int max, int *count, UiInputKind kind,
-                UiKey key, int repeat, int stick_y)
+                UiKey key, int repeat, int stick_x, int stick_y)
 {
     if (*count >= max)
         return 0;
@@ -80,9 +80,22 @@ static int push(UiInputEvent *out, int max, int *count, UiInputKind kind,
     event->kind = kind;
     event->key = key;
     event->repeat = repeat;
+    event->stick_x = stick_x;
     event->stick_y = stick_y;
     (*count)++;
     return 1;
+}
+
+static int stick_abs(int value)
+{
+    return value < 0 ? -value : value;
+}
+
+/* KTD8: each axis takes the larger deflection of the two sticks; the left
+ * stick wins a tie. */
+static int stick_choose(int left, int right)
+{
+    return stick_abs(left) >= stick_abs(right) ? left : right;
 }
 
 /* Map the raw stick to a signed row step: one at the deadzone edge, five at
@@ -118,7 +131,7 @@ int input_repeat_poll(InputRepeat *repeat, const InputState *state,
         if ((state->pressed & bit) == 0)
             continue;
 
-        push(out, max, &count, UI_INPUT_KEY, KEYS[i].key, 0, 0);
+        push(out, max, &count, UI_INPUT_KEY, KEYS[i].key, 0, 0, 0);
         if (KEYS[i].direction) {
             repeat->held = KEYS[i].key;
             repeat->next_repeat_ms = now_ms + INPUT_REPEAT_DELAY_MS;
@@ -131,17 +144,19 @@ int input_repeat_poll(InputRepeat *repeat, const InputState *state,
         if (bit != 0 && (state->held & bit) == 0) {
             repeat->held = UI_KEY_NONE;
         } else if (bit != 0 && now_ms >= repeat->next_repeat_ms) {
-            push(out, max, &count, UI_INPUT_KEY, repeat->held, 1, 0);
+            push(out, max, &count, UI_INPUT_KEY, repeat->held, 1, 0, 0);
             repeat->next_repeat_ms = now_ms + INPUT_REPEAT_MS;
         }
     }
 
-    int stick = stick_step(state->stick_y);
+    int stick_x = stick_step(stick_choose(state->stick_x, state->right_stick_x));
+    int stick_y = stick_step(stick_choose(state->stick_y, state->right_stick_y));
 
-    if (stick != 0 && now_ms >= repeat->next_stick_ms) {
-        push(out, max, &count, UI_INPUT_STICK, UI_KEY_NONE, 0, stick);
+    if ((stick_x != 0 || stick_y != 0) && now_ms >= repeat->next_stick_ms) {
+        push(out, max, &count, UI_INPUT_STICK, UI_KEY_NONE, 0, stick_x,
+             stick_y);
         repeat->next_stick_ms = now_ms + INPUT_STICK_REPEAT_MS;
-    } else if (stick == 0) {
+    } else if (stick_x == 0 && stick_y == 0) {
         repeat->next_stick_ms = 0;
     }
 

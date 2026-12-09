@@ -17,14 +17,23 @@ static int s_failures;
         }                                                                    \
     } while (0)
 
-static InputState state(uint32_t pressed, uint32_t held, int stick_y)
+static InputState state6(uint32_t pressed, uint32_t held, int left_x,
+                         int left_y, int right_x, int right_y)
 {
     InputState s;
     memset(&s, 0, sizeof(s));
     s.pressed = pressed;
     s.held = held;
-    s.stick_y = stick_y;
+    s.stick_x = left_x;
+    s.stick_y = left_y;
+    s.right_stick_x = right_x;
+    s.right_stick_y = right_y;
     return s;
+}
+
+static InputState state(uint32_t pressed, uint32_t held, int stick_y)
+{
+    return state6(pressed, held, 0, stick_y, 0, 0);
 }
 
 static void test_mapping(void)
@@ -162,6 +171,38 @@ static void test_change_direction(void)
     CHECK(events[0].repeat == 1);
 }
 
+static void test_right_stick(void)
+{
+    InputRepeat repeat;
+    input_repeat_init(&repeat);
+    UiInputEvent events[4];
+
+    InputState s = state6(0, 0, 0, 0, 32, 0);
+    CHECK(input_repeat_poll(&repeat, &s, 0, events, 4) == 1);
+    CHECK(events[0].kind == UI_INPUT_STICK);
+    CHECK(events[0].stick_x == 1);
+    CHECK(events[0].stick_y == 0);
+
+    /* The larger deflection per axis wins; the left stick keeps ties. */
+    s = state6(0, 0, 32, 32, 63, 0);
+    CHECK(input_repeat_poll(&repeat, &s, 200, events, 4) == 1);
+    CHECK(events[0].stick_x == 2);
+    CHECK(events[0].stick_y == 1);
+
+    s = state6(0, 0, -32, 0, 32, 0);
+    CHECK(input_repeat_poll(&repeat, &s, 400, events, 4) == 1);
+    CHECK(events[0].stick_x == -1);
+    CHECK(events[0].stick_y == 0);
+
+    s = state6(0, 0, 0, -63, 0, 32);
+    CHECK(input_repeat_poll(&repeat, &s, 600, events, 4) == 1);
+    CHECK(events[0].stick_x == 0);
+    CHECK(events[0].stick_y == -2);
+
+    s = state6(0, 0, 0, 0, 0, 0);
+    CHECK(input_repeat_poll(&repeat, &s, 800, events, 4) == 0);
+}
+
 static void test_small_buffer(void)
 {
     InputRepeat repeat;
@@ -259,6 +300,7 @@ int main(void)
     test_mapping();
     test_repeat();
     test_stick();
+    test_right_stick();
     test_change_direction();
     test_small_buffer();
     test_square_card_extract();
