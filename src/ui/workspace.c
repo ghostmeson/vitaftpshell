@@ -18,9 +18,8 @@
 #define PANE_Y 76.0f
 #define PANE_PATH_RESERVE_CELLS 12.0f
 #define PANE_PATH_GAP 8.0f
-#define PANE_INSET 14.0f
+#define PANE_INSET ((float)LAYOUT_INSET)
 #define PANE_CHAMFER 14.0f
-#define PANE_GLOW_ALPHA 0.12f
 
 static void pane_outline(const LayoutRect *r, uint32_t color, float offset)
 {
@@ -46,14 +45,10 @@ static void pane_frame(const UiPaneState *p, const LayoutRect *r, int active)
     pane_outline(r, draw_dim(C_CYAN, 0.45f), 0.0f);
 
     if (active) {
-        /* R36/KTD12: one 12 px fade above the pane replaces the two additive
-         * outline passes. Its base meets the pane's top edge, so the light
-         * reaches zero at the header gap and the pane's own outline stays a
-         * single stroke. A lost session keeps its settled suppression. */
+        /* One 12 px fade above the active pane, base-bright; a lost session
+         * keeps its settled suppression (R36/KTD12). */
         if (!p->session_lost)
-            draw_fade((float)r->x,
-                      (float)r->y - (float)LAYOUT_GLOW_H, (float)r->w,
-                      (float)LAYOUT_GLOW_H, C_YELLOW, 0.0f, PANE_GLOW_ALPHA);
+            ui_focus_bloom((float)r->x, (float)r->y, (float)r->w, C_YELLOW);
         pane_outline(r, C_YELLOW, 0.0f);
         pane_outline(r, C_YELLOW, 1.0f);
     } else {

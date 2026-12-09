@@ -4642,9 +4642,9 @@ static void prune_marks(UiPaneState *pane, int remote)
  * view whose rows are all volume rows.
  */
 static void capture_mounts(UiState *state, UiPane pane, const UiRow *rows,
-                           int count)
+                           int count, int truncated)
 {
-    if (!ui_pane_is_local(pane) || count <= 0 || rows == NULL)
+    if (!ui_pane_is_local(pane) || count <= 0 || rows == NULL || truncated)
         return;
     if (strcmp(state->panes[pane].path, "*") != 0)
         return;
@@ -4666,7 +4666,7 @@ void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
 {
     if (state == NULL || pane >= UI_PANE_COUNT)
         return;
-    capture_mounts(state, pane, rows, count);
+    capture_mounts(state, pane, rows, count, truncated);
     UiPaneState *p = &state->panes[pane];
     int restored = -1;
     if (p->cursor_valid) {

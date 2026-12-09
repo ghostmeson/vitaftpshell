@@ -352,6 +352,7 @@ src/ui/texteditor.c	role	TEXT_SMALL	editor->find_active ? "MATCH" : "PAGE"	1
 src/ui/texteditor.c	role	TEXT_TITLE	">"	1
 src/ui/texteditor.c	role	TEXT_TITLE	"SESSION LOST"	1
 src/ui/texteditor.c	role	TEXT_TITLE	"UNSAVED"	1
+src/ui/texteditor.c	role	TEXT_TITLE	"UNSAVED"	2
 src/ui/texteditor.c	role	TEXT_TITLE	rail_labels[i]	1
 src/ui/textentry.c	role	TEXT_EMPHASIS	"TEXT ENTRY UNAVAILABLE"	1
 src/ui/textentry.c	role	TEXT_SMALL	"CIRCLE TO RETURN"	1

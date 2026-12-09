@@ -11,11 +11,6 @@
 #include "ui/dock.h"
 #include "ui/parts.h"
 
-/* The hero card's content inset and row pitch: both on the shared 4 px scale,
- * measured from the band's body so the block stays balanced (R15). */
-#define CARD_INSET 8.0f
-#define CARD_ROW_PITCH 24.0f
-
 static const char *field_labels[UI_FIELD_COUNT] = {
     "NAME", "HOST", "PORT", "ANONYMOUS", "USERNAME", "PASSWORD",
 };
@@ -32,9 +27,9 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     UiBand band = {"SITE PREVIEW", C_DIM, NULL, 0, NULL, 0, NULL, 0, 0};
     Rect body = ui_band(card, &band);
 
-    float name_y = body.y + CARD_INSET;
-    float host_y = name_y + CARD_ROW_PITCH;
-    float footer_y = body.y + body.h - CARD_INSET -
+    float name_y = body.y + (float)LAYOUT_CARD_INSET;
+    float host_y = name_y + (float)LAYOUT_CARD_ROW_H;
+    float footer_y = body.y + body.h - (float)LAYOUT_CARD_INSET -
                      font_height_role(TEXT_LABEL);
 
     char name[128];
@@ -236,7 +231,6 @@ static void legend_draw(const UiEditor *editor)
 {
     float x = (float)LAYOUT_MARGIN;
     x = ui_keycap("X", "EDIT FIELD", x, 510.0f);
-    /* R16: a clean editor has nothing to save, so the key is not offered. */
     if (editor->dirty)
         x = ui_keycap("SQUARE", "SAVE", x, 510.0f);
     (void)ui_keycap("O", editor->dirty ? "CANCEL" : "CLOSE", x, 510.0f);

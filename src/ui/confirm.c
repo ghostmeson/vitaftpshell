@@ -34,8 +34,6 @@
 #define CONFIRM_BODY_COPY_Y 33.0f
 #define CONFIRM_COUNT_Y 166.0f
 #define CONFIRM_WARNING_Y 178.0f
-/* R11: the warning draws on the status role, never at the title's 3.0 step, and
- * its last glyph row clears the option row by at least 12 px. */
 #define CONFIRM_FACT_PITCH 22.0f
 #define CONFIRM_FACT_RIGHT_X 280.0f
 #define CONFIRM_FACT_VALUE_GAP 96.0f
@@ -47,6 +45,14 @@
 #define CONFIRM_SLAB_W3 170.0f
 #define CONFIRM_SCROLLBAR_W 2.0f
 #define CONFIRM_SCROLLBAR_MIN 24.0f
+
+void confirm_option_row(Rect body, float *top, float *height)
+{
+    if (top != NULL)
+        *top = body.y + CONFIRM_OPTIONS_Y;
+    if (height != NULL)
+        *height = CONFIRM_OPTIONS_H;
+}
 
 static void item_size(const UiConfirm *confirm, const UiConfirmItem *item,
                       char *out, size_t cap, uint32_t *color)
@@ -431,7 +437,8 @@ static void body_draw(const UiState *state, const UiConfirm *confirm, Rect body)
 
 static void options_draw(const UiConfirm *confirm, Rect body)
 {
-    float y = body.y + CONFIRM_OPTIONS_Y;
+    float y;
+    confirm_option_row(body, &y, NULL);
 
     if (confirm->choice_count == 3) {
         static const float xs[3] = {210.0f, 395.0f, 580.0f};

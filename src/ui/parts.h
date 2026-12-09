@@ -23,8 +23,7 @@ void ui_panel_frame(Rect r, int hero, uint32_t accent);
 void ui_hair(float x, float y, float w);
 
 /* One panel band: a 22 px tinted strip carrying the title and its optional
- * metric, an optional subject line with its value, and a closing rule. A full
- * band is LAYOUT_BAND_H; a band with no subject line is LAYOUT_BAND_COMPACT_H.
+ * metric, an optional subject line with its value, and a closing rule.
  * Returns the body rect below the band. */
 typedef struct {
     const char *title;
@@ -39,6 +38,10 @@ typedef struct {
 } UiBand;
 
 Rect ui_band(Rect r, const UiBand *band);
+
+/* The 12 px focus light above a pane or the editor's focused panel: zero at
+ * the gap, UI_FOCUS_GLOW_ALPHA at the panel's top edge. */
+void ui_focus_bloom(float x, float y, float w, uint32_t color);
 
 /* A 40 px slab button. `primary` is the yellow commit; `focused` adds the
  * 2 px white outline offset 4. */

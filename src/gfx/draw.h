@@ -41,6 +41,9 @@ void draw_tri(float x0, float y0, float x1, float y1, float x2, float y2,
 
 void draw_set_additive(int on);
 
+/* Pack `color`'s RGB with `alpha` as the ABGR alpha byte, clamped 0..1. */
+uint32_t draw_alpha(uint32_t color, float alpha);
+
 /*
  * The card's image slot (KTD13, U4). Bytes in, pixels out: the texture handle
  * never leaves this module. Upload takes tightly packed RGBA rows, refuses a

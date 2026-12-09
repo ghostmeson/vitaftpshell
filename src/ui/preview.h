@@ -17,8 +17,6 @@
  * renderer draws, so the scroll flag and the drawn window cannot disagree.
  */
 #define PREVIEW_BAND_H 82.0f
-/* R3: the preview body uses a 26 px line pitch, seven lines in the 205 px
- * content rect. */
 #define PREVIEW_LINE_H 26.0f
 
 void preview_draw(const UiState *state);

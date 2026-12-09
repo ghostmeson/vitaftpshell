@@ -63,6 +63,8 @@
  * offset, colour, and alpha live in gfx/theme.h.
  */
 #define LAYOUT_CARD_FLOAT 8
+#define LAYOUT_CARD_INSET 8
+#define LAYOUT_CARD_ROW_H 24
 #define LAYOUT_CARD_TITLE_H 34
 #define LAYOUT_CARD_TITLE_BASELINE 24
 #define LAYOUT_CARD_BODY_INSET 14

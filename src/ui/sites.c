@@ -11,11 +11,6 @@
 #include "ui/dock.h"
 #include "ui/parts.h"
 
-/* The hero card's content inset and row pitch: both on the shared 4 px scale,
- * measured from the band's body so the block stays balanced (R15). */
-#define CARD_INSET 8.0f
-#define CARD_ROW_PITCH 24.0f
-
 static void card_draw(const UiState *state, const LayoutRect *r)
 {
     const UiSiteList *sites = &state->sites;
@@ -32,9 +27,9 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     UiBand band = {NULL, 0, NULL, 0, NULL, 0, NULL, 0, 0};
     Rect body = ui_band(card, &band);
 
-    float name_y = body.y + CARD_INSET;
-    float host_y = name_y + CARD_ROW_PITCH;
-    float footer_y = body.y + body.h - CARD_INSET -
+    float name_y = body.y + (float)LAYOUT_CARD_INSET;
+    float host_y = name_y + (float)LAYOUT_CARD_ROW_H;
+    float footer_y = body.y + body.h - (float)LAYOUT_CARD_INSET -
                      font_height_role(TEXT_LABEL);
 
     if (site == NULL) {
@@ -122,7 +117,8 @@ static void row_draw(const UiSiteList *sites, const Rect *body, int index,
 
     const char *badge = site->anonymous ? "ANON" : "LOGIN";
     font_text_role_right(TEXT_LABEL, badge,
-                         body->x + body->w - 14.0f, y + 11.5f,
+                         body->x + body->w - (float)LAYOUT_INSET,
+                         y + 11.5f,
                          selected ? C_FIELD
                                   : (site->anonymous ? C_DIM : C_CYAN),
                          TEXT_TRACK_NONE);

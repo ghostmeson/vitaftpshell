@@ -695,7 +695,6 @@ void dock_draw(const UiState *state)
                      local_terminal_visible(&state->local_dock);
     if (state->local_shown && !local_full &&
         local_terminal_visible(&state->local_dock)) {
-        /* R21: both lanes running means the badge gives up its filename. */
         int both_active = state->dock.active && state->local_dock.active;
         badge_fill(&state->local_dock, both_active, badge, sizeof(badge),
                    badge_name, sizeof(badge_name));

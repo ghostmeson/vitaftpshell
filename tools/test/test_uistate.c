@@ -6215,7 +6215,6 @@ static void test_texteditor_keys(void)
     s_state.texteditor.horizontal = 0;
     send_key(UI_KEY_R1);
     CHECK(command(UI_CMD_TEXTEDIT_PAN) != NULL);
-    CHECK(UI_TEXTEDITOR_LINES == 15);
     CHECK(s_state.texteditor.first_line == 15);
 }
 

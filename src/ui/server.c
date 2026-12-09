@@ -26,6 +26,13 @@ static const char *state_word(const UiServer *server)
     }
 }
 
+static const char *server_address(const UiServer *server)
+{
+    return server->address_known && server->address[0] != '\0'
+               ? server->address
+               : "--";
+}
+
 static uint32_t state_color(const UiServer *server)
 {
     switch (server->run) {
@@ -54,10 +61,7 @@ static void status_draw(const UiState *state, const LayoutRect *r)
 
     /* R28: the address the console reports is already a host, not a URL, so
      * it reads as `host:port` with no protocol prefix. */
-    const char *address =
-        server->address_known && server->address[0] != '\0'
-            ? server->address
-            : "--";
+    const char *address = server_address(server);
     font_text_role(TEXT_EMPHASIS, address, 32.0f, 156.0f,
                    server->run == UI_SERVER_ON ? C_CYAN : C_DIM,
                    TEXT_TRACK_NONE);
@@ -157,10 +161,7 @@ static void idle_facts_draw(const UiState *state, const UiServer *server)
 
     font_text_role(TEXT_LABEL, "LISTEN", x, 210.0f, C_DIM, TEXT_TRACK_NONE);
 
-    const char *address =
-        server->address_known && server->address[0] != '\0'
-            ? server->address
-            : "--";
+    const char *address = server_address(server);
     char listen[48];
     snprintf(listen, sizeof(listen), "%s:%d", address, server->port);
     font_text_role(TEXT_READING, listen, x, 232.0f,

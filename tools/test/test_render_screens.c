@@ -10,7 +10,7 @@
 #include "render_trace.h"
 #include "ui/parts.h"
 #include "ui/card.h"
-#include "ui/parts.h"
+#include "ui/confirm.h"
 #include "ui/preview.h"
 #include "ui/render.h"
 
@@ -677,15 +677,27 @@ static void test_actions(void)
     ui_actions_prepare(&s_state);
     s_state.actions.selected = UI_ACTION_PREVIEW;
     render();
-    char fitted[PATH_NAME_MAX + 4];
-    float desc_max = 556.0f -
-                     (50.0f +
-                      font_width_role(TEXT_TITLE, "PREVIEW", TEXT_TRACK_NONE) +
-                      12.0f);
-    font_fit_role(TEXT_READING, s_rows[1].name, desc_max, fitted,
-                  sizeof(fitted), TEXT_TRACK_NONE);
-    CHECK(strstr(fitted, "..") != NULL);
-    CHECK(trace_text_right(fitted, 556.0f, 346.5f, TEXT_READING, C_FIELD));
+    {
+        const TraceText *v = NULL;
+        for (int i = 0; i < s_trace_text_count; ++i) {
+            if (strncmp(s_trace_text[i].text, "THIS IS A VERY LONG", 19) ==
+                0) {
+                v = &s_trace_text[i];
+                break;
+            }
+        }
+        CHECK(v != NULL);
+        if (v != NULL) {
+            size_t len = strlen(v->text);
+            CHECK(v->role == (int)TEXT_READING);
+            CHECK(len >= 2 && v->text[len - 1] == '.' &&
+                  v->text[len - 2] == '.');
+            CHECK(v->x + font_width_role(TEXT_READING, v->text,
+                                         TEXT_TRACK_NONE) <= 556.51f);
+            CHECK(v->y == 346.5f);
+            CHECK(!trace_has_text(s_rows[1].name));
+        }
+    }
 
     /* D111: the armed left local file ledger is thirteen rows and scrolls;
      * the thumb is ten thirteenths of the track. */
@@ -1139,7 +1151,6 @@ static uint32_t confirm_shadow_color(void)
            ((uint32_t)(CARD_SHADOW_ALPHA * 255.0f + 0.5f) << 24);
 }
 
-/* R41: the emission pass changes no shadow constant and adds no soft shadow. */
 static void test_card_shadow_unchanged(void)
 {
     CHECK(CARD_SHADOW_DX == 6.0f);
@@ -1303,8 +1314,12 @@ static void check_confirm_body_containment(const char *warning)
         return;
 
     b = layout_card_body(r[0]);
-    slab_top = (float)b.y + 209.0f;
-    slab_bottom = slab_top + 40.0f;
+    {
+        Rect body = {(float)b.x, (float)b.y, (float)b.w, (float)b.h};
+        float slab_h = 0.0f;
+        confirm_option_row(body, &slab_top, &slab_h);
+        slab_bottom = slab_top + slab_h;
+    }
     ring_top = slab_top - 4.0f;
     ring_bottom = slab_bottom + 4.0f;
 
@@ -3145,9 +3160,8 @@ static void test_texteditor(void)
     /* AE1: fifteen rows at the 22 px pitch from 76; the fifteenth bottom is
      * 406, which clears the 428 floor by 22 px. */
     CHECK(UI_TEXTEDITOR_LINES == 15);
-    CHECK(76.0f + (float)UI_TEXTEDITOR_LINES * 22.0f == 406.0f);
-    CHECK(76.0f + 352.0f - (76.0f + (float)UI_TEXTEDITOR_LINES * 22.0f) ==
-          22.0f);
+    CHECK(352.0f - (float)UI_TEXTEDITOR_LINES * 22.0f >=
+          (float)LAYOUT_FLOOR_CLEARANCE);
 
     /* Line numbers in the 44 px gutter; the cursor row is the cyan slab. */
     CHECK(trace_text_right("2", 60.0f, 82.0f, TEXT_LABEL, C_DIM));

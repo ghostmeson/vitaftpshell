@@ -243,7 +243,6 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
         count = UI_ACTION_COUNT;
     }
 
-    /* U6/KTD5: ten single-line rows at the shared 30 px pitch. */
     const float row_top = body.y;
     const float row_pitch = (float)LAYOUT_ACTIONS_ROW_H;
     const float label_x = 50.0f;
@@ -284,9 +283,7 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
                      : (enabled
                             ? (action == UI_ACTION_DELETE ? C_YELLOW : C_DIM)
                             : C_DIM);
-        /* R24: the description is the row's value, right-aligned. The fit is
-         * the column left after the measured label, so a long cursor name or
-         * a refusal never lands on the label. */
+        /* R24: the description is the row's value, right-aligned. */
         float desc_max = value_right - (label_x +
                                         font_width_role(TEXT_TITLE, label,
                                                         TEXT_TRACK_NONE) +

@@ -7,6 +7,7 @@
 
 #include "gfx/font.h"
 #include "gfx/layout.h"
+#include "gfx/layout.h"
 #include "gfx/theme.h"
 
 #define KEYCAP_TRAILING 18.0f
@@ -15,7 +16,6 @@
 #define BAND_METRIC_Y 4.0f
 #define BAND_SUBJECT_BASELINE 36.5f
 #define BAND_VALUE_Y 22.5f
-/* R36: the strip's one vertical fade keeps the retired 4 % wash's mean tint. */
 #define BAND_STRIP_ALPHA_TOP 0.06f
 #define BAND_STRIP_ALPHA_BOTTOM 0.02f
 
@@ -55,6 +55,14 @@ void ui_hair(float x, float y, float w)
     draw_rect(x, y, w, 1.0f, C_RULE);
 }
 
+#define UI_FOCUS_GLOW_ALPHA 0.12f
+
+void ui_focus_bloom(float x, float y, float w, uint32_t color)
+{
+    draw_fade(x, y - (float)LAYOUT_GLOW_H, w, (float)LAYOUT_GLOW_H, color,
+              0.0f, UI_FOCUS_GLOW_ALPHA);
+}
+
 Rect ui_band(Rect r, const UiBand *band)
 {
     float height = (band != NULL && band->full) ? (float)LAYOUT_BAND_H
@@ -68,8 +76,7 @@ Rect ui_band(Rect r, const UiBand *band)
         body.h = 0.0f;
 
     /* The strip is inset like the rule, so a panel's top-right chamfer keeps
-     * its cut. One vertical fade replaces the flat wash (R36); its mean is the
-     * retired 4 % tint. */
+     * its cut. */
     draw_fade(left, r.y, width, (float)LAYOUT_BAND_STRIP_H, C_WHITE,
               BAND_STRIP_ALPHA_TOP, BAND_STRIP_ALPHA_BOTTOM);
 
@@ -134,8 +141,7 @@ void ui_wash(float x, float y, float w, float h, float alpha)
         return;
     if (alpha > 1.0f)
         alpha = 1.0f;
-    uint32_t a = (uint32_t)(alpha * 255.0f + 0.5f);
-    draw_rect(x, y, w, h, (a << 24) | 0x00FFFFFFu);
+    draw_rect(x, y, w, h, draw_alpha(0x00FFFFFFu, alpha));
 }
 
 void ui_center(TextRole role, const char *s, float x, float w, float y,

@@ -25,38 +25,26 @@
 #define WORDMARK_GLOW_PAD 20.0f
 #define WORDMARK_GLOW_ALPHA 0.12f
 
-static uint32_t alpha_color(uint32_t color, float alpha)
-{
-    if (alpha <= 0.0f)
-        return 0;
-    if (alpha > 1.0f)
-        alpha = 1.0f;
-    uint32_t a = (uint32_t)(alpha * 255.0f + 0.5f);
-    return (a << 24) | (color & 0x00FFFFFFu);
-}
-
 static void wordmark(void)
 {
     const char *text = WORDMARK_TEXT;
     const float x = (float)LAYOUT_MARGIN;
     const float y = WORDMARK_Y;
 
-    /* One radial pool behind the stencil; the four hard-offset copies are
-     * retired (R36, R40). */
+    /* One radial pool behind the stencil (R36, R40). */
     draw_glow(x - WORDMARK_GLOW_PAD, y - WORDMARK_GLOW_PAD,
               WORDMARK_W + 2.0f * WORDMARK_GLOW_PAD,
               WORDMARK_H + 2.0f * WORDMARK_GLOW_PAD, C_YELLOW,
               WORDMARK_GLOW_ALPHA);
 
     /* Chroma: one offset per side, as in the settled header. */
-    font_wordmark(text, x - 2.0f, y, alpha_color(C_YELLOW, 0.45f));
-    font_wordmark(text, x + 2.0f, y, alpha_color(C_CYAN, 0.35f));
+    font_wordmark(text, x - 2.0f, y, draw_alpha(C_YELLOW, 0.45f));
+    font_wordmark(text, x + 2.0f, y, draw_alpha(C_CYAN, 0.35f));
     font_wordmark(text, x, y, C_YELLOW);
 }
 
-static void server_line(const UiState *state)
+static void server_line(const UiState *state, int connected)
 {
-    int connected = state->panes[ui_pane_remote_view()].connected;
     const char *connection = connected ? "CONNECTED" : "NOT CONNECTED";
     int on = state->server.run != UI_SERVER_OFF;
     const char *word = state->server.run == UI_SERVER_STARTING
@@ -113,5 +101,5 @@ void header_draw(const UiState *state)
     int connected = state->panes[ui_pane_remote_view()].connected;
     if (connected)
         ui_header_identity(state->site_host, state->site_port);
-    server_line(state);
+    server_line(state, connected);
 }

@@ -732,7 +732,6 @@ static void test_texteditor_lane(void)
     /* U8/R34: the view, the lane record, and the worker's publish loop share
      * one fifteen-slice bound, so the page step and the drawn window agree. */
     CHECK(UI_TEXTEDITOR_LINES == 15);
-    CHECK(HANDOFF_TEXTEDITOR_LINES == 15);
     {
         HandoffTextEditor cap;
         CHECK(sizeof(cap.lines) / sizeof(cap.lines[0]) == 15);

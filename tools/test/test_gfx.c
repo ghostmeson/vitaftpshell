@@ -523,8 +523,13 @@ static void test_file_icons(void)
 
 static void test_card_geometry(void)
 {
-    LayoutRect preview = {18, 76, 924, 352};
-    LayoutRect confirm = {180, 112, 600, 320};
+    unsigned n = 0;
+    const LayoutRect *r = layout_regions(LAYOUT_PREVIEW, &n);
+    CHECK(r != NULL && n == 1);
+    LayoutRect preview = r[0];
+    r = layout_regions(LAYOUT_CONFIRM, &n);
+    CHECK(r != NULL && n == 1);
+    LayoutRect confirm = r[0];
     LayoutRect surfaces[2] = {preview, confirm};
     LayoutRect frame;
     LayoutRect bar;

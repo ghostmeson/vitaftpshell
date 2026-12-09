@@ -28,12 +28,8 @@
  * Nine 32 px rows clear the 352 px pane's floor by 12 px after the 52 px band;
  * the tenth row scrolls. */
 #define UI_ROWS_VISIBLE 9
-/* KTD5: the action panel's whole-row fit at its 30 px single-line pitch. Ten
- * rows draw and scroll in place. At rest a folder's left local ledger is ten
- * rows, a text file adds EDIT for eleven; the right local view adds its switch
- * and the remote ledger carries twelve on a file. While a set is armed all
- * three scroll (thirteen on the left local pane, fourteen on the right local
- * view, thirteen remote). The multi-VPK INSTALL ALL variant adds one row. */
+/* KTD5: ten single-line rows; the drawn window and the scroll step are one
+ * value. */
 #define UI_ACTIONS_VISIBLE 10
 #define UI_SITES_VISIBLE 6
 #define UI_CONFIRM_VIEW 5
@@ -702,6 +698,8 @@ typedef struct {
     Path pending_path;
     Path pending_dest;
 } UiState;
+
+_Static_assert(VOLUME_COUNT <= 32, "mounts is a 32-bit set");
 
 typedef enum {
     UI_EVT_KEY = 0,

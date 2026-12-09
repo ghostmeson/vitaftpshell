@@ -36,8 +36,6 @@
 #define EDITOR_RAIL_PITCH 30.0f
 #define EDITOR_HEADER_PATH_Y 22.0f
 #define EDITOR_HEADER_LINE_Y 46.0f
-#define EDITOR_HEADER_PATH_MAX 790.0f
-#define EDITOR_GLOW_ALPHA 0.12f
 
 static const char *const rail_labels[UI_TEXTEDITOR_ROW_COUNT] = {
     "FIND", "REPLACE", "SAVE", "REVERT", "INSERT", "DELETE",
@@ -90,8 +88,11 @@ static void header_draw(const UiState *state, const LayoutRect *r)
     char fitted[PATH_MAX_LEN + 4];
     char line[32];
 
-    font_fit_role(TEXT_READING, path, EDITOR_HEADER_PATH_MAX, fitted,
-                  sizeof(fitted), TEXT_TRACK_NONE);
+    float path_max =
+        (float)LAYOUT_RIGHT - ((float)r->x + (float)LAYOUT_MARGIN) -
+        font_width_role(TEXT_TITLE, "UNSAVED", TEXT_TRACK_TITLE) - 12.0f;
+    font_fit_role(TEXT_READING, path, path_max, fitted, sizeof(fitted),
+                  TEXT_TRACK_NONE);
     font_text_role(TEXT_READING, fitted, (float)r->x + (float)LAYOUT_MARGIN,
                    EDITOR_HEADER_PATH_Y, C_CYAN, TEXT_TRACK_NONE);
 
@@ -425,10 +426,8 @@ void texteditor_draw(const UiState *state)
     {
         const LayoutRect *focused = editor->rail_focus ? &r[2] : &r[1];
 
-        draw_fade((float)focused->x,
-                  (float)focused->y - (float)LAYOUT_GLOW_H,
-                  (float)focused->w, (float)LAYOUT_GLOW_H, C_CYAN,
-                  0.0f, EDITOR_GLOW_ALPHA);
+        ui_focus_bloom((float)focused->x, (float)focused->y,
+                       (float)focused->w, C_CYAN);
     }
 
     {

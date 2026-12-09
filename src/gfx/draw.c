@@ -224,6 +224,8 @@ int draw_text_init(void)
 {
     vita2d_system_pvf_config cfg[2];
 
+    draw_text_shutdown();
+
     /* Japanese + Latin; a Japanese-only face; then the default face. */
     memset(cfg, 0, sizeof(cfg));
     cfg[0].code = SCE_PVF_LANGUAGE_J;
@@ -555,7 +557,7 @@ void draw_set_additive(int on)
     vita2d_set_blend_mode_add(on ? 1 : 0);
 }
 
-static uint32_t draw_alpha_color(uint32_t color, float alpha)
+uint32_t draw_alpha(uint32_t color, float alpha)
 {
     if (alpha <= 0.0f)
         return 0;
@@ -568,7 +570,7 @@ static uint32_t draw_alpha_color(uint32_t color, float alpha)
 static void draw_flat_wash(float x, float y, float w, float h, uint32_t color,
                            float alpha)
 {
-    uint32_t tint = draw_alpha_color(color, alpha);
+    uint32_t tint = draw_alpha(color, alpha);
 
     if ((tint >> 24) == 0)
         return;
@@ -583,7 +585,7 @@ void draw_glow(float x, float y, float w, float h, uint32_t color, float alpha)
 
     if (s_glow_mask == NULL || w <= 0.0f || h <= 0.0f)
         return;
-    tint = draw_alpha_color(color, alpha);
+    tint = draw_alpha(color, alpha);
     if ((tint >> 24) == 0)
         return;
 
@@ -622,13 +624,8 @@ void draw_fade(float x, float y, float w, float h, uint32_t color,
     }
 
     /*
-     * The mask's alpha at texture coordinate v is 1 - v, so sampling the part
-     * from (1 - alpha_top) to (1 - alpha_bottom) makes one quad run between
-     * the two requested alphas (KTD10). A fade whose bright end is the base
-     * flips the quad vertically, so the bright end sits at the base and the
-     * free edge keeps the requested alpha (R37).
      * [C] The negative y scale is a vertical flip on the console; the host
-     * shim mirrors it, and the console run is the evidence.
+     * shim mirrors it, and the console run is the evidence (R37).
      */
     if (alpha_top > alpha_bottom) {
         span = alpha_top - alpha_bottom;
@@ -647,7 +644,7 @@ void draw_fade(float x, float y, float w, float h, uint32_t color,
     vita2d_draw_texture_tint_part_scale(s_fade_mask, x, quad_y, 0.0f, tex_y,
                                         (float)MASK_FADE_W, tex_h,
                                         w / (float)MASK_FADE_W, y_scale,
-                                        draw_alpha_color(color, 1.0f));
+                                        draw_alpha(color, 1.0f));
     draw_set_additive(0);
 }
 

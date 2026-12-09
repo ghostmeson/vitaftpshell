@@ -231,9 +231,8 @@ static void sample_texture(const vita2d_texture *texture, float u, float v,
 }
 
 /*
- * One textured quad. The trace records one rect per draw, as before, so the
- * existing assertions hold (KTD11). A tint modulates the sampled RGBA; a
- * non-tinted draw keeps the white sentinel.
+ * One textured quad. A tint modulates the sampled RGBA; a non-tinted draw
+ * keeps the white sentinel (KTD11).
  */
 static void draw_texture_quad(const vita2d_texture *texture, float x, float y,
                               float w, float h, float tex_x, float tex_y,
