@@ -274,6 +274,11 @@ static float font_width_tracked(const char *s, float px, float extra)
     return ((float)n * ((float)FONT_ADVANCE * px + extra)) - px - extra;
 }
 
+float font_wordmark_width(const char *text, float px)
+{
+    return font_width(text, px);
+}
+
 float font_width(const char *s, float px)
 {
     return font_width_tracked(s, px, 0.0f);

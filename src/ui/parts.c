@@ -7,7 +7,6 @@
 
 #include "gfx/font.h"
 #include "gfx/layout.h"
-#include "gfx/layout.h"
 #include "gfx/theme.h"
 
 #define KEYCAP_TRAILING 18.0f
@@ -53,6 +52,28 @@ void ui_panel_frame(Rect r, int hero, uint32_t accent)
 void ui_hair(float x, float y, float w)
 {
     draw_rect(x, y, w, 1.0f, C_RULE);
+}
+
+void ui_card_rows(Rect body, float *name_y, float *host_y, float *footer_y)
+{
+    float name = body.y + (float)LAYOUT_CARD_INSET;
+    float footer = body.y + body.h - (float)LAYOUT_CARD_INSET -
+                   font_height_role(TEXT_LABEL);
+
+    if (name_y != NULL)
+        *name_y = name;
+    if (host_y != NULL)
+        *host_y = name + (float)LAYOUT_CARD_ROW_H;
+    if (footer_y != NULL)
+        *footer_y = footer;
+}
+
+void ui_chamfer_cut(Rect r, float chamfer, uint32_t accent)
+{
+    draw_tri(r.x + r.w - chamfer, r.y, r.x + r.w, r.y + chamfer,
+             r.x + r.w, r.y, C_FIELD);
+    draw_line(r.x + r.w - chamfer, r.y, r.x + r.w, r.y + chamfer,
+              draw_dim(accent, 0.45f));
 }
 
 #define UI_FOCUS_GLOW_ALPHA 0.12f

@@ -803,9 +803,14 @@ void confirm_draw(const UiState *state)
 
     panel_draw(state, confirm, body);
 
-    if (confirm->warning[0] != '\0')
-        font_text_role(TEXT_LABEL, confirm->warning, x,
-                       body.y + CONFIRM_WARNING_Y, C_YELLOW, TEXT_TRACK_NONE);
+    if (confirm->warning[0] != '\0') {
+        char fitted[160];
+        float warning_right = (float)(body.x + body.w) - (float)LAYOUT_INSET;
+        font_fit_role(TEXT_LABEL, confirm->warning, warning_right - x, fitted,
+                      sizeof(fitted), TEXT_TRACK_NONE);
+        font_text_role(TEXT_LABEL, fitted, x, body.y + CONFIRM_WARNING_Y,
+                       C_YELLOW, TEXT_TRACK_NONE);
+    }
 
     options_draw(confirm, body);
     legend_draw(confirm);

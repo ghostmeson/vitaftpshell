@@ -108,7 +108,7 @@ existing 4 % white.
 | WORKSPACE | Header `0,0,960,64`; panes `18,76,456,352` and `486,76,456,352`; dock `18,440,924,64`; legend `18,510,924,16` | Full pane band; nine 32 px rows from the body top, last bottom 416, panel floor 428, 12 px clearance |
 | SITES | Selected-site card `18,76,924,110`; table `18,198,924,230` | Compact band on both; six 32 px table rows from 227, last bottom 419, floor 428, 9 px clearance |
 | SITE EDITOR | Preview card `18,76,924,110`; field panel `18,198,924,230` | Compact bands; six 32 px field rows from 227, last bottom 419, floor 428, 9 px clearance |
-| SERVER | Status `18,76,552,352`; client `582,76,360,352` | Full bands; readouts right-align at 556 for the 552 px column; client facts sit on the shared inset |
+| SERVER | Status `18,76,552,352`; client `582,76,360,352` | Compact bands; readouts right-align at 556 for the 552 px column; client facts sit on the shared inset |
 | ACTIONS | Ledger `18,76,552,360`; target `582,76,360,360` | Full bands; ten 30 px rows from 128, last bottom 428, floor 436, 8 px clearance; value column ends at 556 |
 | CONFIRM | Safe area `180,112,600,320`; 34 px card bar; body `202,155,556,255` | Five 28 px item rows from body `+24`; count `+166`; warning `+178`; 40 px options at body `+209` |
 | PREVIEW | Safe area `18,76,924,352`; frame `26,84,908,336`; body `40,119,880,287` | 82 px band; 205 px content; seven 26 px lines |
@@ -678,7 +678,7 @@ four states are in
 - **New site:** anonymous by default; NAME and HOST empty; PORT 21; the
   credential rows `NOT USED`; the card previews `NEW SITE` and `--`.
 - **Edit existing, clean:** the saved values; `NO CHANGES`; the dock offers only
-  `CIRCLE TO CLOSE`.
+  `O TO CLOSE`.
 - **Invalid field:** saving focuses the first invalid field, turns it yellow,
   and puts the reason on the card footer (`NAME IS REQUIRED`); nothing is
   written.
@@ -691,7 +691,8 @@ four states are in
 - Dock: `EDITING` in yellow stencil 2.0; the site name in PVF 18, or `NEW SITE`
   in stencil 2.0; line three says `SQUARE TO SAVE  -  O TO CANCEL`, or
   `O TO CLOSE` when clean.
-- Legend: `[X] EDIT FIELD  [□] SAVE  [O] CANCEL`.
+- Legend: `[X] EDIT FIELD  [□] SAVE  [O] CANCEL`, with SAVE omitted while the
+  editor is clean (then the last key reads `[O] CLOSE`).
 - Triangle and Start are not offered while editing, so an unsaved edit cannot be
   lost by opening another screen.
 

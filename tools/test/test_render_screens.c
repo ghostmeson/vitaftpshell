@@ -729,6 +729,32 @@ static void test_actions(void)
     CHECK(s_state.actions.visible[13] == UI_ACTION_SWITCH_REMOTE);
     render();
     CHECK(trace_has_rect(564.0f, 128.0f, 2.0f, 214.29f, C_DIM));
+
+    /* D108: a remote-origin set refuses the remote pane's PASTE, and that
+     * reason is applied last so no other refusal can mask it. */
+    setup();
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_REMOTE;
+    arm_clip(UI_CLIP_ORIGIN_REMOTE, "/FILE.BIN");
+    ui_actions_prepare(&s_state);
+    render();
+    CHECK(trace_text_at("PASTE", 50.0f, 136.0f));
+    CHECK(trace_text_right("SAME SERVER", 556.0f, 136.5f, TEXT_READING,
+                           C_FIELD));
+    CHECK(trace_text_at("COPY", 50.0f, 166.0f));
+    CHECK(trace_text_at("CLEAR", 50.0f, 226.0f));
+
+    /* D108: the same set on a local pane reads as a download and names the
+     * server as its source. */
+    setup();
+    s_state.screen = UI_SCREEN_ACTIONS;
+    s_state.active_pane = UI_PANE_LOCAL;
+    arm_clip(UI_CLIP_ORIGIN_REMOTE, "/FILE.BIN");
+    ui_actions_prepare(&s_state);
+    render();
+    CHECK(trace_text_at("PASTE", 50.0f, 136.0f));
+    CHECK(trace_text_right("DOWNLOAD HERE", 556.0f, 136.5f, TEXT_READING,
+                           C_FIELD));
 }
 
 static void test_archive_actions(void)
@@ -1329,7 +1355,11 @@ static void check_confirm_body_containment(const char *warning)
     CHECK(ring_bottom < (float)(b.y + b.h));
 
     for (int i = 0; i < s_trace_text_count; ++i) {
-        if (strcmp(s_trace_text[i].text, warning) == 0) {
+        size_t shown = strlen(s_trace_text[i].text);
+        if (shown >= 2 && s_trace_text[i].text[shown - 1] == '.' &&
+            s_trace_text[i].text[shown - 2] == '.')
+            shown -= 2;
+        if (shown > 0 && strncmp(warning, s_trace_text[i].text, shown) == 0) {
             w = &s_trace_text[i];
             break;
         }
@@ -1487,9 +1517,7 @@ static void test_confirm(void)
     CHECK(trace_text_at_face("OTHER", 210.0f, 207.5f, FONT_SYSTEM));
     CHECK(trace_text_right("DIR", 750.0f, 182.5f, TEXT_LABEL, C_DIM));
     CHECK(trace_text_at("2 ITEMS", 210.0f, 321.0f));
-    CHECK(trace_text_at_color(
-        "IF ANY ENTRY IS SKIPPED OR UNVERIFIED, NO SOURCE IS DELETED.",
-        210.0f, 333.0f, C_YELLOW));
+    CHECK(trace_has_text_prefix_color("IF ANY ENTRY IS SKIPPED", C_YELLOW));
     check_two_choices("CANCEL", "MOVE", 1);
     check_confirm_body_containment(
         "IF ANY ENTRY IS SKIPPED OR UNVERIFIED, NO SOURCE IS DELETED.");

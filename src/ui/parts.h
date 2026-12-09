@@ -22,6 +22,13 @@ void ui_panel_frame(Rect r, int hero, uint32_t accent);
 /* A 1 px rule inside a panel. */
 void ui_hair(float x, float y, float w);
 
+/* Repaint a hero card's top-right chamfer after its band, so the strip
+ * cannot paint into the cut. */
+void ui_chamfer_cut(Rect r, float chamfer, uint32_t accent);
+
+/* The hero card's name, host, and footer rows inside the band body. */
+void ui_card_rows(Rect body, float *name_y, float *host_y, float *footer_y);
+
 /* One panel band: a 22 px tinted strip carrying the title and its optional
  * metric, an optional subject line with its value, and a closing rule.
  * Returns the body rect below the band. */

@@ -44,6 +44,9 @@ void font_text_right_face(FontFace face, const char *s, float x_right, float y,
                           float px, uint32_t c);
 
 float font_width(const char *s, float px);
+/* The wordmark's pixel width at its stencil step, so the glow and the
+ * stencil share one measurement. */
+float font_wordmark_width(const char *text, float px);
 float font_width_face(FontFace face, const char *s, float px);
 
 float font_advance_face(FontFace face, float px);

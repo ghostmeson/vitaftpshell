@@ -27,10 +27,12 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     UiBand band = {NULL, 0, NULL, 0, NULL, 0, NULL, 0, 0};
     Rect body = ui_band(card, &band);
 
-    float name_y = body.y + (float)LAYOUT_CARD_INSET;
-    float host_y = name_y + (float)LAYOUT_CARD_ROW_H;
-    float footer_y = body.y + body.h - (float)LAYOUT_CARD_INSET -
-                     font_height_role(TEXT_LABEL);
+    float name_y;
+    float host_y;
+    float footer_y;
+
+    ui_chamfer_cut(card, 28.0f, C_CYAN);
+    ui_card_rows(body, &name_y, &host_y, &footer_y);
 
     if (site == NULL) {
         font_text_role(TEXT_EMPHASIS, "NO SITE", 32.0f, name_y, C_DIM,

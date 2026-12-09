@@ -58,6 +58,7 @@ src/ui/confirm.c	role	TEXT_LABEL	confirm->context_label	1
 src/ui/confirm.c	role	TEXT_LABEL	confirm->context_label	2
 src/ui/confirm.c	role	TEXT_LABEL	confirm->warning	1
 src/ui/confirm.c	role	TEXT_LABEL	editor->match_case ? "ON" : "OFF"	1
+src/ui/confirm.c	role	TEXT_LABEL	fitted	1
 src/ui/confirm.c	role	TEXT_LABEL	label	1
 src/ui/confirm.c	role	TEXT_LABEL	labels[i]	1
 src/ui/confirm.c	role	TEXT_LABEL	left_labels[i]	1

@@ -19,8 +19,7 @@
  * before the header's edges (R37, KTD12). */
 #define WORDMARK_TEXT "VITAFTPSHELL"
 #define WORDMARK_Y 8.0f
-#define WORDMARK_W ((float)(sizeof(WORDMARK_TEXT) - 1u) * (float)FONT_ADVANCE * \
-                        PX_HERO - PX_HERO)
+#define WORDMARK_W font_wordmark_width(WORDMARK_TEXT, PX_HERO)
 #define WORDMARK_H ((float)FONT_GLYPH_H * PX_HERO)
 #define WORDMARK_GLOW_PAD 20.0f
 #define WORDMARK_GLOW_ALPHA 0.12f

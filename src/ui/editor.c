@@ -27,10 +27,12 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     UiBand band = {"SITE PREVIEW", C_DIM, NULL, 0, NULL, 0, NULL, 0, 0};
     Rect body = ui_band(card, &band);
 
-    float name_y = body.y + (float)LAYOUT_CARD_INSET;
-    float host_y = name_y + (float)LAYOUT_CARD_ROW_H;
-    float footer_y = body.y + body.h - (float)LAYOUT_CARD_INSET -
-                     font_height_role(TEXT_LABEL);
+    float name_y;
+    float host_y;
+    float footer_y;
+
+    ui_chamfer_cut(card, 28.0f, C_CYAN);
+    ui_card_rows(body, &name_y, &host_y, &footer_y);
 
     char name[128];
     int named = editor->name[0] != '\0';
@@ -230,10 +232,11 @@ static void dock_editor(const UiState *state)
 static void legend_draw(const UiEditor *editor)
 {
     float x = (float)LAYOUT_MARGIN;
-    x = ui_keycap("X", "EDIT FIELD", x, 510.0f);
+    x = ui_keycap("X", "EDIT FIELD", x, (float)LAYOUT_LEGEND_Y);
     if (editor->dirty)
-        x = ui_keycap("SQUARE", "SAVE", x, 510.0f);
-    (void)ui_keycap("O", editor->dirty ? "CANCEL" : "CLOSE", x, 510.0f);
+        x = ui_keycap("SQUARE", "SAVE", x, (float)LAYOUT_LEGEND_Y);
+    (void)ui_keycap("O", editor->dirty ? "CANCEL" : "CLOSE", x,
+                    (float)LAYOUT_LEGEND_Y);
 }
 
 void editor_draw(const UiState *state)

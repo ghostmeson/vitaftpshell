@@ -193,7 +193,7 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
 
     char fitted_path[PATH_MAX_LEN + 4];
     font_fit_role(TEXT_READING, actions->path,
-                  (float)(r->x + r->w - 2 * LAYOUT_INSET), fitted_path,
+                  (float)(r->w - 2 * LAYOUT_INSET), fitted_path,
                   sizeof(fitted_path), TEXT_TRACK_NONE);
 
     char metric[40];

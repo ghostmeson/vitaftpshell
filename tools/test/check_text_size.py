@@ -93,6 +93,7 @@ UI_FONT_ALLOWED = {
     "font_fit_role",
     "font_wrap_role",
     "font_wordmark",
+    "font_wordmark_width",
     "font_text_runtime",
     "font_text_runtime_right",
     "font_text_runtime_fit",
