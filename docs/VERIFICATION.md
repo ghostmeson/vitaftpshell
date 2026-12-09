@@ -3,8 +3,8 @@
 **Build:** vitaftpshell-v01.00-b124.vpk (packaged 2026-12-09)
 **SHA-256:** 88dc2696ee2519b87f88ac55f0acceb3d149a4d9e79481c412ea93d840a77c6c
 **ELF:** build/vitaftpshell, 3,149,548 bytes
-**Commit:** `6165ff4` plus the D127 working tree on
-`fix/power-hold-shell-events` (b124 source; the power-hold shell-event fix)
+**Commit:** `08384a2` on `fix/power-hold-shell-events` (b124 source; the D127
+power-hold shell-event fix)
 **Console:** PS Vita 3.65 Enso; the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-09
 **Status:** b124 is the current host-tested artifact; it adds the power-hold
