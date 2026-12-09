@@ -9502,6 +9502,79 @@ static void test_texteditor_local(void)
     app_destroy(app);
 }
 
+/* U7: the app's editor lane, IME routing, and power hold through app_tick. */
+static void test_texteditor_app(void)
+{
+    App *app = make_app_ex("ux0:data/note.txt", "one\ntwo\n", "ux0:data", NULL,
+                           NULL);
+    CHECK(app != NULL);
+    if (app == NULL)
+        return;
+
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+    app_select_local(app, "note.txt");
+    app_actions_choose(app, UI_ACTION_EDIT_TEXT);
+    CHECK(app_wait_screen(app, UI_SCREEN_TEXT_EDITOR, 100));
+    CHECK(app_state(app)->texteditor.dirty == 0);
+    CHECK(app_state(app)->texteditor.view.line_count == 2);
+    CHECK(strcmp(app_state(app)->texteditor.view.lines[0].text, "one") == 0);
+
+    /* The line dialog is multiline with the 2,048-unit maximum, and its
+     * result reaches the worker through the app-owned 6 KiB buffer. */
+    fake_ime_queue_text("ONE");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(fake_ime_last_multiline() == 1);
+    pump(app, NULL, 30);
+    CHECK(app_state(app)->texteditor.dirty == 1);
+    CHECK(strcmp(app_state(app)->texteditor.view.lines[0].text, "ONE") == 0);
+    CHECK(worker_power_held(app_worker(app)) == 1);
+
+    /* A 2,048-unit result survives the 256-byte event carrier. */
+    {
+        char long_text[TEXTBUF_MAX_LINE_UNITS + 1];
+        memset(long_text, 'a', sizeof(long_text) - 1);
+        long_text[sizeof(long_text) - 1] = '\0';
+        fake_ime_queue_text(long_text);
+        press(app, INPUT_BIT(INPUT_CROSS));
+        pump(app, NULL, 30);
+        CHECK(app_state(app)->texteditor.view.current_len ==
+              TEXTBUF_MAX_LINE_UNITS);
+    }
+
+    /* A truncated result is refused and the line stays at the cap. */
+    fake_ime_queue_truncated(6000);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 10);
+    CHECK(app_state(app)->texteditor.view.current_len ==
+          TEXTBUF_MAX_LINE_UNITS);
+    CHECK(strcmp(app_state(app)->texteditor.message,
+                 "TEXT ENTRY TRUNCATED") == 0);
+
+    /* Restore a short dirty line, then the dirty-close card saves it. */
+    fake_ime_queue_text("ONE");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 30);
+    CHECK(app_state(app)->texteditor.dirty == 1);
+    CHECK(app_state(app)->texteditor.view.current_len == 3);
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    CHECK(app_state(app)->confirm.kind == UI_CONFIRM_TEXTEDIT_CLOSE);
+    press(app, INPUT_BIT(INPUT_RIGHT));
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 100);
+    CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
+    CHECK(app_state(app)->texteditor.state == UI_TEXTEDITOR_CLOSED);
+    CHECK(worker_texteditor_active(app_worker(app)) == 0);
+    CHECK(worker_power_held(app_worker(app)) == 0);
+    {
+        char body[64];
+        size_t n = fake_fs_read_file("ux0:data/note.txt", body, sizeof(body));
+        CHECK(n == 8);
+        CHECK(memcmp(body, "ONE\ntwo\n", 8) == 0);
+    }
+
+    app_destroy(app);
+}
+
 int main(void)
 {
     test_download_destination_failure();
@@ -9526,6 +9599,7 @@ int main(void)
     test_power_hold_shared();
     test_power_hold_install();
     test_texteditor_local();
+    test_texteditor_app();
     test_pch1000_drive_list();
     test_right_local_listing_keeps_left();
     test_right_local_error_on_right();

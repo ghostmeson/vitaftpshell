@@ -780,6 +780,7 @@ int handoff_texteditor_publish(Handoff *handoff, int slot,
     }
     entry->editor = *editor;
     entry->generation = ++handoff->texteditor.next_generation;
+    entry->editor.generation = entry->generation;
     STORE_REL(&entry->published, 1);
     STORE_REL(&entry->writing, 0);
     pthread_mutex_unlock(&handoff->texteditor.lock);

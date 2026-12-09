@@ -43,6 +43,8 @@ static const char *action_label(UiAction action)
         return "SWITCH TO REMOTE";
     case UI_ACTION_PREVIEW:
         return "PREVIEW";
+    case UI_ACTION_EDIT_TEXT:
+        return "EDIT";
     case UI_ACTION_EXTRACT:
         return "EXTRACT";
     case UI_ACTION_COMPRESS:
@@ -95,6 +97,12 @@ static const char *action_desc(const UiState *state, UiAction action,
         if (row != NULL && row->type != UI_ROW_VOLUME)
             return row->name;
         return "PREVIEW THIS FILE";
+    }
+    case UI_ACTION_EDIT_TEXT: {
+        const UiRow *row = ui_state_selected_row(state, (UiPane)state->actions.pane);
+        if (row != NULL && row->type == UI_ROW_FILE)
+            return row->name;
+        return "EDIT THIS FILE";
     }
     case UI_ACTION_EXTRACT:
         /* R1: the row follows the cursor archive, never the marks. */
@@ -149,6 +157,8 @@ static const char *action_consequence(const UiState *state, UiAction action,
         return "THE OTHER VIEW KEEPS ITS PLACE.";
     case UI_ACTION_PREVIEW:
         return "READS THE FILE WITHOUT CHANGING IT.";
+    case UI_ACTION_EDIT_TEXT:
+        return "OPENS THE FULL-SCREEN EDITOR.";
     case UI_ACTION_EXTRACT:
         return "UNPACKS THE WHOLE ARCHIVE.";
     case UI_ACTION_COMPRESS:
@@ -256,7 +266,8 @@ static void ledger_draw(const UiState *state, const LayoutRect *r)
                      : (enabled
                             ? (action == UI_ACTION_DELETE ? C_YELLOW : C_DIM)
                             : C_DIM);
-        if (action == UI_ACTION_PREVIEW) {
+        if (action == UI_ACTION_PREVIEW ||
+            action == UI_ACTION_EDIT_TEXT) {
             /* The detail is the cursor row's name, which the listing does not
              * bound; fit it to the ledger column like a path. */
             char fitted_desc[PATH_NAME_MAX + 4];
@@ -489,7 +500,11 @@ static void dock_actions(const UiState *state)
                                : ((dock_selected == UI_ACTION_COPY ||
                                    dock_selected == UI_ACTION_MOVE)
                                       ? "CLIPBOARD"
-                                      : actions->dest)));
+                                      : ((dock_selected == UI_ACTION_PREVIEW ||
+                                          dock_selected ==
+                                              UI_ACTION_EDIT_TEXT)
+                                             ? actions->path
+                                             : actions->dest))));
     if (state->clip_mode != UI_CLIP_NONE) {
         p.right_a = "CLIPBOARD";
         p.right_a_color = C_YELLOW;

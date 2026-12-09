@@ -856,6 +856,10 @@ void preview_legend_draw(const UiState *state)
      * never marks while the card is open. */
     if (extract)
         x = ui_keycap("SQUARE", "EXTRACT", x, (float)LAYOUT_LEGEND_Y);
+    /* R2: a text preview carries the editor key; a refused or non-text
+     * preview omits it and the ACTIONS EDIT row carries the reason. */
+    if (ui_preview_can_edit(state))
+        x = ui_keycap("SQUARE", "EDIT", x, (float)LAYOUT_LEGEND_Y);
     /* R22: the stick appears only when the body actually scrolls. */
     if (scroll)
         font_text_role(TEXT_SMALL, "STICK SCROLL", x,

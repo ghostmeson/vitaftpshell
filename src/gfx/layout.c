@@ -74,6 +74,16 @@ static const LayoutRect PASSWORD[] = {
     {180, 122, 600, 300},
 };
 
+/* U6/KTD7: the text editor. A 700 px line list and a 212 px rail share the
+ * pane band; the dock and legend are the shared regions. */
+static const LayoutRect TEXT_EDITOR[] = {
+    {0, 0, 960, 64},
+    {18, 76, 700, 352},
+    {730, 76, 212, 352},
+    {18, 440, 924, 64},
+    {18, 510, 924, 16},
+};
+
 LayoutRect layout_card_frame(LayoutRect safe)
 {
     LayoutRect r;
@@ -166,6 +176,10 @@ const LayoutRect *layout_regions(LayoutSurface surface, unsigned *count)
         regions = PASSWORD;
         n = sizeof(PASSWORD) / sizeof(PASSWORD[0]);
         break;
+    case LAYOUT_TEXT_EDITOR:
+        regions = TEXT_EDITOR;
+        n = sizeof(TEXT_EDITOR) / sizeof(TEXT_EDITOR[0]);
+        break;
     default:
         break;
     }
@@ -196,6 +210,8 @@ const char *layout_surface_name(LayoutSurface surface)
         return "PREVIEW";
     case LAYOUT_PASSWORD:
         return "PASSWORD";
+    case LAYOUT_TEXT_EDITOR:
+        return "TEXT EDITOR";
     default:
         return "UNKNOWN";
     }

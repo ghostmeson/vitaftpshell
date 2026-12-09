@@ -14362,7 +14362,7 @@ static void te_publish(Worker *worker, TextEditorJob *job,
     editor.dirty = textbuf_dirty(job->buf);
     editor.overlong =
         count > 0 ? textbuf_line_overlong(job->buf, cursor) : 0;
-    editor.queued_save = job->queued_save;
+    editor.queued_save = job->save == UI_TEXTEDITOR_SAVE_QUEUED;
     fmt_copy(editor.message, sizeof(editor.message), job->message);
 
     if (count > 0) {
@@ -15075,12 +15075,14 @@ static int te_remote_site_is_live(Worker *worker, TextEditorJob *job)
 static void te_remote_save_begin(Worker *worker, TextEditorJob *job)
 {
     if (!te_remote_site_is_live(worker, job)) {
+        /* R30: a live session on another site is not the captured one; the
+         * editor keeps its buffer and offers the captured-site reconnect. */
+        const char *why = worker->connected ? "SITE CHANGED" : "SESSION LOST";
         job->remote_lost = 1;
         job->remote_stage = TE_REMOTE_NONE;
-        te_message(job, "SESSION LOST");
+        te_message(job, why);
         te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
-        te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_RECONNECT,
-                  "SESSION LOST");
+        te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_RECONNECT, why);
         return;
     }
     job->remote_save = 1;
@@ -15089,7 +15091,9 @@ static void te_remote_save_begin(Worker *worker, TextEditorJob *job)
     job->stat_retry_size = 0;
     job->stat_is_save = 1;
     job->stat_probe = 0;
-    job->save = UI_TEXTEDITOR_SAVE_RUNNING;
+    /* R30/KTD12: the save waits before its upload; the window carries the
+     * queued flag so Circle can still cancel it. */
+    job->save = UI_TEXTEDITOR_SAVE_QUEUED;
     job->remote_stage = TE_REMOTE_SAVE_STAT;
     te_message(job, "SAVING");
     te_publish(worker, job, UI_TEXTEDITOR_SAVING);
@@ -15386,6 +15390,10 @@ static void te_remote_upload_start(Worker *worker, TextEditorJob *job)
         return;
     }
     job->remote_stage = TE_REMOTE_UPLOAD;
+    /* KTD12: the first network command is the boundary; from here Circle is
+     * refused with SAVE IN PROGRESS. */
+    job->save = UI_TEXTEDITOR_SAVE_RUNNING;
+    te_publish(worker, job, UI_TEXTEDITOR_SAVING);
     te_remote_transfer_started(worker, job, transfer.total,
                                transfer.total_known);
 }
@@ -15903,6 +15911,56 @@ int worker_texteditor_open(Worker *worker, const char *path, UiPane pane)
     return 1;
 }
 
+/* U6/R13: L and R step the held find without searching from a new term. The
+ * scan restarts at line 0 so a previous match is reachable; the cursor is put
+ * back when nothing lies in that direction. */
+static TextBufResult te_find_step(TextBuf *buf, const char *term, int match_case,
+                                  int direction, TextBufPos *out)
+{
+    TextBufPos origin;
+    TextBufPos pos;
+    TextBufPos best = {0, 0};
+    int found = 0;
+    size_t term_len = strlen(term);
+
+    if (buf == NULL || term == NULL || term[0] == '\0')
+        return TEXTBUF_ERR_NOT_FOUND;
+    origin.line = textbuf_cursor_line(buf);
+    origin.column = textbuf_cursor_column(buf);
+    (void)textbuf_cursor_set(buf, 0, 0);
+    while (textbuf_find(buf, term, match_case, &pos) == TEXTBUF_OK) {
+        int before = pos.line < origin.line ||
+                     (pos.line == origin.line && pos.column < origin.column);
+        int after = pos.line > origin.line ||
+                    (pos.line == origin.line && pos.column > origin.column);
+
+        if (direction > 0) {
+            if (after) {
+                best = pos;
+                found = 1;
+                break;
+            }
+        } else {
+            if (before) {
+                best = pos;
+                found = 1;
+            } else {
+                break;
+            }
+        }
+        if (textbuf_cursor_set(buf, pos.line,
+                               pos.column + (uint32_t)term_len) != TEXTBUF_OK)
+            break;
+    }
+    if (found)
+        (void)textbuf_cursor_set(buf, best.line, best.column);
+    else
+        (void)textbuf_cursor_set(buf, origin.line, origin.column);
+    if (out != NULL)
+        *out = best;
+    return found ? TEXTBUF_OK : TEXTBUF_ERR_NOT_FOUND;
+}
+
 int worker_texteditor_command(Worker *worker, const UiCommand *command)
 {
     TextEditorJob *job;
@@ -15977,8 +16035,15 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
         TextBufPos pos;
         fmt_copy(job->find_term, sizeof(job->find_term), command->text);
         job->find_case = command->value ? 1 : 0;
-        tr = textbuf_find(buf, job->find_term, job->find_case, &pos);
+        if (command->index != 0) {
+            tr = te_find_step(buf, job->find_term, job->find_case,
+                              command->index, &pos);
+        } else {
+            tr = textbuf_find(buf, job->find_term, job->find_case, &pos);
+        }
         te_message(job, tr == TEXTBUF_OK ? "" : "NOT FOUND");
+        if (tr != TEXTBUF_OK)
+            job->find_term[0] = '\0';
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return 1;
     }
@@ -16015,7 +16080,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                     job->remote_unknown_ok = 1;
                     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
                     job->remote_stage = TE_REMOTE_START_REFRESH;
-                    job->save = UI_TEXTEDITOR_SAVE_RUNNING;
+                    job->save = UI_TEXTEDITOR_SAVE_QUEUED;
                     te_message(job, "SAVING");
                     te_publish(worker, job, UI_TEXTEDITOR_SAVING);
                 } else {
@@ -16023,6 +16088,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                     job->remote_unknown_ok = 0;
                     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
                     job->save = UI_TEXTEDITOR_SAVE_NONE;
+                    job->close_after_save = 0;
                     te_message(job, "SAVE CANCELLED");
                     te_publish(worker, job, UI_TEXTEDITOR_OPEN);
                 }
@@ -16038,6 +16104,10 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                 te_publish(worker, job, UI_TEXTEDITOR_OPEN);
                 return 1;
             }
+            /* U6/R10: a rail SAVE never closes; only the dirty-close card's
+             * SAVE sets close_after_save. A failed close-save therefore
+             * leaves a retry saving in place, not closing behind the user. */
+            job->close_after_save = 0;
             te_remote_save_begin(worker, job);
             return 1;
         }
@@ -16055,9 +16125,10 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                 }
                 return 1;
             }
-            if (textbuf_dirty(buf))
+            if (textbuf_dirty(buf)) {
+                job->close_after_save = 0;
                 te_begin_save(worker, job, 0);
-            else {
+            } else {
                 te_message(job, "NO CHANGES");
                 te_publish(worker, job, UI_TEXTEDITOR_OPEN);
             }
@@ -16080,15 +16151,24 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
         return 1;
     case UI_CMD_TEXTEDIT_CLOSE:
         if (job->remote) {
-            if (job->remote_stage == TE_REMOTE_DOWNLOAD ||
-                job->remote_stage == TE_REMOTE_READ ||
-                job->remote_stage == TE_REMOTE_SAVE_STAT ||
+            /* U7/R30: a close while the save is still queued keeps the job
+             * and closes at the save's terminal; an upload already moving
+             * refuses. A download or read is not a save and also refuses. */
+            if (job->remote_stage == TE_REMOTE_SAVE_STAT ||
                 job->remote_stage == TE_REMOTE_START_REFRESH ||
                 job->remote_stage == TE_REMOTE_SAVE_REFRESH ||
                 job->remote_stage == TE_REMOTE_SAVE_BACKUP ||
                 job->remote_stage == TE_REMOTE_SAVE_SPOOL ||
                 job->remote_stage == TE_REMOTE_SAVE_PROBE ||
-                job->remote_stage == TE_REMOTE_START_UPLOAD ||
+                job->remote_stage == TE_REMOTE_SAVE_ASK ||
+                job->remote_stage == TE_REMOTE_START_UPLOAD) {
+                job->close_after_save = 1;
+                te_message(job, "SAVING");
+                te_publish(worker, job, UI_TEXTEDITOR_SAVING);
+                return 1;
+            }
+            if (job->remote_stage == TE_REMOTE_DOWNLOAD ||
+                job->remote_stage == TE_REMOTE_READ ||
                 job->remote_stage == TE_REMOTE_UPLOAD ||
                 job->remote_stage == TE_REMOTE_START_RENAME ||
                 job->remote_stage == TE_REMOTE_RENAME ||
@@ -16127,19 +16207,20 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                 job->remote_stage == TE_REMOTE_SAVE_BACKUP ||
                 job->remote_stage == TE_REMOTE_SAVE_SPOOL ||
                 job->remote_stage == TE_REMOTE_SAVE_PROBE ||
-                job->remote_stage == TE_REMOTE_SAVE_ASK) {
+                job->remote_stage == TE_REMOTE_SAVE_ASK ||
+                job->remote_stage == TE_REMOTE_START_UPLOAD) {
                 worker->ports.fs->remove(
                     worker->ports.fs->ctx,
                     PATH_EDITOR_SPOOL_DIR "/save.bin");
                 job->remote_stage = TE_REMOTE_NONE;
                 job->remote_unknown_ok = 0;
                 job->save = UI_TEXTEDITOR_SAVE_NONE;
+                job->close_after_save = 0;
                 te_message(job, "SAVE CANCELLED");
                 te_publish(worker, job, UI_TEXTEDITOR_OPEN);
                 return 1;
             }
-            if (job->remote_stage == TE_REMOTE_START_UPLOAD ||
-                job->remote_stage == TE_REMOTE_UPLOAD ||
+            if (job->remote_stage == TE_REMOTE_UPLOAD ||
                 job->remote_stage == TE_REMOTE_START_RENAME ||
                 job->remote_stage == TE_REMOTE_RENAME ||
                 job->remote_stage == TE_REMOTE_START_CLEANUP ||

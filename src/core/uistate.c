@@ -105,6 +105,8 @@ static UiFocus focus_for_screen(UiScreen screen)
         /* The card has one field and no focus ring; the workspace behind is
          * inert until the card returns to it. */
         return UI_FOCUS_LIST;
+    case UI_SCREEN_TEXT_EDITOR:
+        return UI_FOCUS_TEXT_EDITOR;
     case UI_SCREEN_WORKSPACE:
     default:
         return UI_FOCUS_LIST;
@@ -554,9 +556,12 @@ static const UiRow *selected_row(const UiState *state, UiPane pane)
 static int is_local_direction(int direction)
 {
     /* R33: the archive jobs sit at the top of the local range so the dock
-     * draws them on the local lane without entering the transfer metric. */
-    return direction >= XFER_DIR_LOCAL_COPY &&
-           direction <= XFER_DIR_LOCAL_INSTALL;
+     * draws them on the local lane without entering the transfer metric.
+     * KTD10: an editor save is local too, but is neither a transfer nor a
+     * batch item. */
+    return (direction >= XFER_DIR_LOCAL_COPY &&
+            direction <= XFER_DIR_LOCAL_INSTALL) ||
+           direction == XFER_DIR_LOCAL_SAVE;
 }
 
 static int is_server_direction(int direction)
@@ -782,6 +787,95 @@ static void open_confirm(UiState *state, UiConfirmKind kind)
         c->choice_count = 2;
         snprintf(c->title, sizeof(c->title), "PASSWORD");
         break;
+    case UI_CONFIRM_TEXTEDIT_CLOSE:
+        /* R10/AE10: CANCEL is focused first so an accidental Cross keeps the
+         * buffer. */
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_SAVE;
+        c->choices[2] = UI_CHOICE_DISCARD;
+        c->choice_count = 3;
+        snprintf(c->title, sizeof(c->title), "UNSAVED CHANGES");
+        snprintf(c->warning, sizeof(c->warning),
+                 "DISCARD LOSES THE EDITS.");
+        break;
+    case UI_CONFIRM_TEXTEDIT_REVERT:
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_REVERT;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "REVERT");
+        snprintf(c->warning, sizeof(c->warning),
+                 "EDITS SINCE THE LAST SAVE ARE LOST.");
+        break;
+    case UI_CONFIRM_TEXTEDIT_SIZE:
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_EDIT;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "SIZE UNKNOWN");
+        snprintf(c->warning, sizeof(c->warning),
+                 "READING STOPS AT 5 MB.");
+        break;
+    case UI_CONFIRM_TEXTEDIT_REMOTE_CHANGED:
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_OVERWRITE;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "REMOTE CHANGED");
+        snprintf(c->warning, sizeof(c->warning),
+                 "OVERWRITE REPLACES THE REMOTE FILE.");
+        break;
+    case UI_CONFIRM_TEXTEDIT_STATUS_UNKNOWN:
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_OVERWRITE;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "REMOTE STATUS UNKNOWN");
+        snprintf(c->warning, sizeof(c->warning),
+                 "OVERWRITE WRITES WITHOUT A CHECK.");
+        break;
+    case UI_CONFIRM_TEXTEDIT_FILE_CHANGED:
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_OVERWRITE;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "FILE CHANGED");
+        snprintf(c->warning, sizeof(c->warning),
+                 "OVERWRITE REPLACES THE FILE.");
+        break;
+    case UI_CONFIRM_TEXTEDIT_BACKUP_FAILED:
+        c->choices[0] = UI_CHOICE_CLOSE;
+        c->choice_count = 1;
+        snprintf(c->title, sizeof(c->title), "BACKUP FAILED");
+        break;
+    case UI_CONFIRM_TEXTEDIT_SAVE_UNCONFIRMED:
+        c->choices[0] = UI_CHOICE_CLOSE;
+        c->choice_count = 1;
+        snprintf(c->title, sizeof(c->title), "SAVE UNCONFIRMED");
+        snprintf(c->warning, sizeof(c->warning),
+                 "THE EDITOR STAYS DIRTY.");
+        break;
+    case UI_CONFIRM_TEXTEDIT_PATH_BUSY:
+        c->choices[0] = UI_CHOICE_CLOSE;
+        c->choice_count = 1;
+        snprintf(c->title, sizeof(c->title), "PATH IN USE");
+        break;
+    case UI_CONFIRM_TEXTEDIT_RECONNECT:
+        c->choices[0] = UI_CHOICE_CANCEL;
+        c->choices[1] = UI_CHOICE_RECONNECT;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "SESSION LOST");
+        snprintf(c->warning, sizeof(c->warning),
+                 "RECONNECT USES THE CAPTURED SITE.");
+        break;
+    case UI_CONFIRM_TEXTEDIT_FIND:
+        c->choices[0] = UI_CHOICE_FIND;
+        c->choices[1] = UI_CHOICE_CANCEL;
+        c->choice_count = 2;
+        snprintf(c->title, sizeof(c->title), "FIND");
+        break;
+    case UI_CONFIRM_TEXTEDIT_REPLACE:
+        c->choices[0] = UI_CHOICE_REPLACE;
+        c->choices[1] = UI_CHOICE_REPLACE_ALL;
+        c->choices[2] = UI_CHOICE_CANCEL;
+        c->choice_count = 3;
+        snprintf(c->title, sizeof(c->title), "REPLACE");
+        break;
     case UI_CONFIRM_NONE:
     default:
         break;
@@ -985,6 +1079,82 @@ static int preview_row_is_package(const UiRow *row)
                FILE_ICON_PACKAGE;
 }
 
+/*
+ * U6/R3/R31-R32: the one path gate for both EDIT entry points. The caller has
+ * already settled the row-level absence rules (folder, `..`, volume, package,
+ * archive); this names the refusal the ledger draws. A remote path is not a
+ * Vita path, so only the session and the folder's write capability apply.
+ */
+static int textedit_path_allowed(const UiState *state, UiPane pane,
+                                 const char *path, const char **reason)
+{
+    if (reason != NULL)
+        *reason = NULL;
+    if (state == NULL || path == NULL || path[0] == '\0' ||
+        pane < 0 || pane >= UI_PANE_COUNT)
+        return 0;
+
+    if (ui_pane_is_local(pane)) {
+        if (strcmp(state->panes[pane].path, "*") == 0)
+            return 0;
+        if (path_sidecar_kind(path) == PATH_SIDECAR_BKP) {
+            if (reason != NULL)
+                *reason = "RECOVERY COPY";
+            return 0;
+        }
+        PathResult check = path_check_write(path, 0, NULL);
+        if (check != PATH_OK) {
+            if (reason != NULL)
+                *reason = check == PATH_DENIED
+                              ? "BOOT CONFIG DENIED"
+                              : (check == PATH_PROTECTED
+                                     ? "PROTECTED PATH"
+                                     : (check == PATH_READ_ONLY
+                                            ? "READ-ONLY MOUNT"
+                                            : "INVALID PATH"));
+            return 0;
+        }
+        return 1;
+    }
+
+    {
+        const UiPaneState *remote = &state->panes[pane];
+        if (!remote->connected) {
+            if (reason != NULL)
+                *reason = "NOT CONNECTED";
+            return 0;
+        }
+        if (remote->perm_known &&
+            (remote->perm_mask & LISTING_PERM_WRITES) == 0) {
+            if (reason != NULL)
+                *reason = "READ ONLY";
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int ui_preview_can_edit(const UiState *state)
+{
+    const UiPreview *preview;
+
+    if (state == NULL)
+        return 0;
+    preview = &state->preview;
+    /* R2: only a rendered text file carries the key; an archive entry, a
+     * fetching body, and a hex render do not. An empty file is still text. */
+    if (preview->state != UI_PREVIEW_TEXT &&
+        preview->state != UI_PREVIEW_EMPTY)
+        return 0;
+    if (preview->type != UI_ROW_FILE)
+        return 0;
+    if (preview->pane < 0 || preview->pane >= UI_PANE_COUNT)
+        return 0;
+    if (strcmp(state->panes[preview->pane].path, "*") == 0)
+        return 0;
+    return textedit_path_allowed(state, preview->pane, preview->path, NULL);
+}
+
 /* KTD3: a reload that keeps the name rebinds; one that loses it closes. */
 static const UiRow *row_by_name(const UiRow *rows, int count, const char *name)
 {
@@ -999,20 +1169,21 @@ static const UiRow *row_by_name(const UiRow *rows, int count, const char *name)
 
 /* KTD6: the ledger order is explicit, never the enum order. While a set is
  * armed the first four come from ARMED_ORDER (D111). COMPRESS sits beside
- * COPY and EXTRACT sits beside PREVIEW; both are local rows. The switch stays
+ * COPY and EDIT sits beside PREVIEW; all are local rows. The switch stays
  * last and only the right local view draws it. */
 static const UiAction LOCAL_ORDER[] = {
     UI_ACTION_COPY,       UI_ACTION_COMPRESS, UI_ACTION_MOVE,
     UI_ACTION_UPLOAD,     UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,
     UI_ACTION_DELETE,     UI_ACTION_INSTALL, UI_ACTION_INSTALL_ALL,
-    UI_ACTION_PREVIEW,    UI_ACTION_EXTRACT, UI_ACTION_SWITCH_REMOTE,
+    UI_ACTION_PREVIEW,    UI_ACTION_EDIT_TEXT, UI_ACTION_EXTRACT,
+    UI_ACTION_SWITCH_REMOTE,
 };
 
 static const UiAction REMOTE_ORDER[] = {
     UI_ACTION_DOWNLOAD, UI_ACTION_COPY,     UI_ACTION_MOVE,
     UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME, UI_ACTION_DELETE,
     UI_ACTION_REFRESH,  UI_ACTION_DISCONNECT, UI_ACTION_INSTALL,
-    UI_ACTION_PREVIEW,  UI_ACTION_SWITCH_LOCAL,
+    UI_ACTION_PREVIEW,  UI_ACTION_EDIT_TEXT, UI_ACTION_SWITCH_LOCAL,
 };
 
 /* D111: the four rows that lead an armed ledger, in order. One table drives
@@ -1043,6 +1214,7 @@ static int action_is_write(UiAction action)
     case UI_ACTION_DELETE:
     case UI_ACTION_EXTRACT:
     case UI_ACTION_COMPRESS:
+    case UI_ACTION_EDIT_TEXT:
         return 1;
     default:
         return 0;
@@ -1075,7 +1247,7 @@ static int action_for_pane(UiPane pane, UiAction action, UiClipMode clip)
            action == UI_ACTION_NEW_FOLDER || action == UI_ACTION_RENAME ||
            action == UI_ACTION_DELETE || action == UI_ACTION_REFRESH ||
            action == UI_ACTION_DISCONNECT || action == UI_ACTION_INSTALL ||
-           action == UI_ACTION_PREVIEW;
+           action == UI_ACTION_PREVIEW || action == UI_ACTION_EDIT_TEXT;
 }
 
 static void append_action(UiActions *actions, UiAction action, UiPane pane,
@@ -1085,6 +1257,33 @@ static void append_action(UiActions *actions, UiAction action, UiPane pane,
         return;
     if (action_for_pane(pane, action, clip))
         actions->visible[actions->visible_count++] = (int)action;
+}
+
+/* U6/R3: a row that does not apply at all is absent, not dim. The remove keeps
+ * the window and selection pointers on the row that still exists. */
+static void remove_visible(UiActions *actions, UiAction action)
+{
+    int out = 0;
+    int removed = 0;
+
+    for (int i = 0; i < actions->visible_count; ++i) {
+        if (actions->visible[i] == (int)action) {
+            removed = 1;
+            continue;
+        }
+        actions->visible[out++] = actions->visible[i];
+    }
+    if (!removed)
+        return;
+    actions->visible_count = out;
+    if (actions->selected == (int)action) {
+        if (out > 0)
+            actions->selected = actions->visible[out > 1 ? 1 : 0];
+        else
+            actions->selected = 0;
+    }
+    actions->enabled[action] = 0;
+    actions->reason[action][0] = '\0';
 }
 
 static void prepare_visible(UiActions *actions, UiPane pane, UiClipMode clip,
@@ -1362,6 +1561,50 @@ void ui_actions_prepare(UiState *state)
         disable(actions, UI_ACTION_PREVIEW, "NO SELECTION");
     } else if (row->type != UI_ROW_FILE) {
         disable(actions, UI_ACTION_PREVIEW, "FOLDER");
+    }
+
+    /*
+     * U6/R3: EDIT follows PREVIEW and the cursor row. It is absent, not dim,
+     * on the rows that can never be edited: a folder, `..`, a volume row, the
+     * ALL DRIVES root, a package, and an archive. Every other file row is
+     * drawn; the path check names the refusal.
+     */
+    {
+        char edit_path[PATH_MAX_LEN];
+        int edit_absent = 0;
+        const char *edit_reason = NULL;
+
+        edit_path[0] = '\0';
+        if (pane->loading) {
+            disable(actions, UI_ACTION_EDIT_TEXT, "READING");
+        } else if (row == NULL) {
+            edit_absent = 1;
+        } else if (row->type != UI_ROW_FILE) {
+            edit_absent = 1;
+        } else if (local_pane && virtual_root) {
+            edit_absent = 1;
+        } else if (preview_row_is_package(row) || row_is_archive(row)) {
+            edit_absent = 1;
+        } else if (join_path(pane_index, pane, row->name, edit_path,
+                             sizeof(edit_path))) {
+            if (local_pane) {
+                if (!textedit_path_allowed(state, pane_index, edit_path,
+                                           &edit_reason))
+                    disable(actions, UI_ACTION_EDIT_TEXT,
+                            edit_reason != NULL ? edit_reason
+                                                : "PROTECTED PATH");
+            } else if (row->unsafe) {
+                disable(actions, UI_ACTION_EDIT_TEXT, "UNSAFE NAME");
+            } else if (!textedit_path_allowed(state, pane_index, edit_path,
+                                              &edit_reason)) {
+                disable(actions, UI_ACTION_EDIT_TEXT,
+                        edit_reason != NULL ? edit_reason : "NOT CONNECTED");
+            }
+        } else {
+            disable(actions, UI_ACTION_EDIT_TEXT, "PATH TOO LONG");
+        }
+        if (edit_absent)
+            remove_visible(actions, UI_ACTION_EDIT_TEXT);
     }
 
     /*
@@ -1673,6 +1916,784 @@ static void preview_extract_card(UiState *state, UiCommand *out, int max,
     fmt_copy(c->path, sizeof(c->path), archive);
 }
 
+/* --- U6: the text editor's reducer --------------------------------------- */
+
+static void texteditor_message(UiTextEditor *editor, const char *text)
+{
+    fmt_copy(editor->message, sizeof(editor->message),
+             text != NULL ? text : "");
+}
+
+static int texteditor_save_running(const UiTextEditor *editor)
+{
+    if (editor == NULL)
+        return 0;
+    return editor->view.state == UI_TEXTEDITOR_SAVING &&
+           editor->view.save == UI_TEXTEDITOR_SAVE_RUNNING;
+}
+
+static int texteditor_save_queued(const UiTextEditor *editor)
+{
+    if (editor == NULL)
+        return 0;
+    return editor->queued_save ||
+           editor->view.save == UI_TEXTEDITOR_SAVE_QUEUED;
+}
+
+/* The origin card a queued remote open covered is restored when the open is
+ * cancelled or refused, so the user returns to the text they were reading. */
+static void texteditor_restore_origin(UiState *state)
+{
+    UiTextEditor *editor = &state->texteditor;
+
+    if (editor->origin_preview_valid &&
+        state->preview.state == UI_PREVIEW_QUEUED)
+        state->preview.state = editor->origin_preview_state;
+    editor->origin_preview_valid = 0;
+}
+
+/* Clear the editor's reducer facts. The worker's job owns the document; the
+ * view is dropped with the lane. */
+static void texteditor_reset(UiTextEditor *editor)
+{
+    memset(editor, 0, sizeof(*editor));
+    editor->state = UI_TEXTEDITOR_CLOSED;
+}
+
+/*
+ * R2/R3: one open path for the preview key and the ACTIONS row. The caller has
+ * already checked the path; the reducer moves to OPENING and leaves the origin
+ * in place until the worker publishes OPEN or reports a refusal.
+ */
+static void texteditor_begin_open(UiState *state, UiPane pane,
+                                  const char *path, int from_actions,
+                                  UiCommand *out, int max, int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+    UiCommand *c;
+
+    texteditor_reset(editor);
+    editor->state = UI_TEXTEDITOR_OPENING;
+    editor->pane = pane;
+    editor->origin_screen = from_actions ? UI_SCREEN_WORKSPACE
+                                         : state->screen;
+    fmt_copy(editor->path, sizeof(editor->path), path);
+    editor->rail_index = UI_TEXTEDITOR_ROW_FIND;
+    editor->match_case = 0;
+    editor->cursor_line = 0;
+    editor->cursor_column = 0;
+    editor->first_line = 0;
+    editor->horizontal = 0;
+
+    if (!ui_pane_is_local(pane) && state->preview.state != UI_PREVIEW_CLOSED) {
+        editor->origin_preview_valid = 1;
+        editor->origin_preview_state = state->preview.state;
+    }
+
+    c = emit(out, max, count, UI_CMD_TEXTEDIT_OPEN);
+    if (c != NULL) {
+        c->pane = pane;
+        fmt_copy(c->path, sizeof(c->path), path);
+    }
+    if (!ui_pane_is_local(pane))
+        set_status(state, "WAITING FOR NETWORK LANE");
+}
+
+/* R1/R4: the window follows the cursor in whole rows. */
+static void texteditor_reveal(UiTextEditor *editor)
+{
+    uint32_t count = editor->view_valid ? editor->view.line_count : 0;
+
+    if (count == 0) {
+        editor->first_line = 0;
+        return;
+    }
+    if (editor->cursor_line < editor->first_line)
+        editor->first_line = editor->cursor_line;
+    if (editor->cursor_line >= editor->first_line + UI_TEXTEDITOR_LINES)
+        editor->first_line = editor->cursor_line - UI_TEXTEDITOR_LINES + 1;
+    if (count <= UI_TEXTEDITOR_LINES) {
+        editor->first_line = 0;
+    } else if (editor->first_line > count - UI_TEXTEDITOR_LINES) {
+        editor->first_line = count - UI_TEXTEDITOR_LINES;
+    }
+}
+
+/* Byte offset of `columns` display columns inside one visible slice. A tab is
+ * four columns; a UTF-8 continuation byte adds none. The worker's window keeps
+ * a byte offset, so the reducer converts the settled column step here. */
+static uint32_t texteditor_columns_to_bytes(const char *text, uint32_t len,
+                                            uint32_t columns)
+{
+    uint32_t col = 0;
+    uint32_t i = 0;
+
+    while (i < len && col < columns) {
+        unsigned char c = (unsigned char)text[i];
+        i++;
+        if (c == '\t')
+            col += 4;
+        else if ((c & 0xC0u) != 0x80u)
+            col += 1;
+        while (i < len && ((unsigned char)text[i] & 0xC0u) == 0x80u)
+            i++;
+    }
+    return i;
+}
+
+/* The largest advance any visible line can still offer, so one short line
+ * cannot stop a pan the others can follow. */
+static uint32_t texteditor_pan_bytes(const UiTextEditor *editor,
+                                     uint32_t columns)
+{
+    uint32_t best = 0;
+
+    for (int i = 0; i < UI_TEXTEDITOR_LINES; ++i) {
+        const UiTextEditorLine *line = &editor->view.lines[i];
+        uint32_t advance;
+        if (line->len == 0)
+            continue;
+        advance = texteditor_columns_to_bytes(line->text, line->len, columns);
+        if (advance > best)
+            best = advance;
+    }
+    return best;
+}
+
+static void texteditor_emit_cursor(UiState *state, UiCommand *out, int max,
+                                   int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+    UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_CURSOR);
+
+    if (c != NULL) {
+        c->index = (int)editor->cursor_line;
+        c->value = (int)editor->cursor_column;
+    }
+}
+
+static void texteditor_emit_pan(UiState *state, UiCommand *out, int max,
+                                int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+    UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_PAN);
+
+    if (c != NULL) {
+        c->index = (int)editor->first_line;
+        c->value = (int)editor->horizontal;
+    }
+}
+
+/* A horizontal pan in display columns; the worker stores the byte offset. */
+static void texteditor_pan(UiState *state, UiCommand *out, int max, int *count,
+                           int direction, uint32_t columns)
+{
+    UiTextEditor *editor = &state->texteditor;
+    uint32_t step = texteditor_pan_bytes(editor, columns);
+
+    if (step == 0)
+        return;
+    if (direction < 0) {
+        editor->horizontal =
+            editor->horizontal > step ? editor->horizontal - step : 0;
+    } else {
+        editor->horizontal += step;
+    }
+    texteditor_emit_pan(state, out, max, count);
+}
+
+/* R13: FIND with the held term and a direction steps the match instead of
+ * searching again. */
+static void texteditor_find_step(UiState *state, UiCommand *out, int max,
+                                 int *count, int direction)
+{
+    UiTextEditor *editor = &state->texteditor;
+
+    if (editor->find_term[0] == '\0')
+        return;
+    UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_FIND);
+    if (c == NULL)
+        return;
+    fmt_copy(c->text, sizeof(c->text), editor->find_term);
+    c->value = editor->match_case ? 1 : 0;
+    c->index = direction > 0 ? 1 : -1;
+}
+
+static void texteditor_card_open(UiState *state, UiConfirmKind kind)
+{
+    UiTextEditor *editor = &state->texteditor;
+    UiConfirm *c;
+
+    open_confirm(state, kind);
+    c = &state->confirm;
+    if (kind == UI_CONFIRM_TEXTEDIT_FIND) {
+        snprintf(c->title, sizeof(c->title), "FIND");
+        c->choices[0] = UI_CHOICE_FIND;
+        c->choices[1] = UI_CHOICE_CANCEL;
+        c->choice_count = 2;
+    } else {
+        snprintf(c->title, sizeof(c->title), "REPLACE");
+        c->choices[0] = UI_CHOICE_REPLACE;
+        c->choices[1] = UI_CHOICE_REPLACE_ALL;
+        c->choices[2] = UI_CHOICE_CANCEL;
+        c->choice_count = 3;
+    }
+    /* The field owns the emphasis until Left/Right moves to the slabs. */
+    c->choice_focus = -1;
+    editor->find_focus = 0;
+    editor->find_slab = 0;
+}
+
+/* R14/R15: the empty term changes nothing; the card says so and stays open. */
+static int texteditor_term_present(UiState *state)
+{
+    UiConfirm *c = &state->confirm;
+
+    if (state->texteditor.find_term[0] != '\0')
+        return 1;
+    snprintf(c->warning, sizeof(c->warning), "TYPE A TERM FIRST.");
+    return 0;
+}
+
+static void texteditor_run_rail(UiState *state, UiCommand *out, int max,
+                                int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+
+    switch ((UiTextEditorRow)editor->rail_index) {
+    case UI_TEXTEDITOR_ROW_FIND:
+        texteditor_card_open(state, UI_CONFIRM_TEXTEDIT_FIND);
+        return;
+    case UI_TEXTEDITOR_ROW_REPLACE:
+        texteditor_card_open(state, UI_CONFIRM_TEXTEDIT_REPLACE);
+        return;
+    case UI_TEXTEDITOR_ROW_SAVE:
+        if (texteditor_save_running(editor) ||
+            texteditor_save_queued(editor)) {
+            texteditor_message(editor, "SAVE IN PROGRESS");
+            return;
+        }
+        if (!editor->dirty) {
+            texteditor_message(editor, "NO CHANGES");
+            return;
+        }
+        editor->close_after_save = 0;
+        {
+            UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_SAVE);
+            if (c != NULL)
+                c->value = 0;
+        }
+        return;
+    case UI_TEXTEDITOR_ROW_REVERT:
+        if (!editor->dirty) {
+            texteditor_message(editor, "NO CHANGES");
+            return;
+        }
+        open_confirm(state, UI_CONFIRM_TEXTEDIT_REVERT);
+        return;
+    case UI_TEXTEDITOR_ROW_INSERT: {
+        UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_INSERT);
+        if (c != NULL)
+            c->index = (int)editor->cursor_line + 1;
+        editor->find_active = 0;
+        editor->dirty = 1;
+        return;
+    }
+    case UI_TEXTEDITOR_ROW_DELETE: {
+        UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_DELETE);
+        if (c != NULL)
+            c->index = (int)editor->cursor_line;
+        editor->find_active = 0;
+        editor->dirty = 1;
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+/* R7: Cross on the line list opens the system dialog with the current line.
+ * An overlong line is visible and pannable but refuses its IME edit (R35). */
+static void texteditor_edit_line(UiState *state, UiCommand *out, int max,
+                                 int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+    UiCommand *c;
+
+    if (editor->overlong) {
+        texteditor_message(editor, "LINE TOO LONG");
+        return;
+    }
+    c = emit(out, max, count, UI_CMD_OPEN_IME);
+    if (c == NULL)
+        return;
+    c->field = UI_FIELD_TEXTEDIT_LINE;
+    c->value = (int)TEXTBUF_MAX_LINE_UNITS;
+    c->index = 0;
+    fmt_copy(c->title, sizeof(c->title), "EDIT LINE");
+    fmt_copy(c->text, sizeof(c->text), editor->view.current_line);
+    editor->ime_line = editor->cursor_line;
+
+    state->text.open = 1;
+    state->text.field = UI_FIELD_TEXTEDIT_LINE;
+    state->text.masked = 0;
+    state->text.max = (int)TEXTBUF_MAX_LINE_UNITS;
+    fmt_copy(state->text.title, sizeof(state->text.title), "EDIT LINE");
+    fmt_copy(state->text.value, sizeof(state->text.value),
+             editor->view.current_line);
+}
+
+/* R10: a clean editor closes at once; a dirty one asks SAVE/DISCARD/CANCEL
+ * with CANCEL first. */
+static void texteditor_close_path(UiState *state, UiCommand *out, int max,
+                                  int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+
+    if (editor->dirty) {
+        open_confirm(state, UI_CONFIRM_TEXTEDIT_CLOSE);
+        return;
+    }
+    {
+        UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_CLOSE);
+        if (c != NULL)
+            c->value = 0;
+    }
+}
+
+static void texteditor_circle(UiState *state, UiCommand *out, int max,
+                              int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+
+    if (texteditor_save_running(editor)) {
+        texteditor_message(editor, "SAVE IN PROGRESS");
+        return;
+    }
+    if (texteditor_save_queued(editor)) {
+        UiCommand *c = emit(out, max, count, UI_CMD_TEXTEDIT_CANCEL_SAVE);
+        (void)c;
+        editor->queued_save = 0;
+        texteditor_message(editor, "SAVE CANCELLED");
+        return;
+    }
+    /* AE17: a Circle that clears the find does not close the editor. */
+    if (editor->find_active) {
+        editor->find_active = 0;
+        return;
+    }
+    if (editor->rail_focus) {
+        editor->rail_focus = 0;
+        return;
+    }
+    texteditor_close_path(state, out, max, count);
+}
+
+static void handle_texteditor_key(UiState *state, const UiStateEvent *event,
+                                  UiCommand *out, int max, int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+
+    /* A message is the reaction to the previous key, never this one. */
+    editor->message[0] = '\0';
+
+    switch (event->key) {
+    case UI_KEY_TRIANGLE:
+        editor->rail_focus = editor->rail_focus ? 0 : 1;
+        return;
+    case UI_KEY_UP:
+    case UI_KEY_DOWN: {
+        int delta = event->key == UI_KEY_UP ? -1 : 1;
+        if (editor->rail_focus) {
+            int row = editor->rail_index + delta;
+            if (row < 0)
+                row = 0;
+            if (row >= UI_TEXTEDITOR_ROW_COUNT)
+                row = UI_TEXTEDITOR_ROW_COUNT - 1;
+            editor->rail_index = row;
+            return;
+        }
+        {
+            uint32_t count_lines = editor->view.line_count;
+            uint32_t line = editor->cursor_line;
+            if (count_lines == 0)
+                return;
+            if (delta < 0) {
+                if (line > 0)
+                    line--;
+            } else if (line + 1 < count_lines) {
+                line++;
+            }
+            editor->cursor_line = line;
+            editor->cursor_column = 0;
+            texteditor_reveal(editor);
+            texteditor_emit_cursor(state, out, max, count);
+            texteditor_emit_pan(state, out, max, count);
+        }
+        return;
+    }
+    case UI_KEY_CROSS:
+        if (editor->rail_focus)
+            texteditor_run_rail(state, out, max, count);
+        else
+            texteditor_edit_line(state, out, max, count);
+        return;
+    case UI_KEY_CIRCLE:
+        texteditor_circle(state, out, max, count);
+        return;
+    case UI_KEY_LEFT:
+        if (!editor->rail_focus)
+            texteditor_pan(state, out, max, count, -1, 4);
+        return;
+    case UI_KEY_RIGHT:
+        if (!editor->rail_focus)
+            texteditor_pan(state, out, max, count, 1, 4);
+        return;
+    case UI_KEY_L1:
+    case UI_KEY_R1: {
+        int direction = event->key == UI_KEY_L1 ? -1 : 1;
+        if (editor->find_active) {
+            texteditor_find_step(state, out, max, count, direction);
+            return;
+        }
+        {
+            uint32_t count_lines = editor->view.line_count;
+            uint32_t max_first =
+                count_lines > UI_TEXTEDITOR_LINES
+                    ? count_lines - UI_TEXTEDITOR_LINES
+                    : 0;
+            uint32_t first = editor->first_line;
+            if (direction < 0) {
+                first = first > UI_TEXTEDITOR_LINES
+                            ? first - UI_TEXTEDITOR_LINES
+                            : 0;
+            } else {
+                first += UI_TEXTEDITOR_LINES;
+                if (first > max_first)
+                    first = max_first;
+            }
+            if (first == editor->first_line)
+                return;
+            editor->first_line = first;
+            texteditor_emit_pan(state, out, max, count);
+        }
+        return;
+    }
+    case UI_KEY_START:
+    case UI_KEY_SELECT:
+    default:
+        /* AE14: Start and Select cannot abandon the buffer. */
+        return;
+    }
+}
+
+/* R4/KTD8: either stick pans the window on both axes without moving the line
+ * cursor; the input port already chose the deflected stick. */
+static void texteditor_stick(UiState *state, const UiStateEvent *event,
+                             UiCommand *out, int max, int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+    uint32_t count_lines = editor->view.line_count;
+    uint32_t max_first =
+        count_lines > UI_TEXTEDITOR_LINES ? count_lines - UI_TEXTEDITOR_LINES
+                                          : 0;
+    int row = (int)editor->first_line + event->stick_y;
+    int changed = 0;
+
+    if (event->stick_y != 0) {
+        if (row < 0)
+            row = 0;
+        if ((uint32_t)row > max_first)
+            row = (int)max_first;
+        if ((uint32_t)row != editor->first_line) {
+            editor->first_line = (uint32_t)row;
+            changed = 1;
+        }
+    }
+    if (event->stick_x != 0) {
+        uint32_t columns =
+            (uint32_t)(event->stick_x < 0 ? -event->stick_x : event->stick_x);
+        uint32_t step = texteditor_pan_bytes(editor, columns);
+        if (step > 0) {
+            if (event->stick_x < 0)
+                editor->horizontal =
+                    editor->horizontal > step ? editor->horizontal - step : 0;
+            else
+                editor->horizontal += step;
+            changed = 1;
+        }
+    }
+    if (changed)
+        texteditor_emit_pan(state, out, max, count);
+}
+
+/* The FIND/REPLACE field-focus keys (KTD9). Up/Down moves the fields,
+ * Left/Right moves to and among the slabs, Square toggles MATCH CASE, Cross
+ * edits a field or runs the focused slab, and Circle cancels. */
+static void handle_texteditor_card_key(UiState *state,
+                                       const UiStateEvent *event,
+                                       UiCommand *out, int max, int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+    UiConfirm *c = &state->confirm;
+    int fields = c->kind == UI_CONFIRM_TEXTEDIT_REPLACE ? 2 : 1;
+
+    switch (event->key) {
+    case UI_KEY_UP:
+        if (editor->find_slab) {
+            editor->find_slab = 0;
+            editor->find_focus = 0;
+            c->choice_focus = -1;
+        } else if (editor->find_focus > 0) {
+            editor->find_focus--;
+        }
+        return;
+    case UI_KEY_DOWN:
+        if (editor->find_slab) {
+            editor->find_slab = 0;
+            editor->find_focus = 0;
+            c->choice_focus = -1;
+        } else if (editor->find_focus + 1 < fields) {
+            editor->find_focus++;
+        }
+        return;
+    case UI_KEY_LEFT:
+        if (!editor->find_slab) {
+            editor->find_slab = 1;
+            c->choice_focus = 0;
+        } else if (c->choice_focus > 0) {
+            c->choice_focus--;
+        }
+        return;
+    case UI_KEY_RIGHT:
+        if (!editor->find_slab) {
+            editor->find_slab = 1;
+            c->choice_focus = 0;
+        } else if (c->choice_focus + 1 < c->choice_count) {
+            c->choice_focus++;
+        }
+        return;
+    case UI_KEY_SQUARE:
+        editor->match_case = editor->match_case ? 0 : 1;
+        return;
+    case UI_KEY_CROSS:
+        if (!editor->find_slab) {
+            UiCommand *cmd = emit(out, max, count, UI_CMD_OPEN_IME);
+            const char *seed;
+            if (cmd == NULL)
+                return;
+            if (editor->find_focus == 0) {
+                cmd->field = UI_FIELD_TEXTEDIT_TERM;
+                seed = editor->find_term;
+                fmt_copy(cmd->title, sizeof(cmd->title), "FIND TERM");
+            } else {
+                cmd->field = UI_FIELD_TEXTEDIT_REPLACEMENT;
+                seed = editor->replace_text;
+                fmt_copy(cmd->title, sizeof(cmd->title), "REPLACE WITH");
+            }
+            cmd->value = (int)TEXTBUF_MAX_LINE_UNITS;
+            fmt_copy(cmd->text, sizeof(cmd->text), seed);
+
+            state->text.open = 1;
+            state->text.field = cmd->field;
+            state->text.masked = 0;
+            state->text.max = (int)TEXTBUF_MAX_LINE_UNITS;
+            fmt_copy(state->text.title, sizeof(state->text.title),
+                     cmd->title);
+            fmt_copy(state->text.value, sizeof(state->text.value), seed);
+            return;
+        }
+        switch (c->choices[c->choice_focus]) {
+        case UI_CHOICE_FIND:
+            if (!texteditor_term_present(state))
+                return;
+            {
+                UiCommand *cmd =
+                    emit(out, max, count, UI_CMD_TEXTEDIT_FIND);
+                if (cmd != NULL) {
+                    fmt_copy(cmd->text, sizeof(cmd->text),
+                             editor->find_term);
+                    cmd->value = editor->match_case ? 1 : 0;
+                    cmd->index = 0;
+                }
+            }
+            editor->find_active = 1;
+            close_confirm(state, 0);
+            return;
+        case UI_CHOICE_REPLACE:
+        case UI_CHOICE_REPLACE_ALL:
+            if (!texteditor_term_present(state))
+                return;
+            {
+                UiCommand *find =
+                    emit(out, max, count, UI_CMD_TEXTEDIT_FIND);
+                UiCommand *replace = emit(
+                    out, max, count,
+                    c->choices[c->choice_focus] == UI_CHOICE_REPLACE
+                        ? UI_CMD_TEXTEDIT_REPLACE
+                        : UI_CMD_TEXTEDIT_REPLACE_ALL);
+                if (find != NULL) {
+                    fmt_copy(find->text, sizeof(find->text),
+                             editor->find_term);
+                    find->value = editor->match_case ? 1 : 0;
+                    find->index = 0;
+                }
+                if (replace != NULL)
+                    fmt_copy(replace->text, sizeof(replace->text),
+                             editor->replace_text);
+            }
+            editor->find_active = 1;
+            editor->dirty = 1;
+            close_confirm(state, 0);
+            return;
+        case UI_CHOICE_CANCEL:
+        default:
+            close_confirm(state, 0);
+            return;
+        }
+    case UI_KEY_CIRCLE:
+        close_confirm(state, 0);
+        return;
+    default:
+        return;
+    }
+}
+
+/* One answer handler for every editor card, worker prompt or reducer-local. */
+static void texteditor_confirm_choice(UiState *state, UiConfirmKind kind,
+                                      UiChoice choice, UiCommand *out, int max,
+                                      int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+    UiConfirm *c = &state->confirm;
+
+    switch (kind) {
+    case UI_CONFIRM_TEXTEDIT_CLOSE:
+        if (choice == UI_CHOICE_CANCEL || choice == UI_CHOICE_KEEP) {
+            close_confirm(state, 0);
+            return;
+        }
+        if (choice == UI_CHOICE_SAVE) {
+            UiCommand *cmd;
+            if (texteditor_save_running(editor)) {
+                snprintf(c->warning, sizeof(c->warning),
+                         "SAVE IN PROGRESS.");
+                return;
+            }
+            cmd = emit(out, max, count, UI_CMD_TEXTEDIT_CLOSE);
+            editor->close_after_save = 1;
+            if (cmd != NULL)
+                cmd->value = 1;
+            if (texteditor_save_queued(editor)) {
+                /* U7: a queued save hides the screen but keeps the job, the
+                 * buffer, and the claim until its terminal. */
+                editor->hidden = 1;
+                state->confirm.kind = UI_CONFIRM_NONE;
+                state->screen = editor->origin_screen;
+                set_focus(state, focus_for_screen(state->screen));
+            } else {
+                close_confirm(state, 0);
+            }
+            return;
+        }
+        if (choice == UI_CHOICE_DISCARD) {
+            if (texteditor_save_running(editor) ||
+                texteditor_save_queued(editor)) {
+                /* DISCARD never cancels a save. */
+                snprintf(c->warning, sizeof(c->warning),
+                         "SAVE IN PROGRESS.");
+                return;
+            }
+            {
+                UiCommand *cmd =
+                    emit(out, max, count, UI_CMD_TEXTEDIT_CLOSE);
+                if (cmd != NULL)
+                    cmd->value = 0;
+            }
+            close_confirm(state, 0);
+            return;
+        }
+        close_confirm(state, 0);
+        return;
+    case UI_CONFIRM_TEXTEDIT_REVERT:
+        if (choice == UI_CHOICE_CANCEL || choice == UI_CHOICE_KEEP) {
+            close_confirm(state, 0);
+            return;
+        }
+        if (choice == UI_CHOICE_REVERT) {
+            UiCommand *cmd = emit(out, max, count, UI_CMD_TEXTEDIT_REVERT);
+            (void)cmd;
+            editor->find_active = 0;
+            editor->dirty = 0;
+        }
+        close_confirm(state, 0);
+        return;
+    case UI_CONFIRM_TEXTEDIT_SIZE:
+        {
+            UiCommand *cmd = emit(out, max, count, UI_CMD_TEXTEDIT_OPEN);
+            int edit = choice == UI_CHOICE_EDIT || choice == UI_CHOICE_SAVE;
+            if (cmd != NULL) {
+                cmd->value = edit ? 1 : 0;
+                cmd->pane = editor->pane;
+                fmt_copy(cmd->path, sizeof(cmd->path), editor->path);
+            }
+            if (!edit) {
+                texteditor_restore_origin(state);
+                texteditor_reset(editor);
+            }
+        }
+        close_confirm(state, 0);
+        return;
+    case UI_CONFIRM_TEXTEDIT_FILE_CHANGED:
+    case UI_CONFIRM_TEXTEDIT_REMOTE_CHANGED:
+    case UI_CONFIRM_TEXTEDIT_STATUS_UNKNOWN:
+        {
+            UiCommand *cmd = emit(out, max, count, UI_CMD_TEXTEDIT_SAVE);
+            int overwrite = choice == UI_CHOICE_OVERWRITE ||
+                            choice == UI_CHOICE_SAVE;
+            if (cmd != NULL)
+                cmd->value = overwrite ? 1 : 0;
+            close_confirm(state, 0);
+        }
+        return;
+    case UI_CONFIRM_TEXTEDIT_RECONNECT:
+        if (choice == UI_CHOICE_RECONNECT) {
+            UiCommand *cmd =
+                emit(out, max, count, UI_CMD_TEXTEDIT_RECONNECT);
+            (void)cmd;
+        }
+        close_confirm(state, 0);
+        return;
+    case UI_CONFIRM_TEXTEDIT_BACKUP_FAILED:
+    case UI_CONFIRM_TEXTEDIT_SAVE_UNCONFIRMED:
+    case UI_CONFIRM_TEXTEDIT_PATH_BUSY:
+        close_confirm(state, 0);
+        return;
+    default:
+        close_confirm(state, 0);
+        return;
+    }
+}
+
+/* The Circle answer for a card that has no destructive commit. */
+static UiChoice texteditor_card_cancel(UiConfirmKind kind)
+{
+    switch (kind) {
+    case UI_CONFIRM_TEXTEDIT_BACKUP_FAILED:
+    case UI_CONFIRM_TEXTEDIT_SAVE_UNCONFIRMED:
+    case UI_CONFIRM_TEXTEDIT_PATH_BUSY:
+        return UI_CHOICE_CLOSE;
+    default:
+        return UI_CHOICE_CANCEL;
+    }
+}
+
+static int texteditor_confirm_kind(UiConfirmKind kind)
+{
+    return kind >= UI_CONFIRM_TEXTEDIT_CLOSE &&
+           kind <= UI_CONFIRM_TEXTEDIT_REPLACE;
+}
+
 /* KTD1/R4: while the card is open it owns the d-pad, the stick, Cross, and
  * Circle. It returns 0 only for the keys that must fall through after the card
  * closes (Triangle, Start, Select). Square is the card's own extraction key
@@ -1688,10 +2709,16 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
 
     switch (event->key) {
     case UI_KEY_SQUARE:
-        /* R2: Square stops marking while the card is open. On a card state
-         * with the third key it starts the focused entry's extraction; every
-         * other state consumes the press so no mark is toggled behind the
-         * card. */
+        /* R2: Square stops marking while the card is open. A text preview's
+         * `[□] EDIT` leaves it for the editor; every other state keeps the
+         * extraction key. */
+        if (ui_preview_can_edit(state)) {
+            char path[PATH_MAX_LEN];
+            UiPane edit_pane = preview->pane;
+            fmt_copy(path, sizeof(path), preview->path);
+            texteditor_begin_open(state, edit_pane, path, 0, out, max, count);
+            return 1;
+        }
         preview_extract_card(state, out, max, count);
         return 1;
     case UI_KEY_TRIANGLE:
@@ -1863,6 +2890,20 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
     UiPaneState *pane = &state->panes[state->active_pane];
     int local_pane = ui_pane_is_local(state->active_pane);
     UiKey key = event->key;
+
+    /* U6/R4/AE18: while a remote open waits for the network lane, Circle
+     * cancels it before any transfer and returns to the origin card. */
+    if ((state->texteditor.state == UI_TEXTEDITOR_OPENING ||
+         state->texteditor.state == UI_TEXTEDITOR_QUEUED) &&
+        key == UI_KEY_CIRCLE) {
+        UiCommand *cancel =
+            emit(out, max, count, UI_CMD_TEXTEDIT_CANCEL_OPEN);
+        (void)cancel;
+        texteditor_restore_origin(state);
+        texteditor_reset(&state->texteditor);
+        set_status(state, "OPEN CANCELLED");
+        return;
+    }
 
     /* The card is checked before the slot keys, the session-lost prompt, and
      * the dock, because it owns those keys while it is open (KTD1, R4). */
@@ -2692,6 +3733,30 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
+        /* U6/R3: EDIT opens the full-screen editor for the cursor file. The
+         * reducer has already dimmed the refused paths; this repeat keeps a
+         * stale ledger from starting one. */
+        if (action == UI_ACTION_EDIT_TEXT) {
+            const UiRow *row = selected_row(state, state->active_pane);
+            char full[PATH_MAX_LEN];
+            const char *reason = NULL;
+            if (row == NULL || row->type != UI_ROW_FILE ||
+                !join_path(state->active_pane, pane, row->name, full,
+                           sizeof(full))) {
+                set_status(state, "NO SELECTION");
+                return;
+            }
+            if (!textedit_path_allowed(state, state->active_pane, full,
+                                       &reason)) {
+                set_status(state, reason != NULL ? reason : "PROTECTED PATH");
+                return;
+            }
+            leave_screen(state);
+            texteditor_begin_open(state, state->active_pane, full, 1, out,
+                                  max, count);
+            return;
+        }
+
         /* R1/R10: EXTRACT is the cursor archive, whole. It never reads the
          * marks; the worker reopens the file and owns the authoritative
          * non-archive and read-only refusals. */
@@ -3201,6 +4266,14 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
 {
     UiConfirm *c = &state->confirm;
 
+    /* U6/KTD9: the find and replace stages own their own field, slab, and
+     * d-pad keys; they never fall through to the choice shell's rule. */
+    if (c->kind == UI_CONFIRM_TEXTEDIT_FIND ||
+        c->kind == UI_CONFIRM_TEXTEDIT_REPLACE) {
+        handle_texteditor_card_key(state, event, out, max, count);
+        return;
+    }
+
     switch (event->key) {
     case UI_KEY_UP:
         if (c->item_scroll > 0)
@@ -3225,6 +4298,13 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
     case UI_KEY_CROSS: {
         UiChoice choice = c->choices[c->choice_focus];
         int from_worker = state->confirm_from_worker;
+        /* U6/R10: the editor's own cards answer directly, before the generic
+         * worker-confirm path can turn them into UI_CMD_CONFIRM. */
+        if (texteditor_confirm_kind(c->kind)) {
+            texteditor_confirm_choice(state, c->kind, choice, out, max,
+                                      count);
+            return;
+        }
         /* U6/R6: the install card is UI-local for CANCEL and emits one
          * install command per package for the committing answer. A refused
          * preflight has only CLOSE. */
@@ -3350,6 +4430,12 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
         return;
     }
     case UI_KEY_CIRCLE: {
+        if (texteditor_confirm_kind(c->kind)) {
+            texteditor_confirm_choice(state, c->kind,
+                                      texteditor_card_cancel(c->kind), out,
+                                      max, count);
+            return;
+        }
         if (c->kind == UI_CONFIRM_INSTALL) {
             (void)emit(out, max, count, UI_CMD_INSTALL_CANCEL);
             close_confirm(state, 0);
@@ -3486,6 +4572,9 @@ static void handle_key(UiState *state, const UiStateEvent *event,
         return;
     case UI_SCREEN_PASSWORD:
         handle_password_key(state, event, out, max, count);
+        return;
+    case UI_SCREEN_TEXT_EDITOR:
+        handle_texteditor_key(state, event, out, max, count);
         return;
     default:
         return;
@@ -3642,6 +4731,110 @@ void ui_state_set_preview_payload(UiState *state,
     state->preview.payload = *payload;
 }
 
+/*
+ * U6/KTD1: adopt the worker's bounded window. The first OPEN, SAVING, or
+ * SESSION_LOST record moves the screen from the origin to the editor; CLOSED
+ * returns it. The reducer's cursor, pan, and rail facts survive a re-adopted
+ * record, so a key is never overwritten by a frame's stale copy.
+ */
+void ui_state_set_texteditor_view(UiState *state, const UiTextEditorView *view)
+{
+    UiTextEditor *editor;
+
+    if (state == NULL)
+        return;
+    editor = &state->texteditor;
+    if (view == NULL) {
+        memset(&editor->view, 0, sizeof(editor->view));
+        editor->view_valid = 0;
+        return;
+    }
+
+    int newer = !editor->view_valid ||
+                view->generation != editor->view.generation;
+    int entering = state->screen != UI_SCREEN_TEXT_EDITOR &&
+                   state->screen != UI_SCREEN_CONFIRM;
+
+    editor->view = *view;
+    editor->view_valid = 1;
+    editor->dirty = view->dirty;
+    editor->overlong = view->overlong;
+    editor->queued_save = view->queued_save;
+    editor->state = view->state;
+
+    if (view->state == UI_TEXTEDITOR_CLOSED) {
+        if (state->screen == UI_SCREEN_TEXT_EDITOR) {
+            state->screen = editor->origin_screen == UI_SCREEN_CONFIRM
+                                ? UI_SCREEN_WORKSPACE
+                                : editor->origin_screen;
+            set_focus(state, focus_for_screen(state->screen));
+        }
+        texteditor_reset(editor);
+        return;
+    }
+
+    if (view->state == UI_TEXTEDITOR_REFUSED) {
+        if (state->screen == UI_SCREEN_TEXT_EDITOR) {
+            state->screen = editor->origin_screen;
+            set_focus(state, focus_for_screen(state->screen));
+        }
+        texteditor_restore_origin(state);
+        set_status(state, view->message[0] != '\0' ? view->message
+                                                   : "EDIT REFUSED");
+        texteditor_reset(editor);
+        return;
+    }
+
+    if (view->state == UI_TEXTEDITOR_OPENING ||
+        view->state == UI_TEXTEDITOR_QUEUED) {
+        /* The origin stays; a remote queued open says so on its card. */
+        if (!ui_pane_is_local(editor->pane) &&
+            state->preview.state != UI_PREVIEW_CLOSED) {
+            if (!editor->origin_preview_valid) {
+                editor->origin_preview_valid = 1;
+                editor->origin_preview_state = state->preview.state;
+            }
+            state->preview.state = UI_PREVIEW_QUEUED;
+        }
+        set_status(state, "WAITING FOR NETWORK LANE");
+        return;
+    }
+
+    /* OPEN, SAVING, SESSION_LOST: the editor is live. A hidden close that
+     * has not failed stays hidden until its terminal. */
+    if (editor->hidden && !view->dirty && state->screen != UI_SCREEN_TEXT_EDITOR) {
+        return;
+    }
+
+    if (state->screen == UI_SCREEN_CONFIRM) {
+        /* A prompt card owns the screen; the window still updates. */
+    } else if (state->screen != UI_SCREEN_TEXT_EDITOR) {
+        if (entering && state->preview.state != UI_PREVIEW_CLOSED)
+            preview_clear(state);
+        editor->hidden = 0;
+        state->screen = UI_SCREEN_TEXT_EDITOR;
+        set_focus(state, UI_FOCUS_TEXT_EDITOR);
+        if (entering) {
+            editor->rail_focus = 0;
+            editor->rail_index = UI_TEXTEDITOR_ROW_FIND;
+            editor->message[0] = '\0';
+        }
+    }
+
+    if (newer) {
+        editor->cursor_line = view->cursor_line;
+        editor->cursor_column = view->cursor_column;
+        editor->first_line = view->first_line;
+        editor->horizontal = view->horizontal;
+        /* R13: a find that found nothing is not an active find. */
+        if (strcmp(view->message, "NOT FOUND") == 0)
+            editor->find_active = 0;
+        if (view->state == UI_TEXTEDITOR_OPEN &&
+            strcmp(view->message, "REVERTED") == 0)
+            editor->find_active = 0;
+    }
+}
+
 int ui_state_mark_count(const UiState *state, UiPane pane)
 {
     if (state == NULL || pane >= UI_PANE_COUNT)
@@ -3749,6 +4942,12 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         handle_key(state, event, out, max, &count);
         break;
     case UI_EVT_STICK:
+        /* U6/KTD8: the editor pans both axes; every other list keeps the
+         * vertical row step. */
+        if (state->screen == UI_SCREEN_TEXT_EDITOR) {
+            texteditor_stick(state, event, out, max, &count);
+            break;
+        }
         if (event->stick_y == 0)
             break;
         /* R7: the card's stick scrolls its body and is inert when the body
@@ -3979,6 +5178,16 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
     }
     case UI_EVT_ERROR: {
         int from_sites = 0;
+        /* U6/R3: a refused open stays on its origin. The worker emits the
+         * error and publishes no window, so the reducer clears its OPENING
+         * latch here and restores the covered preview card. */
+        if ((state->texteditor.state == UI_TEXTEDITOR_OPENING ||
+             state->texteditor.state == UI_TEXTEDITOR_QUEUED) &&
+            (event->pane < 0 ||
+             event->pane == state->texteditor.pane)) {
+            texteditor_restore_origin(state);
+            texteditor_reset(&state->texteditor);
+        }
         if (event->pane == (int)ui_pane_remote_view()) {
             /* A connect can fail before any session event exists: a bad host,
              * no network, or a refused attempt. Only the pending SITES
@@ -4280,6 +5489,64 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             event->path, event->text, event->remote, !event->ok);
         set_status(state, event->ok ? "PASSWORD REQUIRED" : "WRONG PASSWORD");
         break;
+    case UI_EVT_TEXTEDIT: {
+        UiTextEditorPrompt prompt = (UiTextEditorPrompt)event->value;
+        UiConfirmKind kind = UI_CONFIRM_NONE;
+
+        if (prompt == UI_TEXTEDITOR_PROMPT_NONE)
+            break;
+        switch (prompt) {
+        case UI_TEXTEDITOR_PROMPT_EDIT:
+            kind = UI_CONFIRM_TEXTEDIT_SIZE;
+            break;
+        case UI_TEXTEDITOR_PROMPT_FILE_CHANGED:
+            kind = UI_CONFIRM_TEXTEDIT_FILE_CHANGED;
+            break;
+        case UI_TEXTEDITOR_PROMPT_BACKUP_FAILED:
+            kind = UI_CONFIRM_TEXTEDIT_BACKUP_FAILED;
+            break;
+        case UI_TEXTEDITOR_PROMPT_SAVE_UNCONFIRMED:
+            kind = UI_CONFIRM_TEXTEDIT_SAVE_UNCONFIRMED;
+            break;
+        case UI_TEXTEDITOR_PROMPT_PATH_BUSY:
+            kind = UI_CONFIRM_TEXTEDIT_PATH_BUSY;
+            break;
+        case UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED:
+            kind = UI_CONFIRM_TEXTEDIT_REMOTE_CHANGED;
+            break;
+        case UI_TEXTEDITOR_PROMPT_STATUS_UNKNOWN:
+            kind = UI_CONFIRM_TEXTEDIT_STATUS_UNKNOWN;
+            break;
+        case UI_TEXTEDITOR_PROMPT_RECONNECT:
+            kind = UI_CONFIRM_TEXTEDIT_RECONNECT;
+            break;
+        default:
+            break;
+        }
+        if (kind == UI_CONFIRM_NONE)
+            break;
+        /* A save prompt from a hidden close returns the editor to the screen
+         * so the card's answer has a visible origin. */
+        if (prompt != UI_TEXTEDITOR_PROMPT_EDIT &&
+            state->screen != UI_SCREEN_TEXT_EDITOR &&
+            state->screen != UI_SCREEN_CONFIRM) {
+            state->screen = UI_SCREEN_TEXT_EDITOR;
+            set_focus(state, UI_FOCUS_TEXT_EDITOR);
+            state->texteditor.hidden = 0;
+        }
+        if (state->screen == UI_SCREEN_CONFIRM) {
+            set_status(state, "CONFIRM BUSY");
+            break;
+        }
+        open_confirm(state, kind);
+        if (event->text[0] != '\0') {
+            fmt_copy(state->confirm.context, sizeof(state->confirm.context),
+                     event->text);
+            fmt_copy(state->texteditor.message,
+                     sizeof(state->texteditor.message), event->text);
+        }
+        break;
+    }
     case UI_EVT_IME_RESULT:
         /* A late archive-password result whose card is gone is discarded:
          * the site editor's field switch must never see field id 100. */
@@ -4340,6 +5607,57 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
              * wrong value reopens it with WRONG PASSWORD. */
             secret_zero(state->text.value, sizeof(state->text.value));
             ui_state_password_close(state);
+            break;
+        }
+        /* U6/R7: the editor's three field ids copy the transient result into
+         * the worker command (line) or the card's own field (term and
+         * replacement). A truncated result is refused and the line stays. */
+        if (state->text.field == UI_FIELD_TEXTEDIT_LINE ||
+            state->text.field == UI_FIELD_TEXTEDIT_TERM ||
+            state->text.field == UI_FIELD_TEXTEDIT_REPLACEMENT) {
+            UiField field = state->text.field;
+            int card_open = state->screen == UI_SCREEN_CONFIRM &&
+                            (state->confirm.kind == UI_CONFIRM_TEXTEDIT_FIND ||
+                             state->confirm.kind ==
+                                 UI_CONFIRM_TEXTEDIT_REPLACE);
+            int line_open = state->screen == UI_SCREEN_TEXT_EDITOR;
+            const char *text =
+                event->ime_text != NULL ? event->ime_text : event->text;
+            size_t len = event->ime_text != NULL
+                             ? event->ime_len
+                             : strlen(event->text);
+            state->text.open = 0;
+            if ((field == UI_FIELD_TEXTEDIT_LINE && !line_open) ||
+                (field != UI_FIELD_TEXTEDIT_LINE && !card_open))
+                break;
+            if (!event->ok)
+                break;
+            if (event->truncated) {
+                texteditor_message(&state->texteditor,
+                                   "TEXT ENTRY TRUNCATED");
+                break;
+            }
+            if (len > TEXTBUF_IME_MAX - 1u)
+                len = TEXTBUF_IME_MAX - 1u;
+            if (field == UI_FIELD_TEXTEDIT_LINE) {
+                UiCommand *c =
+                    emit(out, max, &count, UI_CMD_TEXTEDIT_EDIT);
+                if (c != NULL) {
+                    c->index = (int)state->texteditor.ime_line;
+                    memcpy(c->text, text, len);
+                    c->text[len] = '\0';
+                }
+                state->texteditor.find_active = 0;
+                state->texteditor.dirty = 1;
+                break;
+            }
+            {
+                char *target = field == UI_FIELD_TEXTEDIT_TERM
+                                   ? state->texteditor.find_term
+                                   : state->texteditor.replace_text;
+                memcpy(target, text, len);
+                target[len] = '\0';
+            }
             break;
         }
         if (state->pending_action_valid) {
@@ -4449,6 +5767,23 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             state->text.open = 0;
             break;
         }
+        if (state->text.field == UI_FIELD_TEXTEDIT_LINE ||
+            state->text.field == UI_FIELD_TEXTEDIT_TERM ||
+            state->text.field == UI_FIELD_TEXTEDIT_REPLACEMENT) {
+            /* R7/R35: the line or field stays unchanged and the dock names
+             * the missing system surface. The find card carries its own
+             * footer because the shared notice is not drawn over a card. */
+            state->text.open = 0;
+            state->text.unavailable = 1;
+            state->texteditor.message[0] = '\0';
+            texteditor_message(&state->texteditor,
+                               "TEXT ENTRY UNAVAILABLE");
+            if (state->screen == UI_SCREEN_CONFIRM)
+                snprintf(state->confirm.warning,
+                         sizeof(state->confirm.warning),
+                         "TEXT ENTRY UNAVAILABLE");
+            break;
+        }
         if (state->screen == UI_SCREEN_PASSWORD &&
             state->text.field == UI_FIELD_ARCHIVE_PASSWORD) {
             /* R25: the read stays paused and no extraction starts; the card
@@ -4524,5 +5859,36 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
                  state->install.error);
     }
 
+    /* U7/R12: the editor holds the console while it is dirty or the system
+     * dialog is open. One latch command per transition; the worker folds it
+     * into its one power predicate (D126-D128). The same helper runs when the
+     * app adopts a window outside a feed, so a worker-driven dirty state
+     * takes the hold without waiting for a key. */
+    {
+        UiCommand hold;
+        if (ui_state_texteditor_hold(state, &hold) && count < max)
+            out[count++] = hold;
+    }
+
     return count;
+}
+
+int ui_state_texteditor_hold(UiState *state, UiCommand *out)
+{
+    int editor_live;
+    int want;
+
+    if (state == NULL || out == NULL)
+        return 0;
+    editor_live = state->texteditor.state == UI_TEXTEDITOR_OPEN ||
+                  state->texteditor.state == UI_TEXTEDITOR_SAVING ||
+                  state->texteditor.state == UI_TEXTEDITOR_SESSION_LOST;
+    want = editor_live && (state->texteditor.dirty || state->text.open);
+    if (want == state->texteditor.hold)
+        return 0;
+    state->texteditor.hold = want;
+    memset(out, 0, sizeof(*out));
+    out->type = UI_CMD_TEXTEDIT_HOLD;
+    out->value = want;
+    return 1;
 }

@@ -5657,6 +5657,899 @@ static void test_password_screen(void)
     CHECK(s_state.password.ime_open == 0);
 }
 
+/* --- U6: the text editor ------------------------------------------------- */
+
+static uint32_t s_te_generation;
+
+static void send_texteditor_view(UiTextEditorState state, UiTextEditorSave save,
+                                 int dirty, uint32_t line_count,
+                                 uint32_t cursor, const char *message)
+{
+    UiTextEditorView view;
+
+    memset(&view, 0, sizeof(view));
+    view.generation = ++s_te_generation;
+    view.state = state;
+    view.save = save;
+    snprintf(view.path, sizeof(view.path), "ux0:data/A.TXT");
+    view.line_count = line_count;
+    view.cursor_line = cursor;
+    view.dirty = dirty;
+    view.visible_lines = (int)(line_count < UI_TEXTEDITOR_LINES
+                                   ? line_count
+                                   : UI_TEXTEDITOR_LINES);
+    if (message != NULL)
+        snprintf(view.message, sizeof(view.message), "%s", message);
+    for (uint32_t i = 0; i < line_count && i < UI_TEXTEDITOR_LINES; ++i) {
+        snprintf(view.lines[i].text, sizeof(view.lines[i].text),
+                 "LINE %u", i + 1u);
+        view.lines[i].len = (uint16_t)strlen(view.lines[i].text);
+    }
+    ui_state_set_texteditor_view(&s_state, &view);
+    /* The app pushes the hold right after adoption; tests do the same so the
+     * next event's command list carries only that event's commands. */
+    {
+        UiCommand hold;
+        (void)ui_state_texteditor_hold(&s_state, &hold);
+    }
+}
+
+static void enter_texteditor(void)
+{
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_EDIT_TEXT;
+    send_key(UI_KEY_CROSS);
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 3, 0,
+                         "");
+}
+
+static void preview_text_for_edit(UiPane pane)
+{
+    memset(&s_state.preview, 0, sizeof(s_state.preview));
+    s_state.preview.state = UI_PREVIEW_TEXT;
+    s_state.preview.pane = pane;
+    s_state.preview.type = UI_ROW_FILE;
+    snprintf(s_state.preview.name, sizeof(s_state.preview.name), "A.TXT");
+    snprintf(s_state.preview.path, sizeof(s_state.preview.path),
+             "ux0:data/A.TXT");
+    snprintf(s_state.preview.folder, sizeof(s_state.preview.folder),
+             "ux0:data");
+}
+
+static void ime_feed(const char *text)
+{
+    UiStateEvent ime;
+
+    memset(&ime, 0, sizeof(ime));
+    ime.kind = UI_EVT_IME_RESULT;
+    ime.ok = 1;
+    ime.ime_text = text;
+    ime.ime_len = strlen(text);
+    snprintf(ime.text, sizeof(ime.text), "%s", text);
+    send_event(&ime);
+}
+
+static void test_edit_text_ledger(void)
+{
+    /* A file row carries EDIT immediately after PREVIEW. */
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EDIT_TEXT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 1);
+
+    /* A folder, `..`, a package, and an archive have no row at all. */
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 1;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 10);
+    CHECK(!visible_has(UI_ACTION_EDIT_TEXT));
+
+    reset();
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(!visible_has(UI_ACTION_EDIT_TEXT));
+
+    reset();
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_package_rows, 3, 0);
+    s_state.panes[UI_PANE_LOCAL].selected = 1;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(!visible_has(UI_ACTION_EDIT_TEXT));
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    ui_actions_prepare(&s_state);
+    CHECK(!visible_has(UI_ACTION_EDIT_TEXT));
+
+    reset();
+    set_archive_rows("ux0:data");
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(!visible_has(UI_ACTION_EDIT_TEXT));
+
+    /* The exact path refusals, checked on a synthetic file row. */
+    reset();
+    {
+        static const UiRow config_rows[] = {
+            {.name = "..", .type = UI_ROW_UP},
+            {.name = "boot_config.txt", .type = UI_ROW_FILE},
+        };
+        snprintf(s_state.panes[UI_PANE_LOCAL].path,
+                 sizeof(s_state.panes[UI_PANE_LOCAL].path), "ur0:tai");
+        ui_state_set_rows(&s_state, UI_PANE_LOCAL, config_rows, 2, 0);
+        s_state.panes[UI_PANE_LOCAL].selected = 1;
+        send_key(UI_KEY_TRIANGLE);
+        CHECK(visible_has(UI_ACTION_EDIT_TEXT));
+        CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 0);
+        CHECK(strcmp(s_state.actions.reason[UI_ACTION_EDIT_TEXT],
+                     "BOOT CONFIG DENIED") == 0);
+    }
+
+    reset();
+    {
+        static const UiRow bkp_rows[] = {
+            {.name = "..", .type = UI_ROW_UP},
+            {.name = "A.TXT.VTPS.BKP", .type = UI_ROW_FILE},
+        };
+        ui_state_set_rows(&s_state, UI_PANE_LOCAL, bkp_rows, 2, 0);
+        s_state.panes[UI_PANE_LOCAL].selected = 1;
+        send_key(UI_KEY_TRIANGLE);
+        CHECK(visible_has(UI_ACTION_EDIT_TEXT));
+        CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 0);
+        CHECK(strcmp(s_state.actions.reason[UI_ACTION_EDIT_TEXT],
+                     "RECOVERY COPY") == 0);
+    }
+
+    reset();
+    {
+        static const UiRow ro_rows[] = {
+            {.name = "..", .type = UI_ROW_UP},
+            {.name = "EBOOT.BIN", .type = UI_ROW_FILE},
+        };
+        snprintf(s_state.panes[UI_PANE_LOCAL].path,
+                 sizeof(s_state.panes[UI_PANE_LOCAL].path), "os0:");
+        ui_state_set_rows(&s_state, UI_PANE_LOCAL, ro_rows, 2, 0);
+        s_state.panes[UI_PANE_LOCAL].selected = 1;
+        send_key(UI_KEY_TRIANGLE);
+        CHECK(visible_has(UI_ACTION_EDIT_TEXT));
+        CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 0);
+        CHECK(strcmp(s_state.actions.reason[UI_ACTION_EDIT_TEXT],
+                     "READ-ONLY MOUNT") == 0);
+    }
+
+    reset();
+    {
+        static const UiRow protected_rows[] = {
+            {.name = "..", .type = UI_ROW_UP},
+            {.name = "data", .type = UI_ROW_FILE},
+        };
+        snprintf(s_state.panes[UI_PANE_LOCAL].path,
+                 sizeof(s_state.panes[UI_PANE_LOCAL].path), "ux0:");
+        ui_state_set_rows(&s_state, UI_PANE_LOCAL, protected_rows, 2, 0);
+        s_state.panes[UI_PANE_LOCAL].selected = 1;
+        send_key(UI_KEY_TRIANGLE);
+        CHECK(visible_has(UI_ACTION_EDIT_TEXT));
+        CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 0);
+        CHECK(strcmp(s_state.actions.reason[UI_ACTION_EDIT_TEXT],
+                     "PROTECTED PATH") == 0);
+    }
+
+    /* A remote file is present and dims READ ONLY when the folder refuses
+     * writes. A disconnected session has no edit. */
+    reset();
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_EDIT_TEXT);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 1);
+    s_state.panes[UI_PANE_REMOTE].perm_known = 1;
+    s_state.panes[UI_PANE_REMOTE].perm_mask = 0;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EDIT_TEXT], "READ ONLY") ==
+          0);
+    s_state.panes[UI_PANE_REMOTE].connected = 0;
+    s_state.panes[UI_PANE_REMOTE].perm_known = 0;
+    ui_actions_prepare(&s_state);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_EDIT_TEXT],
+                 "NOT CONNECTED") == 0);
+}
+
+static void test_edit_text_ledger_counts(void)
+{
+    /* The exact rest and armed counts for a file row. */
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 11);
+
+    reset();
+    s_state.right_view = UI_PANE_LOCAL_RIGHT;
+    s_state.active_pane = UI_PANE_LOCAL_RIGHT;
+    s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 12);
+
+    reset();
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.visible_count == 12);
+
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "ux0:data/A.TXT");
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 13);
+
+    reset();
+    s_state.right_view = UI_PANE_LOCAL_RIGHT;
+    s_state.active_pane = UI_PANE_LOCAL_RIGHT;
+    s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 2;
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "ux0:data/A.TXT");
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 14);
+
+    reset();
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2;
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_REMOTE;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "/B.BIN");
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.visible_count == 13);
+    CHECK(!visible_has(UI_ACTION_DOWNLOAD));
+
+    /* The multi-VPK INSTALL ALL variant adds its one row at rest (12 left,
+     * 13 right). An armed ledger keeps the row too, so it counts 14 and 15
+     * here; the plan's 12/13 armed variant line omits that row. */
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    set_local_marks("ux0:data/A.VPK", UI_ROW_FILE, 100, "ux0:data/B.VPK",
+                    UI_ROW_FILE, 100);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(visible_has(UI_ACTION_INSTALL_ALL));
+
+    reset();
+    s_state.right_view = UI_PANE_LOCAL_RIGHT;
+    s_state.active_pane = UI_PANE_LOCAL_RIGHT;
+    s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 2;
+    set_local_marks("ux0:data/A.VPK", UI_ROW_FILE, 100, "ux0:data/B.VPK",
+                    UI_ROW_FILE, 100);
+    s_state.panes[UI_PANE_LOCAL_RIGHT].mark_count =
+        s_state.panes[UI_PANE_LOCAL].mark_count;
+    s_state.panes[UI_PANE_LOCAL_RIGHT].marks =
+        s_state.panes[UI_PANE_LOCAL].marks;
+    s_state.panes[UI_PANE_LOCAL_RIGHT].marked_bytes =
+        s_state.panes[UI_PANE_LOCAL].marked_bytes;
+    s_state.panes[UI_PANE_LOCAL_RIGHT].marked_bytes_known =
+        s_state.panes[UI_PANE_LOCAL].marked_bytes_known;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 13);
+    CHECK(visible_has(UI_ACTION_INSTALL_ALL));
+
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    set_local_marks("ux0:data/A.VPK", UI_ROW_FILE, 100, "ux0:data/B.VPK",
+                    UI_ROW_FILE, 100);
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "ux0:data/A.TXT");
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 14);
+}
+
+static void test_edit_text_open(void)
+{
+    /* ACTIONS EDIT opens the editor for the cursor file. */
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_EDIT_TEXT;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.texteditor.state == UI_TEXTEDITOR_OPENING);
+    CHECK(command(UI_CMD_TEXTEDIT_OPEN) != NULL);
+    if (command(UI_CMD_TEXTEDIT_OPEN) != NULL)
+        CHECK(strcmp(command(UI_CMD_TEXTEDIT_OPEN)->path,
+                     "ux0:data/A.TXT") == 0);
+
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 3, 0,
+                         "");
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(s_state.focus == UI_FOCUS_TEXT_EDITOR);
+    CHECK(s_state.texteditor.rail_focus == 0);
+    CHECK(s_state.texteditor.rail_index == UI_TEXTEDITOR_ROW_FIND);
+
+    /* The preview's Square key is the second entry. */
+    reset();
+    preview_text_for_edit(UI_PANE_LOCAL);
+    send_key(UI_KEY_SQUARE);
+    CHECK(s_state.texteditor.state == UI_TEXTEDITOR_OPENING);
+    CHECK(command(UI_CMD_TEXTEDIT_OPEN) != NULL);
+
+    /* A preview that cannot be edited leaves Square to the card and has no
+     * command. */
+    reset();
+    preview_text_for_edit(UI_PANE_LOCAL);
+    snprintf(s_state.preview.path, sizeof(s_state.preview.path),
+             "os0:config.txt");
+    send_key(UI_KEY_SQUARE);
+    CHECK(s_state.texteditor.state == UI_TEXTEDITOR_CLOSED);
+    CHECK(command(UI_CMD_TEXTEDIT_OPEN) == NULL);
+
+    /* A remote preview queues its open, the card says so, and Circle cancels
+     * it before the transfer. */
+    reset();
+    send_key(UI_KEY_L1);
+    preview_text_for_edit(UI_PANE_REMOTE);
+    send_key(UI_KEY_SQUARE);
+    send_texteditor_view(UI_TEXTEDITOR_QUEUED, UI_TEXTEDITOR_SAVE_NONE, 0, 0,
+                         0, "WAITING FOR NETWORK LANE");
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.preview.state == UI_PREVIEW_QUEUED);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(command(UI_CMD_TEXTEDIT_CANCEL_OPEN) != NULL);
+    CHECK(s_state.texteditor.state == UI_TEXTEDITOR_CLOSED);
+    CHECK(s_state.preview.state == UI_PREVIEW_TEXT);
+
+    /* A refused open stays on the origin. */
+    reset();
+    preview_text_for_edit(UI_PANE_LOCAL);
+    send_key(UI_KEY_SQUARE);
+    {
+        UiStateEvent error;
+        memset(&error, 0, sizeof(error));
+        error.kind = UI_EVT_ERROR;
+        error.pane = UI_PANE_LOCAL;
+        snprintf(error.text, sizeof(error.text), "NOT A TEXT FILE");
+        send_event(&error);
+    }
+    CHECK(s_state.texteditor.state == UI_TEXTEDITOR_CLOSED);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(strcmp(s_state.status, "NOT A TEXT FILE") == 0);
+}
+
+static void test_texteditor_keys(void)
+{
+    enter_texteditor();
+
+    /* Triangle moves between the line list and the rail. */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.texteditor.rail_focus == 1);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.texteditor.rail_focus == 0);
+
+    /* Up/Down moves the line cursor and keeps the window on it. */
+    s_command_count = send_key(UI_KEY_DOWN);
+    CHECK(s_state.texteditor.cursor_line == 1);
+    CHECK(command(UI_CMD_TEXTEDIT_CURSOR) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_CURSOR)->index == 1);
+    CHECK(command(UI_CMD_TEXTEDIT_CURSOR)->value == 0);
+    CHECK(command(UI_CMD_TEXTEDIT_PAN) != NULL);
+    send_key(UI_KEY_DOWN);
+    send_key(UI_KEY_DOWN);
+    CHECK(s_state.texteditor.cursor_line == 2);
+    send_key(UI_KEY_UP);
+    CHECK(s_state.texteditor.cursor_line == 1);
+
+    /* Start and Select do nothing. */
+    s_command_count = send_key(UI_KEY_START);
+    CHECK(s_command_count == 0);
+    CHECK(s_state.texteditor.cursor_line == 1);
+    s_command_count = send_key(UI_KEY_SELECT);
+    CHECK(s_command_count == 0);
+
+    /* The rail runs INSERT and DELETE at the cursor. */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_INSERT;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 2); /* INSERT + the dirty hold */
+    CHECK(command(UI_CMD_TEXTEDIT_INSERT) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_INSERT)->index == 2);
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_DELETE;
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_TEXTEDIT_DELETE) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_DELETE)->index == 1);
+
+    /* A clean SAVE and a clean REVERT are no-ops with their words. */
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 3, 1,
+                         "");
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_SAVE;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 0);
+    CHECK(strcmp(s_state.texteditor.message, "NO CHANGES") == 0);
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_REVERT;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 0);
+    CHECK(strcmp(s_state.texteditor.message, "NO CHANGES") == 0);
+
+    /* A dirty SAVE emits the command and a dirty REVERT asks. */
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 3, 1,
+                         "");
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_SAVE;
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE) != NULL);
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 3, 1,
+                         "");
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_REVERT;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_REVERT);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_REVERT);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+
+    /* D-pad Left/Right pans horizontally; the stick pans both axes. */
+    send_key(UI_KEY_TRIANGLE);
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 40, 1,
+                         "");
+    send_key(UI_KEY_RIGHT);
+    CHECK(command(UI_CMD_TEXTEDIT_PAN) != NULL);
+    CHECK(s_state.texteditor.horizontal > 0);
+    send_key(UI_KEY_LEFT);
+    CHECK(s_state.texteditor.horizontal == 0);
+    {
+        UiStateEvent stick;
+        memset(&stick, 0, sizeof(stick));
+        stick.kind = UI_EVT_STICK;
+        stick.stick_x = 3;
+        stick.stick_y = 2;
+        s_command_count = send_event(&stick);
+        CHECK(s_command_count == 1);
+        CHECK(command(UI_CMD_TEXTEDIT_PAN) != NULL);
+        CHECK(s_state.texteditor.first_line == 2);
+        CHECK(s_state.texteditor.horizontal > 0);
+    }
+
+    /* L/R page while no find is active. */
+    s_state.texteditor.first_line = 0;
+    s_state.texteditor.horizontal = 0;
+    send_key(UI_KEY_R1);
+    CHECK(command(UI_CMD_TEXTEDIT_PAN) != NULL);
+    CHECK(s_state.texteditor.first_line == UI_TEXTEDITOR_LINES);
+}
+
+static void test_texteditor_close_paths(void)
+{
+    enter_texteditor();
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 3, 0,
+                         "");
+
+    /* A dirty Circle asks, with CANCEL first. */
+    s_command_count = send_key(UI_KEY_CIRCLE);
+    CHECK(s_command_count == 0);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_CLOSE);
+    CHECK(s_state.confirm.choice_count == 3);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_SAVE);
+    CHECK(s_state.confirm.choices[2] == UI_CHOICE_DISCARD);
+
+    /* CANCEL returns to the buffer. */
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_NONE);
+
+    /* SAVE keeps the editor open and asks the worker to close after it. */
+    send_key(UI_KEY_CIRCLE);
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE)->value == 1);
+    CHECK(s_state.texteditor.close_after_save == 1);
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+
+    /* DISCARD emits a close with no save. */
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 3, 0,
+                         "");
+    s_state.texteditor.close_after_save = 0;
+    send_key(UI_KEY_CIRCLE);
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE)->value == 0);
+
+    /* A clean Circle closes at once. */
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 3, 0,
+                         "");
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_NONE);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE)->value == 0);
+
+    /* A running save refuses the close and a queued save is cancelled. */
+    send_texteditor_view(UI_TEXTEDITOR_SAVING, UI_TEXTEDITOR_SAVE_RUNNING, 1, 3,
+                         0, "SAVING");
+    s_command_count = send_key(UI_KEY_CIRCLE);
+    CHECK(s_command_count == 0);
+    CHECK(strcmp(s_state.texteditor.message, "SAVE IN PROGRESS") == 0);
+
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_QUEUED, 1, 3, 0,
+                         "");
+    send_key(UI_KEY_CIRCLE);
+    CHECK(command(UI_CMD_TEXTEDIT_CANCEL_SAVE) != NULL);
+    CHECK(strcmp(s_state.texteditor.message, "SAVE CANCELLED") == 0);
+
+    /* Circle clears a find and leaves the rail before it closes. */
+    enter_texteditor();
+    s_state.texteditor.find_active = 1;
+    send_key(UI_KEY_CIRCLE);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE) == NULL);
+    CHECK(s_state.texteditor.find_active == 0);
+    send_key(UI_KEY_TRIANGLE);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.texteditor.rail_focus == 0);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE) == NULL);
+}
+
+static void test_texteditor_find_replace(void)
+{
+    enter_texteditor();
+
+    /* FIND: the rail row opens the card; Cross edits the term field. */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_FIND;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_FIND);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_FIND);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_CANCEL);
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 2); /* OPEN_IME + the IME hold */
+    CHECK(command(UI_CMD_OPEN_IME) != NULL);
+    CHECK(command(UI_CMD_OPEN_IME)->field == UI_FIELD_TEXTEDIT_TERM);
+    ime_feed("ALPHA");
+    CHECK(strcmp(s_state.texteditor.find_term, "ALPHA") == 0);
+
+    /* Square toggles MATCH CASE; Right moves to the slabs; Cross runs it. */
+    send_key(UI_KEY_SQUARE);
+    CHECK(s_state.texteditor.match_case == 1);
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_TEXTEDIT_FIND) != NULL);
+    CHECK(strcmp(command(UI_CMD_TEXTEDIT_FIND)->text, "ALPHA") == 0);
+    CHECK(command(UI_CMD_TEXTEDIT_FIND)->value == 1);
+    CHECK(s_state.texteditor.find_active == 1);
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+
+    /* L/R step the held find instead of paging. */
+    s_state.texteditor.first_line = 0;
+    send_key(UI_KEY_R1);
+    CHECK(command(UI_CMD_TEXTEDIT_FIND) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_FIND)->index == 1);
+    send_key(UI_KEY_L1);
+    CHECK(command(UI_CMD_TEXTEDIT_FIND)->index == -1);
+    CHECK(s_state.texteditor.first_line == 0);
+
+    /* A find that finds nothing ends the active highlight. */
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 3, 0,
+                         "NOT FOUND");
+    CHECK(s_state.texteditor.find_active == 0);
+
+    /* REPLACE: two fields, then the term command precedes the replacement. */
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_REPLACE;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_REPLACE);
+    CHECK(s_state.confirm.choice_count == 3);
+    send_key(UI_KEY_CROSS);
+    ime_feed("ALPHA");
+    send_key(UI_KEY_DOWN);
+    send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_OPEN_IME) != NULL);
+    CHECK(command(UI_CMD_OPEN_IME)->field == UI_FIELD_TEXTEDIT_REPLACEMENT);
+    ime_feed("BRAVO");
+    CHECK(strcmp(s_state.texteditor.replace_text, "BRAVO") == 0);
+    send_key(UI_KEY_RIGHT);
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 3); /* FIND, REPLACE, and the dirty hold */
+    CHECK(s_commands[0].type == UI_CMD_TEXTEDIT_FIND);
+    CHECK(strcmp(s_commands[0].text, "ALPHA") == 0);
+    CHECK(s_commands[1].type == UI_CMD_TEXTEDIT_REPLACE);
+    CHECK(strcmp(s_commands[1].text, "BRAVO") == 0);
+
+    /* REPLACE ALL carries the third choice. */
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_REPLACE;
+    send_key(UI_KEY_CROSS);
+    s_state.texteditor.find_term[0] = '\0';
+    s_state.texteditor.replace_text[0] = '\0';
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS); /* empty term: the card stays and warns */
+    CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_REPLACE);
+    CHECK(s_command_count == 0);
+    CHECK(s_state.confirm.warning[0] != '\0');
+}
+
+static void test_texteditor_ime(void)
+{
+    enter_texteditor();
+
+    /* Cross seeds the system dialog from the visible current line. */
+    {
+        UiTextEditorView view;
+        memset(&view, 0, sizeof(view));
+        view.generation = ++s_te_generation;
+        view.state = UI_TEXTEDITOR_OPEN;
+        view.line_count = 3;
+        view.cursor_line = 1;
+        snprintf(view.path, sizeof(view.path), "ux0:data/A.TXT");
+        snprintf(view.current_line, sizeof(view.current_line), "LINE TWO");
+        view.current_len = 8;
+        snprintf(view.lines[0].text, sizeof(view.lines[0].text), "LINE ONE");
+        view.lines[0].len = 8;
+        snprintf(view.lines[1].text, sizeof(view.lines[1].text), "LINE TWO");
+        view.lines[1].len = 8;
+        ui_state_set_texteditor_view(&s_state, &view);
+    }
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 2); /* OPEN_IME + the IME hold */
+    CHECK(command(UI_CMD_OPEN_IME) != NULL);
+    CHECK(command(UI_CMD_OPEN_IME)->field == UI_FIELD_TEXTEDIT_LINE);
+    CHECK(strcmp(command(UI_CMD_OPEN_IME)->text, "LINE TWO") == 0);
+    CHECK(command(UI_CMD_OPEN_IME)->value == 2048);
+
+    /* A complete result replaces the line; a truncated one never does. */
+    ime_feed("LINE TWO CHANGED");
+    CHECK(command(UI_CMD_TEXTEDIT_EDIT) != NULL);
+    CHECK(strcmp(command(UI_CMD_TEXTEDIT_EDIT)->text, "LINE TWO CHANGED") == 0);
+    CHECK(command(UI_CMD_TEXTEDIT_EDIT)->index == 1);
+
+    {
+        UiStateEvent ime;
+        memset(&ime, 0, sizeof(ime));
+        ime.kind = UI_EVT_IME_RESULT;
+        ime.ok = 1;
+        ime.truncated = 1;
+        ime.ime_text = "TOO LONG";
+        ime.ime_len = 8;
+        s_command_count = send_event(&ime);
+        CHECK(command(UI_CMD_TEXTEDIT_EDIT) == NULL);
+        CHECK(strcmp(s_state.texteditor.message, "TEXT ENTRY TRUNCATED") == 0);
+    }
+
+    /* An overlong line refuses its IME edit but stays open. */
+    {
+        UiTextEditorView view;
+        memset(&view, 0, sizeof(view));
+        view.generation = ++s_te_generation;
+        view.state = UI_TEXTEDITOR_OPEN;
+        view.line_count = 1;
+        view.overlong = 1;
+        ui_state_set_texteditor_view(&s_state, &view);
+        {
+            UiCommand hold;
+            (void)ui_state_texteditor_hold(&s_state, &hold);
+        }
+    }
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 0);
+    CHECK(strcmp(s_state.texteditor.message, "LINE TOO LONG") == 0);
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+
+    /* A missing system dialog keeps the line and names the surface. */
+    {
+        UiStateEvent unavailable;
+        memset(&unavailable, 0, sizeof(unavailable));
+        unavailable.kind = UI_EVT_IME_UNAVAILABLE;
+        send_event(&unavailable);
+    }
+    CHECK(strcmp(s_state.texteditor.message, "TEXT ENTRY UNAVAILABLE") == 0);
+}
+
+static void test_texteditor_prompts(void)
+{
+    static const UiTextEditorPrompt prompts[] = {
+        UI_TEXTEDITOR_PROMPT_FILE_CHANGED,
+        UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED,
+        UI_TEXTEDITOR_PROMPT_STATUS_UNKNOWN,
+    };
+    static const UiConfirmKind kinds[] = {
+        UI_CONFIRM_TEXTEDIT_FILE_CHANGED,
+        UI_CONFIRM_TEXTEDIT_REMOTE_CHANGED,
+        UI_CONFIRM_TEXTEDIT_STATUS_UNKNOWN,
+    };
+
+    for (size_t i = 0; i < sizeof(prompts) / sizeof(prompts[0]); ++i) {
+        UiStateEvent prompt;
+        enter_texteditor();
+        send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 3,
+                             0, "");
+        memset(&prompt, 0, sizeof(prompt));
+        prompt.kind = UI_EVT_TEXTEDIT;
+        prompt.value = (int)prompts[i];
+        snprintf(prompt.text, sizeof(prompt.text), "PROMPT");
+        send_event(&prompt);
+        CHECK(s_state.confirm.kind == kinds[i]);
+        CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+        CHECK(s_state.confirm.choices[1] == UI_CHOICE_OVERWRITE);
+        send_key(UI_KEY_RIGHT);
+        send_key(UI_KEY_CROSS);
+        CHECK(command(UI_CMD_TEXTEDIT_SAVE) != NULL);
+        CHECK(command(UI_CMD_TEXTEDIT_SAVE)->value == 1);
+        CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+    }
+
+    /* BACKUP FAILED, SAVE UNCONFIRMED, and PATH BUSY have one CLOSE. */
+    {
+        static const UiTextEditorPrompt one_shot[] = {
+            UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
+            UI_TEXTEDITOR_PROMPT_SAVE_UNCONFIRMED,
+            UI_TEXTEDITOR_PROMPT_PATH_BUSY,
+        };
+        for (size_t i = 0; i < sizeof(one_shot) / sizeof(one_shot[0]); ++i) {
+            UiStateEvent prompt;
+            enter_texteditor();
+            send_texteditor_view(UI_TEXTEDITOR_OPEN,
+                                 UI_TEXTEDITOR_SAVE_NONE, 1, 3, 0, "");
+            memset(&prompt, 0, sizeof(prompt));
+            prompt.kind = UI_EVT_TEXTEDIT;
+            prompt.value = (int)one_shot[i];
+            send_event(&prompt);
+            CHECK(s_state.confirm.choice_count == 1);
+            CHECK(s_state.confirm.choices[0] == UI_CHOICE_CLOSE);
+            send_key(UI_KEY_CROSS);
+            CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+        }
+    }
+
+    /* A lost session keeps the editor open; RECONNECT is the answer. */
+    enter_texteditor();
+    send_texteditor_view(UI_TEXTEDITOR_SESSION_LOST,
+                         UI_TEXTEDITOR_SAVE_NONE, 1, 3, 0, "SESSION LOST");
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(s_state.texteditor.state == UI_TEXTEDITOR_SESSION_LOST);
+    {
+        UiStateEvent prompt;
+        memset(&prompt, 0, sizeof(prompt));
+        prompt.kind = UI_EVT_TEXTEDIT;
+        prompt.value = UI_TEXTEDITOR_PROMPT_RECONNECT;
+        snprintf(prompt.text, sizeof(prompt.text), "SESSION LOST");
+        send_event(&prompt);
+        CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_RECONNECT);
+        CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+        CHECK(s_state.confirm.choices[1] == UI_CHOICE_RECONNECT);
+        send_key(UI_KEY_RIGHT);
+        send_key(UI_KEY_CROSS);
+        CHECK(command(UI_CMD_TEXTEDIT_RECONNECT) != NULL);
+    }
+
+    /* An unknown-size open asks on the origin; EDIT releases the read. */
+    reset();
+    send_key(UI_KEY_L1);
+    preview_text_for_edit(UI_PANE_REMOTE);
+    send_key(UI_KEY_SQUARE);
+    {
+        UiStateEvent prompt;
+        memset(&prompt, 0, sizeof(prompt));
+        prompt.kind = UI_EVT_TEXTEDIT;
+        prompt.value = UI_TEXTEDITOR_PROMPT_EDIT;
+        snprintf(prompt.text, sizeof(prompt.text), "SIZE UNKNOWN");
+        send_event(&prompt);
+        CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_SIZE);
+        CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+        CHECK(s_state.confirm.choices[1] == UI_CHOICE_EDIT);
+        send_key(UI_KEY_RIGHT);
+        send_key(UI_KEY_CROSS);
+        CHECK(command(UI_CMD_TEXTEDIT_OPEN) != NULL);
+        CHECK(command(UI_CMD_TEXTEDIT_OPEN)->value == 1);
+        CHECK(s_state.texteditor.state == UI_TEXTEDITOR_OPENING);
+    }
+
+    /* SIZE CANCEL ends the open and restores the covered preview. */
+    reset();
+    send_key(UI_KEY_L1);
+    preview_text_for_edit(UI_PANE_REMOTE);
+    send_key(UI_KEY_SQUARE);
+    send_texteditor_view(UI_TEXTEDITOR_QUEUED, UI_TEXTEDITOR_SAVE_NONE, 0, 0, 0,
+                         "WAITING FOR NETWORK LANE");
+    {
+        UiStateEvent prompt;
+        memset(&prompt, 0, sizeof(prompt));
+        prompt.kind = UI_EVT_TEXTEDIT;
+        prompt.value = UI_TEXTEDITOR_PROMPT_EDIT;
+        send_event(&prompt);
+        CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_SIZE);
+        send_key(UI_KEY_CIRCLE);
+        CHECK(command(UI_CMD_TEXTEDIT_OPEN) != NULL);
+        CHECK(command(UI_CMD_TEXTEDIT_OPEN)->value == 0);
+        CHECK(s_state.texteditor.state == UI_TEXTEDITOR_CLOSED);
+        CHECK(s_state.preview.state == UI_PREVIEW_TEXT);
+    }
+}
+
+static void test_texteditor_hidden_close(void)
+{
+    enter_texteditor();
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 3, 0,
+                         "");
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_CLOSE);
+    /* A queued save appears behind the card; SAVE hides the screen while the
+     * job keeps its buffer and claim. */
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_QUEUED, 1, 3, 0,
+                         "WAITING FOR NETWORK LANE");
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.texteditor.hidden == 1);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.texteditor.state != UI_TEXTEDITOR_CLOSED);
+
+    /* A failed save reopens the editor dirty with its reason. */
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_FAILED, 1, 3, 0,
+                         "BACKUP FAILED");
+    CHECK(s_state.texteditor.hidden == 0);
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(s_state.texteditor.dirty == 1);
+
+    /* A successful terminal drops the job and leaves the origin. */
+    send_texteditor_view(UI_TEXTEDITOR_CLOSED, UI_TEXTEDITOR_SAVE_SAVED, 0, 3,
+                         0, "");
+    CHECK(s_state.texteditor.state == UI_TEXTEDITOR_CLOSED);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+}
+
+static void test_texteditor_hold(void)
+{
+    UiTextEditorView view;
+    UiCommand hold;
+
+    enter_texteditor();
+    CHECK(ui_state_texteditor_hold(&s_state, &hold) == 0);
+
+    /* A dirty window latches one hold; a repeat frame sends nothing. */
+    memset(&view, 0, sizeof(view));
+    view.generation = ++s_te_generation;
+    view.state = UI_TEXTEDITOR_OPEN;
+    view.dirty = 1;
+    view.line_count = 3;
+    ui_state_set_texteditor_view(&s_state, &view);
+    CHECK(ui_state_texteditor_hold(&s_state, &hold) == 1);
+    CHECK(hold.type == UI_CMD_TEXTEDIT_HOLD && hold.value == 1);
+    CHECK(ui_state_texteditor_hold(&s_state, &hold) == 0);
+
+    /* A clean window drops it; the IME open holds even when clean. */
+    memset(&view, 0, sizeof(view));
+    view.generation = ++s_te_generation;
+    view.state = UI_TEXTEDITOR_OPEN;
+    view.dirty = 0;
+    view.line_count = 3;
+    ui_state_set_texteditor_view(&s_state, &view);
+    CHECK(ui_state_texteditor_hold(&s_state, &hold) == 1);
+    CHECK(hold.value == 0);
+
+    s_state.text.open = 1;
+    CHECK(ui_state_texteditor_hold(&s_state, &hold) == 1);
+    CHECK(hold.value == 1);
+    s_state.text.open = 0;
+    CHECK(ui_state_texteditor_hold(&s_state, &hold) == 1);
+    CHECK(hold.value == 0);
+
+    /* A closed window releases the hold. */
+    s_state.texteditor.dirty = 1;
+    CHECK(ui_state_texteditor_hold(&s_state, &hold) == 1);
+    CHECK(hold.value == 1);
+    s_state.texteditor.state = UI_TEXTEDITOR_CLOSED;
+    CHECK(ui_state_texteditor_hold(&s_state, &hold) == 1);
+    CHECK(hold.value == 0);
+}
+
 int main(void)
 {
     test_workspace_nav();
@@ -5759,6 +6652,16 @@ int main(void)
     test_pane_reconnect_not_from_sites();
     test_screen_keys_on_lost_view();
     test_password_screen();
+    test_edit_text_ledger();
+    test_edit_text_ledger_counts();
+    test_edit_text_open();
+    test_texteditor_keys();
+    test_texteditor_close_paths();
+    test_texteditor_find_replace();
+    test_texteditor_ime();
+    test_texteditor_prompts();
+    test_texteditor_hidden_close();
+    test_texteditor_hold();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_uistate: %d failure(s)\n", s_failures);

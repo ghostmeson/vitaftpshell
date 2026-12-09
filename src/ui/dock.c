@@ -215,6 +215,12 @@ static const char *direction_word(XferDirection direction)
         return "COMPRESS";
     case XFER_DIR_LOCAL_INSTALL:
         return "INSTALL";
+    /* U7/KTD10: the two editor save directions read SAVING on the dock; the
+     * local one keeps the local lane, the remote one borrows the network
+     * lane. Neither enters the batch counters or the 95% metric. */
+    case XFER_DIR_LOCAL_SAVE:
+    case XFER_DIR_EDITOR:
+        return "SAVING";
     case XFER_DIR_SERVER_DOWNLOAD:
         return "DOWNLOAD";
     case XFER_DIR_SERVER_UPLOAD:
@@ -251,6 +257,9 @@ static const char *direction_done_word(XferDirection direction, int updated)
         return "COMPRESSED";
     case XFER_DIR_LOCAL_INSTALL:
         return updated ? "UPDATED" : "INSTALLED";
+    case XFER_DIR_LOCAL_SAVE:
+    case XFER_DIR_EDITOR:
+        return "SAVED";
     case XFER_DIR_PREVIEW:
         return "PREVIEWED";
     default:

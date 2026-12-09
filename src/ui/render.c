@@ -12,6 +12,7 @@
 #include "ui/password.h"
 #include "ui/server.h"
 #include "ui/sites.h"
+#include "ui/texteditor.h"
 #include "ui/textentry.h"
 #include "ui/workspace.h"
 
@@ -34,6 +35,8 @@ const char *ui_screen_name(UiScreen screen)
         return "TEXT ENTRY";
     case UI_SCREEN_PASSWORD:
         return "PASSWORD";
+    case UI_SCREEN_TEXT_EDITOR:
+        return "TEXT EDITOR";
     default:
         return "WORKSPACE";
     }
@@ -67,6 +70,12 @@ static void draw_screen(const UiState *state, UiScreen screen)
         workspace_draw(state);
         password_draw(state);
         break;
+    case UI_SCREEN_TEXT_EDITOR:
+        /* The editor draws its own header: the settled header slot carries
+         * the path, line position, and dirty word instead of the shared name
+         * and server line. */
+        texteditor_draw(state);
+        break;
     case UI_SCREEN_WORKSPACE:
     default:
         workspace_draw(state);
@@ -80,7 +89,8 @@ void ui_render(const UiState *state)
         return;
 
     draw_rect(0, 0, (float)LAYOUT_SCREEN_W, (float)LAYOUT_SCREEN_H, C_FIELD);
-    header_draw(state);
+    if (state->screen != UI_SCREEN_TEXT_EDITOR)
+        header_draw(state);
     draw_screen(state, state->screen);
 
     /* The IME is a system surface. When it cannot open, the calling screen

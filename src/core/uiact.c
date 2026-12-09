@@ -18,6 +18,8 @@ const char *ui_action_context(UiAction action)
         return "TRANSFER";
     case UI_ACTION_PREVIEW:
         return "PREVIEW";
+    case UI_ACTION_EDIT_TEXT:
+        return "EDIT";
     case UI_ACTION_EXTRACT:
         return "EXTRACT";
     case UI_ACTION_COMPRESS:
@@ -98,6 +100,38 @@ const char *ui_command_name(UiCommandType type)
         return "password_submit";
     case UI_CMD_PASSWORD_CANCEL:
         return "password_cancel";
+    case UI_CMD_TEXTEDIT_OPEN:
+        return "textedit_open";
+    case UI_CMD_TEXTEDIT_EDIT:
+        return "textedit_edit";
+    case UI_CMD_TEXTEDIT_INSERT:
+        return "textedit_insert";
+    case UI_CMD_TEXTEDIT_DELETE:
+        return "textedit_delete";
+    case UI_CMD_TEXTEDIT_FIND:
+        return "textedit_find";
+    case UI_CMD_TEXTEDIT_REPLACE:
+        return "textedit_replace";
+    case UI_CMD_TEXTEDIT_REPLACE_ALL:
+        return "textedit_replace_all";
+    case UI_CMD_TEXTEDIT_SAVE:
+        return "textedit_save";
+    case UI_CMD_TEXTEDIT_REVERT:
+        return "textedit_revert";
+    case UI_CMD_TEXTEDIT_CLOSE:
+        return "textedit_close";
+    case UI_CMD_TEXTEDIT_CANCEL_OPEN:
+        return "textedit_cancel_open";
+    case UI_CMD_TEXTEDIT_CANCEL_SAVE:
+        return "textedit_cancel_save";
+    case UI_CMD_TEXTEDIT_CURSOR:
+        return "textedit_cursor";
+    case UI_CMD_TEXTEDIT_PAN:
+        return "textedit_pan";
+    case UI_CMD_TEXTEDIT_HOLD:
+        return "textedit_hold";
+    case UI_CMD_TEXTEDIT_RECONNECT:
+        return "textedit_reconnect";
     case UI_CMD_QUIT:
         return "quit";
     case UI_CMD_NONE:

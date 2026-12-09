@@ -80,6 +80,16 @@ struct App {
     int preview_entries_valid;
     int preview_entry_count;
     UiPreviewEntry preview_entries[APP_PREVIEW_ENTRIES];
+
+    /* U7: the editor window's held slot and the copied view the reducer owns.
+     * The IME result buffer is app-owned so the transient pointer the event
+     * carries stays valid for exactly one feed. */
+    int texteditor_held;
+    int texteditor_was_open;
+    int texteditor_generation_valid;
+    uint32_t texteditor_generation;
+    UiTextEditorView texteditor_view;
+    char ime_text[IME_TEXT_MAX];
 };
 
 static void feed(App *app, const UiStateEvent *event);
@@ -200,9 +210,18 @@ static void open_ime(App *app, const UiCommand *command)
     request.initial = command->text;
     request.password = command->index;
     request.max_length = command->value > 0 ? (size_t)command->value : 255;
-    /* U7 sets this for the editor's field ids; the 256-byte carriers keep the
-     * single-line dialog. */
-    request.multiline = 0;
+    /* U7/KTD5: the editor's three field ids ask for the multiline dialog and
+     * the 2,048-unit maximum; the site editor and password card keep the
+     * single-line, 256-byte carriers. */
+    int editor_field = command->field == UI_FIELD_TEXTEDIT_LINE ||
+                       command->field == UI_FIELD_TEXTEDIT_TERM ||
+                       command->field == UI_FIELD_TEXTEDIT_REPLACEMENT;
+    if (editor_field) {
+        request.multiline = 1;
+        request.max_length = TEXTBUF_MAX_LINE_UNITS;
+    } else {
+        request.multiline = 0;
+    }
 
     ImeBeginResult result =
         app->ports.ime->begin(app->ports.ime->ctx, &request);
@@ -266,12 +285,25 @@ static void drain_ime(App *app)
     if (result == IME_POLL_RUNNING)
         return;
 
+    size_t len = 0;
     UiStateEvent event;
     memset(&event, 0, sizeof(event));
     event.kind = UI_EVT_IME_RESULT;
     event.ok = result == IME_POLL_DONE;
-    if (event.ok)
+    if (event.ok) {
+        /* U7/KTD5: the editor's 6 KiB result rides the app-owned buffer and
+         * the transient pointer, not the 256-byte UiStateEvent.text. The
+         * small carriers keep their copy for the site editor. */
+        len = response.len;
+        if (len >= sizeof(app->ime_text))
+            len = sizeof(app->ime_text) - 1u;
+        memcpy(app->ime_text, response.text, len);
+        app->ime_text[len] = '\0';
+        event.ime_text = app->ime_text;
+        event.ime_len = len;
+        event.truncated = response.truncated;
         snprintf(event.text, sizeof(event.text), "%s", response.text);
+    }
     app->ports.ime->end(app->ports.ime->ctx);
     app->ime_active = 0;
     int code = (result == IME_POLL_ERROR && app->ports.ime->last_error != NULL)
@@ -280,12 +312,15 @@ static void drain_ime(App *app)
     push_log(app, HANDOFF_LOG_IME, ui_screen_name(app->state.screen), NULL,
              "result", NULL,
              result == IME_POLL_DONE
-                 ? "done"
+                 ? (response.truncated ? "truncated"
+                                       : "done")
                  : (result == IME_POLL_CANCELLED ? "cancelled" : "error"),
              0, app->state.text.masked, code, code != 0);
     feed(app, &event);
     /* U11/R25: the IME response is a password copy too. The reducer copied what
-     * it needed before this line. */
+     * it needed before this line; the editor's transient pointer is dead. */
+    event.ime_text = NULL;
+    secret_zero(app->ime_text, sizeof(app->ime_text));
     secret_zero(response.text, sizeof(response.text));
     secret_zero(event.text, sizeof(event.text));
 }
@@ -577,6 +612,17 @@ static void drain_events(App *app)
             ui.pane = event.pane;
             ui.remote = event.remote;
             fmt_copy(ui.path, sizeof(ui.path), event.path);
+            fmt_copy(ui.text, sizeof(ui.text), event.detail);
+            feed(app, &ui);
+            break;
+        case HANDOFF_EVT_TEXTEDIT:
+            /* U6: the editor or its origin opens one prompt. The window lane
+             * already carried the state and message; this event carries the
+             * reason word and the prompt identity. */
+            ui.kind = UI_EVT_TEXTEDIT;
+            ui.pane = event.pane;
+            ui.value = event.value;
+            ui.ok = event.ok;
             fmt_copy(ui.text, sizeof(ui.text), event.detail);
             feed(app, &ui);
             break;
@@ -950,6 +996,73 @@ static void preview_lane_adopt(App *app)
     preview_apply_record(app, &record);
 }
 
+/* --- text editor lane adoption (U7) ------------------------------------- */
+
+static void texteditor_view_copy(const HandoffTextEditor *record,
+                                 UiTextEditorView *view)
+{
+    memset(view, 0, sizeof(*view));
+    view->generation = record->generation;
+    view->state = record->state;
+    view->save = record->save;
+    view->prompt = record->prompt;
+    fmt_copy(view->path, sizeof(view->path), record->path);
+    view->line_count = record->line_count;
+    view->cursor_line = record->cursor_line;
+    view->cursor_column = record->cursor_column;
+    view->first_line = record->first_line;
+    view->horizontal = record->horizontal;
+    view->dirty = record->dirty;
+    view->overlong = record->overlong;
+    view->queued_save = record->queued_save;
+    fmt_copy(view->message, sizeof(view->message), record->message);
+    memcpy(view->current_line, record->current_line,
+           sizeof(view->current_line));
+    view->current_len = record->current_len;
+    view->visible_lines = record->line_count_visible;
+    memcpy(view->lines, record->lines, sizeof(view->lines));
+}
+
+static void texteditor_lane_release(App *app)
+{
+    if (!app->texteditor_held)
+        return;
+    handoff_texteditor_release(&app->handoff);
+    app->texteditor_held = 0;
+}
+
+static void texteditor_lane_invalidate(App *app)
+{
+    texteditor_lane_release(app);
+    handoff_texteditor_invalidate(&app->handoff);
+    app->texteditor_generation_valid = 0;
+    memset(&app->texteditor_view, 0, sizeof(app->texteditor_view));
+}
+
+static void texteditor_lane_adopt(App *app)
+{
+    HandoffTextEditor record;
+
+    memset(&record, 0, sizeof(record));
+    if (!handoff_texteditor_adopt(&app->handoff, &record))
+        return;
+    app->texteditor_held = 1;
+    if (app->texteditor_generation_valid &&
+        record.generation == app->texteditor_generation)
+        return;
+    app->texteditor_generation = record.generation;
+    app->texteditor_generation_valid = 1;
+    texteditor_view_copy(&record, &app->texteditor_view);
+    ui_state_set_texteditor_view(&app->state, &app->texteditor_view);
+    /* U7/R12: a worker-driven dirty state takes the console hold without
+     * waiting for the next key. */
+    {
+        UiCommand hold;
+        if (ui_state_texteditor_hold(&app->state, &hold))
+            app_command(app, &hold);
+    }
+}
+
 App *app_create(const AppPorts *ports, int worker_thread)
 {
     if (ports == NULL || ports->net == NULL || ports->fs == NULL ||
@@ -1088,6 +1201,17 @@ int app_tick(App *app)
     app->preview_was_open = preview_open;
     preview_lane_adopt(app);
 
+    /* U7: the editor lane follows the preview lane. The reducer's CLOSED is
+     * the one signal that the screen no longer needs the record, so the
+     * worker can stop publishing into it. */
+    int editor_open =
+        app->state.texteditor.state != UI_TEXTEDITOR_CLOSED;
+    if (app->texteditor_was_open && !editor_open)
+        texteditor_lane_invalidate(app);
+    app->texteditor_was_open = editor_open;
+    if (editor_open)
+        texteditor_lane_adopt(app);
+
     if ((int)app->state.screen != app->last_screen) {
         push_log(app, HANDOFF_LOG_SCREEN,
                  ui_screen_name(app->state.screen), NULL, NULL, NULL,
@@ -1128,6 +1252,7 @@ void app_destroy(App *app)
     /* The worker is stopped, so no writer can touch the lane while the app
      * drops its last claim and the records' snapshots. */
     preview_lane_invalidate(app);
+    texteditor_lane_invalidate(app);
     ui_state_password_clear(&app->state);
     worker_destroy(app->worker);
     free(app);

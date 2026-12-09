@@ -2374,6 +2374,19 @@ static void test_remote_editor(void)
     }
     fake_peer_set_exists_size(script.peer, 13);
 
+    /* U6/U7/AE18: a save still queued before its upload cancels with
+     * CANCEL_SAVE, leaves the editor dirty, and drops its save temp. */
+    push_editor(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "CANCELME");
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 1000));
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    push_editor(app, UI_CMD_TEXTEDIT_CANCEL_SAVE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 6000));
+    CHECK(ed.save == UI_TEXTEDITOR_SAVE_NONE);
+    CHECK(ed.queued_save == 0);
+    CHECK(ed.dirty == 1);
+    CHECK(strcmp(ed.message, "SAVE CANCELLED") == 0);
+    CHECK(!fake_fs_exists(PATH_EDITOR_SPOOL_DIR "/save.bin"));
+
     /* A refused RNTO deletes the temp and leaves the editor dirty. */
     fake_peer_set_rename_fail(script.peer, 1);
     push_editor(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "ALPHA3");

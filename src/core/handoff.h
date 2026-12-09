@@ -280,25 +280,20 @@ typedef struct {
 } HandoffInstall;
 
 /* U4: the editor window record. The worker owns the document; the app copies
- * this bounded window at the frame boundary. */
-#define HANDOFF_TEXTEDITOR_LINES 16
-#define HANDOFF_TEXTEDITOR_LINE_MAX 192
-#define HANDOFF_TEXTEDITOR_MATCHES 8
+ * this bounded window at the frame boundary. The bounds are the UI's, so the
+ * copied view and the lane record cannot drift. */
+#define HANDOFF_TEXTEDITOR_LINES UI_TEXTEDITOR_LINES
+#define HANDOFF_TEXTEDITOR_LINE_MAX UI_TEXTEDITOR_LINE_MAX
+#define HANDOFF_TEXTEDITOR_MATCHES UI_TEXTEDITOR_MATCHES
 #define HANDOFF_TEXTEDITOR_SLOTS 2
 
-typedef struct {
-    uint32_t start;
-    uint32_t end;
-} HandoffTextMatch;
+typedef UiTextEditorMatch HandoffTextMatch;
+typedef UiTextEditorLine HandoffTextLine;
 
 typedef struct {
-    char text[HANDOFF_TEXTEDITOR_LINE_MAX];
-    uint16_t len;
-    uint16_t match_count;
-    HandoffTextMatch matches[HANDOFF_TEXTEDITOR_MATCHES];
-} HandoffTextLine;
-
-typedef struct {
+    /* U6: the published generation, so the reducer ignores a re-adopted older
+     * record and keeps its own cursor and pan. */
+    uint32_t generation;
     UiTextEditorState state;
     UiTextEditorSave save;
     UiTextEditorPrompt prompt;
