@@ -340,22 +340,20 @@ src/ui/texteditor.c	role	TEXT_READING	span	1
 src/ui/texteditor.c	role	TEXT_SMALL	"BACK"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"CLOSE"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"EDIT"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"L/R"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"LINES"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"O"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"O"	2
+src/ui/texteditor.c	role	TEXT_SMALL	"PAN"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"RAIL"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"RUN"	1
-src/ui/texteditor.c	role	TEXT_SMALL	"STICK PAN"	1
+src/ui/texteditor.c	role	TEXT_SMALL	"STICK"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"TRIANGLE"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"TRIANGLE"	2
 src/ui/texteditor.c	role	TEXT_SMALL	"X"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"X"	2
-src/ui/texteditor.c	role	TEXT_SMALL	text	1
-src/ui/texteditor.c	role	TEXT_SMALL	text	2
-src/ui/texteditor.c	role	TEXT_SMALL	value	1
-src/ui/texteditor.c	role	TEXT_SMALL	value	2
+src/ui/texteditor.c	role	TEXT_SMALL	editor->find_active ? "MATCH" : "PAGE"	1
 src/ui/texteditor.c	role	TEXT_TITLE	">"	1
-src/ui/texteditor.c	role	TEXT_TITLE	"COMMANDS"	1
 src/ui/texteditor.c	role	TEXT_TITLE	"SESSION LOST"	1
 src/ui/texteditor.c	role	TEXT_TITLE	"UNSAVED"	1
 src/ui/texteditor.c	role	TEXT_TITLE	rail_labels[i]	1

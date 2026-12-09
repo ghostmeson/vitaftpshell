@@ -6207,14 +6207,16 @@ static void test_texteditor_keys(void)
         CHECK(s_state.texteditor.horizontal == 4);
     }
 
-    /* L/R page while no find is active. */
+    /* L/R page while no find is active; the step is the fifteen-row viewport
+     * (U8/R34), so a 40-line document lands on row 15. */
     send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 40, 1,
                          "");
     s_state.texteditor.first_line = 0;
     s_state.texteditor.horizontal = 0;
     send_key(UI_KEY_R1);
     CHECK(command(UI_CMD_TEXTEDIT_PAN) != NULL);
-    CHECK(s_state.texteditor.first_line == UI_TEXTEDITOR_LINES);
+    CHECK(UI_TEXTEDITOR_LINES == 15);
+    CHECK(s_state.texteditor.first_line == 15);
 }
 
 static void test_texteditor_close_paths(void)
