@@ -152,3 +152,10 @@ legend while it is open. The sheets still read `[X] OPEN/SEND` and
 
 | 2026-12-09 | [TEXT EDITOR](2026-12-09-text-editor.html) | Ninth surface: line list, six-row rail, find/replace cards, dirty close, queued cancel, ACTIONS counts |
 | 2026-12-10 | [UI polish](2026-12-10-ui-polish.html) | The 91-state host render set on the shared rhythm: all nine screens, the two-line header, the re-sorted ledger, and the editor's seven states (D140-D148) |
+| 2026-12-10 | [UI emission before and after](2026-12-10-ui-emission.html) | The mask emission pass at 2×: wordmark glow, active-pane bloom, strip falloff, and editor focus, with the declined MSAA and vector routes (D149-D153) |
+| 2026-12-10 | [Emission before — workspace](2026-12-10-emission-before-workspace.png) | Pre-polish 2×: four wordmark offset copies, two pane outline passes, flat strip wash |
+| 2026-12-10 | [Emission after — workspace](2026-12-10-emission-after-workspace.png) | Post-polish 2×: one 0.12 wordmark glow and one 12 px active-pane bloom |
+| 2026-12-10 | [Emission before — two lanes](2026-12-10-emission-before-two-lanes.png) | Pre-polish 2×: flat band strips and the five-run local badge |
+| 2026-12-10 | [Emission after — two lanes](2026-12-10-emission-after-two-lanes.png) | Post-polish 2×: 0.06-to-0.02 strip falloff and the `LOCAL n/m` badge |
+| 2026-12-10 | [Emission before — editor](2026-12-10-emission-before-editor.png) | Pre-polish 2×: no focus bloom and an unbanded rail heading |
+| 2026-12-10 | [Emission after — editor](2026-12-10-emission-after-editor.png) | Post-polish 2×: one cyan focus fade, the rail's compact band, and the two-line header |

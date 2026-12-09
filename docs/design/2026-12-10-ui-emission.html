@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vitaFTPShell - UI emission before and after</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: #060709; color: #b9bbc6;
+         font: 13.5px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         -webkit-font-smoothing: antialiased; }
+  .sheet { max-width: 1180px; margin: 0 auto; padding: 44px 32px 80px; }
+  .sheet-head { border-bottom: 1px solid #1b1c23; padding-bottom: 22px; margin-bottom: 32px; }
+  h1 { margin: 0 0 8px; font-size: 19px; font-weight: 600; color: #ededf0; }
+  h2 { margin: 40px 0 6px; font-size: 14px; font-weight: 600; color: #ededf0; }
+  h2 .count { color: #6e707e; font-weight: 400; }
+  h3 { margin: 24px 0 6px; font-size: 12.5px; font-weight: 600; color: #a9abb6; }
+  p { margin: 0 0 12px; color: #838592; max-width: 78ch; }
+  table { border-collapse: collapse; margin: 10px 0 18px; font-size: 12.5px; }
+  th, td { border-bottom: 1px solid #1b1c23; padding: 6px 14px 6px 0;
+           text-align: left; vertical-align: top; }
+  th { color: #a9abb6; font-weight: 500; }
+  code { color: #d7d9e0; font-family: "SFMono-Regular", Menlo, monospace; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 22px; }
+  figure { margin: 0; }
+  figure img { width: 100%; height: auto; display: block; border: 1px solid #1c1d24; background: #000; }
+  figcaption { margin-top: 5px; color: #6e707e; font-size: 11.5px; }
+  figcaption b { color: #a9abb6; font-weight: 500; }
+  .note { border-left: 2px solid #1c1d24; padding-left: 12px; color: #6e707e; }
+  .before { color: #f2a33c; }
+  .after { color: #3be07a; }
+</style>
+</head>
+<body>
+<div class="sheet">
+<div class="sheet-head">
+<h1>vitaFTPShell - UI emission</h1>
+<p>The mask-backed emission pass at 2x, before and after U10-U11. Three sites
+carry the falloff: the wordmark, the active pane, and the band strip, plus the
+TEXT EDITOR's focused panel as the one reuse. The after images are the shipped
+host preview; the before images are the pre-polish renders kept from the same
+2x harness.</p>
+<div class="note"><p>Command: <code>./tools/preview/run.sh build/preview-u12-2x 2</code>.
+The after states are <code>workspace-active</code>, <code>workspace-two-lanes</code>,
+and <code>text-editor-dirty</code>. The decisions are D149-D153; the layout
+authority is <code>../DESIGN.md</code>. No console claim is made.</p></div>
+</div>
+
+<h2>What changed <span class="count">- one layer, three sites, one reuse</span></h2>
+<table>
+<tr><th>Site</th><th>Before</th><th>After</th></tr>
+<tr><td>Wordmark</td><td>Four additive offset copies behind the stencil</td><td>One radial <code>C_YELLOW</code> glow at 0.12, padded 20 px, drawn before the chromatic pair and the solid run (D149-D150)</td></tr>
+<tr><td>Active pane</td><td>Two <code>pane_outline</code> passes at -2 and -1</td><td>One 12 px vertical fade above the pane, 0 at its top to 0.12 at its base; the offset passes are deleted (D150)</td></tr>
+<tr><td>Band strip</td><td>A flat 4 % white wash</td><td>One vertical fade from 0.06 at the strip top to 0.02 at its bottom, keeping the old mean (D150)</td></tr>
+<tr><td>Editor focus</td><td>No focus light</td><td>The same fade above the focused 700 px line list or 212 px rail only, in <code>C_CYAN</code> at 0.12 (D152)</td></tr>
+</table>
+
+<h2>Header and active pane <span class="count">- workspace-active</span></h2>
+<p>The wordmark is the first pair of eyes in the app, and the active REMOTE pane
+is the second. In the before render the four offset copies read as a hard
+chromatic stack and the pane carries two offset outline passes; in the after
+render one radial pool sits under the stencil and one 12 px bloom meets the
+pane's top edge before its single stroke.</p>
+<div class="grid">
+<figure><img src="2026-12-10-emission-before-workspace.png" alt="workspace-active before the emission pass" loading="lazy"><figcaption><b class="before">BEFORE</b> - the wordmark's four additive copies and the pane's two offset outline passes; the band strip is a flat wash.</figcaption></figure>
+<figure><img src="2026-12-10-emission-after-workspace.png" alt="workspace-active after the emission pass" loading="lazy"><figcaption><b class="after">AFTER</b> - one wordmark glow at 0.12, one active-pane bloom from 0 to 0.12, and the strip's 0.06-to-0.02 fade. The text still draws over the light.</figcaption></figure>
+</div>
+
+<h2>Two-lane workspace and strip falloff <span class="count">- workspace-two-lanes</span></h2>
+<p>With both lanes running, the dock and both pane bands show the strip change
+a second time. The fade's top is the brighter edge, and its mean is the retired
+4 % wash, so the strip separates from the rows without becoming a second
+surface.</p>
+<div class="grid">
+<figure><img src="2026-12-10-emission-before-two-lanes.png" alt="workspace-two-lanes before the emission pass" loading="lazy"><figcaption><b class="before">BEFORE</b> - the bands' flat wash and the full dock with the local filename on line three.</figcaption></figure>
+<figure><img src="2026-12-10-emission-after-two-lanes.png" alt="workspace-two-lanes after the emission pass" loading="lazy"><figcaption><b class="after">AFTER</b> - the strip falloff on both pane bands and the dock; the local badge reads <code>LOCAL 2/6</code> (D147).</figcaption></figure>
+</div>
+
+<h2>Editor focus <span class="count">- text-editor-dirty</span></h2>
+<p>The editor reuses the active-pane fade rather than a fourth primitive. The
+dirty state has the line list focused, so the 700 px panel takes the cyan bloom;
+the command rail takes it only when the rail is focused. The rail's compact
+band, the two-line header grid, and the fifteen-line viewport are otherwise the
+settled ninth screen.</p>
+<div class="grid">
+<figure><img src="2026-12-10-emission-before-editor.png" alt="text-editor-dirty before the emission pass" loading="lazy"><figcaption><b class="before">BEFORE</b> - the focused line list has no bloom; the rail draws an unbanded <code>COMMANDS</code> heading.</figcaption></figure>
+<figure><img src="2026-12-10-emission-after-editor.png" alt="text-editor-dirty after the emission pass" loading="lazy"><figcaption><b class="after">AFTER</b> - one cyan focus fade above the 700 px line list, the rail's compact band, and the shared two-line header ending at 928 (D152).</figcaption></figure>
+</div>
+
+<h2>Declined routes <span class="count">- recorded so the question is not reopened from memory</span></h2>
+<p>The mask layer was chosen after two other routes were measured. Neither is
+adopted, and the reasons are part of the decision record (D151).</p>
+<table>
+<tr><th>Route</th><th>Why it is declined</th></tr>
+<tr><td>MSAA</td><td>The shipped diagonals are the panel and pane chamfers, one cursor triangle, and one diamond; every other edge is axis-aligned, so multisampling pays a full-frame cost for almost no visible result.</td></tr>
+<tr><td>Vector drawing library</td><td>It adds a dependency and a build and notice surface for a falloff the two generated masks already provide; per-shape tessellation is the geometry route R36 rejects.</td></tr>
+</table>
+<p class="note">These are closed as design routes, not as implementation TODOs.
+Reopening either one needs a new numbered decision with evidence the mask layer
+lacks.</p>
+
+</div>
+</body>
+</html>
