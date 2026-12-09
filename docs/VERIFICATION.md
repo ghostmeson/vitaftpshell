@@ -39,6 +39,36 @@ screen-off hold, and the single power press are hardware facts. No `verified`
 claim is made. The VitaShell `head.bin` template and the asynchronous promoter
 are `[C]` claims (D124, `THIRD_PARTY.md`).
 
+## VitaShell parity code review (b123, host)
+
+**Date:** 2026-12-09
+**Result:** `ce-code-review` on `feat/vitashell-parity` against `main`
+(97 files, 8,783 changed lines) returned **Ready with fixes**. The independent
+correctness, security, reliability, and adversarial lenses ran on the local
+tree; a prior five-lens simplification pass covered reuse, quality, efficiency,
+test value, and comments. The cross-model peer did not run because this
+OpenCode session's serving family is un-attestable, so the in-process
+adversarial reviewer covered that lens.
+
+The P1/P2 findings were fixed before the merge: the installed-SFO probe no
+longer builds a path from an unvalidated `TITLE_ID`, the server target denial
+and the local target reservation start with the extraction, a batch preflight
+failure opens the refusal card instead of dropping the set, more than 32 marked
+VPKs is refused, a refused card no longer overwrites an open confirm, a partial
+batch reads as a yellow `INSTALLED` with its counts, the session log carries
+the cause class, the space refusal names the sizes, a stored path over
+`PATH_MAX_LEN` is clamped, a path deeper than the cleanup bound is refused, and
+the PATH BUSY wait no longer holds the console. The one unapplied high-severity
+finding is the synchronous card preflight: a very large VPK or a 32-package
+batch can scan and hash for long enough to stall the server and network lanes,
+and it has no cancel. That remains a follow-up; it is not a correctness or
+data-loss defect.
+
+The full gates pass on the reviewed tree: `./tools/test/run.sh`,
+`./tools/test/asan.sh`, `./tools/test/tsan.sh`, the 84-state preview, the docs
+gate, and `./build.sh` (b123, stack chain 36,320 B). M24/M36-M73 stay PENDING;
+no `verified` claim is made.
+
 ## Archive extraction and ZIP creation (b115/b116, host)
 
 **Date:** 2026-12-08

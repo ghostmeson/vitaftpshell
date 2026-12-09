@@ -521,6 +521,16 @@ here so they do not live only in a review report.
 | b36 | A listing after a transfer could send the previous `STOR`/`RETR` instead of `MLSD`/`LIST` | `client_begin_listing` never reset `data_kind`; the verb selector reused the last transfer | Set `data_kind = CDATA_LIST` when a listing begins | `test_client` upload-then-list | `PENDING b36` |
 | b36 | CANCEL at a batch conflict advanced to the next item | The conflict CANCEL path reused the active-item cancel helper | CANCEL clears the batch queue and reports `CANCELLED` | `test_upload_conflict` third attempt | `PENDING b36` |
 
+## VitaShell parity review (b123)
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| b123 | A crafted package's `TITLE_ID` reached `ux0:app/<TITLE_ID>/sce_sys/param.sfo` before the nine-character check | The installed-SFO probe ran before `install_validate` and built the path with `snprintf` | Validate the metadata first and build the path with `path_join` | `test_app_thread_install`, review | `HOST` |
+| b123 | The server's target denial began at the promote, leaving the staging tree and target open during extraction | `path_set_install_target` ran in the header step | Set the target and reserve it in the open step, before extraction | `test_server`, review | `HOST` |
+| b123 | A batch preflight failure reset the accumulated card and nothing reached the UI | The failure path cleared `install_card_count` before the batch-last publish | Publish the refusal card on the failure; no partial batch starts | `test_uistate`, `test_app_thread_install` | `HOST` |
+| b123 | More than 32 marked VPKs silently emitted no card | The UI had no cap and the worker returned before the publish | Disable/refuse with `MAX 32 PER BATCH` in the row, handler, and worker | `test_uistate`, review | `HOST` |
+| b123 | A partial install batch read `FAILED` and `NO PARTIAL KEPT` beside `N INSTALLED` | The terminal's `ok` was false whenever any package failed, so the dock took the failure path | A batch with at least one installed package emits a done terminal; `INSTALLED` stays yellow with the counts | `test_render_screens`, review | `HOST` |
+
 ## VitaShell parity (b121)
 
 | Build | Symptom → cause | Fix | Evidence | Status |
