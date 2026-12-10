@@ -71,6 +71,10 @@ void ui_center(TextRole role, const char *s, float x, float w, float y,
 #define UI_KEYCAP_LABEL_GAP 4.0f
 #define UI_KEYCAP_LABEL_X (UI_KEYCAP_SIZE + UI_KEYCAP_LABEL_GAP)
 
+/* The hero card's right-column label x. The LOGIN value fits between this
+ * label's right edge plus 12 px and the shared right edge. */
+#define UI_LOGIN_LABEL_X 600.0f
+
 /* The plate width a glyph needs: 18 px for the two shape glyphs and single
  * characters, wider for a multi-character key such as `L/R` or `START`. */
 float ui_keycap_plate_width(const char *glyph);

@@ -42,6 +42,20 @@ static void row_init(int i, const char *name, UiRowType type, uint64_t size,
     s_rows[i].size_known = size_known;
 }
 
+/* Find the first traced run with this prefix on the given top y, so the card
+ * LOGIN value and the SITE FIELDS username can be checked separately. */
+static const TraceText *find_text_run_at_y(const char *prefix, float y)
+{
+    size_t n = strlen(prefix);
+
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strncmp(s_trace_text[i].text, prefix, n) == 0 &&
+            near(s_trace_text[i].y, y))
+            return &s_trace_text[i];
+    }
+    return NULL;
+}
+
 static void setup(void)
 {
     memset(&s_state, 0, sizeof(s_state));
@@ -237,6 +251,47 @@ static void test_sites(void)
     CHECK(trace_text_at_face("192.168.1.20:2121", 318.0f, 267.5f, FONT_SYSTEM));
     CHECK(trace_text_right("LOGIN", 928.0f, 270.5f, TEXT_LABEL, C_FIELD));
     CHECK(!trace_has_rect_at(936.0f, 227.0f, C_HAIR));
+
+    /* R11/AE5: a long row name ends in `..` before the 318 px host column. */
+    site_row(0, "A VERY LONG SITE NAME THAT DOES NOT FIT THE ROW COLUMN",
+             "ftp.gnu.org", 1, 0);
+    render();
+    {
+        const TraceText *name = trace_find_text_prefix("A VERY LONG SITE");
+
+        CHECK(name != NULL);
+        if (name != NULL) {
+            CHECK(strcmp(name->text + strlen(name->text) - 2, "..") == 0);
+            CHECK(name->x >= 50.0f - 0.51f);
+            CHECK(name->x + font_width_role((TextRole)name->role, name->text,
+                                            TEXT_TRACK_NONE) <=
+                  306.0f + 0.51f);
+        }
+        CHECK(trace_text_at_face("ftp.gnu.org:21", 318.0f, 235.5f,
+                                 FONT_SYSTEM));
+    }
+
+    /* R12: a long card LOGIN value stays clear of its label and ends at 928. */
+    snprintf(s_state.sites.rows[1].username,
+             sizeof(s_state.sites.rows[1].username),
+             "A VERY LONG USERNAME THAT DOES NOT FIT THE CARD LOGIN COLUMN");
+    render();
+    {
+        const TraceText *login =
+            find_text_run_at_y("A VERY LONG USERNAME", 113.0f);
+        float label_right = 600.0f +
+            font_width_role(TEXT_TITLE, "LOGIN", TEXT_TRACK_NONE);
+
+        CHECK(login != NULL);
+        if (login != NULL) {
+            float w = font_width_role((TextRole)login->role, login->text,
+                                      TEXT_TRACK_NONE);
+
+            CHECK(login->x >= label_right + 12.0f - 0.51f);
+            CHECK(login->x + w <= 928.0f + 0.51f);
+            CHECK(login->x + w >= 928.0f - 0.51f);
+        }
+    }
 
     s_state.sites.rows[1].anonymous = 1;
     s_state.sites.rows[1].password_set = 0;
@@ -445,6 +500,60 @@ static void test_editor(void)
     render();
     CHECK(trace_text_at_color("NAME IS REQUIRED", 32.0f, 167.5f, C_RED));
     CHECK(trace_text_at_color("NAME", 50.0f, 235.0f, C_RED));
+
+    /* R12/AE6: a long HOST and USERNAME fit between the label and 928. */
+    snprintf(editor->host, sizeof(editor->host),
+             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+    snprintf(editor->username, sizeof(editor->username),
+             "A VERY LONG USERNAME THAT DOES NOT FIT THE EDITOR VALUE COLUMN");
+    editor->field = UI_FIELD_HOST;
+    render();
+    {
+        const TraceText *host =
+            find_text_run_at_y("AAAAAAAAAAAAAAAA", 267.0f);
+        float label_right = 50.0f +
+            font_width_role(TEXT_TITLE, "HOST", TEXT_TRACK_NONE);
+
+        CHECK(host != NULL);
+        if (host != NULL) {
+            float w = font_width_role((TextRole)host->role, host->text,
+                                      TEXT_TRACK_NONE);
+
+            CHECK(host->x >= label_right + 12.0f - 0.51f);
+            CHECK(host->x + w <= 928.0f + 0.51f);
+        }
+    }
+    {
+        const TraceText *user =
+            find_text_run_at_y("A VERY LONG USERNAME", 363.0f);
+        float label_right = 50.0f +
+            font_width_role(TEXT_TITLE, "USERNAME", TEXT_TRACK_NONE);
+
+        CHECK(user != NULL);
+        if (user != NULL) {
+            float w = font_width_role((TextRole)user->role, user->text,
+                                      TEXT_TRACK_NONE);
+
+            CHECK(user->x >= label_right + 12.0f - 0.51f);
+            CHECK(user->x + w <= 928.0f + 0.51f);
+        }
+    }
+    {
+        const TraceText *card =
+            find_text_run_at_y("A VERY LONG USERNAME", 113.0f);
+        float label_right = 600.0f +
+            font_width_role(TEXT_TITLE, "LOGIN", TEXT_TRACK_NONE);
+
+        CHECK(card != NULL);
+        if (card != NULL) {
+            float w = font_width_role((TextRole)card->role, card->text,
+                                      TEXT_TRACK_NONE);
+
+            CHECK(card->x >= label_right + 12.0f - 0.51f);
+            CHECK(card->x + w <= 928.0f + 0.51f);
+        }
+    }
 
     /* The reducer skips the credential rows while anonymous is on. */
     editor->anonymous = 1;
@@ -1216,6 +1325,23 @@ static void test_server(void)
              sizeof(s_state.server.client_addr), "fe80::1");
     render();
     CHECK(trace_has_text_role("fe80::1", TEXT_READING));
+
+    snprintf(s_state.server.client_addr,
+             sizeof(s_state.server.client_addr),
+             "FE80:0000:0000:0000:0202:B3FF:FE1E:8329");
+    render();
+    {
+        const TraceText *addr = find_text_run_at_y("FE80:0000", 108.0f);
+
+        CHECK(addr != NULL);
+        if (addr != NULL) {
+            float w = font_width_role((TextRole)addr->role, addr->text,
+                                      TEXT_TRACK_NONE);
+
+            CHECK(addr->x >= 596.0f - 0.51f);
+            CHECK(addr->x + w <= 928.0f + 0.51f);
+        }
+    }
 
     s_state.server.run = UI_SERVER_OFF;
     s_state.server.clients = 0;

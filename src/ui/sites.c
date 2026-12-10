@@ -55,11 +55,11 @@ static void card_draw(const UiState *state, const LayoutRect *r)
     font_text_role(TEXT_READING, fitted_host, 32.0f, host_y,
                    C_CYAN, TEXT_TRACK_NONE);
 
-    font_text_role(TEXT_TITLE, "LOGIN", 600.0f, name_y, C_DIM,
+    font_text_role(TEXT_TITLE, "LOGIN", UI_LOGIN_LABEL_X, name_y, C_DIM,
                    TEXT_TRACK_NONE);
     ui_login_value(site->username, site->anonymous, name_y);
 
-    font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, host_y, C_DIM,
+    font_text_role(TEXT_TITLE, "PASSWORD", UI_LOGIN_LABEL_X, host_y, C_DIM,
                    TEXT_TRACK_NONE);
     font_text_role_right(TEXT_TITLE,
                          site->anonymous
@@ -103,7 +103,7 @@ static void row_draw(const UiSiteList *sites, const Rect *body, int index,
                       (float)LAYOUT_ROW_H);
 
     char name[128];
-    font_fit_role(TEXT_READING, site->name, 268.0f, name, sizeof(name),
+    font_fit_role(TEXT_READING, site->name, 256.0f, name, sizeof(name),
                   TEXT_TRACK_NONE);
     font_text_role(TEXT_READING, name, body->x + 32.0f, y + 8.0f,
                    selected ? C_FIELD : C_WHITE, TEXT_TRACK_NONE);

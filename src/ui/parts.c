@@ -311,7 +311,12 @@ void ui_login_value(const char *username, int anonymous, float y)
     }
     if (username != NULL && username[0] != '\0') {
         char fitted[128];
-        font_fit_role(TEXT_READING, username, 328.0f, fitted, sizeof(fitted),
+        float label_right =
+            UI_LOGIN_LABEL_X +
+            font_width_role(TEXT_TITLE, "LOGIN", TEXT_TRACK_NONE);
+        float max_w = (float)LAYOUT_RIGHT - (label_right + 12.0f);
+
+        font_fit_role(TEXT_READING, username, max_w, fitted, sizeof(fitted),
                       TEXT_TRACK_NONE);
         font_text_role_right(TEXT_READING, fitted, (float)LAYOUT_RIGHT, y,
                              C_WHITE, TEXT_TRACK_NONE);

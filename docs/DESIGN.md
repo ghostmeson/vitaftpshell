@@ -574,7 +574,8 @@ five states are in
   redundant `SELECTED SITE` label is removed. The site name is the subject at
   32, 113 (PVF 18); the host:port is at 32, top 137, baseline 151.5 (PVF 18,
   cyan).
-- `LOGIN` label at 600, 113; the username right-aligned at 928 in PVF 18, or
+- `LOGIN` label at 600, 113; the username is fitted between the label's right
+  edge plus 12 px and 928 and right-aligned there in PVF 18, or
   `ANONYMOUS`/`--` in stencil 2.0. `PASSWORD` at 600, 137; its fixed value is
   right-aligned at 928 in stencil 2.0 and white.
 - Footer at 167.5: a login site says `PASSWORDS ARE STORED UNENCRYPTED`; an
@@ -591,11 +592,12 @@ five states are in
   unavailable.
 - The compact band closes with the `C_RULE` at 226; six 32 px rows start at
   227 and clear the 428 floor by 9 px.
-- Each row: name at `x+32`, top `y+8` (PVF 18, white); host:port at `x+300`
-  (PVF 18, `C_CYAN_DIM`); `ANON` (dim) or `LOGIN` (cyan) right-aligned at
-  `x+w-14`, `y+11.5`, in stencil 1.5. The selected row is a cyan slab with
-  near-black name, host, and badge. A scrollbar appears only when the book
-  exceeds six rows.
+- Each row: name at `x+32`, top `y+8` (PVF 18, white), fitted to 256 px so
+  the `x+300` host column keeps a 12 px gutter; host:port at `x+300` (PVF 18,
+  `C_CYAN_DIM`); `ANON` (dim) or `LOGIN` (cyan) right-aligned at `x+w-14`,
+  `y+11.5`, in stencil 1.5. The selected row is a cyan slab with near-black
+  name, host, and badge. A scrollbar appears only when the book exceeds six
+  rows.
 - Up and Down wrap the selection at both ends: Down on the last site selects
   the first and resets the six-row window to the top, and Up on the first
   selects the last. The stick moves the selection by its deflection with the
@@ -663,9 +665,10 @@ four states are in
   from 227: NAME, HOST, PORT, ANONYMOUS, USERNAME, PASSWORD. The last row
   clears the 428 floor by 9 px.
 - Label at 50, top `y+8` (stencil 2.0); value right-aligned at 928, top
-  `y+8`. NAME, HOST, and USERNAME values draw PVF 18; PORT, ANONYMOUS, and the
-  password dots draw stencil 2.0. The focused row has a 2 px white bar at 26, a
-  6 % wash, and a white label.
+  `y+8`. NAME, HOST, and USERNAME values draw PVF 18 and are fitted between
+  the label's right edge plus 12 px and 928; PORT, ANONYMOUS, and the password
+  dots draw stencil 2.0. The focused row has a 2 px white bar at 26, a 6 %
+  wash, and a white label.
 - Values: white normally; `--` dim for an empty field; `NOT USED` dim when
   anonymous disables the credential rows; `ON` green and `OFF` dim on the
   anonymous row; an error turns the field label and value red.
@@ -742,20 +745,25 @@ right, 928, when a client is on. With no client, `NO CLIENT` at 108 and
 `UP TO 4 CLIENTS` at 130; the panel then states `SERVING` at 160, the exposed
 volume names from the live mount set at 182, `LISTEN` at 210, and
 `host:port` at 232 (R13, AE5). An absent mount is an absent name. With a
-client: the IP at 108 (runtime text: stencil 2.0 when exact, PVF 18 otherwise),
+client: the IP at 108 (runtime text: stencil 2.0 when exact, PVF 18
+otherwise), fitted to the panel's right edge at 928,
 the operation at 130 in stencil 2.0 and its path on the 144 baseline in PVF 18,
 the bytes or `NO TRANSFER` at 150 in stencil 1.5, and `UP TO 4 CLIENTS` at 170
 in stencil 1.5.
 
 ### Dock and legend
 
-- `IDLE` + `SERVER OFF` + `PORT 1337` + `X TO START`.
-- `STARTING` + `SERVER` + `PORT 1337` + `X TO CANCEL`.
-- `RUNNING` + `n CLIENTS` + `PORT 1337` + `X TO STOP`.
+- `IDLE` + `SERVER OFF` + `PORT 1337` + `X TO START`; with the port focused
+  the hint reads `X TO EDIT PORT`.
+- `STARTING` + `SERVER` + `PORT 1337` + `X TO CANCEL`; port-focused:
+  `X TO EDIT PORT`.
+- `RUNNING` + `n CLIENTS` + `PORT 1337` + `X TO STOP`; port-focused:
+  `X TO EDIT PORT`.
 - A server transfer takes the dock: `UPLOAD` or `DOWNLOAD`, the file, the bar,
   bytes, percentage, and rate.
-- Legend: `[X] START SERVER` / `STOP SERVER` / `CANCEL` / `EDIT PORT`,
-  `[O] CLOSE`, and `UP/DOWN PORT` or `UP/DOWN START`.
+- Legend: `[X] EDIT PORT` when the port is focused; otherwise
+  `[X] START SERVER` / `STOP SERVER` / `CANCEL` by run state, plus `[O] CLOSE`
+  and `UP/DOWN PORT` or `UP/DOWN START`.
 
 ### States
 

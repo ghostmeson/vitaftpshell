@@ -206,11 +206,14 @@ static void client_draw(const UiState *state, const LayoutRect *r)
         return;
     }
 
-    font_text_runtime(TEXT_TITLE,
-                      server->client_addr[0] != '\0' ? server->client_addr
-                                                     : "--",
-                      596.0f, 108.0f + font_ascent_role(TEXT_TITLE), C_WHITE,
-                      TEXT_TRACK_NONE);
+    char fitted_addr[64];
+    const char *client_addr =
+        server->client_addr[0] != '\0' ? server->client_addr : "--";
+    font_text_runtime_fit(TEXT_TITLE, client_addr,
+                          (float)LAYOUT_RIGHT - 596.0f, fitted_addr,
+                          sizeof(fitted_addr), 596.0f,
+                          108.0f + font_ascent_role(TEXT_TITLE), C_WHITE,
+                          TEXT_TRACK_NONE);
 
     const char *op = server->client_op[0] != '\0' ? server->client_op
                                                   : "BROWSING";

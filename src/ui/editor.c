@@ -66,11 +66,11 @@ static void card_draw(const UiState *state, const LayoutRect *r)
                        TEXT_TRACK_NONE);
     }
 
-    font_text_role(TEXT_TITLE, "LOGIN", 600.0f, name_y, C_DIM,
+    font_text_role(TEXT_TITLE, "LOGIN", UI_LOGIN_LABEL_X, name_y, C_DIM,
                    TEXT_TRACK_NONE);
     ui_login_value(editor->username, editor->anonymous, name_y);
 
-    font_text_role(TEXT_TITLE, "PASSWORD", 600.0f, host_y, C_DIM,
+    font_text_role(TEXT_TITLE, "PASSWORD", UI_LOGIN_LABEL_X, host_y, C_DIM,
                    TEXT_TRACK_NONE);
     const char *password;
     if (editor->anonymous)
@@ -200,12 +200,21 @@ static void fields_draw(const UiState *state, const LayoutRect *r)
         int user_value = (i == UI_FIELD_NAME || i == UI_FIELD_HOST ||
                           i == UI_FIELD_USERNAME) &&
                          valid;
-        if (user_value)
-            font_text_role_right(TEXT_READING, value, (float)LAYOUT_RIGHT,
+        if (user_value) {
+            char fitted[256];
+            float label_w = font_width_role(TEXT_TITLE, field_labels[i],
+                                            TEXT_TRACK_NONE);
+            float max_w =
+                (float)LAYOUT_RIGHT - (50.0f + label_w + 12.0f);
+
+            font_fit_role(TEXT_READING, value, max_w, fitted, sizeof(fitted),
+                          TEXT_TRACK_NONE);
+            font_text_role_right(TEXT_READING, fitted, (float)LAYOUT_RIGHT,
                                  y + 8.0f, value_color, TEXT_TRACK_NONE);
-        else
+        } else {
             font_text_role_right(TEXT_TITLE, value, (float)LAYOUT_RIGHT,
                                  y + 8.0f, value_color, TEXT_TRACK_NONE);
+        }
     }
 }
 
