@@ -2,6 +2,7 @@
 
 #include "fake_peer.h"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -47,6 +48,11 @@ struct FakePeer {
     int rename_fail;
     unsigned char stor_capture[8192];
     size_t stor_capture_len;
+    /* The peer thread appends the capture while it drains a STOR; a test
+     * thread reads it after the editor's SAVED state. The lock gives the read
+     * a happens-before with the append, so a fast reader cannot see a stale
+     * length or a partially copied buffer. */
+    pthread_mutex_t capture_lock;
     /* The `perm` facts MLST reports at "/" and elsewhere (R18). NULL answers
      * the filesystem script instead. */
     const char *root_perm;
@@ -87,12 +93,19 @@ FakePeer *fake_peer_create(void)
     FakePeer *peer = calloc(1, sizeof(*peer));
     if (peer == NULL)
         return NULL;
+    if (pthread_mutex_init(&peer->capture_lock, NULL) != 0) {
+        free(peer);
+        return NULL;
+    }
     snprintf(peer->cwd, sizeof(peer->cwd), "/");
     return peer;
 }
 
 void fake_peer_destroy(FakePeer *peer)
 {
+    if (peer == NULL)
+        return;
+    pthread_mutex_destroy(&peer->capture_lock);
     free(peer);
 }
 
@@ -114,7 +127,9 @@ void fake_peer_attach(FakePeer *peer, NetSocket *control)
     peer->retrs = 0;
     peer->aborts = 0;
     peer->stors = 0;
+    pthread_mutex_lock(&peer->capture_lock);
     peer->stor_capture_len = 0;
+    pthread_mutex_unlock(&peer->capture_lock);
     peer->cwds = 0;
     peer->mkds = 0;
     peer->deles = 0;
@@ -241,8 +256,10 @@ size_t fake_peer_stor_bytes(const FakePeer *peer, void *out, size_t cap)
 {
     if (peer == NULL || out == NULL || cap == 0)
         return 0;
+    pthread_mutex_lock((pthread_mutex_t *)&peer->capture_lock);
     size_t n = peer->stor_capture_len < cap ? peer->stor_capture_len : cap;
     memcpy(out, peer->stor_capture, n);
+    pthread_mutex_unlock((pthread_mutex_t *)&peer->capture_lock);
     return n;
 }
 
@@ -409,12 +426,14 @@ static void peer_reap_stor(FakePeer *peer)
         size_t got = fake_net_read_tx(peer->stor_data, sink, sizeof(sink));
         if (got == 0)
             break;
+        pthread_mutex_lock(&peer->capture_lock);
         if (peer->stor_capture_len < sizeof(peer->stor_capture)) {
             size_t room = sizeof(peer->stor_capture) - peer->stor_capture_len;
             size_t take = got < room ? got : room;
             memcpy(peer->stor_capture + peer->stor_capture_len, sink, take);
             peer->stor_capture_len += take;
         }
+        pthread_mutex_unlock(&peer->capture_lock);
     }
     if (!fake_net_is_open(peer->stor_data)) {
         if (peer->stor_fail)

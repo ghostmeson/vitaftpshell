@@ -2296,6 +2296,22 @@ static int wait_editor_state(App *app, UiTextEditorState want,
     return 0;
 }
 
+/* The peer thread appends the STOR bytes as it drains the data socket; the
+ * editor's SAVED state can arrive before the test sees the last append. Wait
+ * for the capture to settle instead of reading a partial one. */
+static size_t wait_stor_bytes(FakePeer *peer, void *out, size_t cap,
+                              size_t want)
+{
+    size_t n = 0;
+    for (int i = 0; i < 100000; ++i) {
+        n = fake_peer_stor_bytes(peer, out, cap);
+        if (n >= want)
+            return n;
+        sched_yield();
+    }
+    return n;
+}
+
 static int wait_editor_saved(App *app, HandoffTextEditor *out, int limit)
 {
     for (int i = 0; i < limit; ++i) {
@@ -2430,7 +2446,7 @@ static void test_remote_editor(void)
     CHECK(fake_peer_rename_count(script.peer) >= 1);
     {
         char stored[64];
-        size_t n = fake_peer_stor_bytes(script.peer, stored, sizeof(stored));
+        size_t n = wait_stor_bytes(script.peer, stored, sizeof(stored), 13);
         CHECK(n == 13);
         CHECK(memcmp(stored, "ALPHA2\nBRAVO\n", 13) == 0);
     }
@@ -2559,7 +2575,7 @@ static void test_remote_editor_new(void)
     CHECK(fake_peer_rename_count(script.peer) >= 1);
     {
         char stored[64];
-        size_t n = fake_peer_stor_bytes(script.peer, stored, sizeof(stored));
+        size_t n = wait_stor_bytes(script.peer, stored, sizeof(stored), 5);
         CHECK(n == 5);
         CHECK(memcmp(stored, "hello", 5) == 0);
     }
