@@ -253,6 +253,19 @@ static void test_active_pane(void)
                           draw_dim(C_YELLOW, 0.22f)));
     CHECK(!trace_has_line(17.0f, 75.0f, 17.0f + 456.0f - 14.0f, 75.0f,
                           draw_dim(C_YELLOW, 0.14f)));
+    /* R5: one 1 px stroke. The offset-1 second pass is gone, so no yellow
+     * line sits at y=77 or x=19 and the pixel column shows one run. */
+    CHECK(!trace_has_line(19.0f, 77.0f, 461.0f, 77.0f, C_YELLOW));
+    CHECK(!trace_has_line(19.0f, 429.0f, 19.0f, 77.0f, C_YELLOW));
+    {
+        const uint32_t *fb = preview_pixels();
+        int width = preview_width();
+
+        CHECK((fb[76 * width + 250] & 0xFFu) > 200);
+        CHECK((fb[77 * width + 250] & 0xFFu) < 64);
+        CHECK((fb[200 * width + 18] & 0xFFu) > 200);
+        CHECK((fb[200 * width + 19] & 0xFFu) < 64);
+    }
     /* The fade's base is the bright end: the pixel beside the pane's top edge
      * is warmer than the one at the header gap. */
     {
@@ -273,6 +286,20 @@ static void test_active_pane(void)
     CHECK(trace_text_at_color("REMOTE", 500.0f, 80.0f, C_YELLOW));
     CHECK(trace_text_at_face("REMOTE", 500.0f, 80.0f, FONT_STENCIL));
     CHECK(trace_text_at_color("LOCAL", 32.0f, 80.0f, C_DIM));
+    /* The inactive pane keeps its single cyan-dim stroke. */
+    CHECK(trace_has_line(18.0f, 76.0f, 460.0f, 76.0f,
+                         draw_dim(C_CYAN, 0.45f)));
+    CHECK(!trace_has_line(487.0f, 77.0f, 929.0f, 77.0f, C_YELLOW));
+    CHECK(!trace_has_line(487.0f, 429.0f, 487.0f, 77.0f, C_YELLOW));
+    {
+        const uint32_t *fb = preview_pixels();
+        int width = preview_width();
+
+        CHECK((fb[76 * width + 700] & 0xFFu) > 200);
+        CHECK((fb[77 * width + 700] & 0xFFu) < 64);
+        CHECK((fb[200 * width + 486] & 0xFFu) > 200);
+        CHECK((fb[200 * width + 487] & 0xFFu) < 64);
+    }
     CHECK(trace_has_rect(486.0f, 76.0f - (float)LAYOUT_GLOW_H, 456.0f,
                          (float)LAYOUT_GLOW_H, C_YELLOW));
     CHECK(!trace_has_rect(18.0f, 76.0f - (float)LAYOUT_GLOW_H, 456.0f,
@@ -915,12 +942,12 @@ static void test_pane_band(void)
                               (float)LAYOUT_BAND_STRIP_H, C_WHITE));
     /* R1: the strip is a fade whose top is brighter than its bottom and a
      * faint wash, not the solid white the additive path draws. Sample a
-     * column clear of the title and metric, below the pane's top outline (the
-     * doubled stroke is U2's defect); the field under it is C_PANEL. */
+     * column clear of the title and metric, below the pane's one top outline;
+     * the field under it is C_PANEL. */
     {
         const uint32_t *fb = preview_pixels();
         int width = preview_width();
-        int top = (int)(fb[78 * width + 250] & 0xFFu);
+        int top = (int)(fb[77 * width + 250] & 0xFFu);
         int bottom = (int)(fb[96 * width + 250] & 0xFFu);
 
         CHECK(top > bottom);

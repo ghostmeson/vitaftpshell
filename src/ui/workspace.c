@@ -50,7 +50,6 @@ static void pane_frame(const UiPaneState *p, const LayoutRect *r, int active)
         if (!p->session_lost)
             ui_focus_bloom((float)r->x, (float)r->y, (float)r->w, C_YELLOW);
         pane_outline(r, C_YELLOW, 0.0f);
-        pane_outline(r, C_YELLOW, 1.0f);
     } else {
         ui_wash((float)r->x + 2.0f, (float)r->y + (float)LAYOUT_BAND_H,
                 (float)r->w - 4.0f,
