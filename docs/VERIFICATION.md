@@ -8,7 +8,8 @@
 **Date:** 2026-12-10
 **Status:** `verified` for the 87-row functional matrix (D95, D154) and for the
 b136 UI regression fix row M88 (operator report, 2026-12-10, PCH-1000). The
-v0.1.0 release is a CI rebuild of the b135 application source. AES password
+v0.1.0 release is a CI rebuild of the b135 application source; the v0.1.1
+release is the b136 fix release. AES password
 creation and AES decryption are refused on the current VitaSDK libarchive;
 ZipCrypto reading is the password path.
 
@@ -94,6 +95,20 @@ and LISTEN addresses read one `host:port`. The after-state photos are not
 attached to this record; the evidence is the operator report. The b135 M9 PASS
 covers the old pixels (the doubled outline and the solid bloom) and does not
 sign off the corrected emission; M88 does.
+
+## Release v0.1.1 (CI, 2026-12-10)
+
+**Tag:** `v0.1.1` at `1d60c02` (the release-prep commit; `src/` is identical to
+`7fae3fa`, the b136 console-pass source).
+**Asset:** `vitaftpshell-v01.01-b1000007.vpk` (1,714,985 bytes; SHA-256
+`bf929d3238a1435185da254f41a5f1cc844f4f21697ccd123acfb5b7fad64eaa`)
+**URL:** https://github.com/ghostmeson/vitaftpshell/releases/tag/v0.1.1
+
+**Result:** the release workflow ran the host suites, the sanitizers, and the
+preview, built in the pinned VitaSDK image under the CI build-number namespace,
+and published exactly one VPK. The asset is a CI rebuild of the b136 fix
+source; the b136 console pass (M88) is the hardware evidence, and the b135
+87-row matrix remains the functional evidence. The app reports version 01.01.
 
 ## Text editor (b133, host)
 
