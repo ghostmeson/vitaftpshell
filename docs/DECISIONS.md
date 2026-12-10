@@ -4254,7 +4254,8 @@ carry the scoped claim.
 ## D155. The console's additive blend ignores mask alpha; the fix uses alpha-blended masks
 
 **Date:** 2026-12-10
-**Status:** accepted; the fix is planned in the 2026-12-10 UI regression plan (U1).
+**Status:** accepted; implemented in b136 (host-complete). The fix-build console
+observation (M88) is PENDING the operator's flash.
 
 **Context:** The UI polish emission (D149-D153) draws the wordmark glow, pane
 bloom, and band strips with `draw_glow`/`draw_fade` over alpha masks. On the
@@ -4282,7 +4283,11 @@ photos in `logs/ui-bugs/`, not console instrumentation.
    the blend trace are the evidence for the corrected emission; the functional
    matrix stays verified.
 
-**Consequences:** the plan's U1 through U8 restore the design the host renders
-show; the fix build is the next source-changing build (b136 at writing), and the
-release session's v0.1.0 tag is unaffected. D149 points 2 and 5 are superseded
-as the mechanism and host-parity claim; the rest of D140-D153 stands.
+**Consequences:** U1 through U7 and the host half of U8 restore the design the
+host renders show. The fix build is `vitaftpshell-v01.00-b136.vpk` (1,675,920
+bytes, SHA-256
+`9222ce1d73ec08f43793bcc0fb2f9f5603ee689c123321a90d60090fc75f75aa`); its
+console row M88 is PENDING until the operator flashes it and records the seven
+screen states plus the port focus. The release session's v0.1.0 tag is
+unaffected. D149 points 2 and 5 are superseded as the mechanism and host-parity
+claim; the rest of D140-D153 stands.

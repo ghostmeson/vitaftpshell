@@ -194,9 +194,9 @@ Margin 18; pane gutter 12; dock gap 12; legend gap 8. Panes are satellites: a
 - **Values:** a known size is white; `--`, `DIR`, `UP`, and `DRIVE RO` are dim.
   On the active cursor slab the name and value are near-black. A size the source
   does not report is never shown as zero.
-- **Active pane:** a full yellow outline that follows the pane chamfer, plus a
-  static additive bloom just outside it; the title is yellow. The bloom is
-  suppressed on a lost session. The inactive pane keeps a dim title, a
+- **Active pane:** one 1 px yellow outline that follows the pane chamfer, plus
+  a static alpha-blended bloom just outside it; the title is yellow. The bloom
+  is suppressed on a lost session. The inactive pane keeps a dim title, a
   `C_CYAN_DIM` path, a `C_HAIR` cursor bar, and a 2.5 % wash.
 - **Marks:** view-scoped. Each of the three views keeps its own marks; the band
   shows the count in yellow and the total known size in white. Marks survive
@@ -384,9 +384,12 @@ server line are fixed chrome; the host is a user-typed name on PVF 18.
 
 ### Legend
 
-- Standard: `[X] OPEN  [O] UP  [□] MARK  [△] ACTIONS  L/R PANE  START SERVER
-  SELECT SITES`.
-- Both local: `[X] OPEN`; the rest of the standard legend is unchanged.
+- Standard: `[X] OPEN` on a folder, an up row, or a non-package file, and
+  `[X] INSTALL` on a `.vpk` file (the reducer's Cross action for the cursor
+  row; a mark never changes it), then `[O] UP  [□] MARK  [△] ACTIONS  L/R PANE
+  START SERVER  SELECT SITES`.
+- Both local: `[X] OPEN`, or `[X] INSTALL` on a `.vpk`; the rest of the
+  standard legend is unchanged.
 - Reconnect: `[X] RECONNECT  [O] DISMISS  L/R PANE  START SERVER  SELECT SITES`.
 
 ## FLOATING CARD
@@ -1032,9 +1035,10 @@ archive kinds) are described below.
   (R19). A 2 px scrollbar sits at 758 when the set overflows. A long set
   scrolls; the count, known size, warning, and options never move. A prompt
   with no list draws its body copy from 188 on 24 px copy lines.
-- The total is stencil 1.5 dim (`12 ITEMS - 3.7 KB KNOWN`); the warning is
-  stencil 1.5 yellow, and its last glyph row clears the option row by at least
-  12 px (R11).
+- The total is stencil 1.5 dim (`12 ITEMS - 3.7 KB KNOWN`); a one-item total
+  singularizes (`1 ITEM`, `1 ITEM - 1.0 KB KNOWN`). The warning is stencil 1.5
+  yellow, and its last glyph row clears the option row by at least 12 px
+  (R11).
 - The options: two 200 px slabs at 260 and 500 with a stencil 2.0 label, or
   three 170 px slabs at 210, 395, and 580 with a stencil 1.5 label to keep
   padding. The 40 px row sits at 364, inside the 255 px body, so the focus

@@ -15,20 +15,22 @@ and the host suites pass. The local workspace, the cross-pane folder transfer,
 the remote clipboard, the two-zone UI type pass (D121), the preview card
 (D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
 installation (D124), the 17-row model-gated drive list (D125), the shared
-power hold (D126), the text editor (D130-D137), and the UI polish pass
-(D140-D153) are shipped.
+power hold (D126), the text editor (D130-D137), the UI polish pass
+(D140-D153), and the UI regression fix (D155) are shipped.
 The power hold initializes the shell-event system before the first PS-button
 lock (D127) and renews the auto-suspend tick from a dedicated adapter thread
 (D128); a manual power press remains the console's normal standby and is not
 intercepted (D129).
 The D95 console pass ran on a PCH-1000 on 2026-12-10 against the UI-polish
 review-fix source (commit `5a562f4`): all 87 matrix rows pass, including the
-seven former PART rows (M5, M10, M13, M14, M25, M26, M27). The build number and
-artifact hash are in the evidence record. M24's `imc0:` leg is N/A on the
-PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0 release is a
-CI rebuild of the same application source. AES password creation and AES
-decryption are refused on the current VitaSDK libarchive; ZipCrypto reading is
-the password path.
+seven former PART rows (M5, M10, M13, M14, M25, M26, M27). The UI
+regression fix is host-complete; its corrected-emission row (M88) is PENDING
+until the operator flashes the fix build and records the console photos. The
+build number and artifact hash are in the evidence record. M24's `imc0:` leg is
+N/A on the PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0
+release is a CI rebuild of the same application source. AES password creation
+and AES decryption are refused on the current VitaSDK libarchive; ZipCrypto
+reading is the password path.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).

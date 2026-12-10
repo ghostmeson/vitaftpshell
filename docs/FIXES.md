@@ -8,7 +8,7 @@ This file is an **index**, not the full evidence record:
 - [`VERIFICATION.md`](VERIFICATION.md) owns the hardware matrix, the logs, the
   core-dump analysis, and the host-test evidence.
 - [`DECISIONS.md`](DECISIONS.md) owns the numbered product and architecture
-  choices (D53–D154 for this period).
+  choices (D53–D155 for this period).
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) owns the layering and port rules.
 - [`DESIGN.md`](DESIGN.md) owns the settled layout, states, and input.
 
@@ -27,12 +27,21 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b135.vpk`, 1,675,946
+- **Current product artifact:** `vitaftpshell-v01.00-b136.vpk`, 1,675,920
+  bytes, SHA-256
+  `9222ce1d73ec08f43793bcc0fb2f9f5603ee689c123321a90d60090fc75f75aa`.
+  It adds the UI regression fix (D155): alpha-blended masks, the one-stroke
+  active pane, the cursor-row Cross verb, the server port focus and attached
+  address, the singular confirm count, the grammatical COPY/MOVE consequence,
+  and the SITES/card/editor/server fits. The host gates pass; the fix-build
+  console row M88 is PENDING until the operator flashes it.
+- **Verified matrix artifact:** `vitaftpshell-v01.00-b135.vpk`, 1,675,946
   bytes, SHA-256
   `91c91e23442020ef121ff466b946f881b899b822b1152c7edaf3684219310cde`.
   It adds the UI polish (D140-D153) and its review fixes on the b133 editor;
   the D95 console pass on 2026-12-10 made all 87 matrix rows PASS, so the
-  project is `verified` (D154 records M24's PCH-1000 `imc0:` leg as N/A).
+  project is `verified` for that matrix (D154 records M24's PCH-1000 `imc0:`
+  leg as N/A).
 - **Previous product artifact:** `vitaftpshell-v01.00-b132.vpk`, 1,674,445
   bytes, SHA-256
   `1f61e4ab5de9e1443170cb2ef7b69f12ecde8b2cbbc51db8a617431b0aed1b16`;
@@ -99,6 +108,51 @@ passes.
   M10, M13, M14, M25, M26, and M27 were partly observed. The b135 pass on
   2026-12-10 completed them and every other row: 87 PASS, 0 PENDING, 0 PART,
   with M24's `imc0:` leg N/A on the PCH-1000 (D154).
+
+## UI regression fix (b136, host)
+
+**Symptom:** the UI polish emission drew solid quads on the console: the band
+strips were white bars, the wordmark a yellow rectangle, and the pane and
+editor blooms solid bars, while the host previews showed the falloff. The
+console's additive blend is ONE/ONE and discards both the mask alpha and the
+tint alpha; the host shim scaled additive by source alpha, so the preview and
+the host tests agreed with each other and not with the hardware. The same
+screens showed a doubled active-pane stroke, `SEND` on a file the reducer
+opens, an invisible port focus, `1 ITEMS`, an orphaned `PASTE.`, and long
+values touching or leaving their columns.
+
+**Fix:** U1 through U7 of the 2026-12-10 UI regression plan: alpha-blend the glow, fade,
+and flat wash; model ONE/ONE in the shim and trace the blend; keep one 1 px
+pane stroke; derive the Cross verb from the cursor row (`OPEN`/`INSTALL`) in
+the legend and dock; derive the server port focus from `!focus_start` and
+attach the address port; singularize the count through `fmt_count`; rewrite
+the local COPY/MOVE consequence; and fit the SITES name, card LOGIN, editor
+user values, and server client address.
+
+**Evidence:** `./tools/test/run.sh`, `./tools/test/asan.sh`,
+`./tools/test/tsan.sh`, `./tools/preview/run.sh` (95 states), the docs gate,
+and `./build.sh` pass. The new tests are red on the pre-fix code: the
+gray-field and additive-model cases (`test_draw_masks`), the band/wordmark
+pixels and one-stroke column (`test_render_workspace`), the reducer-driven
+port focus and address (`test_render_screens`), the singular count, the
+consequence wrap, and the long-value fits. The build emits b136; the stack
+gate reports 61,092 B; the font link has PVF and no PGF or Spleen.
+
+**Console:** PENDING. M88 records the fix-build observation: the falloff at the
+wordmark, band strips, active pane, and editor focus; one pane stroke; `X OPEN`
+or `X INSTALL` by row; the port focus with `EDIT PORT`; `1 ITEM`; the corrected
+consequence; and one `host:port` format. The b135 M9 PASS covers the old
+pixels and does not sign off the corrected emission.
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| b136 | Solid band strips, wordmark pool, pane bloom, and editor bloom → the console's ONE/ONE additive blend discards the mask and tint alphas; the shim scaled by alpha | Alpha-blend `draw_glow`/`draw_fade`/`draw_flat_wash`; model ONE/ONE for textures and rectangles in the shim; add the trace `additive` flag | `test_draw_masks` gray-field, additive-model, and degraded cases; `test_render_workspace` band/wordmark pixels | HOST |
+| b136 | Active pane drew two yellow strokes → `pane_outline` ran at offset 0 and offset 1 | Keep the 0-offset stroke only | `test_active_pane` line and pixel-column assertions | HOST |
+| b136 | Legend read `SEND` on files and marked sets; dock read `X TO SEND` → the verb ignored the reducer's Cross | `ui_state_row_is_vpk`; `OPEN`/`INSTALL` from the cursor row; both dock hints | `test_open_verb` plus the reducer command assertion | HOST |
+| b136 | Port focus never drew and the legend never said `EDIT PORT` → `port_focus` had no production writer | Derive from `!focus_start`; legend and dock name `EDIT PORT`; attach the address port | `test_server` focus through the reducer; `test_server_port_editor` `STOP THE SERVER FIRST` | HOST |
+| b136 | Confirm count read `1 ITEMS` → no singular branch | `fmt_count` in the known and unknown branches | `test_confirm` one-directory, one-file, and three-item cases | HOST |
+| b136 | COPY/MOVE consequence ungrammatical and orphaned `PASTE.` → the old string | `COPIES`/`MOVES` the marks or this item to the clipboard; wrap asserted | `test_actions` | HOST |
+| b136 | Long SITES name touched the host; long card LOGIN, editor, and server values left their regions → missing or wrong fits | 256 px SITES name; label-aware LOGIN and editor fits; runtime-fit client address | `test_sites`, `test_editor`, `test_server` long fixtures | HOST |
 
 ## Host test flake (b135, host)
 

@@ -1,18 +1,17 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b135.vpk (packaged 2026-12-10)
-**SHA-256:** 91c91e23442020ef121ff466b946f881b899b822b1152c7edaf3684219310cde
-**ELF:** build/vitaftpshell, 3,228,340 bytes
-**Commit:** `5a562f4` on `feat/ui-polish` (the UI-polish review-fix head; merged to `main` as `10fbe33`)
+**Build:** vitaftpshell-v01.00-b136.vpk (packaged 2026-12-10)
+**SHA-256:** 9222ce1d73ec08f43793bcc0fb2f9f5603ee689c123321a90d60090fc75f75aa
+**ELF:** build/vitaftpshell, 3,228,620 bytes
+**Commit:** `2ab0334` on `fix/ui-polish-regressions` (U1 through U7; the U8 docs commit follows)
 **Console:** PS Vita 3.65 Enso (PCH-1000); the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-10
-**Status:** `verified`. b135 is the D95 pass artifact. The operator reports all
-87 matrix rows pass on the PCH-1000: the 80 former PENDING rows and the seven
-former PART rows (M5, M10, M13, M14, M25, M26, M27). M24's `imc0:` leg is N/A on
-the PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0 release is
-a CI rebuild of the same application source. AES password creation and AES
-decryption are refused on the current VitaSDK libarchive; ZipCrypto reading is
-the password path.
+**Status:** `verified` for the b135 87-row functional matrix (D95, D154). The
+b136 UI regression fix is host-complete; its corrected-emission row M88 is
+PENDING until the operator flashes b136 and records the console photos. The
+v0.1.0 release is a CI rebuild of the b135 application source. AES password
+creation and AES decryption are refused on the current VitaSDK libarchive;
+ZipCrypto reading is the password path.
 
 ## D95 console pass (b135, PCH-1000)
 
@@ -60,6 +59,35 @@ pass (`src/` is unchanged), built in the pinned image with
 `-Wl,--allow-multiple-definition` for the image's duplicate zlib `z_errmsg`.
 The b135 VPK remains the tested artifact; the release asset is not
 byte-identical.
+
+## UI regression fix (b136, host)
+
+**Date:** 2026-12-10
+**Build:** `vitaftpshell-v01.00-b136.vpk` (1,675,920 bytes; SHA-256
+`9222ce1d73ec08f43793bcc0fb2f9f5603ee689c123321a90d60090fc75f75aa`)
+**ELF:** `build/vitaftpshell`, 3,228,620 bytes
+**Commit:** `2ab0334` on `fix/ui-polish-regressions` (U1 through U7; the U8
+docs commit follows)
+**Scope:** the eight-unit 2026-12-10 UI regression plan (D155): the alpha-blended
+mask quads and the shim's ONE/ONE model, the one-stroke active pane, the
+cursor-row Cross verb, the server port focus and attached address, the singular
+confirm count, the grammatical COPY/MOVE consequence, and the SITES, card LOGIN,
+editor, and server fits.
+
+**Result:** the host gates pass: `./tools/test/run.sh` (layering, docs,
+text-size, UI-semantics, worker-stack, and every host suite), `./tools/test/asan.sh`,
+`./tools/test/tsan.sh`, `./tools/preview/run.sh` (95 states), and
+`python3 tools/check_docs.py --root .`. The new tests are red on the pre-fix
+code: the gray-field and additive-model cases (`test_draw_masks`), the
+band/wordmark pixels and one-stroke column (`test_render_workspace`), the
+reducer-driven port focus and address (`test_render_screens`), the singular
+count, the consequence wrap, and the long-value fits. `./build.sh` emits b136;
+the stack gate reports 61,092 B; the font link has PVF and no PGF or Spleen.
+
+**Console:** PENDING. M88 records the fix-build observation. The b135 M9 PASS
+covers the old pixels (the doubled outline and the solid bloom) and does not
+sign off the corrected emission. The host preview is a regression check, not the
+fix evidence; the console photos and the blend trace are the evidence.
 
 ## Text editor (b133, host)
 
@@ -808,17 +836,17 @@ report, the read-only folder state, and the nine-row ledger; M35 covers the
 remote clipboard; M33-M34 cover the launcher and LiveArea art shipped in
 `sce_sys/`; M45-M56 cover the floating card shell and local archive extraction
 and ZIP creation; M57-M73 cover VPK installation, the model-gated drive list,
-and the power hold; M74-M87 cover the text editor. All 87 rows PASS on b135. A
-row's title names the behavior; the build it was observed on lives in its
-evidence. The manual power button is the console's normal standby and is not
+and the power hold; M74-M87 cover the text editor. All 87 rows PASS on b135; M88 is the b136
+fix-build observation and is PENDING. A row's title names the behavior; the
+build it was observed on lives in its evidence. The manual power button is the console's normal standby and is not
 intercepted (D129); M67/M68/M70 test idle auto-suspend only. M24 records the
 model-gated rule: `imc0:` is N/A on the PCH-1000, and the PCH-2000 row is
 future hardware.
 
 **Exit condition resolved.** D154 records that M24's `imc0:` leg is N/A on the
 PCH-1000, the model-appropriate evidence for v1; the PCH-2000 row remains
-future hardware and is not a v1 gate. The matrix is 87 PASS, 0 PENDING, and
-0 PART.
+future hardware and is not a v1 gate. The b135 matrix is 87 PASS, 0 PENDING,
+and 0 PART; M88 is the fix-build row and is PENDING.
 
 | Row | Setup | Expected | Observed | Evidence | Result |
 |---|---|---|---|---|---|
@@ -830,7 +858,7 @@ future hardware and is not a v1 gate. The matrix is 87 PASS, 0 PENDING, and
 | M6 | Denials through the server | `boot_config.txt`, `ux0:tai` upload, volume-root delete all refuse, and nothing is created | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
 | M7 | Second client and stop-during-write | A second client is accepted; a fifth is refused; a data command during the owner's transfer answers 450; stop during a write confirms and leaves no partial | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
 | M8 | Network loss and cancel | Server stops and reports; cancel takes effect within 5 s; no crash dump | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
-| M9 | Selection and palette | Cursor slab legible in both panes, ACTIONS, and SITES; marks and risk stay visible; active pane outline and bloom; confirm list unchanged; failures red, neutral notices not | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
+| M9 | Selection and palette | Cursor slab legible in both panes, ACTIONS, and SITES; marks and risk stay visible; active pane outline and bloom; confirm list unchanged; failures red, neutral notices not | b135 pass: operator reports the row passed as specified. The b135 pixels include the doubled outline and the solid bloom, so this PASS covers the old visual; M88 records the corrected emission on the fix build | b135 operator report (2026-12-10, PCH-1000); M88 | PASS |
 | M10 | Cursor copy and dock words | COPY/PASTE without a mark; three-item batch ends `COPIED 3 ITEMS`; all-skipped `SKIPPED`; partial yellow; rename and new folder name themselves; no `2 OF 1` | b135 pass: COPY/PASTE without a mark; the three-item batch ended `COPIED 3 ITEMS`; all-skipped `SKIPPED`; partial yellow; rename and new folder named themselves; no `2 OF 1` | b135 operator report (2026-12-10, PCH-1000); b43 report 2026-11-14 | PASS |
 | M11 | Local cancel and conflict prompt | Large local copy stops within 5 s with no partial; one conflict prompt names every existing destination; CANCEL ends the batch; cancelled delete reports `DELETED n OF m` | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
 | M12 | Parallel lanes and collision | Local copy and unrelated download progress; colliding paste asks WAIT/SKIP/CANCEL; WAIT resumes; server `STOR` on a held path gets 450; unrelated `PASV`/`LIST` work | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
@@ -909,6 +937,7 @@ future hardware and is not a v1 gate. The matrix is 87 PASS, 0 PENDING, and
 | M85 | Editor power hold | A dirty editor and an open IME. Passes when: the console stays awake while dirty or the IME is open and releases the hold when clean and closed; the OLED may blank | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
 | M86 | Dirty close and revert | A dirty editor. Passes when: Circle offers SAVE, DISCARD, CANCEL with CANCEL first; SAVE keeps the editor open through `SAVING`; a failure returns dirty; a close with a save in flight is refused `SAVE IN PROGRESS`; REVERT asks and restores the last saved bytes | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
 | M87 | Sixteen-megabyte local file | A 16 MB local file. Passes when: it opens and saves; the free-heap reading before and after is recorded; the 16 MB cap survives or the plan returns to planning | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
+| M88 | UI regression fix emission and copy | The wordmark pool, band strips, active-pane bloom, editor focus, and missing-mask fallback show the host falloff, not solid quads; the active pane has one 1 px stroke; the legend reads `X OPEN` or `X INSTALL` by row and the dock agrees; the server port focus shows the 2 px bar and 4% wash with `EDIT PORT` / `X TO EDIT PORT`; a one-item confirm reads `1 ITEM`; the local COPY/MOVE consequence is grammatical; the STATUS and LISTEN addresses read the same `host:port` | PENDING: the operator has not flashed b136 yet | fix build b136 (host gates pass; console observation pending) | PENDING |
 
 ## Install and launch
 

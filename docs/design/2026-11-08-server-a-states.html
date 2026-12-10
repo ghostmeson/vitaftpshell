@@ -403,10 +403,8 @@
     text(g, 'STATUS', 32, 84, PX.label, COL.dim, 2);
     text(g, s.state, 32, 108, PX.primary, s.stateColor);
 
-    text(g, 'FTP://', 32, 166.5, PX.micro, COL.dim);
-    const ipX = 32 + tw('FTP://', PX.micro) + 8;
-    text(g, s.ip, ipX, 156, PX.value, s.live ? COL.cyan : COL.dim);
-    text(g, ':1337', ipX + tw(s.ip, PX.value), 166.5, PX.micro, s.live ? COL.cyanDim : COL.dim);
+    text(g, s.ip, 32, 156, PX.value, s.live ? COL.cyan : COL.dim);
+    text(g, ':1337', 32 + tw(s.ip, PX.value), 166.5, PX.micro, s.live ? COL.cyanDim : COL.dim);
 
     if (s.error) text(g, s.error, 32, 190, PX.micro, COL.yellow);
 
@@ -537,7 +535,7 @@
     error: 'PORT 1337 IS IN USE - TRY ANOTHER PORT', clients: 0, portFocus: true, slabFocus: false,
     slab: { label: 'START SERVER', primary: true },
     client: 'none',
-    dock: { state: 'IDLE', stateColor: COL.dim, subject: 'SERVER OFF', right: [{ s: 'PORT 1337', c: COL.dim }], progress: null, left: 'START FAILED', leftColor: COL.yellow },
+    dock: { state: 'IDLE', stateColor: COL.dim, subject: 'SERVER OFF', right: [{ s: 'PORT 1337', c: COL.dim }], progress: null, left: 'X TO EDIT PORT', leftColor: COL.white },
     legend: 'editport'
   };
 

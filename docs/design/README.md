@@ -159,6 +159,7 @@ legend while it is open. The sheets still read `[X] OPEN/SEND` and
 | 2026-12-10 | [Emission after — two lanes](2026-12-10-emission-after-two-lanes.png) | Post-polish 2×: 0.06-to-0.02 strip falloff and the `LOCAL n/m` badge |
 | 2026-12-10 | [Emission before — editor](2026-12-10-emission-before-editor.png) | Pre-polish 2×: no focus bloom and an unbanded rail heading |
 | 2026-12-10 | [Emission after — editor](2026-12-10-emission-after-editor.png) | Post-polish 2×: one cyan focus fade, the rail's compact band, and the two-line header |
+| 2026-12-10 | [UI regression fix console evidence](2026-12-10-ui-fix-console.md) | The seven pre-fix console photos of the solid emission and confirmed defects; the fix-build after states are PENDING the operator's flash |
 
 **2026-12-03 README renders (host renders, source `5a562f4`, regenerated
 2026-12-10 from the UI-polish review-fix tree):** fourteen 1920×1088 renders
