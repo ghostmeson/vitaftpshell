@@ -10,6 +10,9 @@ execution: code
 
 # vitaFTPShell UI Regression Fix - Plan
 
+**Status:** executed. U1-U8 are complete on `main`; the b136 console pass (M88)
+passed on a PCH-1000 on 2026-12-10.
+
 **Target repo:** vitaFTPShell. The fix targets the polished release tree (`feat/readme-release-v010`); the research head was `b21955c`, and the branch moves, so the implementer branches from its current head (or its `origin/main` merge). The plan is committed on the polished tree; the implementer branches from `origin/main` and keeps the plan's repo-relative paths.
 
 ## Goal Capsule

@@ -31,8 +31,10 @@ intercepted (D129).
 The D95 console pass ran on a PCH-1000 on 2026-12-10 against the UI-polish
 review-fix source (commit `5a562f4`): all 87 matrix rows pass, including the
 seven former PART rows (M5, M10, M13, M14, M25, M26, M27). The UI
-regression fix is host-complete; its corrected-emission row (M88) is PENDING
-until the operator flashes the fix build and records the console photos. The
+regression fix passed its corrected-emission row (M88) on the fix build
+(2026-12-10, PCH-1000): the emission falls off, the active pane has one
+stroke, the legend and dock name OPEN/INSTALL by row, the port focus shows
+EDIT PORT, a one-item confirm reads 1 ITEM, and the addresses match. The
 build number and artifact hash are in the evidence record. M24's `imc0:` leg is
 N/A on the PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0
 release is a CI rebuild of the same application source. AES password creation
@@ -99,7 +101,7 @@ rows that prove them on hardware.
 | Phase 3: Protocol engines | Client and server machines against scripted peers — done |
 | Phase 4: Operations and state | Queue, planner, executor, reducer, handoff — done |
 | Phase 5: Screens and composition | Seven surfaces, adapters, runtime, host integration test — done |
-| Phase 6: v1 completion and verification | The code is host-complete: the local workspace, the cross-pane folder transfer, its review remediation, the two-zone UI type pass, and the preview card. The 87-row console matrix passed on 2026-12-10 against commit `5a562f4`; M24's `imc0:` leg is N/A on the PCH-1000 (D154) |
+| Phase 6: v1 completion and verification | The code is host-complete: the local workspace, the cross-pane folder transfer, its review remediation, the two-zone UI type pass, and the preview card. The 87-row console matrix passed on 2026-12-10 against commit `5a562f4`, and the UI regression fix row M88 passed on the fix build; M24's `imc0:` leg is N/A on the PCH-1000 (D154) |
 
 ## Failure policy
 

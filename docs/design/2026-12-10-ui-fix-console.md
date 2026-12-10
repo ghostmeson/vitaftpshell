@@ -22,10 +22,11 @@ The seven photos are the problem evidence, captured on the PCH-1000:
 | Server off | [2026-12-10-083912.jpg](../../logs/ui-bugs/2026-12-10-083912.jpg) |
 | Confirm | [2026-12-10-083926.jpg](../../logs/ui-bugs/2026-12-10-083926.jpg) |
 
-**After states:** PENDING the operator's flash of the fix build. Capture the
-same seven states plus the server port-focus state, store them here as
-`2026-12-10-ui-fix-console-<state>.png`, and update this sheet and the M88 row
-in [`../VERIFICATION.md`](../VERIFICATION.md). The expected result is the host
-render's falloff at the wordmark, the band strips, the active pane, and the
-editor focus; one pane stroke; `X OPEN`/`X INSTALL` by row; `EDIT PORT` with the
-port focus; `1 ITEM`; the grammatical consequence; and one `host:port` format.
+**After states:** PASS. The operator flashed `vitaftpshell-v01.00-b136.vpk` on
+a PCH-1000 on 2026-12-10 and reports the same seven states plus the server
+port-focus state show the host render's falloff at the wordmark, the band
+strips, the active pane, and the editor focus; one pane stroke;
+`X OPEN`/`X INSTALL` by row; `EDIT PORT` with the port focus; `1 ITEM`; the
+grammatical consequence; and one `host:port` format. The after-state photos
+are not attached to this sheet; the evidence is the operator report. The M88
+row in [`../VERIFICATION.md`](../VERIFICATION.md) records the pass.

@@ -6,9 +6,8 @@
 **Commit:** `2ab0334` on `fix/ui-polish-regressions` (U1 through U7; the U8 docs commit follows)
 **Console:** PS Vita 3.65 Enso (PCH-1000); the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-10
-**Status:** `verified` for the b135 87-row functional matrix (D95, D154). The
-b136 UI regression fix is host-complete; its corrected-emission row M88 is
-PENDING until the operator flashes b136 and records the console photos. The
+**Status:** `verified` for the 87-row functional matrix (D95, D154) and for the
+b136 UI regression fix row M88 (operator report, 2026-12-10, PCH-1000). The
 v0.1.0 release is a CI rebuild of the b135 application source. AES password
 creation and AES decryption are refused on the current VitaSDK libarchive;
 ZipCrypto reading is the password path.
@@ -60,7 +59,7 @@ pass (`src/` is unchanged), built in the pinned image with
 The b135 VPK remains the tested artifact; the release asset is not
 byte-identical.
 
-## UI regression fix (b136, host)
+## UI regression fix (b136, console)
 
 **Date:** 2026-12-10
 **Build:** `vitaftpshell-v01.00-b136.vpk` (1,675,920 bytes; SHA-256
@@ -84,10 +83,17 @@ reducer-driven port focus and address (`test_render_screens`), the singular
 count, the consequence wrap, and the long-value fits. `./build.sh` emits b136;
 the stack gate reports 61,092 B; the font link has PVF and no PGF or Spleen.
 
-**Console:** PENDING. M88 records the fix-build observation. The b135 M9 PASS
+**Console:** PASS. The operator flashed b136 on a PCH-1000 on 2026-12-10 and
+reports every matrix row, including M88, passed as specified: the wordmark pool,
+band strips, active-pane bloom, editor focus, and missing-mask fallback show the
+host falloff rather than solid quads; the active pane has one 1 px stroke; the
+legend and dock read `X OPEN` or `X INSTALL` by row; the server port focus shows
+the 2 px bar and 4% wash with `EDIT PORT` / `X TO EDIT PORT`; a one-item confirm
+reads `1 ITEM`; the local COPY/MOVE consequence is grammatical; and the STATUS
+and LISTEN addresses read one `host:port`. The after-state photos are not
+attached to this record; the evidence is the operator report. The b135 M9 PASS
 covers the old pixels (the doubled outline and the solid bloom) and does not
-sign off the corrected emission. The host preview is a regression check, not the
-fix evidence; the console photos and the blend trace are the evidence.
+sign off the corrected emission; M88 does.
 
 ## Text editor (b133, host)
 
@@ -836,8 +842,8 @@ report, the read-only folder state, and the nine-row ledger; M35 covers the
 remote clipboard; M33-M34 cover the launcher and LiveArea art shipped in
 `sce_sys/`; M45-M56 cover the floating card shell and local archive extraction
 and ZIP creation; M57-M73 cover VPK installation, the model-gated drive list,
-and the power hold; M74-M87 cover the text editor. All 87 rows PASS on b135; M88 is the b136
-fix-build observation and is PENDING. A row's title names the behavior; the
+and the power hold; M74-M87 cover the text editor. All 87 rows PASS on b135; M88 PASS on b136
+(2026-12-10, PCH-1000). A row's title names the behavior; the
 build it was observed on lives in its evidence. The manual power button is the console's normal standby and is not
 intercepted (D129); M67/M68/M70 test idle auto-suspend only. M24 records the
 model-gated rule: `imc0:` is N/A on the PCH-1000, and the PCH-2000 row is
@@ -845,8 +851,8 @@ future hardware.
 
 **Exit condition resolved.** D154 records that M24's `imc0:` leg is N/A on the
 PCH-1000, the model-appropriate evidence for v1; the PCH-2000 row remains
-future hardware and is not a v1 gate. The b135 matrix is 87 PASS, 0 PENDING,
-and 0 PART; M88 is the fix-build row and is PENDING.
+future hardware and is not a v1 gate. The matrix is 88 PASS (87 on b135 plus
+M88 on b136), 0 PENDING, and 0 PART.
 
 | Row | Setup | Expected | Observed | Evidence | Result |
 |---|---|---|---|---|---|
@@ -937,7 +943,7 @@ and 0 PART; M88 is the fix-build row and is PENDING.
 | M85 | Editor power hold | A dirty editor and an open IME. Passes when: the console stays awake while dirty or the IME is open and releases the hold when clean and closed; the OLED may blank | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
 | M86 | Dirty close and revert | A dirty editor. Passes when: Circle offers SAVE, DISCARD, CANCEL with CANCEL first; SAVE keeps the editor open through `SAVING`; a failure returns dirty; a close with a save in flight is refused `SAVE IN PROGRESS`; REVERT asks and restores the last saved bytes | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
 | M87 | Sixteen-megabyte local file | A 16 MB local file. Passes when: it opens and saves; the free-heap reading before and after is recorded; the 16 MB cap survives or the plan returns to planning | b135 pass: operator reports the row passed as specified | b135 operator report (2026-12-10, PCH-1000) | PASS |
-| M88 | UI regression fix emission and copy | The wordmark pool, band strips, active-pane bloom, editor focus, and missing-mask fallback show the host falloff, not solid quads; the active pane has one 1 px stroke; the legend reads `X OPEN` or `X INSTALL` by row and the dock agrees; the server port focus shows the 2 px bar and 4% wash with `EDIT PORT` / `X TO EDIT PORT`; a one-item confirm reads `1 ITEM`; the local COPY/MOVE consequence is grammatical; the STATUS and LISTEN addresses read the same `host:port` | PENDING: the operator has not flashed b136 yet | fix build b136 (host gates pass; console observation pending) | PENDING |
+| M88 | UI regression fix emission and copy | The wordmark pool, band strips, active-pane bloom, editor focus, and missing-mask fallback show the host falloff, not solid quads; the active pane has one 1 px stroke; the legend reads `X OPEN` or `X INSTALL` by row and the dock agrees; the server port focus shows the 2 px bar and 4% wash with `EDIT PORT` / `X TO EDIT PORT`; a one-item confirm reads `1 ITEM`; the local COPY/MOVE consequence is grammatical; the STATUS and LISTEN addresses read the same `host:port` | b136 pass: operator reports the row passed as specified | b136 operator report (2026-12-10, PCH-1000) | PASS |
 
 ## Install and launch
 

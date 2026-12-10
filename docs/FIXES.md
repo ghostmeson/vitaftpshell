@@ -33,8 +33,8 @@ passes.
   It adds the UI regression fix (D155): alpha-blended masks, the one-stroke
   active pane, the cursor-row Cross verb, the server port focus and attached
   address, the singular confirm count, the grammatical COPY/MOVE consequence,
-  and the SITES/card/editor/server fits. The host gates pass; the fix-build
-  console row M88 is PENDING until the operator flashes it.
+  and the SITES/card/editor/server fits. The host gates pass and M88 passed on
+  a PCH-1000 on 2026-12-10, so the fix carries `HW` evidence.
 - **Verified matrix artifact:** `vitaftpshell-v01.00-b135.vpk`, 1,675,946
   bytes, SHA-256
   `91c91e23442020ef121ff466b946f881b899b822b1152c7edaf3684219310cde`.
@@ -138,11 +138,12 @@ port focus and address (`test_render_screens`), the singular count, the
 consequence wrap, and the long-value fits. The build emits b136; the stack
 gate reports 61,092 B; the font link has PVF and no PGF or Spleen.
 
-**Console:** PENDING. M88 records the fix-build observation: the falloff at the
+**Console:** PASS. The operator flashed b136 on a PCH-1000 on 2026-12-10 and
+reports every matrix row, including M88, passed as specified: the falloff at the
 wordmark, band strips, active pane, and editor focus; one pane stroke; `X OPEN`
 or `X INSTALL` by row; the port focus with `EDIT PORT`; `1 ITEM`; the corrected
 consequence; and one `host:port` format. The b135 M9 PASS covers the old
-pixels and does not sign off the corrected emission.
+pixels and does not sign off the corrected emission; M88 does.
 
 **Review:** the focused review (correctness plus a local adversarial read; the
 cross-model peer is prohibited by the workspace model rule) returned Ready to
@@ -154,13 +155,13 @@ client-address fit is limited by the 32-byte field.
 
 | Build | Symptom → cause | Fix | Evidence | Status |
 |---|---|---|---|---|
-| b136 | Solid band strips, wordmark pool, pane bloom, and editor bloom → the console's ONE/ONE additive blend discards the mask and tint alphas; the shim scaled by alpha | Alpha-blend `draw_glow`/`draw_fade`/`draw_flat_wash`; model ONE/ONE for textures and rectangles in the shim; add the trace `additive` flag | `test_draw_masks` gray-field, additive-model, and degraded cases; `test_render_workspace` band/wordmark pixels | HOST |
-| b136 | Active pane drew two yellow strokes → `pane_outline` ran at offset 0 and offset 1 | Keep the 0-offset stroke only | `test_active_pane` line and pixel-column assertions | HOST |
-| b136 | Legend read `SEND` on files and marked sets; dock read `X TO SEND` → the verb ignored the reducer's Cross | `ui_state_row_is_vpk`; `OPEN`/`INSTALL` from the cursor row; both dock hints | `test_open_verb` plus the reducer command assertion | HOST |
-| b136 | Port focus never drew and the legend never said `EDIT PORT` → `port_focus` had no production writer | Derive from `!focus_start`; legend and dock name `EDIT PORT`; attach the address port | `test_server` focus through the reducer; `test_server_port_editor` `STOP THE SERVER FIRST` | HOST |
-| b136 | Confirm count read `1 ITEMS` → no singular branch | `fmt_count` in the known and unknown branches | `test_confirm` one-directory, one-file, and three-item cases | HOST |
-| b136 | COPY/MOVE consequence ungrammatical and orphaned `PASTE.` → the old string | `COPIES`/`MOVES` the marks or this item to the clipboard; wrap asserted | `test_actions` | HOST |
-| b136 | Long SITES name touched the host; long card LOGIN, editor, and server values left their regions → missing or wrong fits | 256 px SITES name; label-aware LOGIN and editor fits; runtime-fit client address | `test_sites`, `test_editor`, `test_server` long fixtures | HOST |
+| b136 | Solid band strips, wordmark pool, pane bloom, and editor bloom → the console's ONE/ONE additive blend discards the mask and tint alphas; the shim scaled by alpha | Alpha-blend `draw_glow`/`draw_fade`/`draw_flat_wash`; model ONE/ONE for textures and rectangles in the shim; add the trace `additive` flag | `test_draw_masks` gray-field, additive-model, and degraded cases; `test_render_workspace` band/wordmark pixels | HW |
+| b136 | Active pane drew two yellow strokes → `pane_outline` ran at offset 0 and offset 1 | Keep the 0-offset stroke only | `test_active_pane` line and pixel-column assertions | HW |
+| b136 | Legend read `SEND` on files and marked sets; dock read `X TO SEND` → the verb ignored the reducer's Cross | `ui_state_row_is_vpk`; `OPEN`/`INSTALL` from the cursor row; both dock hints | `test_open_verb` plus the reducer command assertion | HW |
+| b136 | Port focus never drew and the legend never said `EDIT PORT` → `port_focus` had no production writer | Derive from `!focus_start`; legend and dock name `EDIT PORT`; attach the address port | `test_server` focus through the reducer; `test_server_port_editor` `STOP THE SERVER FIRST` | HW |
+| b136 | Confirm count read `1 ITEMS` → no singular branch | `fmt_count` in the known and unknown branches | `test_confirm` one-directory, one-file, and three-item cases | HW |
+| b136 | COPY/MOVE consequence ungrammatical and orphaned `PASTE.` → the old string | `COPIES`/`MOVES` the marks or this item to the clipboard; wrap asserted | `test_actions` | HW |
+| b136 | Long SITES name touched the host; long card LOGIN, editor, and server values left their regions → missing or wrong fits | 256 px SITES name; label-aware LOGIN and editor fits; runtime-fit client address | `test_sites`, `test_editor`, `test_server` long fixtures | HW |
 
 ## Host test flake (b135, host)
 

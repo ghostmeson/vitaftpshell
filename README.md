@@ -297,7 +297,8 @@ and [verification matrix](docs/VERIFICATION.md) hold the deep material.
 - **Passwords are stored unencrypted** (never logged, never in errors).
 - **The console matrix passed.** The project is `verified`: the D95 pass ran on
   a PCH-1000 on 2026-12-10 against the UI-polish review-fix source (commit `5a562f4`), and all 87
-  rows pass, including the seven former PART rows. M24's `imc0:` leg is N/A on
+  rows pass, including the seven former PART rows; the UI regression fix row
+  M88 passed the same day. M24's `imc0:` leg is N/A on
   a PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0 release is
   a CI rebuild of the same application source.
 
@@ -382,8 +383,10 @@ intercepted (D129).
 The D95 console pass ran on a PCH-1000 on 2026-12-10 against the UI-polish
 review-fix source (commit `5a562f4`): all 87 matrix rows pass, including the
 seven former PART rows (M5, M10, M13, M14, M25, M26, M27). The UI
-regression fix is host-complete; its corrected-emission row (M88) is PENDING
-until the operator flashes the fix build and records the console photos. The
+regression fix passed its corrected-emission row (M88) on the fix build
+(2026-12-10, PCH-1000): the emission falls off, the active pane has one
+stroke, the legend and dock name OPEN/INSTALL by row, the port focus shows
+EDIT PORT, a one-item confirm reads 1 ITEM, and the addresses match. The
 build number and artifact hash are in the evidence record. M24's `imc0:` leg is
 N/A on the PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0
 release is a CI rebuild of the same application source. AES password creation
