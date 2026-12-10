@@ -1401,6 +1401,69 @@ static void test_remote_text_preview(void)
     app_destroy(app);
 }
 
+static const UiRow *remote_row_named(App *app, const char *name)
+{
+    const UiPaneState *pane = &app_state(app)->panes[UI_PANE_REMOTE];
+    for (int i = 0; i < pane->row_count; ++i) {
+        if (strcmp(pane->rows[i].name, name) == 0)
+            return &pane->rows[i];
+    }
+    return NULL;
+}
+
+/* U8/R11/KTD8: a symlink row's listing size is the link length, not the
+ * target's; the row carries unknown size so the preview asks SIZE and opens
+ * the real file instead of failing a size check. */
+static void test_remote_symlink_preview(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=OS.unix=slink;size=12;modify=20240101000000; LINK.TXT\r\n"
+        "type=file;size=100;modify=20240101000000; BIG.BIN\r\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, "ALPHA\nBRAVO\n");
+    fake_peer_set_size_supported(script.peer, 1);
+    fake_peer_set_exists_path(script.peer, "/LINK.TXT");
+    fake_peer_set_exists_size(script.peer, 12);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    const UiRow *row = remote_row_named(app, "LINK.TXT");
+    CHECK(row != NULL);
+    if (row != NULL) {
+        CHECK(row->type == UI_ROW_FILE);
+        CHECK(row->size_known == 0);
+    }
+    select_remote_named(app, "LINK.TXT");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int ok = wait_preview_state(app, UI_PREVIEW_TEXT);
+    CHECK(ok);
+    if (ok) {
+        const UiPreview *preview = &app_state(app)->preview;
+        CHECK(preview->payload.data != NULL);
+        CHECK(strstr((const char *)preview->payload.data, "BRAVO") != NULL);
+    }
+    CHECK(wait_dock_done(app));
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    CHECK(fake_peer_size_count(script.peer) >= 1);
+    CHECK(fake_peer_retr_count(script.peer) == 1);
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
 /* R12/KTD8: a binary remote file stops at 4096 bytes, publishes the HEX body,
  * and only then removes the spool. */
 static void test_remote_hex_stops_at_probe(void)
@@ -2455,6 +2518,7 @@ int main(void)
     test_local_empty_preview();
     test_launch_empties_spool();
     test_remote_text_preview();
+    test_remote_symlink_preview();
     test_remote_hex_stops_at_probe();
     test_remote_size_confirm_cancel();
     test_remote_short_volume();

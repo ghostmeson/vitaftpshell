@@ -2033,7 +2033,11 @@ static void remote_listing_row(Worker *worker, const ListingEntry *entry)
                     ? UI_ROW_DIR
                     : (entry->type == LISTING_FILE ? UI_ROW_FILE : UI_ROW_FILE);
     row->size = entry->size;
-    row->size_known = entry->size_known;
+    /* U8/KTD8: a symlink's listing size is the link target's name length, not
+     * the file's; carry unknown so the preview preflight asks SIZE and checks
+     * the real size. */
+    row->size_known =
+        entry->type == LISTING_OTHER ? 0 : entry->size_known;
     row->debris =
         (uint8_t)(path_sidecar_kind(entry->name) == PATH_SIDECAR_OLD);
     row->unsafe = (uint8_t)!path_name_is_safe(entry->name);
