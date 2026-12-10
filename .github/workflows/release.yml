@@ -53,10 +53,6 @@ jobs:
 
       - name: Build the VPK
         shell: bash
-        env:
-          # The pinned image's libturbojpeg carries a second zlib zutil.o;
-          # allow the duplicate z_errmsg so the static link can complete.
-          LDFLAGS: -Wl,--allow-multiple-definition
         run: ./build.sh
 
       - name: Assert one VPK with the resolved number

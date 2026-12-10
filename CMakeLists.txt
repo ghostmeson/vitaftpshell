@@ -115,6 +115,11 @@ target_link_libraries(vitaftpshell
   pthread
 )
 
+# The pinned VitaSDK image's libturbojpeg carries a second zlib zutil.o, so the
+# static link sees two z_errmsg definitions. The local catalogue links without
+# this; the option is harmless there and keeps one CI recipe for both.
+target_link_options(vitaftpshell PRIVATE -Wl,--allow-multiple-definition)
+
 # One UNSAFE eboot (D32). There is no safe variant: the server and the local
 # pane need ur0: and uma0:, and the safe authid refuses them.
 vita_create_self(vitaftpshell.self vitaftpshell UNSAFE)
