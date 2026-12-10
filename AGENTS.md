@@ -16,7 +16,8 @@ the remote clipboard, the two-zone UI type pass (D121), the preview card
 (D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
 installation (D124), the 17-row model-gated drive list (D125), the shared
 power hold (D126), the text editor (D130-D137), the UI polish pass
-(D140-D153), and the UI regression fix (D155) are shipped.
+(D140-D153), and the UI regression fix (D155) are shipped. The UX and bug pass
+(D156-D164) is host-complete and built; its console rows are PENDING.
 The power hold initializes the shell-event system before the first PS-button
 lock (D127) and renews the auto-suspend tick from a dedicated adapter thread
 (D128); a manual power press remains the console's normal standby and is not
@@ -31,7 +32,8 @@ EDIT PORT, a one-item confirm reads 1 ITEM, and the addresses match. The
 build number and artifact hash are in the evidence record. M24's `imc0:` leg is
 N/A on the PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0
 release is a CI rebuild of the polished source; the v0.1.1 release is a CI
-rebuild of the fix source. AES password creation
+rebuild of the fix source. The handoff build is the next console pass; its
+rows are recorded before the next release. AES password creation
 and AES decryption are refused on the current VitaSDK libarchive; ZipCrypto
 reading is the password path.
 

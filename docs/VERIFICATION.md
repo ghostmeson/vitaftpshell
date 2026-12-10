@@ -1,17 +1,34 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b136.vpk (packaged 2026-12-10)
-**SHA-256:** 9222ce1d73ec08f43793bcc0fb2f9f5603ee689c123321a90d60090fc75f75aa
-**ELF:** build/vitaftpshell, 3,228,620 bytes
-**Commit:** `2ab0334` on `fix/ui-polish-regressions` (U1 through U7; the U8 docs commit follows)
+**Build:** vitaftpshell-v01.01-b138.vpk (packaged 2026-12-10)
+**SHA-256:** e5703fc83f874318777cdba9d2021c09ad785be5ffda87ef4050d982905dbe21
+**ELF:** build/vitaftpshell, 3,239,732 bytes
+**Commit:** the U12 source tree on `fix/ux-bugs-followup` (the handoff commit)
 **Console:** PS Vita 3.65 Enso (PCH-1000); the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-10
 **Status:** `verified` for the 87-row functional matrix (D95, D154) and for the
 b136 UI regression fix row M88 (operator report, 2026-12-10, PCH-1000). The
+b138 UX and bug pass is host-complete; its console rows are PENDING. The
 v0.1.0 release is a CI rebuild of the b135 application source; the v0.1.1
 release is the b136 fix release. AES password
 creation and AES decryption are refused on the current VitaSDK libarchive;
 ZipCrypto reading is the password path.
+
+## UX and bug pass (b138, host)
+
+**Build:** `vitaftpshell-v01.01-b138.vpk` (1,684,832 bytes; SHA-256
+`e5703fc83f874318777cdba9d2021c09ad785be5ffda87ef4050d982905dbe21`)
+**ELF:** `build/vitaftpshell`, 3,239,732 bytes
+**Source:** the U12 tree on `fix/ux-bugs-followup` (the stack-budget fix and
+this record are the U12 commit)
+**Host:** `./tools/test/run.sh` passes; ASan and TSan pass; the 94-state
+preview renders; the docs gate passes; `./build.sh` emits one b138 VPK.
+**Stack gate:** handle_action 9,848 B, fixed chain 55,608 B, scan 1,188 B,
+UI 80 B, all inside budget.
+**Console:** PENDING. The operator's pass records the cleared marks and
+clipboard, the restored cursor, the one-line preview, the `△ COMMANDS` hint,
+the saved remote file, the symlink preview, the new file, `READ ONLY` on a
+read-only host, and the bind-failure line.
 
 ## D95 console pass (b135, PCH-1000)
 

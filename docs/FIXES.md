@@ -27,18 +27,30 @@ passes.
 
 ## Current state
 
-- **UX and bug pass:** the eleven implementation units of the 2026-12-10 UX and
+- **UX and bug pass:** the twelve implementation units of the 2026-12-10 UX and
   bug plan are implemented and host-tested (D156-D164). The handoff build is
-  not built at the time of this record, so no build number, size, or hash is
-  claimed; every console row stays PENDING until the operator's pass.
-- **Current product artifact:** `vitaftpshell-v01.00-b136.vpk`, 1,675,920
+  `vitaftpshell-v01.01-b138.vpk`, 1,684,832 bytes, SHA-256
+  `e5703fc83f874318777cdba9d2021c09ad785be5ffda87ef4050d982905dbe21`; the
+  stack gate passes (fixed chain 55,608 B), the host suites, ASan, TSan, and
+  the 94-state preview pass, and every console row is PENDING.
+- **Current product artifact:** `vitaftpshell-v01.01-b138.vpk`, 1,684,832
+  bytes, SHA-256
+  `e5703fc83f874318777cdba9d2021c09ad785be5ffda87ef4050d982905dbe21`.
+  It adds the UX and bug pass (D156-D164): the terminal clears, the lost-session
+  reconnect, absolute pane keys and cursor memory, the one-row stick, the
+  one-line preview band, the rail hint, direct ZIP creation, the server rename
+  and symlink fixes, the new-text-file flow, the lazy read-only probe, and the
+  bind-failure line. The host gates and the stack gate pass; the console rows
+  are PENDING.
+- **Previous product artifact:** `vitaftpshell-v01.00-b136.vpk`, 1,675,920
   bytes, SHA-256
   `9222ce1d73ec08f43793bcc0fb2f9f5603ee689c123321a90d60090fc75f75aa`.
   It adds the UI regression fix (D155): alpha-blended masks, the one-stroke
   active pane, the cursor-row Cross verb, the server port focus and attached
   address, the singular confirm count, the grammatical COPY/MOVE consequence,
-  and the SITES/card/editor/server fits. The host gates pass and M88 passed on
-  a PCH-1000 on 2026-12-10, so the fix carries `HW` evidence.
+  and the SITES/card/editor/server fits. M88 passed on a PCH-1000 on
+  2026-12-10, so the fix carries `HW` evidence. The v0.1.1 release is the
+  b1000007 CI rebuild of this source.
 - **Verified matrix artifact:** `vitaftpshell-v01.00-b135.vpk`, 1,675,946
   bytes, SHA-256
   `91c91e23442020ef121ff466b946f881b899b822b1152c7edaf3684219310cde`.
@@ -119,9 +131,11 @@ The 2026-12-10 UX and bug plan's eleven implementation units: the cleared state
 after a job, absolute pane keys and folder memory, the one-row stick, the
 one-line preview band, the rail hint, direct ZIP creation, the remote save and
 symlink fixes, the new-text-file flow, read-only detection, and the server bind
-failure. The rows are `HOST`; the handoff build is not built at the time of this
-record, so no build number is claimed and every console row is `PENDING`. The
-operator's pass records those rows in [`VERIFICATION.md`](VERIFICATION.md).
+failure. The rows are `HOST`; the handoff build is
+`vitaftpshell-v01.01-b138.vpk` (1,684,832 bytes; SHA-256
+`e5703fc83f874318777cdba9d2021c09ad785be5ffda87ef4050d982905dbe21`). Every
+console row is `PENDING`; the operator's pass records those rows in
+[`VERIFICATION.md`](VERIFICATION.md).
 
 | Build | Symptom → cause | Fix | Evidence | Status |
 |---|---|---|---|---|

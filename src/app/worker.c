@@ -480,6 +480,10 @@ struct Worker {
     PendingWork pending;
     int pending_command_count;
     UiCommand pending_commands[64];
+    /* D77: the command the step loop is handling. It lives here so
+     * worker_step's frame does not carry a full UiCommand (the stack gate
+     * measured the copy at 66,656 B before this moved). */
+    UiCommand step_command;
     /* U10/R13: the UI sends one COMPRESS command per source in one batch; the
      * job begins once the last arrives. The paths are copied because the
      * command slot is transient and U9 takes a source array. */
@@ -17598,16 +17602,16 @@ void worker_step(Worker *worker)
     worker->user_command_seen = 0;
 
     for (int i = 0; i < WORKER_CMD_BUDGET; ++i) {
-        UiCommand command;
-        if (!handoff_command_pop(worker->handoff, &command))
+        UiCommand *command = &worker->step_command;
+        if (!handoff_command_pop(worker->handoff, command))
             break;
-        log_command_received(worker, &command);
-        if (command.type != UI_CMD_PROBE_WRITE)
+        log_command_received(worker, command);
+        if (command->type != UI_CMD_PROBE_WRITE)
             worker->user_command_seen = 1;
-        handle_command(worker, &command);
-        /* U11/R25: the command's own stack copy is a passphrase copy too. */
-        if (command.type == UI_CMD_PASSWORD_SUBMIT)
-            worker_zero(&command, sizeof(command));
+        handle_command(worker, command);
+        /* U11/R25: the command's own copy is a passphrase copy too. */
+        if (command->type == UI_CMD_PASSWORD_SUBMIT)
+            worker_zero(command, sizeof(*command));
     }
 
     if (__atomic_load_n(&worker->done, __ATOMIC_ACQUIRE))
