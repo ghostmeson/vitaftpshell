@@ -2861,6 +2861,22 @@ static void test_server_port_editor(void)
     CHECK(strstr(app_state(app)->panes[UI_PANE_REMOTE].error,
                  "PORT MUST BE 1024-65531") != NULL);
 
+    /* R7: while the server runs, a confirmed edit is refused with the
+     * worker's reason and the saved port stays. */
+    press(app, INPUT_BIT(INPUT_UP));
+    CHECK(app_state(app)->server.focus_start == 1);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 20);
+    CHECK(app_state(app)->server.run == UI_SERVER_ON);
+    press(app, INPUT_BIT(INPUT_DOWN));
+    CHECK(app_state(app)->server.focus_start == 0);
+    fake_ime_queue_text("1339");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 20);
+    CHECK(worker_settings(app_worker(app))->server_port == 1338);
+    CHECK(strstr(app_state(app)->panes[UI_PANE_REMOTE].error,
+                 "STOP THE SERVER FIRST") != NULL);
+
     app_destroy(app);
 }
 

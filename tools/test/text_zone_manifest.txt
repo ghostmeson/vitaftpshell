@@ -274,6 +274,7 @@ src/ui/server.c	role	TEXT_READING	name	2
 src/ui/server.c	role	TEXT_READING	server->client_path	1
 src/ui/server.c	role	TEXT_SMALL	"CANCEL"	1
 src/ui/server.c	role	TEXT_SMALL	"CLOSE"	1
+src/ui/server.c	role	TEXT_SMALL	"EDIT PORT"	1
 src/ui/server.c	role	TEXT_SMALL	"O"	1
 src/ui/server.c	role	TEXT_SMALL	"START SERVER"	1
 src/ui/server.c	role	TEXT_SMALL	"STOP SERVER"	1
@@ -281,6 +282,7 @@ src/ui/server.c	role	TEXT_SMALL	"UP/DOWN"	1
 src/ui/server.c	role	TEXT_SMALL	"X"	1
 src/ui/server.c	role	TEXT_SMALL	"X"	2
 src/ui/server.c	role	TEXT_SMALL	"X"	3
+src/ui/server.c	role	TEXT_SMALL	"X"	4
 src/ui/server.c	role	TEXT_SMALL	state->server.focus_start ? "START" : "PORT"	1
 src/ui/server.c	role	TEXT_TITLE	"ACCESS"	1
 src/ui/server.c	role	TEXT_TITLE	"CLIENTS"	1

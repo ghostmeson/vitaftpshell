@@ -406,7 +406,7 @@
     text(g, 'FTP://', 32, 166.5, PX.micro, COL.dim);
     const ipX = 32 + tw('FTP://', PX.micro) + 8;
     text(g, s.ip, ipX, 156, PX.value, s.live ? COL.cyan : COL.dim);
-    text(g, ':1337', ipX + tw(s.ip, PX.value) + 6, 166.5, PX.micro, s.live ? COL.cyanDim : COL.dim);
+    text(g, ':1337', ipX + tw(s.ip, PX.value), 166.5, PX.micro, s.live ? COL.cyanDim : COL.dim);
 
     if (s.error) text(g, s.error, 32, 190, PX.micro, COL.yellow);
 

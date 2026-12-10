@@ -1038,7 +1038,7 @@ static void test_server(void)
     CHECK(trace_text_at("192.168.1.10", 32.0f, 156.0f));
     CHECK(trace_has_text_role("192.168.1.10", TEXT_EMPHASIS));
     CHECK(trace_text_at(":1337",
-                        32.0f + font_width_role(TEXT_EMPHASIS, "192.168.1.10", TEXT_TRACK_NONE) + 6.0f,
+                        32.0f + font_width_role(TEXT_EMPHASIS, "192.168.1.10", TEXT_TRACK_NONE),
                         166.5f));
     /* R13: values close at the panel's 14 px inset (556), not 538. */
     CHECK(trace_text_at("PORT", 32.0f, 214.0f));
@@ -1084,6 +1084,33 @@ static void test_server(void)
     CHECK(trace_has_text("PORT 1337"));
     CHECK(trace_has_text("X TO START"));
     CHECK(trace_has_text_color("OFF", C_DIM));
+    /* R7: the button focus draws the slab ring; the port focus is the
+     * reducer's `!focus_start`, not a separately stored flag. */
+    CHECK(trace_has_line(28.0f, 336.0f, 524.0f, 336.0f, C_WHITE));
+    {
+        UiStateEvent ev;
+        UiCommand cmd;
+
+        memset(&ev, 0, sizeof(ev));
+        ev.kind = UI_EVT_KEY;
+        ev.key = UI_KEY_DOWN;
+        CHECK(ui_state_handle(&s_state, &ev, &cmd, 1) == 0);
+        CHECK(s_state.server.focus_start == 0);
+        render();
+        CHECK(trace_has_rect(26.0f, 210.0f, 2.0f, 30.0f, C_WHITE));
+        CHECK(!trace_has_line(28.0f, 336.0f, 524.0f, 336.0f, C_WHITE));
+        CHECK(trace_text_at("EDIT PORT", 40.0f, 512.0f));
+        CHECK(trace_has_text("X TO EDIT PORT"));
+
+        ev.key = UI_KEY_UP;
+        CHECK(ui_state_handle(&s_state, &ev, &cmd, 1) == 0);
+        CHECK(s_state.server.focus_start == 1);
+        render();
+        CHECK(trace_has_line(28.0f, 336.0f, 524.0f, 336.0f, C_WHITE));
+        CHECK(!trace_has_rect(26.0f, 210.0f, 2.0f, 30.0f, C_WHITE));
+        CHECK(trace_text_at("START SERVER", 40.0f, 512.0f));
+        CHECK(trace_has_text("X TO START"));
+    }
 
     s_state.server.run = UI_SERVER_STARTING;
     s_state.server.focus_start = 1;
@@ -1097,8 +1124,31 @@ static void test_server(void)
     CHECK(trace_has_text("CANCEL"));
     CHECK(trace_has_text("X TO CANCEL"));
     CHECK(trace_has_text_color("STARTING", C_YELLOW));
+    {
+        float host_w = font_width_role(TEXT_EMPHASIS, "192.168.1.10",
+                                       TEXT_TRACK_NONE);
+
+        CHECK(trace_text_at("192.168.1.10", 32.0f, 156.0f));
+        CHECK(trace_text_at(":1337", 32.0f + host_w, 166.5f));
+        CHECK(trace_text_at("192.168.1.10:1337", 596.0f, 232.0f));
+    }
 
     s_state.server.run = UI_SERVER_ON;
+    s_state.server.clients = 0;
+    s_state.server.client_active = 0;
+    s_state.server.focus_start = 1;
+    render();
+    CHECK(trace_text_at("192.168.1.10:1337", 596.0f, 232.0f));
+    CHECK(trace_has_text_color("192.168.1.10:1337", C_CYAN));
+    CHECK(trace_text_at(":1337",
+                        32.0f + font_width_role(TEXT_EMPHASIS,
+                                                "192.168.1.10",
+                                                TEXT_TRACK_NONE),
+                        166.5f));
+
+    s_state.server.clients = 1;
+    s_state.server.client_active = 1;
+    s_state.server.focus_start = 1;
     s_state.server.clients = 1;
     s_state.server.client_active = 1;
     s_state.server.focus_start = 1;
@@ -1143,13 +1193,24 @@ static void test_server(void)
     s_state.server.run = UI_SERVER_OFF;
     s_state.server.clients = 0;
     s_state.server.client_active = 0;
-    s_state.server.port_focus = 1;
+    {
+        UiStateEvent ev;
+        UiCommand cmd;
+
+        memset(&ev, 0, sizeof(ev));
+        ev.kind = UI_EVT_KEY;
+        ev.key = UI_KEY_DOWN;
+        CHECK(ui_state_handle(&s_state, &ev, &cmd, 1) == 0);
+        CHECK(s_state.server.focus_start == 0);
+    }
     snprintf(s_state.server.error, sizeof(s_state.server.error),
              "PORT 1337 BUSY - ANOTHER SERVER MAY USE IT");
     render();
     CHECK(trace_text_at_color("PORT 1337 BUSY - ANOTHER SERVER MAY USE IT",
                               32.0f, 190.0f, C_RED));
     CHECK(trace_has_rect(26.0f, 210.0f, 2.0f, 30.0f, C_WHITE));
+    CHECK(trace_text_at("EDIT PORT", 40.0f, 512.0f));
+    CHECK(trace_has_text("X TO EDIT PORT"));
 
     snprintf(s_state.server.error, sizeof(s_state.server.error),
              "port 1337 busy - another server may use it");
@@ -1169,6 +1230,11 @@ static void test_server(void)
     CHECK(trace_text_at_color("NO NETWORK - CONNECT TO WI-FI", 32.0f, 190.0f,
                               C_RED));
     CHECK(trace_text_at("--", 32.0f, 156.0f));
+    CHECK(trace_text_at(":1337",
+                        32.0f + font_width_role(TEXT_EMPHASIS, "--",
+                                                TEXT_TRACK_NONE),
+                        166.5f));
+    CHECK(trace_text_at("--:1337", 596.0f, 232.0f));
 }
 
 static uint32_t confirm_shadow_color(void)

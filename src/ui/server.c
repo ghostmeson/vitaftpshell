@@ -33,6 +33,12 @@ static const char *server_address(const UiServer *server)
                : "--";
 }
 
+/* R10: one `host:port` format; the colon attaches to the host. */
+static void port_suffix(const UiServer *server, char *out, size_t cap)
+{
+    snprintf(out, cap, ":%d", server->port);
+}
+
 static uint32_t state_color(const UiServer *server)
 {
     switch (server->run) {
@@ -66,10 +72,10 @@ static void status_draw(const UiState *state, const LayoutRect *r)
                    server->run == UI_SERVER_ON ? C_CYAN : C_DIM,
                    TEXT_TRACK_NONE);
     char port[16];
-    snprintf(port, sizeof(port), ":%d", server->port);
+    port_suffix(server, port, sizeof(port));
     font_text_role(TEXT_LABEL, port,
                    32.0f + font_width_role(TEXT_EMPHASIS, address,
-                                           TEXT_TRACK_NONE) + 6.0f,
+                                           TEXT_TRACK_NONE),
                    166.5f, server->run == UI_SERVER_ON ? C_CYAN_DIM : C_DIM,
                    TEXT_TRACK_NONE);
 
@@ -81,7 +87,7 @@ static void status_draw(const UiState *state, const LayoutRect *r)
     /* R13: the readouts close on the same 14 px inset as every other panel
      * in the column, not the panel-local width. */
     float right = (float)(r->x + r->w - LAYOUT_INSET);
-    if (server->port_focus) {
+    if (!server->focus_start) {
         ui_wash(26.0f, 210.0f, right - 26.0f, 30.0f, 0.04f);
         draw_rect(26.0f, 210.0f, 2.0f, 30.0f, C_WHITE);
     }
@@ -162,8 +168,10 @@ static void idle_facts_draw(const UiState *state, const UiServer *server)
     font_text_role(TEXT_LABEL, "LISTEN", x, 210.0f, C_DIM, TEXT_TRACK_NONE);
 
     const char *address = server_address(server);
+    char port[16];
     char listen[48];
-    snprintf(listen, sizeof(listen), "%s:%d", address, server->port);
+    port_suffix(server, port, sizeof(port));
+    snprintf(listen, sizeof(listen), "%s%s", address, port);
     font_text_role(TEXT_READING, listen, x, 232.0f,
                    server->run == UI_SERVER_ON ? C_CYAN : C_DIM,
                    TEXT_TRACK_NONE);
@@ -255,21 +263,27 @@ static void dock_server(const UiState *state)
         p.word = "STARTING";
         p.word_color = C_YELLOW;
         p.subject = "SERVER";
-        p.left = "X TO CANCEL";
     } else if (server->run == UI_SERVER_ON) {
         p.word = "RUNNING";
         p.word_color = C_GREEN;
         snprintf(clients, sizeof(clients), "%d CLIENT%s", server->clients,
                  server->clients == 1 ? "" : "S");
         p.subject = clients;
-        p.left = "X TO STOP";
     } else {
         p.word = "IDLE";
         p.word_color = C_DIM;
         p.subject = "SERVER OFF";
-        p.left = "X TO START";
     }
 
+    /* R7: the dock hint follows the focused control, not only the run state. */
+    if (!server->focus_start)
+        p.left = "X TO EDIT PORT";
+    else if (server->run == UI_SERVER_STARTING)
+        p.left = "X TO CANCEL";
+    else if (server->run == UI_SERVER_ON)
+        p.left = "X TO STOP";
+    else
+        p.left = "X TO START";
     p.left_color = C_WHITE;
     snprintf(port, sizeof(port), "PORT %d", server->port);
     p.right_a = port;
@@ -281,7 +295,9 @@ static void dock_server(const UiState *state)
 static void legend_draw(const UiState *state)
 {
     float x = (float)LAYOUT_MARGIN;
-    if (state->server.run == UI_SERVER_STARTING)
+    if (!state->server.focus_start)
+        x = ui_keycap("X", "EDIT PORT", x, (float)LAYOUT_LEGEND_Y);
+    else if (state->server.run == UI_SERVER_STARTING)
         x = ui_keycap("X", "CANCEL", x, (float)LAYOUT_LEGEND_Y);
     else if (state->server.run == UI_SERVER_ON)
         x = ui_keycap("X", "STOP SERVER", x, (float)LAYOUT_LEGEND_Y);

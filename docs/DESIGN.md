@@ -722,8 +722,10 @@ Direction A: the console layout (D25). The six states are in
 - `STATUS` at 32, 80. The big state at 32, 108 (stencil 5.0): `OFF` dim,
   `STARTING` yellow, `ON` green, with no inversion band.
 - Address: the host at 32, 156 in stencil 3.0 (`C_CYAN` when listening, dim
-  otherwise); `:port` at 166.5 in stencil 1.5, sharing the host's baseline.
-  `:port` uses `C_CYAN_DIM`; the address carries no protocol prefix (R28).
+  otherwise); `:port` follows the host at its measured right edge with no
+  x gap, at 166.5 in stencil 1.5, sharing the host's baseline. `:port` uses
+  `C_CYAN_DIM`; the address carries no protocol prefix (R28), and the STATUS
+  and CLIENT LISTEN runs use the same `host:port` form (R10).
 - Error line at 32, 190 (runtime text: stencil 1.5 when exact, PVF 18
   otherwise).
 - Readouts at 32, 214 / 244 / 274: PORT, CLIENTS, ACCESS. Labels stencil 2.0

@@ -731,8 +731,11 @@ static void server_states(void)
     state.screen = UI_SCREEN_SERVER;
     state.server.run = UI_SERVER_OFF;
     state.server.port = 1337;
-    state.server.focus_start = 1;
-    state.server.port_focus = 1;
+    /* The bind-failure focus is design evidence only: the server-state event
+     * carries no error or refusal, so production cannot focus the port on a
+     * bind failure until that signal lands. `focus_start = 0` renders the
+     * documented port focus. */
+    state.server.focus_start = 0;
     snprintf(state.server.error, sizeof(state.server.error),
              "PORT 1337 BUSY - ANOTHER SERVER MAY USE IT");
     save_state("server-bind-failed", &state);

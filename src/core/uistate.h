@@ -282,7 +282,6 @@ typedef struct {
     char error[128];
     char address[32];
     int address_known;
-    int port_focus;
     int client_active;
     char client_addr[32];
     char client_op[32];
