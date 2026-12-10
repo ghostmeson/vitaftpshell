@@ -384,10 +384,10 @@ server line are fixed chrome; the host is a user-typed name on PVF 18.
 
 ### Legend
 
-- Standard: `[X] OPEN` on a folder, an up row, or a non-package file, and
-  `[X] INSTALL` on a `.vpk` file (the reducer's Cross action for the cursor
-  row; a mark never changes it), then `[O] UP  [□] MARK  [△] ACTIONS  L/R PANE
-  START SERVER  SELECT SITES`.
+- Standard: `[X] OPEN` on a folder, an up row, or a non-VPK file (a `.pkg`
+  row opens its install refusal), and `[X] INSTALL` on a `.vpk` file (the
+  reducer's Cross action for the cursor row; a mark never changes it), then
+  `[O] UP  [□] MARK  [△] ACTIONS  L/R PANE  START SERVER  SELECT SITES`.
 - Both local: `[X] OPEN`, or `[X] INSTALL` on a `.vpk`; the rest of the
   standard legend is unchanged.
 - Reconnect: `[X] RECONNECT  [O] DISMISS  L/R PANE  START SERVER  SELECT SITES`.
