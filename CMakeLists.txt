@@ -21,7 +21,7 @@ include("${VITASDK}/share/vita.cmake" REQUIRED)
 
 set(VITA_APP_NAME "vitaFTPShell")
 set(VITA_TITLEID  "VFTPSHELL")   # Exactly 9 uppercase characters.
-set(VITA_VERSION  "01.00")       # Must match ##.##; also becomes APP_VER.
+set(VITA_VERSION  "01.01")       # Must match ##.##; also becomes APP_VER.
 
 # Monotonic build number, supplied by build.sh. It goes in the artifact name so
 # successive builds are distinguishable on the console and in ux0:data; it is

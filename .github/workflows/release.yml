@@ -237,7 +237,7 @@ jobs:
           installer.
 
           Version mapping: the tag names the release, and the app inside reports
-          version 01.00 because VITA_VERSION in CMakeLists.txt is 01.00, a
+          version 01.01 because VITA_VERSION in CMakeLists.txt is 01.01, a
           two-part value that cannot carry the tag's third part. The -b<number>
           in the filename is the CI build number: release builds run in the
           1000000 + workflow-run-number range, so a release asset never collides
@@ -246,6 +246,15 @@ jobs:
           hardware session.
 
           ## What is in this build
+
+          **UI correction (v0.1.1).** The emission masks draw with alpha
+          blending, so the wordmark, band strips, pane bloom, and editor focus
+          show their falloff instead of solid quads. The active pane has one
+          stroke; the workspace legend and dock name OPEN or INSTALL for the
+          cursor row; the server port focus and EDIT PORT are visible; a
+          one-item confirm reads 1 ITEM; the local COPY/MOVE consequence is
+          grammatical; and the SITES, login, editor, and server values fit
+          their columns.
 
           **File explorer.** Two live panes, multi-select, local
           copy/move/delete, local recursive folder operations with a collision
@@ -315,10 +324,14 @@ jobs:
 
           The D95 console matrix passed on a PCH-1000 on 2026-12-10 against build
           b135 (commit 5a562f4): all 87 rows pass, including the seven former PART
-          rows (M5, M10, M13, M14, M25, M26, M27). M24's imc0: leg is N/A on the
-          PCH-1000 (D154); the PCH-2000 row is future hardware. The release asset
-          is a CI rebuild of the same application source, with a CI-range build
-          number.
+          rows (M5, M10, M13, M14, M25, M26, M27). The UI regression fix row M88
+          then passed on build b136 (commit 7fae3fa): the corrected emission, one
+          pane stroke, the cursor-row OPEN/INSTALL, the port focus with EDIT PORT,
+          the singular count, the grammatical consequence, and the attached
+          host:port. M24's imc0: leg is N/A on the PCH-1000 (D154); the PCH-2000
+          row is future hardware. The release asset is a CI rebuild of the same
+          application source (src/ identical to 7fae3fa), with VITA_VERSION 01.01
+          and a CI-range build number.
 
           The host suites also passed for this commit: ./tools/test/run.sh, the
           AddressSanitizer and ThreadSanitizer runs, and the preview render.

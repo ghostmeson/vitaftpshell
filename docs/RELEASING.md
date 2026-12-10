@@ -106,16 +106,18 @@ A release is the tested source, not a fresh hardware test.
 - The D95 console pass ran on a PCH-1000 on 2026-12-10 against the UI-polish
   review-fix source (commit `5a562f4`; the build number and artifact hash are
   in `docs/VERIFICATION.md`): all 87 matrix rows pass, including the seven
-  former PART rows (M5, M10, M13, M14, M25, M26, M27). M24's `imc0:` leg is N/A on the
-  PCH-1000 (D154); the PCH-2000 row is future hardware.
-- The release asset is that build: the tag's application source (`src/`) is
-  identical to `5a562f4`, and CI rebuilds it with a CI-range build number. The
-  filename differs from the local artifact; the code is the tested code.
+  former PART rows (M5, M10, M13, M14, M25, M26, M27). The UI regression fix
+  row M88 passed on the fix build (the `src/` at `7fae3fa`). M24's `imc0:` leg is N/A on
+  the PCH-1000 (D154); the PCH-2000 row is future hardware.
+- The release asset is that source: the tag's application source (`src/`) is
+  identical to `7fae3fa`, and CI rebuilds it with `VITA_VERSION` `01.01` and a
+  CI-range build number. The filename differs from the local artifact; the
+  code is the tested code.
 - Do not borrow the console result for a different source tree. If `src/` changes
-  after `5a562f4`, the pass no longer covers the release and a new console pass
+  after `7fae3fa`, the pass no longer covers the release and a new console pass
   is required.
-- The release notes name the tested build and commit and the PCH-2000
-  `imc0:` follow-up; they do not claim a second console run.
+- The release notes name the tested builds and commits and the PCH-2000
+  `imc0:` follow-up; they do not claim a fresh console run.
 
 ## Screenshots and tags
 
