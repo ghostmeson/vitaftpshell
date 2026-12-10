@@ -196,10 +196,10 @@ static void connect_site(App *app, FakePeer *peer)
 
 static void select_remote(App *app)
 {
-    /* A connect from SITES already activates the remote view; pressing L/R
-     * again would move back to the left pane. */
+    /* A connect from SITES already activates the remote view; R1 names the
+     * right slot whether or not it is already active. */
     if (app_state(app)->active_pane != UI_PANE_REMOTE)
-        press(app, INPUT_BIT(INPUT_L1));
+        press(app, INPUT_BIT(INPUT_R1));
     CHECK(app_state(app)->active_pane == UI_PANE_REMOTE);
 }
 
@@ -924,7 +924,8 @@ static void test_failed_connect_replaces_session(void)
 static void select_view_named(App *app, UiPane view, const char *name)
 {
     if (app_state(app)->active_pane != view)
-        press(app, INPUT_BIT(INPUT_L1));
+        press(app, view == UI_PANE_LOCAL ? INPUT_BIT(INPUT_L1)
+                                         : INPUT_BIT(INPUT_R1));
     CHECK(app_state(app)->active_pane == view);
 
     /* Drive the cursor to the row by index, never across the last row: with a
@@ -984,7 +985,7 @@ static void switch_right_view(App *app, int to_local)
 {
     UiPane slot = app_state(app)->right_view;
     if (app_state(app)->active_pane != slot)
-        press(app, INPUT_BIT(INPUT_L1));
+        press(app, INPUT_BIT(INPUT_R1));
     CHECK(app_state(app)->active_pane == slot);
 
     press(app, INPUT_BIT(INPUT_TRIANGLE));
@@ -2736,7 +2737,7 @@ static void test_download_final_reply_loses_queue(void)
     CHECK(fake_peer_listing_count(again) >= 1);
 
     if (app_state(app)->active_pane != UI_PANE_REMOTE)
-        press(app, INPUT_BIT(INPUT_L1));
+        press(app, INPUT_BIT(INPUT_R1));
     CHECK(app_state(app)->active_pane == UI_PANE_REMOTE);
     (void)app_tick(app);
     press(app, INPUT_BIT(INPUT_SQUARE));

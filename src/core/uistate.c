@@ -1165,6 +1165,56 @@ static const UiRow *row_by_name(const UiRow *rows, int count, const char *name)
     return NULL;
 }
 
+/* U3/R6: the per-folder cursor memory. Paths compare like the pane's own
+ * names (local volumes are case-insensitive), and the MRU order is the
+ * eviction order once the eight slots are full. */
+static int cursor_mem_find(const UiPaneState *pane, int local,
+                           const char *path)
+{
+    for (int i = 0; i < pane->cursor_mem_count; ++i) {
+        int same = local ? ci_equal(pane->cursor_mem[i].path, path)
+                         : strcmp(pane->cursor_mem[i].path, path) == 0;
+        if (same)
+            return i;
+    }
+    return -1;
+}
+
+static const char *cursor_mem_get(const UiPaneState *pane, int local,
+                                  const char *path)
+{
+    int i = cursor_mem_find(pane, local, path);
+    return i >= 0 ? pane->cursor_mem[i].name : NULL;
+}
+
+static void cursor_mem_store(UiPaneState *pane, int local, const char *path,
+                             const char *name)
+{
+    if (pane == NULL || path == NULL || path[0] == '\0' || name == NULL ||
+        name[0] == '\0')
+        return;
+    int i = cursor_mem_find(pane, local, path);
+    int count = pane->cursor_mem_count;
+    if (i < 0) {
+        if (count < UI_CURSOR_MEMORY)
+            count++;
+        i = count - 1;
+    }
+    for (int j = i; j > 0; --j)
+        pane->cursor_mem[j] = pane->cursor_mem[j - 1];
+    fmt_copy(pane->cursor_mem[0].path, sizeof(pane->cursor_mem[0].path),
+             path);
+    fmt_copy(pane->cursor_mem[0].name, sizeof(pane->cursor_mem[0].name),
+             name);
+    pane->cursor_mem_count = count;
+}
+
+static void cursor_mem_clear(UiPaneState *pane)
+{
+    if (pane != NULL)
+        pane->cursor_mem_count = 0;
+}
+
 /* U6/R22: the ledger order is explicit, never the enum order. Rows sort by
  * operation class: transfer out, create, package, inspect, destructive,
  * session, then view. While a set is armed the first four come from
@@ -2710,17 +2760,21 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
         preview_close(state, out, max, count);
         return 0;
     case UI_KEY_L1:
-    case UI_KEY_R1:
-        /* R4: cancel any fetch, switch slots, and re-attach to the new view's
-         * cursor. The cancel precedes the bind so no old sidecar survives. */
+    case UI_KEY_R1: {
+        /* U3/R5: the keys name a side here too. A repeat leaves the card
+         * bound where it is; a real switch cancels the fetch and re-attaches
+         * to the new view's cursor. */
+        UiPane target = event->key == UI_KEY_L1 ? UI_PANE_LOCAL
+                                                : state->right_view;
+        if (state->active_pane == target)
+            return 1;
         preview_cancel(state, out, max, count);
-        state->active_pane = state->active_pane == UI_PANE_LOCAL
-                                 ? state->right_view
-                                 : UI_PANE_LOCAL;
+        state->active_pane = target;
         set_focus(state, UI_FOCUS_LIST);
         if (!preview_bind_cursor(state, state->active_pane, out, max, count))
             preview_clear(state);
         return 1;
+    }
     case UI_KEY_LEFT:
     case UI_KEY_RIGHT:
         /* The d-pad has no horizontal meaning in the card; consume it so it
@@ -2866,6 +2920,82 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
     }
 }
 
+/* U3/R6: leaving a folder stores its cursor, and the parent's cursor becomes
+ * the folder row the user is leaving. */
+static void go_parent(UiState *state, UiPaneState *pane, int local_pane,
+                      UiCommand *out, int max, int *count)
+{
+    if (local_pane && strcmp(pane->path, "*") == 0) {
+        set_status(state, "AT ROOT");
+        return;
+    }
+    if (!local_pane && !pane->connected) {
+        set_status(state, "NOT CONNECTED");
+        return;
+    }
+    if (!local_pane && pane->loading) {
+        set_status(state, "READING");
+        return;
+    }
+    if (!local_pane && strcmp(pane->path, "/") == 0) {
+        set_status(state, "AT ROOT");
+        return;
+    }
+    if (pane->rows != NULL && pane->selected >= 0 &&
+        pane->selected < pane->row_count)
+        cursor_mem_store(pane, local_pane, pane->path,
+                         pane->rows[pane->selected].name);
+    if (local_pane && path_is_volume_root(pane->path)) {
+        cursor_mem_store(pane, local_pane, "*", pane->path);
+    } else {
+        const char *child = path_leaf(pane->path);
+        Path parent;
+        if (child[0] != '\0' && path_parent(pane->path, &parent) == PATH_OK)
+            cursor_mem_store(pane, local_pane, parent.text, child);
+    }
+    UiCommand *c = emit(out, max, count, UI_CMD_GO_PARENT);
+    if (c != NULL)
+        c->pane = state->active_pane;
+}
+
+/* U3/R5: one folder open for Cross and the d-pad's Right. */
+static void open_row_folder(UiState *state, UiPaneState *pane, int local_pane,
+                            const UiRow *row, UiCommand *out, int max,
+                            int *count)
+{
+    char full[PATH_MAX_LEN];
+    if (row->type == UI_ROW_VOLUME) {
+        fmt_copy(full, sizeof(full), row->name);
+    } else if (!join_path(state->active_pane, pane, row->name, full,
+                          sizeof(full))) {
+        set_status(state, "PATH TOO LONG");
+        return;
+    }
+    if (!local_pane && !pane->connected) {
+        set_status(state, "NOT CONNECTED");
+        return;
+    }
+    if (!local_pane && pane->loading) {
+        set_status(state, "READING");
+        return;
+    }
+    if (!local_pane && folder_job_busy(state)) {
+        set_action_error(state, pane, "TRANSFER IN PROGRESS");
+        return;
+    }
+    if (pane->rows != NULL && pane->selected >= 0 &&
+        pane->selected < pane->row_count)
+        cursor_mem_store(pane, local_pane, pane->path,
+                         pane->rows[pane->selected].name);
+    fmt_copy(pane->pending_path, sizeof(pane->pending_path), full);
+    pane->loading = 1;
+    UiCommand *c = emit(out, max, count, UI_CMD_OPEN_PATH);
+    if (c != NULL) {
+        c->pane = state->active_pane;
+        fmt_copy(c->path, sizeof(c->path), full);
+    }
+}
+
 static void handle_workspace_key(UiState *state, const UiStateEvent *event,
                                  UiCommand *out, int max, int *count)
 {
@@ -2896,11 +3026,13 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
     }
 
     if (key == UI_KEY_L1 || key == UI_KEY_R1) {
-        /* L/R moves between the left slot and whichever view the right slot
-         * shows; it is a slot move, never a session action (KTD1). */
-        state->active_pane = state->active_pane == UI_PANE_LOCAL
-                                 ? state->right_view
-                                 : UI_PANE_LOCAL;
+        /* U3/R5: the keys name a side, never a toggle: L1 is always the left
+         * slot and R1 is always the right slot's current view. A repeat is a
+         * no-op. */
+        UiPane target = key == UI_KEY_L1 ? UI_PANE_LOCAL : state->right_view;
+        if (state->active_pane == target)
+            return;
+        state->active_pane = target;
         set_focus(state, UI_FOCUS_LIST);
         return;
     }
@@ -3045,27 +3177,7 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
             /* The unsafe-name rule protects the local path a transfer builds.
              * It must not block navigation: the Vita server's own volume roots
              * are named `UX0:`, `UR0:`, and `UMA0:` (D65). */
-            if (!local_pane && !pane->connected) {
-                set_status(state, "NOT CONNECTED");
-                return;
-            }
-            if (!local_pane && pane->loading) {
-                set_status(state, "READING");
-                return;
-            }
-            /* R3: a remote folder open is dim while a folder job owns the
-             * lane; the row stays drawn and the reason takes the pane line. */
-            if (!local_pane && folder_job_busy(state)) {
-                set_action_error(state, pane, "TRANSFER IN PROGRESS");
-                return;
-            }
-            fmt_copy(pane->pending_path, sizeof(pane->pending_path), full);
-            pane->loading = 1;
-            UiCommand *c = emit(out, max, count, UI_CMD_OPEN_PATH);
-            if (c != NULL) {
-                c->pane = state->active_pane;
-                fmt_copy(c->path, sizeof(c->path), full);
-            }
+            open_row_folder(state, pane, local_pane, row, out, max, count);
             return;
         }
 
@@ -3078,34 +3190,21 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
         return;
     }
     case UI_KEY_CIRCLE:
-        if (local_pane && strcmp(pane->path, "*") == 0) {
-            set_status(state, "AT ROOT");
-            return;
-        }
-        if (local_pane && path_is_volume_root(pane->path)) {
-            UiCommand *c = emit(out, max, count, UI_CMD_GO_PARENT);
-            if (c != NULL)
-                c->pane = state->active_pane;
-            return;
-        }
-        if (!local_pane && !pane->connected) {
-            set_status(state, "NOT CONNECTED");
-            return;
-        }
-        if (!local_pane && pane->loading) {
-            set_status(state, "READING");
-            return;
-        }
-        if (!local_pane && strcmp(pane->path, "/") == 0) {
-            set_status(state, "AT ROOT");
-            return;
-        }
-        {
-            UiCommand *c = emit(out, max, count, UI_CMD_GO_PARENT);
-            if (c != NULL)
-                c->pane = state->active_pane;
-        }
+        go_parent(state, pane, local_pane, out, max, count);
         return;
+    case UI_KEY_LEFT:
+        /* U3/R5: Left is the parent, the same trip as Circle on "..". */
+        go_parent(state, pane, local_pane, out, max, count);
+        return;
+    case UI_KEY_RIGHT: {
+        /* U3/R5: Right enters the selected folder; a file has no right. */
+        const UiRow *row = selected_row(state, state->active_pane);
+        if (row == NULL ||
+            (row->type != UI_ROW_DIR && row->type != UI_ROW_VOLUME))
+            return;
+        open_row_folder(state, pane, local_pane, row, out, max, count);
+        return;
+    }
     case UI_KEY_SQUARE: {
         const UiRow *row = selected_row(state, state->active_pane);
         if (row == NULL || row->type == UI_ROW_UP ||
@@ -3675,6 +3774,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                               : ui_pane_remote_view();
             state->right_view = view;
             state->active_pane = view;
+            cursor_mem_clear(&state->panes[view]);
             leave_screen(state);
             set_status(state, action == UI_ACTION_SWITCH_LOCAL
                                   ? "SWITCHED TO LOCAL"
@@ -4763,13 +4863,15 @@ void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
     capture_mounts(state, pane, rows, count, truncated);
     UiPaneState *p = &state->panes[pane];
     int restored = -1;
-    if (p->cursor_valid) {
-        /* Put the cursor back on the name it held before the reload; a name
-         * that is gone keeps the old index and lets clamp_pane settle it. */
-        int local = ui_pane_is_local(pane);
+    int local = ui_pane_is_local(pane);
+    const char *remembered = cursor_mem_get(p, local, p->path);
+    if (remembered != NULL) {
+        /* U3/R6: put the cursor back on the row this folder remembered; a
+         * name that is gone keeps the old index and lets clamp_pane settle
+         * it. The entry stays, so a later visit restores it again. */
         for (int r = 0; r < count; ++r) {
-            int same = local ? ci_equal(rows[r].name, p->cursor_name)
-                             : strcmp(rows[r].name, p->cursor_name) == 0;
+            int same = local ? ci_equal(rows[r].name, remembered)
+                             : strcmp(rows[r].name, remembered) == 0;
             if (same) {
                 restored = r;
                 break;
@@ -4777,7 +4879,6 @@ void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
         }
         if (restored >= 0)
             p->selected = restored;
-        p->cursor_valid = 0;
     }
     p->rows = rows;
     p->row_count = count;
@@ -5067,19 +5168,19 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             state->preview.pane == (UiPane)event->pane &&
             strcmp(state->preview.folder, next) != 0)
             preview_close(state, out, max, &count);
-        if (volume_changed(event->pane, pane->path, next))
+        if (volume_changed(event->pane, pane->path, next)) {
             clear_marks(pane);
+            cursor_mem_clear(pane);
+        }
         int path_changed = strcmp(pane->path, next) != 0;
         int new_session = !pane->connected || pane->session_lost;
-        /* A reload lists the folder already open: remember the cursor's name
-         * so the new rows can put the cursor back on it (R9, KTD7). */
-        pane->cursor_valid = 0;
-        if (!path_changed && !new_session && pane->rows != NULL &&
-            pane->selected >= 0 && pane->selected < pane->row_count) {
-            fmt_copy(pane->cursor_name, sizeof(pane->cursor_name),
-                     pane->rows[pane->selected].name);
-            pane->cursor_valid = pane->cursor_name[0] != '\0';
-        }
+        /* U3/R6: remember the folder's cursor before it leaves the screen. A
+         * reload stores the row it is about to re-find; a folder open stores
+         * the row the user is leaving behind. */
+        if (!new_session && pane->rows != NULL && pane->selected >= 0 &&
+            pane->selected < pane->row_count)
+            cursor_mem_store(pane, ui_pane_is_local((UiPane)event->pane),
+                             pane->path, pane->rows[pane->selected].name);
         fmt_copy(pane->path, sizeof(pane->path), next);
         pane->pending_path[0] = '\0';
         pane->loading = 1;
@@ -5143,8 +5244,6 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
                 pane->selected = 0;
                 pane->scroll = 0;
                 pane->empty = 1;
-                /* No rows arrived, so a reload has nothing to restore. */
-                pane->cursor_valid = 0;
                 fmt_copy(pane->error, sizeof(pane->error), event->text);
             } else {
                 pane->error[0] = '\0';
@@ -5183,7 +5282,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             pane->row_count = 0;
             pane->selected = 0;
             pane->scroll = 0;
-            pane->cursor_valid = 0;
+            cursor_mem_clear(pane);
             pane->empty = 1;
             pane->perm_known = 0;
             pane->perm_mask = 0;

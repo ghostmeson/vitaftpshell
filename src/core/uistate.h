@@ -83,6 +83,16 @@ typedef struct {
     uint8_t type; /* UI_ROW_FILE or UI_ROW_DIR; remote delete needs it */
 } UiMark;
 
+/* U3/R6: each folder remembers the row its cursor last held. The entries are
+ * MRU-ordered and the pane keeps at most eight; the name is re-found in the
+ * new listing so a vanished row keeps the clamped index. */
+#define UI_CURSOR_MEMORY 8
+
+typedef struct {
+    char path[PATH_MAX_LEN];
+    char name[PATH_NAME_MAX];
+} UiCursorMemory;
+
 typedef struct {
     char path[PATH_MAX_LEN];
     char pending_path[PATH_MAX_LEN];
@@ -105,10 +115,9 @@ typedef struct {
     int selected;
     int scroll;
 
-    /* A listing of the folder already open is a reload: the cursor's name is
-     * captured at the begin and re-found in the new rows (R9, KTD7). */
-    char cursor_name[PATH_NAME_MAX];
-    int cursor_valid;
+    /* U3/R6: the per-folder cursor memory, most recent first. */
+    UiCursorMemory cursor_mem[UI_CURSOR_MEMORY];
+    int cursor_mem_count;
 
     UiMark *marks;
     int mark_count;
