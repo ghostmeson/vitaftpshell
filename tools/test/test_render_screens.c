@@ -1508,6 +1508,44 @@ static void test_confirm(void)
     check_two_choices("CANCEL", "DELETE", 1);
     check_confirm_body_containment("THIS CANNOT BE UNDONE.");
 
+    /* R8: a one-item count singularizes through fmt_count; the title keeps
+     * its singular and `1 ITEMS` never draws. */
+    confirm_reset(UI_CONFIRM_DELETE, "DELETE 1 ITEM", "UX0:/DATA/",
+                  "THIS CANNOT BE UNDONE.");
+    confirm->items = s_items;
+    confirm->item_count = 1;
+    s_items[0].name = "SCREENSHOTS/";
+    s_items[0].size = 0;
+    s_items[0].size_known = 0;
+    confirm->choices[0] = UI_CHOICE_CANCEL;
+    confirm->choices[1] = UI_CHOICE_DELETE;
+    confirm->choice_count = 2;
+    confirm->choice_focus = 0;
+    render();
+    CHECK(trace_text_at("1 ITEM", 210.0f, 321.0f));
+    CHECK(!trace_has_text("1 ITEMS"));
+    check_confirm_shell("DELETE 1 ITEM");
+
+    /* A one-file delete with a known size keeps the singular in the count. */
+    s_items[0].name = "A.TXT";
+    s_items[0].size = 1024;
+    s_items[0].size_known = 1;
+    render();
+    CHECK(trace_text_at("1 ITEM - 1.0 KB KNOWN", 210.0f, 321.0f));
+    CHECK(!trace_has_text("1 ITEMS"));
+
+    /* A three-item delete stays plural. */
+    s_items[1].name = "B.TXT";
+    s_items[1].size = 512;
+    s_items[1].size_known = 1;
+    s_items[2].name = "C.TXT";
+    s_items[2].size = 512;
+    s_items[2].size_known = 1;
+    confirm->item_count = 3;
+    render();
+    CHECK(trace_text_at("3 ITEMS - 2.0 KB KNOWN", 210.0f, 321.0f));
+    CHECK(!trace_has_text("1 ITEM"));
+
     /* Batch conflict: the three-choice slabs and the body copy. */
     confirm_reset(UI_CONFIRM_CONFLICT, "2 DESTINATIONS EXIST",
                   "UPLOADING 5 ITEMS",

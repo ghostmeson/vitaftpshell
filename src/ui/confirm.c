@@ -163,11 +163,16 @@ static void items_draw(const UiConfirm *confirm, Rect body)
                      confirm->install_full_count);
         } else if (known) {
             char size[32];
+            char count[32];
             fmt_size(size, sizeof(size), total, 1);
-            snprintf(line, sizeof(line), "%d ITEMS - %s KNOWN",
-                     confirm->item_count, size);
+            fmt_count(count, sizeof(count), (unsigned)confirm->item_count,
+                      "ITEM", "ITEMS");
+            snprintf(line, sizeof(line), "%s - %s KNOWN", count, size);
         } else {
-            snprintf(line, sizeof(line), "%d ITEMS", confirm->item_count);
+            char count[32];
+            fmt_count(count, sizeof(count), (unsigned)confirm->item_count,
+                      "ITEM", "ITEMS");
+            snprintf(line, sizeof(line), "%s", count);
         }
         font_text_role(TEXT_LABEL, line, left, body.y + CONFIRM_COUNT_Y, C_DIM,
                        TEXT_TRACK_NONE);
