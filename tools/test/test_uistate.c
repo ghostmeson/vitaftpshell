@@ -534,13 +534,22 @@ static void test_marks(void)
     send_key(UI_KEY_L1);
     CHECK(mark_count(UI_PANE_LOCAL) == 1);
 
+    /* R15/D166: a reload of the same folder keeps the set; a move to another
+     * folder drops it the moment the new listing begins. */
     UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "ux0:data");
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 1);
+
     memset(&event, 0, sizeof(event));
     event.kind = UI_EVT_LISTING_BEGIN;
     event.pane = UI_PANE_LOCAL;
     snprintf(event.path, sizeof(event.path), "ux0:data/sub");
     send_event(&event);
-    CHECK(mark_count(UI_PANE_LOCAL) == 1);
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
 
     memset(&event, 0, sizeof(event));
     event.kind = UI_EVT_LISTING_BEGIN;
@@ -549,7 +558,21 @@ static void test_marks(void)
     send_event(&event);
     CHECK(mark_count(UI_PANE_LOCAL) == 0);
 
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "ux0:data");
+    send_event(&event);
     ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_local_rows, 3, 0);
+    /* The cleared set no longer arms the ledger: with the cursor on "..",
+     * DELETE reads NO SELECTION. */
+    s_state.panes[UI_PANE_LOCAL].selected = 0;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.screen == UI_SCREEN_ACTIONS);
+    CHECK(s_state.actions.enabled[UI_ACTION_DELETE] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_DELETE], "NO SELECTION") == 0);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
     s_state.panes[UI_PANE_LOCAL].selected = 1;
     send_key(UI_KEY_SQUARE);
     CHECK(mark_count(UI_PANE_LOCAL) == 1);
@@ -2965,14 +2988,19 @@ static void test_marks_pruned_after_delete(void)
     ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_local_rows, 2, 0);
     CHECK(ui_state_mark_count(&s_state, UI_PANE_LOCAL) == 0);
 
-    /* A mark in another folder survives a listing of this folder. */
+    /* R15/D166: a mark in another folder is dropped when that folder's
+     * listing begins; only a same-folder reload keeps it. */
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_SQUARE);
-    snprintf(s_state.panes[UI_PANE_LOCAL].path,
-             sizeof(s_state.panes[UI_PANE_LOCAL].path), "ux0:data/sub");
-    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_empty_rows, 1, 0);
     CHECK(ui_state_mark_count(&s_state, UI_PANE_LOCAL) == 1);
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "ux0:data/sub");
+    send_event(&event);
+    CHECK(ui_state_mark_count(&s_state, UI_PANE_LOCAL) == 0);
 }
 
 /* A reload of the folder in place puts the cursor back on the same name, not
@@ -3782,7 +3810,8 @@ static void test_remote_volume_marks(void)
     event.pane = UI_PANE_REMOTE;
     snprintf(event.path, sizeof(event.path), "/UX0:/OTHER");
     send_event(&event);
-    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+    /* R15/D166: any folder change clears the set, even inside one volume. */
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
 
     memset(&event, 0, sizeof(event));
     event.kind = UI_EVT_LISTING_BEGIN;
@@ -3803,7 +3832,7 @@ static void test_remote_volume_marks(void)
     event.pane = UI_PANE_REMOTE;
     snprintf(event.path, sizeof(event.path), "/GNU/");
     send_event(&event);
-    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
 }
 
 static void test_remote_actions_availability(void)
@@ -3989,6 +4018,10 @@ static void test_action_switch(void)
     /* The right remote view adds SWITCH TO LOCAL last. */
     reset();
     send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN */
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+    s_state.panes[UI_PANE_REMOTE].selected = 0; /* keep the ".." ledger order */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_REMOTE);
     CHECK(s_state.actions.visible_count == 12);
@@ -4022,6 +4055,9 @@ static void test_action_switch(void)
     CHECK(s_state.active_pane == UI_PANE_REMOTE);
     CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
     CHECK(strcmp(s_state.status, "SWITCHED TO REMOTE") == 0);
+    /* D166: the view switch does not change either view's folder, so the
+     * remote set stays armed. */
+    CHECK(mark_count(UI_PANE_REMOTE) == 1);
 
     /* A disconnected remote view still enters ACTIONS with the switch live. */
     reset();
@@ -4446,7 +4482,8 @@ static void test_remote_marks_pruned(void)
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, without, 2, 0);
     CHECK(mark_count(UI_PANE_REMOTE) == 0);
 
-    /* A mark in another remote folder survives a root listing. */
+    /* R15/D166: a mark in another remote folder is dropped when the root
+     * listing begins. */
     s_state.panes[UI_PANE_REMOTE].path[0] = '\0';
     snprintf(s_state.panes[UI_PANE_REMOTE].path,
              sizeof(s_state.panes[UI_PANE_REMOTE].path), "/SUB");
@@ -4458,10 +4495,14 @@ static void test_remote_marks_pruned(void)
     s_state.panes[UI_PANE_REMOTE].selected = 1;
     send_key(UI_KEY_SQUARE);
     CHECK(mark_count(UI_PANE_REMOTE) == 1);
-    snprintf(s_state.panes[UI_PANE_REMOTE].path,
-             sizeof(s_state.panes[UI_PANE_REMOTE].path), "/");
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_REMOTE;
+    snprintf(event.path, sizeof(event.path), "/");
+    send_event(&event);
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_remote_rows, 3, 0);
-    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
 }
 
 static void test_remote_multi_download(void)

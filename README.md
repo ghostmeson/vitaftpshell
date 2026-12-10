@@ -377,8 +377,8 @@ the remote clipboard, the two-zone UI type pass (D121), the preview card
 installation (D124), the 17-row model-gated drive list (D125), the shared
 power hold (D126), the text editor (D130-D137), the UI polish pass
 (D140-D153), and the UI regression fix (D155) are shipped. The UX and bug pass
-(D156-D165, including the code review's hardening) is host-complete and built;
-its console rows are PENDING.
+(D156-D166, including the code review's hardening and the folder-scoped
+marks) is host-complete and built; its console rows are PENDING.
 The power hold initializes the shell-event system before the first PS-button
 lock (D127) and renews the auto-suspend tick from a dedicated adapter thread
 (D128); a manual power press remains the console's normal standby and is not

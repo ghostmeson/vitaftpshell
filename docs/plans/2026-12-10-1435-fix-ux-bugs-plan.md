@@ -14,9 +14,9 @@ execution: code
 - **Objective:** After any job the workspace is clean and the user's place is kept: no leftover marks or clipboard, the cursor returns to the folder row, a lost remote has no stale file, and the preview and editor name their actions. Remote text saves work on the app's own server, a new text file is one action, ZIP creation never asks for a password, and a read-only remote is visible before a write fails.
 - **Means:** Reducer-owned clear-at-terminal flags with operation and clipboard generations (KTD1), bounded per-folder cursor memory (KTD2), a one-row accelerating stick for the list screens (KTD3), a one-line preview band (KTD4), a bare triangle rail hint (KTD5), direct ZIP creation (KTD6), the reservation-gate and aside fixes for the remote save plus the symlink size fix (KTD7, KTD8), a new-text-file flow (KTD9), a lazy two-part read-only probe (KTD10), and the bind-failure event (KTD12).
 - **Authority:** `docs/DESIGN.md` for layout and states, `AGENTS.md` for safety, this plan for behavior, and `docs/DECISIONS.md` for the supersessions and new decisions.
-- **Execution profile:** One branch from `main` at `1d7fd61`; one commit per unit; the host suites green at each unit. The single build produced after U1-U11 is the handoff build; record its actual number in U12 rather than pinning one. v0.1.1 is already published and is not rebuilt.
+- **Execution profile:** One branch from `main` at `1d7fd61`; one commit per unit; the host suites green at each unit. The single build produced after U1-U11 and the U13 follow-up is the handoff build; record its actual number in U12 rather than pinning one. v0.1.1 is already published and is not rebuilt.
 - **Stop conditions:** A unit that changes the palette, type ladder, or settled layout rhythm beyond the preview band; a probe that writes without cleanup; a remote save that loses the original; an unrecorded decision.
-- **Who finishes and ships:** The implementer lands U1-U11 and U12's host half; the operator flashes the handoff build and records the console rows; the release session publishes the next release.
+- **Who finishes and ships:** The implementer lands U1-U11, U12's host half, and U13; the operator flashes the handoff build and records the console rows; the release session publishes the next release.
 
 ---
 
@@ -46,6 +46,7 @@ The preview and editor also misname their actions: the editor rail has no triang
 - KD8. **ZIP creation has no password prompt.** Chosen over the dead `NO PASSWORD` / `SET PASSWORD` card whose SET answer is always refused. (session-settled: user-directed — chosen over the dead card: create immediately.) Governs R10.
 - KD9. **Remote saves keep temp+rename with no direct-overwrite fallback.** Chosen over a fallback that could truncate the original on failure. (session-settled: user-directed — chosen over the direct overwrite: the original stays intact.) Governs R11.
 - KD10. **The bind-failure state follows `DESIGN.md`.** Chosen over leaving the failure as a transient dock status. (session-settled: user-directed — chosen over the dock-only status: the port is the thing to fix.) Governs R14.
+- KD11. **A marked set clears when the view moves to another folder.** Chosen over D18's persist-across-directory rule, which left an invisible armed set after navigation. (session-settled: user-directed — chosen over the persist-across-directory rule: a marked set belongs to its folder, the way a desktop selection does.) Governs R15.
 
 ### Requirements
 
@@ -54,6 +55,7 @@ The preview and editor also misname their actions: the editor rail has no triang
 - R1. At the terminal of a batch that used marks, clear all marks in both panes, on done, partial, cancelled, or failed.
 - R2. Clear the clipboard at the terminal of a paste or download-paste, regardless of outcome, but only for the set the paste started with; a COPY set no longer survives its paste.
 - R3. A single-row operation that never used marks leaves marks and the clipboard untouched, and Cross after a clear acts on the cursor row.
+- R15. A move to a different folder clears the pane's marks at the listing begin; a reload of the same folder, L/R, and a right-pane switch keep them. The clipboard still carries a set across folders.
 - R4. On session loss, clear the remote listing and selection while keeping the dim last path and `NOT CONNECTED`; ACTIONS shows switch-to-local and RECONNECT, and reconnect returns to the last path.
 
 **Navigation**
@@ -92,6 +94,7 @@ The preview and editor also misname their actions: the editor rail has no triang
 - AE10. **New text file.** `NEW TEXT FILE` opens an untitled editor; saving `notes` creates `notes.txt`; a failed first save keeps the name; Back without saving creates nothing.
 - AE11. **Read-only remote.** A folder with no write bits shows `READ ONLY` in red and disables the rows; a folder that allows mkdir but denies file writes keeps new folder enabled and disables upload, EDIT, and NEW TEXT FILE; a writable folder shows no badge.
 - AE12. **Busy port.** START SERVER on a busy port shows the red port error and focuses the port row; a successful start clears the line.
+- AE13. **Folder change.** Mark a file, then enter another folder: the mark is gone when the new listing begins and the band no longer reports `n MARKED`; a refresh of the same folder keeps it. The clipboard still crosses the folder change.
 
 ### Scope Boundaries
 
@@ -215,6 +218,7 @@ stateDiagram-v2
 | U10 | Read-only detection and badge | `src/core/uistate.c`, `src/core/uistate.h`, `src/core/uiact.h`, `src/core/ftp/client.c`, `src/core/ftp/client.h`, `src/ui/workspace.c`, `src/app/worker.c`, `tools/test/test_uistate.c`, `tools/test/test_render_screens.c`, `tools/test/test_integration.c` | U9 |
 | U11 | Bind-failure server state | `src/app/worker.c`, `src/app/app.c`, `src/core/uistate.c`, `src/core/uistate.h`, `tools/test/test_uistate.c`, `tools/test/test_integration.c` | — |
 | U12 | Docs, build, and console handoff | `docs/DESIGN.md`, `docs/DECISIONS.md`, `docs/FIXES.md`, `docs/VERIFICATION.md`, `docs/plans/README.md`, `PROJECTS.md`, `AGENTS.md`, `README.md`, `docs/PROJECT.md`, `BUILD_NUMBER` | U1-U11 |
+| U13 | Marks clear on folder navigation | `src/core/uistate.c`, `tools/test/test_uistate.c` | U1 |
 
 ### U1. Clear marks and clipboard at the terminal
 
@@ -445,13 +449,32 @@ stateDiagram-v2
   - Add the superseding decisions for D18 and D109 and the new decisions for the reservation exemption and aside fallback, the preview band, the new-file flow, the read-only probe and per-bit gating, and the bind-failure state.
   - Add the FIXES rows with `HOST` status and the handoff build record; keep the console rows `PENDING`.
   - Update the status blocks, the board, and the plan index.
-  - Run `./build.sh` once after U1-U11; record the actual build number and VPK in FIXES and VERIFICATION; keep the unstripped ELF.
+  - Run `./build.sh` once after U1-U11 and U13; record the actual build number and VPK in FIXES and VERIFICATION; keep the unstripped ELF.
 - **Patterns to follow:** The 2026-12-10 regression plan's U8 record; the FIXES HW/HOST table; the VERIFICATION build record.
 - **Test scenarios:**
   - The docs gate passes; the plan and design indexes resolve.
   - The build emits one `vitaftpshell-v01.01-b<number>.vpk`; the stack gate passes.
   - The FIXES rows carry `HOST`; the console rows are `PENDING`.
 - **Verification:** `./tools/test/run.sh`, the docs gate, and `./build.sh` pass.
+
+### U13. Marks clear on folder navigation
+
+- **Goal:** A marked set never stays armed after the user moves to another folder.
+- **Requirements:** R15.
+- **Dependencies:** U1.
+- **Files:** `src/core/uistate.c`, `tools/test/test_uistate.c`.
+- **Approach:**
+  - In `UI_EVT_LISTING_BEGIN`, clear the pane's marks when the reported path differs from the pane's current path; keep the volume-root cursor clear and the session-loss clear.
+  - Leave a same-folder reload, L/R, and the right-pane switch untouched; the clipboard remains the cross-folder carrier (D156).
+  - Update the `prune_marks` comment: it owns the deleted-row prune, not cross-folder survival.
+- **Patterns to follow:** `UI_EVT_LISTING_BEGIN` at `src/core/uistate.c:5286`; `clear_marks`; `prune_marks`; the mark tests in `tools/test/test_uistate.c`.
+- **Test scenarios:**
+  - A local pane marked in `ux0:data` clears when its listing begins at `ux0:data/sub`.
+  - A remote pane marked in `/SUB` clears when its listing begins at `/`.
+  - A same-folder reload keeps the set; L1/R1 keeps it; a right-pane switch keeps each view's set.
+  - A volume change clears as before.
+  - The cleared set no longer enables a mark-consuming action; Cross acts on the cursor row.
+- **Verification:** `test_uistate` passes; the new assertions fail on the pre-fix code.
 
 ---
 
@@ -484,6 +507,27 @@ debris.
 
 ---
 
+## Follow-up: folder-scoped marks (2026-12-10)
+
+The user reported that a marked set stayed armed after the pane moved to
+another folder: the band counted rows out of sight and a later action used the
+invisible set. U13 applies the desktop rule (D166).
+
+- `UI_EVT_LISTING_BEGIN` clears the pane's marks when the reported path differs
+  from the pane's current path; a same-folder reload, L/R, and the right-pane
+  switch keep them, and the clipboard remains the cross-folder carrier.
+- `prune_marks` keeps its deleted-row prune and no longer claims cross-folder
+  survival.
+- The mark tests assert a local and a remote navigation clear, a same-folder
+  reload keep, the L/R keep, the right-pane switch keep, and the volume change.
+- The handoff build is `vitaftpshell-v01.01-b142.vpk` (1,686,090 bytes;
+  SHA-256
+  `0fa52a3e813ef896173f502813e0c4855528a125b51f57595979f6acdda4dfb5`);
+  the host suites, ASan, TSan, the 94-state preview, the docs gate, and the
+  stack gate pass. The console rows are PENDING.
+
+---
+
 ## Verification Contract
 
 | Command | Proves |
@@ -497,7 +541,7 @@ debris.
 
 ## Definition of Done
 
-- R1-R14 are implemented and the host suites pass.
+- R1-R15 are implemented and the host suites pass.
 - The new tests fail on the pre-fix code and pass after.
 - The docs, decisions, FIXES, VERIFICATION, plan index, design index, status blocks, and board are updated.
 - The handoff build is one `vitaftpshell-v01.01-b<number>.vpk`; the actual number is recorded; the unstripped ELF is kept.

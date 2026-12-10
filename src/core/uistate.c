@@ -4907,9 +4907,10 @@ int ui_state_writes_allowed(const UiState *state)
     return state != NULL && state->font_ready != 0;
 }
 
-/* A mark in the folder being listed must match a row. Marks in other folders
- * survive directory changes, but a deleted file must not stay marked and
- * reappear in the next DELETE confirmation. */
+/* A mark in the folder being listed must match a row, or a deleted file would
+ * stay marked and reappear in the next DELETE confirmation. Marks outside the
+ * listed folder are the navigation clear's job (R15); this pass leaves them
+ * untouched. */
 static void prune_marks(UiPaneState *pane, int remote)
 {
     int keep = 0;
@@ -5298,10 +5299,8 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             state->preview.pane == (UiPane)event->pane &&
             strcmp(state->preview.folder, next) != 0)
             preview_close(state, out, max, &count);
-        if (volume_changed(event->pane, pane->path, next)) {
-            clear_marks(pane);
+        if (volume_changed(event->pane, pane->path, next))
             cursor_mem_clear(pane);
-        }
         int path_changed = strcmp(pane->path, next) != 0;
         int new_session = !pane->connected || pane->session_lost;
         /* U3/R6: remember the folder's cursor before it leaves the screen. A
@@ -5331,6 +5330,11 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             clear_marks(pane);
         }
         if (path_changed) {
+            /* R15/D166: a marked set belongs to the folder it was made in.
+             * Moving to another folder drops it at the listing begin, the
+             * way a desktop selection clears when the folder changes; a
+             * reload of the same folder keeps it. */
+            clear_marks(pane);
             pane->rows = NULL;
             pane->row_count = 0;
             pane->selected = 0;

@@ -200,13 +200,14 @@ Margin 18; pane gutter 12; dock gap 12; legend gap 8. Panes are satellites: a
   `C_CYAN_DIM` path, a `C_HAIR` cursor bar, and a 2.5 % wash.
 - **Marks:** view-scoped. Each of the three views keeps its own marks; the band
   shows the count in yellow and the total known size in white. Marks survive
-  directory changes, L/R, and a right-pane switch. They clear at the terminal
+  L/R and a right-pane switch; they clear when the view moves to another folder,
+  at the listing begin, because a marked set belongs to the folder it was made
+  in (D166). A reload of the same folder keeps them. They clear at the terminal
   of a batch that used them, on done, partial, cancelled, or failed, in both
   panes; a single-row operation leaves them untouched (D156). They also clear
-  when the view's connection or volume root changes, or when the user unmarks
-  each row. The clipboard is consumed by its paste: the set the paste started
-  with is gone at its terminal, and a COPY set does not survive its paste
-  (D156).
+  when the view's connection changes, or when the user unmarks each row. The
+  clipboard is consumed by its paste: the set the paste started with is gone at
+  its terminal, and a COPY set does not survive its paste (D156).
 - **Identity:** the remote band shows the site and path; a local band shows the
   path and free space and is titled `LOCAL` (both local views carry the same
   title; position and the active outline tell them apart). The site identity
@@ -935,13 +936,13 @@ the rhythm and the re-sorted ledger are in the 2026-12-10 UI-polish sheet.
   `READING` while the pane loads. The worker still opens the file for the
   authoritative refusal.
 - **Local ZIP creation:** COMPRESS TO ZIP takes the marks in the current
-  folder, or the cursor file or folder. A mark from another folder dims the row
-  with `SAME FOLDER ONLY`; the volume row, the ALL DRIVES root, `..`, a
-  `READING` pane, and a read-only volume refuse it. A pane folder at a volume
-  root stays allowed with marks and derives `ARCHIVE.zip`. The row is never
-  offered on the remote pane. The job asks only the target/overwrite question
-  and writes an unprotected archive; there is no password card or `SET
-  PASSWORD` choice (D164).
+  folder, or the cursor file or folder. The marks always belong to the current
+  folder: moving to another folder clears them (D166). The volume row, the ALL
+  DRIVES root, `..`, a `READING` pane, and a read-only volume refuse it. A pane
+  folder at a volume root stays allowed with marks and derives `ARCHIVE.zip`.
+  The row is never offered on the remote pane. The job asks only the
+  target/overwrite question and writes an unprotected archive; there is no
+  password card or `SET PASSWORD` choice (D164).
 - **Clipboard armed:** the order is PASTE, COPY, MOVE, CLEAR, then the pane's
   remaining rows, on both panes (D111). COPY and MOVE stay live and replace the
   set silently (D112). The target reads `n CLIPBOARD`; the destination is the
@@ -1084,7 +1085,7 @@ archive kinds) are described below.
 ### States
 
 - **Delete:** three or many items; the item list shows the **full path** of every
-  source, including marks from another folder; the count and known size,
+  source; the count and known size,
   `THIS CANNOT BE UNDONE.`, CANCEL / DELETE. The retired high-risk warning no
   longer changes this panel (D87); `boot_config.txt` is refused before the panel
   opens.

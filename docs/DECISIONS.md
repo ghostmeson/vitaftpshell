@@ -4714,3 +4714,44 @@ reply-code reset, the unknown-STAT prompt, the cursor keep, and the three focus
 states; the console rows are PENDING. The 550-class real-write stamp still
 treats any 55x other than 552/553 as permission-class per D162; narrowing it
 needs a product answer on server reply texts and remains open.
+
+## D166. Marks clear when the view moves to another folder
+
+**Date:** 2026-12-10
+**Status:** accepted; supersedes D18's persist-across-directory clause and the
+cross-folder sentence in D61. Implemented and host-tested; the console rows are
+PENDING for the handoff build.
+
+**Context:** D18 and D61 kept marks across directory changes because the
+original copy/move flow (D27) marked the sources, navigated to the destination,
+and ran MOVE/COPY from the ledger. D60 and D106 replaced that flow with the
+origin-tagged clipboard: COPY and MOVE freeze the set, the user navigates, and
+PASTE runs it. Cross-folder marks no longer carry a job, but they still stayed
+armed after the pane moved. The band reported `n MARKED` for rows the user could
+not see, and a later mark-consuming action acted on an invisible set. The user
+asked for the desktop rule: a selection belongs to the folder it was made in,
+and changing folders drops it.
+
+**Decision:**
+
+1. **A path-changing listing clears that pane's marks at the listing begin.**
+   `UI_EVT_LISTING_BEGIN` compares the reported path with the pane's path; a
+   different path clears the pane's mark set before the new rows land.
+2. **A same-folder reload keeps the marks.** A refresh reports the same path, so
+   the set survives, and `prune_marks` still drops a mark whose row vanished
+   from its own folder.
+3. **L/R and the right-pane switch keep the marks.** The three views own
+   separate panes, and neither action changes a pane's path.
+4. **The clipboard still crosses folders.** COPY and MOVE freeze the set before
+   the user navigates, and PASTE consumes it at its terminal (D156).
+5. **The `SAME FOLDER ONLY` guards remain as defense.** The reducer can no
+   longer produce a cross-folder mark through navigation, but the actions and
+   the compress emit still refuse one if state is injected directly.
+
+**Consequences:** D18's "persistent across directory changes" clause and D61's
+"marks in other folders survive" sentence are superseded; the rest of both
+entries stands. D27's navigation step is obsolete: the clipboard is the
+cross-folder carrier. A mark can no longer be out of sight, so the band's count
+always names rows in the current folder. The host cases cover a local and a
+remote navigation clear, a same-folder reload keep, a volume change, the L/R
+keep, and the view-switch keep; the console rows are PENDING.

@@ -8,7 +8,7 @@ This file is an **index**, not the full evidence record:
 - [`VERIFICATION.md`](VERIFICATION.md) owns the hardware matrix, the logs, the
   core-dump analysis, and the host-test evidence.
 - [`DECISIONS.md`](DECISIONS.md) owns the numbered product and architecture
-  choices (D53–D165 for this period).
+  choices (D53–D166 for this period).
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) owns the layering and port rules.
 - [`DESIGN.md`](DESIGN.md) owns the settled layout, states, and input.
 
@@ -27,22 +27,27 @@ passes.
 
 ## Current state
 
-- **UX and bug pass:** the twelve implementation units of the 2026-12-10 UX and
-  bug plan are implemented and host-tested (D156-D165). The handoff build is
-  `vitaftpshell-v01.01-b141.vpk`, 1,686,047 bytes, SHA-256
-  `19c1e154e64e2e7372bff297dbd44cb0c8ac40bc8a648de3d8aaa7d4d631f917`; the
+- **UX and bug pass:** the thirteen implementation units of the 2026-12-10 UX
+  and bug plan (including U13's folder-scoped marks) are implemented and
+  host-tested (D156-D166). The handoff build is
+  `vitaftpshell-v01.01-b142.vpk`, 1,686,090 bytes, SHA-256
+  `0fa52a3e813ef896173f502813e0c4855528a125b51f57595979f6acdda4dfb5`; the
   stack gate passes (fixed chain 55,616 B), the host suites, ASan, TSan, and
   the 94-state preview pass, and every console row is PENDING.
-- **Current product artifact:** `vitaftpshell-v01.01-b141.vpk`, 1,686,047
+- **Current product artifact:** `vitaftpshell-v01.01-b142.vpk`, 1,686,090
   bytes, SHA-256
-  `19c1e154e64e2e7372bff297dbd44cb0c8ac40bc8a648de3d8aaa7d4d631f917`.
-  It adds the UX and bug pass (D156-D165): the terminal clears, the lost-session
+  `0fa52a3e813ef896173f502813e0c4855528a125b51f57595979f6acdda4dfb5`.
+  It adds the UX and bug pass (D156-D166): the terminal clears, the lost-session
   reconnect, absolute pane keys and cursor memory, the one-row stick, the
   one-line preview band, the rail hint, direct ZIP creation, the server rename
-  and symlink fixes, the new-text-file flow, the lazy read-only probe, and the
-  bind-failure line. The host gates and the stack gate pass; the console rows
-  are PENDING.
-- **Previous product artifact:** `vitaftpshell-v01.00-b136.vpk`, 1,675,920
+  and symlink fixes, the new-text-file flow, the lazy read-only probe, the
+  bind-failure line, and the folder-scoped marks (D166). The host gates and the
+  stack gate pass; the console rows are PENDING.
+- **Previous handoff:** `vitaftpshell-v01.01-b141.vpk`, 1,686,047 bytes,
+  SHA-256
+  `19c1e154e64e2e7372bff297dbd44cb0c8ac40bc8a648de3d8aaa7d4d631f917`;
+  the review-hardened UX pass before U13. Its console rows are PENDING.
+- **Last console-verified artifact:** `vitaftpshell-v01.00-b136.vpk`, 1,675,920
   bytes, SHA-256
   `9222ce1d73ec08f43793bcc0fb2f9f5603ee689c123321a90d60090fc75f75aa`.
   It adds the UI regression fix (D155): alpha-blended masks, the one-stroke
@@ -151,6 +156,7 @@ console row is `PENDING`; the operator's pass records those rows in
 | host | A read-only remote was discovered only when a write failed, and one blanket `READ ONLY` dimmed six rows → no per-folder permissions and no badge | Probe lazily on ACTIONS open (`MKD`/`RMD` plus `STOR`/`DELE` on `.vtps.probe`), stamp only a 550-class first refusal, gate each row by its own bit, show no badge when unknown, and draw `READ ONLY` in red in the band's value slot without hiding the name (D162) | `test_uistate` observed, unknown, and leftover bits plus re-prepare; `test_render_screens` badge and disabled rows; `test_integration` probe and early editor refusal | `HOST` (console PENDING) |
 | host | A busy port reported a transient dock status and left START focused → the bind failure carried no screen error or port focus | Carry the error and a port-focus flag on the server-state event; draw the red error line, focus the port row, keep START available, and clear the line on a successful start or a port change (D163) | `test_uistate` bind and no-network focus plus clear; `test_integration` failed listener and retry | `HOST` (console PENDING) |
 | host | Copy-then-paste left the copied marks armed, and the review found the commit exemption keyed on a client-supplied filename, an aside that could displace a directory, a probe that could adopt a pre-existing `.vtps.probe`, a carried 55x on a transport failure, a new remote file replacing an unconfirmed name, and a permission refresh resetting the ledger cursor | Make the paste terminal consume the marks its set came from; record the editor's exact commit pair and consume it one-shot; scope the aside to that commit and refuse a directory target; stat the probe path first and report/retry every leftover; report a reply code only for a server cause; prompt on an unknown new-file existence answer; preserve the selected ledger row across a re-prepare; split the server focus into KEEP/START/PORT (D165) | `test_uistate` paste terminal, ledger keep, bind focus; `test_server` exact-pair, plain-rename, directory-target, rollback; `test_client` reply-code reset; `test_integration` existing probe, refused DELE, unknown-STAT save; `test_fileicon` `.vtps.old` debris | `HOST` (console PENDING) |
+| host | Marks stayed armed after the pane moved to another folder, so the band reported `n MARKED` for rows the user could not see and a later action used an invisible set → `UI_EVT_LISTING_BEGIN` cleared marks only on a volume or session change, and `prune_marks` kept a set whose rows were in another folder | Clear the pane's marks when the listing reports a different path; a same-folder reload, L/R, and a right-pane switch keep them, and the clipboard still carries a set across folders (D166) | `test_uistate` local and remote navigation clear, same-folder reload keep, L/R keep, volume change | `HOST` (console PENDING) |
 
 ## UI regression fix (b136, host)
 
