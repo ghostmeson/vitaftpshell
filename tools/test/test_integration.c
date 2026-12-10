@@ -8046,6 +8046,24 @@ static CreateOutcome create_finish(ArchiveHarness *harness, int max_steps)
     return outcome;
 }
 
+/* U7/R10/AE7: a creation job past its target must reach its terminal without
+ * a second card. The pre-fix flow queued the password card here, so a take
+ * that finds one is the regression. It runs the lane to its terminal exactly
+ * like create_finish, which then only drains the published events. */
+static int create_no_card(ArchiveHarness *harness, int max_steps)
+{
+    for (int i = 0; i < max_steps; ++i) {
+        HandoffConfirm confirm;
+        memset(&confirm, 0, sizeof(confirm));
+        if (handoff_confirm_take(harness->handoff, &confirm))
+            return 0;
+        if (worker_local_kind(harness->worker) == LOCAL_JOB_NONE)
+            return 1;
+        worker_step(harness->worker);
+    }
+    return 1;
+}
+
 /* The archive inspection stays inside its 16 KiB read buffer. The first local
  * header is at offset 0. */
 static unsigned create_le16(const unsigned char *p)
@@ -8125,11 +8143,13 @@ static void test_create_single_file(void)
     int done_before = log_count("\ttransfer_done\t");
     CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
 
+    /* U7/R10/AE7: a free target asks nothing. The begin used to queue the
+     * creation password card before the first step ran, so this take is the
+     * regression check: no card, and the lane is already writing. */
     HandoffConfirm confirm;
     memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CHECK(handoff_confirm_take(harness.handoff, &confirm) == 0);
+    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_COMPRESS);
 
     CreateOutcome outcome = create_finish(&harness, 2000);
     CHECK(outcome.started_seen);
@@ -8174,10 +8194,6 @@ static void test_create_folder_and_empty(void)
 
     const char *game[] = {"ux0:data/game"};
     CHECK(create_begin(&harness, "ux0:data", game, 1, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome folder = create_finish(&harness, 2000);
     CHECK(folder.terminal_seen);
     CHECK(folder.terminal.ok == 1);
@@ -8189,9 +8205,6 @@ static void test_create_folder_and_empty(void)
 
     const char *empty[] = {"ux0:data/empty"};
     CHECK(create_begin(&harness, "ux0:data", empty, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome empty_zip = create_finish(&harness, 2000);
     CHECK(empty_zip.terminal_seen);
     CHECK(empty_zip.terminal.ok == 1);
@@ -8219,10 +8232,6 @@ static void test_create_marks_name(void)
     const char *sources[] = {"ux0:data/games/a.txt", "ux0:data/games/b.txt",
                              "ux0:data/games/c"};
     CHECK(create_begin(&harness, "ux0:data/games", sources, 3, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome outcome = create_finish(&harness, 2000);
     CHECK(outcome.terminal_seen);
     CHECK(outcome.terminal.ok == 1);
@@ -8248,10 +8257,6 @@ static void test_create_volume_root_and_source_collision(void)
 
     const char *marks[] = {"ux0:a.txt", "ux0:b.txt"};
     CHECK(create_begin(&harness, "ux0:", marks, 2, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome root = create_finish(&harness, 2000);
     CHECK(root.terminal_seen);
     CHECK(root.terminal.ok == 1);
@@ -8259,10 +8264,6 @@ static void test_create_volume_root_and_source_collision(void)
 
     const char *zip[] = {"ux0:data/game.zip"};
     CHECK(create_begin(&harness, "ux0:data", zip, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome collision = create_finish(&harness, 2000);
     CHECK(collision.terminal_seen);
     CHECK(collision.terminal.ok == 1);
@@ -8307,10 +8308,8 @@ static void test_create_target_conflict(void)
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
     archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    /* U7/R10: REPLACE is the last question; no password card follows. */
+    CHECK(create_no_card(&harness, 2000) == 1);
     CreateOutcome replaced = create_finish(&harness, 2000);
     CHECK(replaced.terminal_seen);
     CHECK(replaced.terminal.ok == 1);
@@ -8328,9 +8327,6 @@ static void test_create_target_conflict(void)
     memset(&confirm, 0, sizeof(confirm));
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     fake_fs_fail_op(FAKE_FS_OP_READ, FS_DENIED);
     CreateOutcome failed = create_finish(&harness, 2000);
     CHECK(failed.terminal_seen);
@@ -8345,9 +8341,6 @@ static void test_create_target_conflict(void)
     memset(&confirm, 0, sizeof(confirm));
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     archive_answer(&harness, &confirm, UI_CHOICE_SAVE_DUPLICATE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome both = create_finish(&harness, 2000);
     CHECK(both.terminal_seen);
     CHECK(both.terminal.ok == 1);
@@ -8461,9 +8454,6 @@ static void test_create_unreadable_entry(void)
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
     archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     fake_fs_fail_op(FAKE_FS_OP_READ, FS_DENIED);
     CreateOutcome outcome = create_finish(&harness, 2000);
     CHECK(outcome.terminal_seen);
@@ -8478,9 +8468,6 @@ static void test_create_unreadable_entry(void)
     fake_fs_seed_file("ux0:data/locked/inside.txt", "I", 1);
     const char *folder[] = {"ux0:data/locked"};
     CHECK(create_begin(&harness, "ux0:data", folder, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     fake_fs_fail_op(FAKE_FS_OP_LIST, FS_DENIED);
     CreateOutcome unreadable = create_finish(&harness, 2000);
     CHECK(unreadable.terminal_seen);
@@ -8510,10 +8497,6 @@ static void test_create_size_change(void)
 
     const char *sources[] = {"ux0:data/big.bin"};
     CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
 
     /* PREFLIGHT opens the temp; the next step stats the source and opens it. */
     worker_step(harness.worker);
@@ -8538,9 +8521,6 @@ static void test_create_size_change(void)
     fake_fs_seed_file("ux0:data/root.bin", root_a, sizeof(root_a));
     const char *root_sources[] = {"ux0:data/root.bin"};
     CHECK(create_begin(&harness, "ux0:data", root_sources, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     fake_fs_seed_file("ux0:data/root.bin", root_b, sizeof(root_b));
     CreateOutcome root = create_finish(&harness, 2000);
     CHECK(root.terminal_seen);
@@ -8558,9 +8538,6 @@ static void test_create_size_change(void)
     fake_fs_seed_file("ux0:data/same.bin", big, sizeof(big));
     const char *same_sources[] = {"ux0:data/same.bin"};
     CHECK(create_begin(&harness, "ux0:data", same_sources, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     worker_step(harness.worker);
     worker_step(harness.worker);
     fake_fs_seed_file("ux0:data/same.bin", same, sizeof(same));
@@ -8594,10 +8571,6 @@ static void test_create_close_failure(void)
 
     const char *sources[] = {"ux0:data/close.txt"};
     CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
 
     worker_step(harness.worker); /* preflight: temp and writer */
     worker_step(harness.worker); /* entry start: stat and open */
@@ -8635,9 +8608,6 @@ static void test_create_cancel(void)
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
     archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
 
     worker_step(harness.worker);
     CHECK(fake_fs_exists("ux0:data/big.zip.vftp.part"));
@@ -8659,10 +8629,9 @@ static void test_create_cancel(void)
     archive_harness_free(&harness);
 }
 
-/* R22-R24: no password writes an unprotected ZIP; a host passphrase writes
- * AES-256 and the session remembers it, so extraction opens without a prompt.
- * SET PASSWORD refuses with ENCRYPTION UNAVAILABLE and returns to the
- * question; an answer that is not on the table starts nothing. */
+/* R10/R22-R24: a creation asks no password question and writes an unprotected
+ * ZIP. The host-only `passphrase` hook still reaches AES-256 and the session
+ * remembers it, so extraction opens without a prompt. */
 static void test_create_password(void)
 {
     ArchiveHarness harness;
@@ -8700,9 +8669,8 @@ static void test_create_password(void)
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
     archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    /* U7/R10: the overwrite answer is the last question. */
+    CHECK(create_no_card(&harness, 2000) == 1);
     CreateOutcome replaced = create_finish(&harness, 2000);
     CHECK(replaced.terminal_seen);
     CHECK(replaced.terminal.ok == 1);
@@ -8710,33 +8678,19 @@ static void test_create_password(void)
     CHECK(worker_password_lookup(harness.worker, "ux0:data/secret.zip",
                                  remembered, sizeof(remembered)) == 0);
 
-    /* SET is refused before a card or a writer exists; NO PASSWORD still
-     * writes the unprotected archive. */
+    /* R10/AE7: a free target writes the unprotected archive with no card at
+     * all. The console has no password answer, so the `passphrase` hook above
+     * is the only way to a protected ZIP and the only test of it. */
     fake_fs_seed_file("ux0:data/plain.txt", "plain\n", 6);
     const char *plain[] = {"ux0:data/plain.txt"};
     CHECK(create_begin(&harness, "ux0:data", plain, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    archive_answer(&harness, &confirm, UI_CHOICE_SET_PASSWORD);
-    CHECK(log_has("ENCRYPTION%20UNAVAILABLE"));
-    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_COMPRESS);
-    CHECK(!fake_fs_exists("ux0:data/plain.zip.vftp.part"));
-
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    archive_answer(&harness, &confirm, UI_CHOICE_SKIP);
-    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_COMPRESS);
-    CHECK(!fake_fs_exists("ux0:data/plain.zip.vftp.part"));
-
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CHECK(handoff_confirm_take(harness.handoff, &confirm) == 0);
     CreateOutcome plain_zip = create_finish(&harness, 2000);
+    CHECK(plain_zip.started_seen);
     CHECK(plain_zip.terminal_seen);
     CHECK(plain_zip.terminal.ok == 1);
     CHECK(create_zip_method("ux0:data/plain.zip") == 8);
+    CHECK(!fake_fs_exists("ux0:data/plain.zip.vftp.part"));
 
     archive_harness_free(&harness);
 }
@@ -8779,10 +8733,6 @@ static void test_create_space(void)
 
     const char *sources[] = {"ux0:data/big.bin"};
     CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome outcome = create_finish(&harness, 2000);
     CHECK(outcome.terminal_seen);
     CHECK(outcome.terminal.ok == 0);

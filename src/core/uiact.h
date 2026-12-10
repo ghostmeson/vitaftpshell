@@ -108,10 +108,6 @@ typedef enum {
     /* U9/R16: a derived creation target already exists. CANCEL is first;
      * REPLACE swaps only at commit; KEEP BOTH uses the copy-name rule. */
     UI_CONFIRM_ARCHIVE_TARGET,
-    /* U9/R22: after the target is settled. NO PASSWORD is first; SET is
-     * refused with ENCRYPTION UNAVAILABLE until the SDK can create AES
-     * (R23), so no two-field creation card is built. */
-    UI_CONFIRM_ARCHIVE_PASSWORD,
     /*
      * U6/R10: the editor's own questions. CLOSE and REVERT are reducer-local
      * choices; the remaining prompts mirror the worker's
@@ -149,12 +145,6 @@ typedef enum {
     UI_CHOICE_PREVIEW,
     /* R24: the only answer of the install refusal. */
     UI_CHOICE_CLOSE,
-    /* U9/R22: the creation password question. NO PASSWORD is focused first,
-     * so an accidental Cross writes an unprotected ZIP, never a silent AES
-     * refusal; SET is answered by the worker with ENCRYPTION UNAVAILABLE
-     * while the SDK has no AES writer. */
-    UI_CHOICE_NO_PASSWORD,
-    UI_CHOICE_SET_PASSWORD,
     /* U6/R6: the install card's committing answers. */
     UI_CHOICE_INSTALL,
     UI_CHOICE_UPDATE,

@@ -56,6 +56,20 @@ static const TraceText *find_text_run_at_y(const char *prefix, float y)
     return NULL;
 }
 
+/* True when the run was drawn with its top inside [y0, y1). The preview band
+ * uses this to prove the old subject row is gone while the same name may still
+ * appear in the body. */
+static int trace_has_text_in_band(const char *text, float y0, float y1)
+{
+    for (int i = 0; i < s_trace_text_count; ++i) {
+        if (strcmp(s_trace_text[i].text, text) == 0 &&
+            s_trace_text[i].y >= y0 - 0.51f &&
+            s_trace_text[i].y < y1 - 0.51f)
+            return 1;
+    }
+    return 0;
+}
+
 static void setup(void)
 {
     memset(&s_state, 0, sizeof(s_state));
@@ -1053,21 +1067,6 @@ static void test_archive_confirms(void)
     check_three_choices("CANCEL", "REPLACE", "KEEP BOTH", DARK, C_YELLOW,
                         DARK);
 
-    confirm_reset(UI_CONFIRM_ARCHIVE_PASSWORD, "PASSWORD", "ux0:data/game.zip",
-                  "");
-    confirm->choices[0] = UI_CHOICE_NO_PASSWORD;
-    confirm->choices[1] = UI_CHOICE_SET_PASSWORD;
-    confirm->choice_count = 2;
-    render();
-    check_confirm_shell("PASSWORD");
-    check_confirm_context_data("ux0:data/game.zip");
-    CHECK(trace_text_at("NO PASSWORD WRITES AN UNPROTECTED ZIP.", 210.0f,
-                        188.0f));
-    CHECK(trace_text_at("SET PASSWORD NEEDS AES-256.", 210.0f, 212.0f));
-    CHECK(trace_has_text_role("NO PASSWORD", TEXT_TITLE));
-    CHECK(trace_has_text_role("SET PASSWORD", TEXT_TITLE));
-    CHECK(trace_has_rect(260.0f, 364.0f, 200.0f, 40.0f, C_YELLOW));
-    CHECK(trace_has_rect(500.0f, 364.0f, 200.0f, 40.0f, DARK));
 }
 
 /* R10/R21: the local dock's archive words and count. */
@@ -2614,6 +2613,7 @@ static void preview_title_expect(const char *label)
     float right;
     float key_x;
     float glyph_w;
+    uint32_t label_color;
 
     CHECK(r != NULL && n == 1);
     if (r == NULL || n < 1 || label == NULL)
@@ -2621,6 +2621,8 @@ static void preview_title_expect(const char *label)
     frame = layout_card_frame(r[0]);
     left = (float)frame.x + (float)LAYOUT_CARD_BODY_INSET;
     right = (float)(frame.x + frame.w) - (float)LAYOUT_CARD_BODY_INSET;
+    /* R8: only CLOSE is red; CANCEL and BACK keep the dim keycap label. */
+    label_color = strcmp(label, "CLOSE") == 0 ? C_RED : C_DIM;
 
     CHECK(trace_text_at_role("PREVIEW", left,
                              (float)frame.y +
@@ -2645,7 +2647,7 @@ static void preview_title_expect(const char *label)
     CHECK(trace_text_at_color(label, key_x + UI_KEYCAP_LABEL_X,
                               (float)frame.y +
                                   (float)LAYOUT_CARD_KEYCAP_Y + 2.0f,
-                              C_DIM));
+                              label_color));
     /* The legend no longer repeats it: exactly one Circle cue per state. */
     CHECK(trace_count_text_color("O", C_WHITE) == 1);
 }
@@ -2770,23 +2772,31 @@ static void test_preview(void)
     uint32_t shadow;
     const TraceText *line;
     char long_line[200];
+    float band_baseline;
+    float band_label_top;
+    float band_path_top;
+    float band_facts_top;
+    float band_label_w;
+    float band_path_x;
 
     setup();
     s_state.screen = UI_SCREEN_WORKSPACE;
     s_state.active_pane = UI_PANE_LOCAL;
     s_state.panes[UI_PANE_LOCAL].selected = 1;
 
-    /* R35/R37: the shell's body is the settled rect, and its content starts
-     * below the band at +82. At 287 px the text body shows seven 26 px lines. */
+    /* R35/R37: the shell's body is the settled rect, and the one-line band
+     * starts its content at +34. At 287 px the text body shows nine rows. */
     body = preview_body_rect();
     CHECK(body.x == 40.0f && body.y == 119.0f);
     CHECK(body.w == 880.0f && body.h == 287.0f);
-    CHECK(body.y + PREVIEW_BAND_H == 201.0f);
-    CHECK((int)((body.h - PREVIEW_BAND_H) / PREVIEW_LINE_H) == 7);
+    /* R8/KTD4: the one-line band closes at +34, so the body keeps nine
+     * 26 px text rows (eight when the truncated footer takes one). */
+    CHECK(body.y + PREVIEW_BAND_H == 153.0f);
+    CHECK((int)((body.h - PREVIEW_BAND_H) / PREVIEW_LINE_H) == 9);
 
     /* R3: the card covers the pane region, the shell carries the title, and
-     * the band names the pane, folder, ROW n OF m, the bound row's name, and
-     * its size and type. */
+     * the band is one line: a white `LOCAL:` label, the dim full path with a
+     * leading fit, and the row's facts at the right edge. */
     preview_band(UI_PREVIEW_DECODING, "PHOTO.JPG", UI_ROW_FILE, 4821130, 1);
     render();
     shadow = (CARD_SHADOW_COLOR & 0x00FFFFFFu) |
@@ -2794,22 +2804,29 @@ static void test_preview(void)
     CHECK(trace_has_rect(26.0f, 84.0f, 908.0f, 336.0f, C_PANEL));
     CHECK(trace_has_rect(32.0f, 90.0f, 908.0f, 336.0f, shadow));
     preview_title_expect("CLOSE");
-    CHECK(trace_count_text_color("LOCAL", C_YELLOW) == 1); /* the band; the covered panes are skipped */
-    CHECK(trace_has_text_role("LOCAL", TEXT_TITLE));
-    CHECK(trace_text_at("LOCAL", 40.0f, 123.0f));
-    CHECK(trace_text_right("ROW 2 OF 3", 920.0f, 123.0f, TEXT_LABEL, C_DIM));
-    CHECK(trace_text_at_face("ux0:data/PHOTOS", 40.0f, 142.0f, FONT_SYSTEM));
-    CHECK(trace_has_text_role("ux0:data/PHOTOS", TEXT_READING));
-    CHECK(trace_text_at("PHOTO.JPG", 40.0f, 169.0f));
-    CHECK(trace_has_text_role("PHOTO.JPG", TEXT_READING));
-    CHECK(trace_text_right("4.5 MB  FILE", 920.0f, 172.0f, TEXT_LABEL, C_DIM));
+    band_baseline = body.y + 24.0f;
+    band_label_top = band_baseline - font_ascent_role(TEXT_TITLE);
+    band_path_top = band_baseline - font_ascent_role(TEXT_READING);
+    band_facts_top = band_baseline - font_ascent_role(TEXT_LABEL);
+    band_label_w = font_width_role(TEXT_TITLE, "LOCAL:", TEXT_TRACK_TITLE);
+    band_path_x = body.x + band_label_w + 8.0f;
+    CHECK(trace_text_at_role("LOCAL:", body.x, band_label_top, TEXT_TITLE));
+    CHECK(trace_text_at_color("LOCAL:", body.x, band_label_top, C_WHITE));
+    CHECK(trace_text_at_color("ux0:data/PHOTOS/PHOTO.JPG", band_path_x,
+                              band_path_top, C_DIM));
+    CHECK(trace_text_right("4.5 MB  FILE", 920.0f, band_facts_top, TEXT_LABEL,
+                           C_DIM));
     CHECK(trace_has_text_role("4.5 MB  FILE", TEXT_LABEL));
+    /* The row counter and the subject row are gone; the bound name may still
+     * appear in the body, never in the band. */
+    CHECK(!trace_has_text_prefix("ROW "));
+    CHECK(!trace_has_text_in_band("PHOTO.JPG", body.y,
+                                  body.y + PREVIEW_BAND_H));
     CHECK(trace_has_text("DECODING"));
     CHECK(trace_has_text_role("DECODING", TEXT_READING));
     legend_expect(NULL, NULL, NULL, NULL, 0);
 
-    /* R18: the band holds two rules, and the body starts clear of the second
-     * by at least the floor clearance. */
+    /* R18: the one-line band closes with exactly one rule at +33. */
     {
         int rules = 0;
 
@@ -2822,63 +2839,70 @@ static void test_preview(void)
                 near(t.w, body.w) && t.y >= body.y - 0.51f &&
                 t.y < body.y + PREVIEW_BAND_H) {
                 rules++;
-                if (near(t.y, body.y + 74.0f))
-                    CHECK(body.y + PREVIEW_BAND_H >=
-                          t.y + (float)LAYOUT_FLOOR_CLEARANCE - 0.51f);
+                CHECK(near(t.y, body.y + 33.0f));
             }
         }
-        CHECK(rules == 2);
+        CHECK(rules == 1);
     }
 
-    /* A subject wider than the band truncates before the facts, not under
-     * them and never past the body's right edge. */
+    /* A path wider than the band keeps its tail and prefixes `..`, never
+     * crossing the facts or the body's right edge. The label stays whole. */
     preview_band(UI_PREVIEW_DECODING, LONG_NAME, UI_ROW_FILE, 4821130, 1);
     render();
     preview_title_expect("CLOSE");
-    line = trace_find_text_prefix("THIS-NAME-IS-VERY-LONG");
+    line = trace_find_text_prefix("..");
     CHECK(line != NULL);
     if (line != NULL) {
         size_t len = strlen(line->text);
 
-        CHECK(len >= 2 && strcmp(line->text + len - 2, "..") == 0);
-        CHECK(line->x >= 39.49f);
+        CHECK(near(line->x, body.x + band_label_w + 8.0f));
+        CHECK(line->color == C_DIM);
+        CHECK(len >= 2 && strncmp(line->text, "..", 2) == 0);
+        CHECK(len > 2 && strcmp(line->text + len - 4, ".TXT") == 0);
         CHECK(line->x + font_width_role(TEXT_READING, line->text,
                                         TEXT_TRACK_NONE) <= 920.51f);
     }
+    CHECK(trace_has_text_color("LOCAL:", C_WHITE));
     CHECK(!trace_has_text(LONG_NAME));
 
     preview_band(UI_PREVIEW_DECODING,
                  "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT", UI_ROW_FILE, 1, 1);
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_has_text_face("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT",
+    CHECK(trace_has_text_face("ux0:data/PHOTOS/\xE6\x97\xA5\xE6\x9C\xAC"
+                              "\xE8\xAA\x9E.TXT",
                               FONT_SYSTEM));
-    CHECK(trace_has_text_face_px("\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E.TXT",
+    CHECK(trace_has_text_face_px("ux0:data/PHOTOS/\xE6\x97\xA5\xE6\x9C\xAC"
+                                 "\xE8\xAA\x9E.TXT",
                                  FONT_SYSTEM, 18.0f));
     legend_expect(NULL, NULL, NULL, NULL, 0);
     /* R3: the dock and the legend stay visible under the card. */
     CHECK(trace_has_rect(18.0f, 440.0f, 924.0f, 64.0f, C_PANEL));
 
-    /* The slot label names the right local view (R3). */
+    /* R8: the right local view reads LOCAL, not LOCAL RIGHT. */
     preview_band(UI_PREVIEW_DECODING, "PHOTO.JPG", UI_ROW_FILE, 4821130, 1);
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.preview.pane = UI_PANE_LOCAL_RIGHT;
     snprintf(s_state.panes[UI_PANE_LOCAL_RIGHT].path,
              sizeof(s_state.panes[UI_PANE_LOCAL_RIGHT].path), "ur0:data");
+    snprintf(s_state.preview.path, sizeof(s_state.preview.path),
+             "ur0:data/PHOTO.JPG");
     ui_state_set_rows(&s_state, UI_PANE_LOCAL_RIGHT, s_rows, 3, 0);
     s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 1;
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at("LOCAL RIGHT", 40.0f, 123.0f));
-    CHECK(trace_text_right("ROW 2 OF 3", 920.0f, 123.0f, TEXT_LABEL, C_DIM));
+    CHECK(trace_text_at_color("LOCAL:", 40.0f, band_label_top, C_WHITE));
+    CHECK(!trace_has_text("LOCAL RIGHT"));
     s_state.right_view = UI_PANE_REMOTE;
 
     preview_band(UI_PREVIEW_DECODING, "PHOTO.JPG", UI_ROW_FILE, 4821130, 1);
     s_state.preview.pane = UI_PANE_REMOTE;
     snprintf(s_state.preview.folder, sizeof(s_state.preview.folder), "/GNU/");
+    snprintf(s_state.preview.path, sizeof(s_state.preview.path),
+             "/GNU/PHOTO.JPG");
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at("REMOTE", 40.0f, 123.0f));
+    CHECK(trace_text_at_color("REMOTE:", 40.0f, band_label_top, C_WHITE));
 
     preview_band(UI_PREVIEW_READING, "INBOX", UI_ROW_DIR, 0, 0);
     render();
@@ -2899,7 +2923,7 @@ static void test_preview(void)
     preview_text_payload("ALPHA\nBRAVO\nCHARLIE\n");
     render();
     preview_title_expect("CANCEL");
-    CHECK(trace_text_at("ALPHA", 40.0f, 201.0f));
+    CHECK(trace_text_at("ALPHA", 40.0f, 153.0f));
     CHECK(trace_has_text("CHARLIE"));
     legend_expect(NULL, NULL, NULL, NULL, 0);
 
@@ -2908,8 +2932,9 @@ static void test_preview(void)
     s_state.preview.scroll_max = 3;
     render();
     preview_title_expect("CANCEL");
-    CHECK(trace_text_at("FIRST LINE", 40.0f, 201.0f));
-    CHECK(trace_text_at("SEVENTH LINE", 40.0f, 357.0f));
+    CHECK(trace_text_at("FIRST LINE", 40.0f, 153.0f));
+    CHECK(trace_text_at("SEVENTH LINE", 40.0f, 309.0f));
+    CHECK(trace_text_at("NINTH LINE", 40.0f, 361.0f));
     CHECK(!trace_has_text("TENTH LINE"));
     legend_expect(NULL, NULL, NULL, NULL, 1);
 
@@ -2931,7 +2956,7 @@ static void test_preview(void)
     s_state.preview.scroll_max = 3;
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at("FIRST LINE", 40.0f, 201.0f));
+    CHECK(trace_text_at("FIRST LINE", 40.0f, 153.0f));
     CHECK(trace_has_text("TRUNCATED AT 5 MB"));
     CHECK(trace_has_text_role("TRUNCATED AT 5 MB", TEXT_READING));
     legend_expect(NULL, NULL, NULL, NULL, 0);
@@ -2952,13 +2977,13 @@ static void test_preview(void)
     CHECK(draw_image_upload(s_pv_rgba, 4, 4) == 1);
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_has_rect(377.5f, 201.0f, 205.0f, 205.0f, 0xFFFFFFFFu));
+    CHECK(trace_has_rect(353.5f, 153.0f, 253.0f, 253.0f, 0xFFFFFFFFu));
     CHECK(trace_has_rect_within(body.x, body.y, body.w, body.h, 0xFFFFFFFFu));
     CHECK(trace_count_texture_rect() == 1);
     legend_expect(NULL, NULL, NULL, NULL, 0);
     draw_image_release();
 
-    /* The text window is the body's seven rows; the scroll moves it by whole
+    /* The text window is the body's nine rows; the scroll moves it by whole
      * rows and clamps at the last page. */
     preview_band(UI_PREVIEW_TEXT, "NOTES.TXT", UI_ROW_FILE, 2458, 1);
     preview_text_payload(LINES);
@@ -2966,18 +2991,18 @@ static void test_preview(void)
     s_state.preview.scroll_max = 3;
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at("FIRST LINE", 40.0f, 201.0f));
-    CHECK(trace_text_at("SEVENTH LINE", 40.0f, 357.0f));
-    CHECK(!trace_has_text("EIGHTH LINE"));
+    CHECK(trace_text_at("FIRST LINE", 40.0f, 153.0f));
+    CHECK(trace_text_at("SEVENTH LINE", 40.0f, 309.0f));
+    CHECK(trace_text_at("NINTH LINE", 40.0f, 361.0f));
+    CHECK(!trace_has_text("TENTH LINE"));
     legend_expect_edit(NULL, NULL, 1);
 
     s_state.preview.scroll = 3;
     render();
     preview_title_expect("CLOSE");
     CHECK(!trace_has_text("THIRD LINE"));
-    CHECK(trace_text_at("FOURTH LINE", 40.0f, 201.0f));
-    CHECK(trace_text_at("TENTH LINE", 40.0f, 357.0f));
-    CHECK(!trace_has_text("TWELFTH LINE"));
+    CHECK(trace_text_at("FOURTH LINE", 40.0f, 153.0f));
+    CHECK(trace_text_at("TWELFTH LINE", 40.0f, 361.0f));
     legend_expect_edit(NULL, NULL, 1);
 
     /* A wrapped line wider than the body is fitted, not drawn past it. */
@@ -2998,7 +3023,7 @@ static void test_preview(void)
         CHECK(line->x >= 39.49f);
         CHECK(line->x + font_width_role(TEXT_READING, line->text,
                                         TEXT_TRACK_NONE) <= 920.51f);
-        CHECK(line->y == 201.0f);
+        CHECK(line->y == 153.0f);
     }
 
     preview_band(UI_PREVIEW_HEX, "DATA.BIN", UI_ROW_FILE, 4, 1);
@@ -3006,7 +3031,7 @@ static void test_preview(void)
     s_state.preview.scroll_max = 1;
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at("0000  54 45 53 54  TEST", 40.0f, 201.0f));
+    CHECK(trace_text_at("0000  54 45 53 54  TEST", 40.0f, 153.0f));
     legend_expect(NULL, NULL, NULL, NULL, 1);
 
     preview_band(UI_PREVIEW_EMPTY, "EMPTY.TXT", UI_ROW_FILE, 0, 1);
@@ -3022,9 +3047,9 @@ static void test_preview(void)
     preview_entries_payload(2, 2);
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at_face("ux0:data/PHOTOS/GAMES", 40.0f, 201.0f,
+    CHECK(trace_text_at_face("ux0:data/PHOTOS/GAMES", 40.0f, 153.0f,
                              FONT_SYSTEM));
-    CHECK(trace_text_at("A.TXT", 82.0f, 235.5f));
+    CHECK(trace_text_at("A.TXT", 82.0f, 187.5f));
     CHECK(trace_has_text_role("A.TXT", TEXT_READING));
     CHECK(trace_has_text_role("1.2 KB  FILE", TEXT_READING));
     legend_expect("X", "OPEN", NULL, NULL, 0);
@@ -3035,7 +3060,7 @@ static void test_preview(void)
     preview_entries_payload(1, 1);
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at_face("ux0:data", 40.0f, 201.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("ux0:data", 40.0f, 153.0f, FONT_SYSTEM));
     legend_expect("X", "UP", NULL, NULL, 0);
 
     preview_band(UI_PREVIEW_EMPTY_FOLDER, "EMPTY", UI_ROW_DIR, 0, 0);
@@ -3054,11 +3079,16 @@ static void test_preview(void)
     preview_entries_payload(2, 5);
     render();
     preview_title_expect("BACK");
-    CHECK(trace_text_at_face("GAME.VPK / DOCS", 40.0f, 201.0f, FONT_SYSTEM));
-    CHECK(trace_has_rect(40.0f, 259.0f, 880.0f, 32.0f, C_CYAN));
-    CHECK(trace_text_at("HELP.TXT", 82.0f, 267.5f));
-    CHECK(trace_text_right("1.0 KB  FILE", 920.0f, 172.0f, TEXT_LABEL, C_DIM));
-    CHECK(trace_text_right("ROW 2 OF 5", 920.0f, 123.0f, TEXT_LABEL, C_DIM));
+    /* R8: the band names the archive path, the facts are the current entry's,
+     * and the entry name rides the breadcrumb. */
+    CHECK(trace_has_text("ux0:data/PHOTOS/GAME.VPK"));
+    CHECK(trace_text_at_face("GAME.VPK / DOCS / HELP.TXT", 40.0f, 153.0f,
+                             FONT_SYSTEM));
+    CHECK(trace_has_rect(40.0f, 211.0f, 880.0f, 32.0f, C_CYAN));
+    CHECK(trace_text_at("HELP.TXT", 82.0f, 219.5f));
+    CHECK(trace_text_right("1.0 KB  FILE", 920.0f, band_facts_top, TEXT_LABEL,
+                           C_DIM));
+    CHECK(!trace_has_text_prefix("ROW "));
     legend_expect_full("X", "OPEN", NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_ROOT, "GAME.VPK", UI_ROW_FILE, 303202, 1);
@@ -3068,7 +3098,8 @@ static void test_preview(void)
     preview_entries_payload(2, 2);
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at_face("GAME.VPK", 40.0f, 201.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("GAME.VPK / DOCS", 40.0f, 153.0f,
+                             FONT_SYSTEM));
     legend_expect_full("X", "OPEN", NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_ENTRY, "GAME.VPK", UI_ROW_FILE, 303202, 1);
@@ -3079,8 +3110,9 @@ static void test_preview(void)
     preview_entry_text_payload("HELP BODY\n", 2, 5);
     render();
     preview_title_expect("BACK");
-    CHECK(trace_text_at_face("GAME.VPK / DOCS", 40.0f, 201.0f, FONT_SYSTEM));
-    CHECK(trace_text_at("HELP BODY", 40.0f, 227.0f));
+    CHECK(trace_text_at_face("GAME.VPK / DOCS / HELP.TXT", 40.0f, 153.0f,
+                             FONT_SYSTEM));
+    CHECK(trace_text_at("HELP BODY", 40.0f, 179.0f));
     legend_expect_full(NULL, NULL, NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_ARCHIVE_EMPTY, "EMPTY.ZIP", UI_ROW_FILE, 22, 1);
@@ -3094,7 +3126,7 @@ static void test_preview(void)
     preview_entries_payload(1, 1);
     render();
     preview_title_expect("CLOSE");
-    CHECK(trace_text_at_face("GAME.VPK", 40.0f, 201.0f, FONT_SYSTEM));
+    CHECK(trace_text_at_face("GAME.VPK", 40.0f, 153.0f, FONT_SYSTEM));
     legend_expect_full("X", "OPEN", NULL, NULL, 1, 0, 0);
 
     preview_band(UI_PREVIEW_PACKAGE_UNLISTABLE, "GAME.PKG", UI_ROW_FILE, 303202,
@@ -3489,8 +3521,10 @@ static void test_texteditor(void)
      * start at the returned body top of 105. */
     CHECK(trace_has_rect(744.0f, 76.0f, 184.0f, 22.0f, C_WHITE));
     CHECK(trace_has_rect(744.0f, 104.0f, 184.0f, 1.0f, C_RULE));
-    CHECK(trace_text_at("COMMANDS", 744.0f, 80.0f));
-    CHECK(trace_text_at_color("COMMANDS", 744.0f, 80.0f, C_CYAN));
+    /* R9/KTD5: the bare white triangle marks the rail before COMMANDS. */
+    CHECK(trace_has_rect_within(744.0f, 80.0f, 12.0f, 10.0f, C_WHITE));
+    CHECK(trace_text_at("COMMANDS", 760.0f, 80.0f));
+    CHECK(trace_text_at_color("COMMANDS", 760.0f, 80.0f, C_CYAN));
     CHECK(trace_text_at("FIND", 744.0f, 111.0f));
     CHECK(trace_text_at("REPLACE", 744.0f, 141.0f));
     CHECK(trace_text_at("SAVE", 744.0f, 171.0f));

@@ -34,6 +34,7 @@
 #define EDITOR_NUMBER_RIGHT 60.0f
 #define EDITOR_ROW_BASELINE 18.0f
 #define EDITOR_RAIL_PITCH 30.0f
+#define EDITOR_RAIL_HINT_GAP 16.0f
 #define EDITOR_HEADER_PATH_Y 22.0f
 #define EDITOR_HEADER_LINE_Y 46.0f
 
@@ -264,8 +265,16 @@ static void rail_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     /* R1/R34: the rail takes the shared compact band, so its title and rows
      * share the 14 px inset and the rows start at the returned body top. */
-    UiBand title_band = {"COMMANDS", C_CYAN, NULL, 0, NULL, 0, NULL, 0, 0};
+    UiBand title_band = {NULL, 0, NULL, 0, NULL, 0, NULL, 0, 0};
     Rect body = ui_band(panel, &title_band);
+    float left = (float)r->x + (float)LAYOUT_INSET;
+
+    /* R9/KTD5: the bare white triangle is the rail's Triangle target, drawn
+     * with the keycap glyph's geometry and no plate. */
+    draw_tri(left + 6.0f, (float)r->y + 4.0f, left + 12.0f,
+             (float)r->y + 13.0f, left, (float)r->y + 13.0f, C_WHITE);
+    font_text_role(TEXT_TITLE, "COMMANDS", left + EDITOR_RAIL_HINT_GAP,
+                   (float)r->y + 4.0f, C_CYAN, TEXT_TRACK_TITLE);
 
     for (int i = 0; i < UI_TEXTEDITOR_ROW_COUNT; ++i) {
         float y = body.y + (float)i * EDITOR_RAIL_PITCH;

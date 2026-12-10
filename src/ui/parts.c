@@ -209,6 +209,12 @@ static void keycap_shape(const char *glyph, float x, float y, float width)
 
 float ui_keycap(const char *glyph, const char *label, float x, float y)
 {
+    return ui_keycap_color(glyph, label, x, y, C_DIM);
+}
+
+float ui_keycap_color(const char *glyph, const char *label, float x, float y,
+                      uint32_t label_color)
+{
     float width = ui_keycap_plate_width(glyph);
     float label_x = x + width + UI_KEYCAP_LABEL_GAP;
 
@@ -217,7 +223,7 @@ float ui_keycap(const char *glyph, const char *label, float x, float y)
               C_FIELD);
     keycap_shape(glyph, x, y, width);
 
-    font_text_role(TEXT_SMALL, label, label_x, y + 2.0f, C_DIM,
+    font_text_role(TEXT_SMALL, label, label_x, y + 2.0f, label_color,
                    TEXT_TRACK_NONE);
     return label_x + font_width_role(TEXT_SMALL, label, TEXT_TRACK_NONE) +
            KEYCAP_TRAILING;
@@ -225,6 +231,13 @@ float ui_keycap(const char *glyph, const char *label, float x, float y)
 
 float ui_keycap_right(const char *glyph, const char *label, float x_right,
                       float y, float min_x)
+{
+    return ui_keycap_right_color(glyph, label, x_right, y, min_x, C_DIM);
+}
+
+float ui_keycap_right_color(const char *glyph, const char *label,
+                            float x_right, float y, float min_x,
+                            uint32_t label_color)
 {
     char fitted[64];
     float plate;
@@ -249,7 +262,7 @@ float ui_keycap_right(const char *glyph, const char *label, float x_right,
     x = x_right - plate - UI_KEYCAP_LABEL_GAP - label_w;
     if (x < min_x)
         x = min_x;
-    ui_keycap(glyph, fitted, x, y);
+    ui_keycap_color(glyph, fitted, x, y, label_color);
     return x;
 }
 

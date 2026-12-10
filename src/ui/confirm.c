@@ -429,12 +429,6 @@ static void body_draw(const UiState *state, const UiConfirm *confirm, Rect body)
         font_text_role(TEXT_TITLE, "REPLACE SWAPS ONLY WHEN THE JOB SUCCEEDS.", x, y, C_WHITE, TEXT_TRACK_NONE);
         font_text_role(TEXT_TITLE, "KEEP BOTH USES A COPY NAME.", x, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
         break;
-    case UI_CONFIRM_ARCHIVE_PASSWORD:
-        /* R22/R23: this build cannot create AES, so the worker answers SET
-         * with ENCRYPTION UNAVAILABLE and keeps the question open. */
-        font_text_role(TEXT_TITLE, "NO PASSWORD WRITES AN UNPROTECTED ZIP.", x, y, C_WHITE, TEXT_TRACK_NONE);
-        font_text_role(TEXT_TITLE, "SET PASSWORD NEEDS AES-256.", x, y + 24.0f, C_DIM, TEXT_TRACK_NONE);
-        break;
     default:
         break;
     }
@@ -588,13 +582,6 @@ static void options_draw(const UiConfirm *confirm, Rect body)
             label = "MOVE";
             primary = 1;
             break;
-        case UI_CHOICE_NO_PASSWORD:
-            label = "NO PASSWORD";
-            primary = 1;
-            break;
-        case UI_CHOICE_SET_PASSWORD:
-            label = "SET PASSWORD";
-            break;
         case UI_CHOICE_PREVIEW:
             label = "PREVIEW";
             primary = 1;
@@ -723,7 +710,6 @@ static int context_is_data(UiConfirmKind kind)
     case UI_CONFIRM_INSTALL_REFUSAL:
     case UI_CONFIRM_ARCHIVE_CONFLICT:
     case UI_CONFIRM_ARCHIVE_TARGET:
-    case UI_CONFIRM_ARCHIVE_PASSWORD:
         return 1;
     case UI_CONFIRM_TEXTEDIT_CLOSE:
     case UI_CONFIRM_TEXTEDIT_REVERT:

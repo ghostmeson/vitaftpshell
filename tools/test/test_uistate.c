@@ -2015,39 +2015,6 @@ static void test_archive_confirms(void)
         CHECK(command(UI_CMD_CONFIRM)->choice == UI_CHOICE_OVERWRITE);
         CHECK(command(UI_CMD_CONFIRM)->prompt_id == 8);
     }
-
-    memset(&event, 0, sizeof(event));
-    event.kind = UI_EVT_CONFIRM_REQUEST;
-    event.confirm = UI_CONFIRM_ARCHIVE_PASSWORD;
-    event.pane = UI_PANE_LOCAL;
-    event.prompt_id = 9;
-    snprintf(event.text, sizeof(event.text), "ux0:data/game.zip");
-    send_event(&event);
-    CHECK(s_state.confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    CHECK(strcmp(s_state.confirm.title, "PASSWORD") == 0);
-    CHECK(strcmp(s_state.confirm.context, "ux0:data/game.zip") == 0);
-    CHECK(s_state.confirm.choices[0] == UI_CHOICE_NO_PASSWORD);
-    CHECK(s_state.confirm.choices[1] == UI_CHOICE_SET_PASSWORD);
-    CHECK(s_state.confirm.choice_count == 2);
-    CHECK(s_state.confirm.choice_focus == 0);
-    send_key(UI_KEY_CROSS);
-    CHECK(command(UI_CMD_CONFIRM) != NULL);
-    if (command(UI_CMD_CONFIRM) != NULL)
-        CHECK(command(UI_CMD_CONFIRM)->choice == UI_CHOICE_NO_PASSWORD);
-
-    /* Circle cancels the password question from anywhere. */
-    memset(&event, 0, sizeof(event));
-    event.kind = UI_EVT_CONFIRM_REQUEST;
-    event.confirm = UI_CONFIRM_ARCHIVE_PASSWORD;
-    event.pane = UI_PANE_LOCAL;
-    event.prompt_id = 10;
-    send_event(&event);
-    send_key(UI_KEY_CIRCLE);
-    CHECK(command(UI_CMD_CONFIRM) != NULL);
-    if (command(UI_CMD_CONFIRM) != NULL) {
-        CHECK(command(UI_CMD_CONFIRM)->confirm == UI_CONFIRM_ARCHIVE_PASSWORD);
-        CHECK(command(UI_CMD_CONFIRM)->choice == UI_CHOICE_CANCEL);
-    }
 }
 
 /* R10/R21/R33: the archive jobs own the local lane and its dock, report n OF m,

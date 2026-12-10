@@ -102,11 +102,9 @@ src/ui/confirm.c	role	TEXT_TITLE	"EVERY ITEM ALREADY LIVES IN THIS FOLDER."	1
 src/ui/confirm.c	role	TEXT_TITLE	"KEEP BOTH USES A COPY NAME."	1
 src/ui/confirm.c	role	TEXT_TITLE	"KEEP LEAVES BOTH RUNNING."	1
 src/ui/confirm.c	role	TEXT_TITLE	"KEEP LEAVES IT RUNNING."	1
-src/ui/confirm.c	role	TEXT_TITLE	"NO PASSWORD WRITES AN UNPROTECTED ZIP."	1
 src/ui/confirm.c	role	TEXT_TITLE	"OVERWRITE ALL REPLACES THEM."	1
 src/ui/confirm.c	role	TEXT_TITLE	"OVERWRITE REPLACES THEM."	1
 src/ui/confirm.c	role	TEXT_TITLE	"REPLACE SWAPS ONLY WHEN THE JOB SUCCEEDS."	1
-src/ui/confirm.c	role	TEXT_TITLE	"SET PASSWORD NEEDS AES-256."	1
 src/ui/confirm.c	role	TEXT_TITLE	"SKIP ALL KEEPS THEM."	1
 src/ui/confirm.c	role	TEXT_TITLE	"SKIP DROPS THIS ITEM. CANCEL ENDS THE SET."	1
 src/ui/confirm.c	role	TEXT_TITLE	"SKIP KEEPS THE EXISTING FILES."	1
@@ -196,11 +194,9 @@ src/ui/parts.c	role	TEXT_READING	fitted	3
 src/ui/parts.c	role	TEXT_READING	host	1
 src/ui/parts.c	role	TEXT_READING	username	1
 src/ui/parts.c	role	TEXT_SMALL	fitted	1
-src/ui/parts.c	role	TEXT_SMALL	fitted	2
 src/ui/parts.c	role	TEXT_SMALL	glyph	1
 src/ui/parts.c	role	TEXT_SMALL	glyph	2
 src/ui/parts.c	role	TEXT_SMALL	glyph	3
-src/ui/parts.c	role	TEXT_SMALL	glyph	4
 src/ui/parts.c	role	TEXT_SMALL	label	1
 src/ui/parts.c	role	TEXT_SMALL	label	2
 src/ui/parts.c	role	TEXT_SMALL	label	3
@@ -226,7 +222,6 @@ src/ui/password.c	role	TEXT_TITLE	"NOT SET"	1
 src/ui/password.c	role	TEXT_TITLE	"PASSWORD"	1
 src/ui/preview.c	role	TEXT_LABEL	facts	1
 src/ui/preview.c	role	TEXT_LABEL	facts	2
-src/ui/preview.c	role	TEXT_LABEL	position	1
 src/ui/preview.c	role	TEXT_READING	"TRUNCATED AT 5 MB"	1
 src/ui/preview.c	role	TEXT_READING	crumb	1
 src/ui/preview.c	role	TEXT_READING	detail	1
@@ -236,14 +231,12 @@ src/ui/preview.c	role	TEXT_READING	fitted	3
 src/ui/preview.c	role	TEXT_READING	fitted	4
 src/ui/preview.c	role	TEXT_READING	fitted	5
 src/ui/preview.c	role	TEXT_READING	fitted	6
-src/ui/preview.c	role	TEXT_READING	fitted	7
 src/ui/preview.c	role	TEXT_READING	footer	1
 src/ui/preview.c	role	TEXT_READING	footer	2
 src/ui/preview.c	role	TEXT_READING	line	1
 src/ui/preview.c	role	TEXT_READING	name	1
-src/ui/preview.c	role	TEXT_READING	preview->folder	1
+src/ui/preview.c	role	TEXT_READING	path	1
 src/ui/preview.c	role	TEXT_READING	raw	1
-src/ui/preview.c	role	TEXT_READING	subject	1
 src/ui/preview.c	role	TEXT_READING	value	1
 src/ui/preview.c	role	TEXT_READING	value	2
 src/ui/preview.c	role	TEXT_READING	word	1
@@ -255,7 +248,8 @@ src/ui/preview.c	role	TEXT_SMALL	"SQUARE"	2
 src/ui/preview.c	role	TEXT_SMALL	"STICK"	1
 src/ui/preview.c	role	TEXT_SMALL	key	1
 src/ui/preview.c	role	TEXT_SMALL	label	1
-src/ui/preview.c	role	TEXT_TITLE	pane_label(preview->pane)	1
+src/ui/preview.c	role	TEXT_TITLE	label	1
+src/ui/preview.c	role	TEXT_TITLE	label	2
 src/ui/server.c	role	TEXT_EMPHASIS	"READ-WRITE"	1
 src/ui/server.c	role	TEXT_EMPHASIS	address	1
 src/ui/server.c	role	TEXT_EMPHASIS	address	2
@@ -356,6 +350,7 @@ src/ui/texteditor.c	role	TEXT_SMALL	"X"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"X"	2
 src/ui/texteditor.c	role	TEXT_SMALL	editor->find_active ? "MATCH" : "PAGE"	1
 src/ui/texteditor.c	role	TEXT_TITLE	">"	1
+src/ui/texteditor.c	role	TEXT_TITLE	"COMMANDS"	1
 src/ui/texteditor.c	role	TEXT_TITLE	"SESSION LOST"	1
 src/ui/texteditor.c	role	TEXT_TITLE	"UNSAVED"	1
 src/ui/texteditor.c	role	TEXT_TITLE	"UNSAVED"	2

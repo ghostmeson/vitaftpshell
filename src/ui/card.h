@@ -23,4 +23,13 @@
 Rect ui_card_draw(Rect outer, const char *title, TextRole title_role,
                const char *keycap, const char *key_label);
 
+/*
+ * The same shell with an explicit keycap label colour. `ui_card_draw`
+ * delegates with C_DIM, so the confirm and password surfaces keep their
+ * settled chrome; the preview passes C_RED only for CLOSE (R8).
+ */
+Rect ui_card_draw_labeled(Rect outer, const char *title, TextRole title_role,
+                          const char *keycap, const char *key_label,
+                          uint32_t key_color);
+
 #endif

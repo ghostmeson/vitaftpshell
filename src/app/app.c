@@ -676,8 +676,7 @@ static void drain_events(App *app)
         if (confirm.kind == UI_CONFIRM_DUPLICATE ||
             confirm.kind == UI_CONFIRM_PREVIEW_SIZE ||
             confirm.kind == UI_CONFIRM_ARCHIVE_CONFLICT ||
-            confirm.kind == UI_CONFIRM_ARCHIVE_TARGET ||
-            confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD)
+            confirm.kind == UI_CONFIRM_ARCHIVE_TARGET)
             snprintf(request.text, sizeof(request.text), "%s",
                      confirm.context);
         feed(app, &request);

@@ -111,7 +111,7 @@ existing 4 % white.
 | SERVER | Status `18,76,552,352`; client `582,76,360,352` | Compact bands; readouts right-align at 556 for the 552 px column; client facts sit on the shared inset |
 | ACTIONS | Ledger `18,76,552,360`; target `582,76,360,360` | Full bands; ten 30 px rows from 128, last bottom 428, floor 436, 8 px clearance; value column ends at 556 |
 | CONFIRM | Safe area `180,112,600,320`; 34 px card bar; body `202,155,556,255` | Five 28 px item rows from body `+24`; count `+166`; warning `+178`; 40 px options at body `+209` |
-| PREVIEW | Safe area `18,76,924,352`; frame `26,84,908,336`; body `40,119,880,287` | 82 px band; 205 px content; seven 26 px lines |
+| PREVIEW | Safe area `18,76,924,352`; frame `26,84,908,336`; body `40,119,880,287` | 34 px band; 253 px content; nine 26 px lines |
 | PASSWORD | Safe area `180,122,600,300`; body `202,165,556,235` | One 34 px field at body `+56`; footer `+148`; hint `+182` |
 | TEXT EDITOR | Header `0,0,960,64`; line list `18,76,700,352`; rail `730,76,212,352` | Line list draws no band: fifteen 22 px rows from 76, last bottom 406, floor 428, 22 px clearance; rail takes the compact band and six 30 px rows from 105 |
 | FLOATING CARD | Frame floats 8 px inside its safe area; shadow offset 6 px | 34 px filled bar with a 4 px leading accent edge, body inset 14, `C_RULE` hairline at frame `y+34` |
@@ -444,10 +444,10 @@ role, the optional right keycap, and the body change (D143).
   is inset 14 px from the frame's left, right, and bottom, and its top is frame
   `y+35`, one pixel below the title hairline. The shell draws no rows: a
   surface draws its own band or rows inside the returned rect. The preview's
-  subject name and facts stay on PVF 18 per D121; its band keeps the existing
-  4/23/36.5/43/50/63.5/74/82 offsets measured from the body top. A confirm
-  keeps its 28 px item pitch and its context, count, warning, and choice rows
-  inside the 255 px body (D144).
+  one-line band keeps its path on PVF 18 per D121: a 24 px baseline and a
+  33 px closing rule measured from the body top. A confirm keeps its 28 px item
+  pitch and its context, count, warning, and choice rows inside the 255 px body
+  (D144).
 
 ## PREVIEW
 
@@ -458,24 +458,26 @@ above the panes and below the dock. It draws in the floating shell (see
 FLOATING CARD): the title bar reads `PREVIEW` at the left and the current Circle
 keycap and label at the right.
 
-- **Band:** the originating pane (`LOCAL`, `REMOTE`, or `LOCAL RIGHT`), the
-  folder, `ROW n OF m` with the selected row's name, and the row's size and type
-  (`--` when unknown). The selected name's baseline carries both the name and
-  the facts. The band begins one pixel below the title hairline and keeps its
-  current rows measured from the body top: pane label at +4, path draw origin
-  +23 (baseline +36.5), rule at +43, subject draw origin +50 (baseline +63.5),
-  second rule at +74, content at +82. Inside an archive the position and count
-  follow the entry cursor and the breadcrumb is the body's first line.
+- **Band:** one line, `LOCAL: <full path>` or `REMOTE: <full path>`; the right
+  local view reads `LOCAL`. The stencil label is white, the path is dim, and
+  the row's size and type (`--` when unknown) sit at the right edge. A long
+  path keeps its tail and gains a leading `..` so the prefix and the leaf stay
+  visible. The band keeps one 24 px baseline and one rule at +33 from the body
+  top; content begins at +34. Inside an archive the band names the archive
+  path and the current entry's size and type, and the breadcrumb on the body's
+  first line carries the entry name; there is no `ROW n OF m` or subject row.
+  The Circle keycap stays in the title bar, and only `CLOSE` draws its label
+  red.
 - **Body:** one of the R21 states: `DECODING`, `READING`, `WAITING FOR NETWORK
   LANE`, a fetching prefix or `FETCHING n OF m`, `TRUNCATED AT 5 MB`, the fitted
   image, wrapped text, hex at 16 bytes per line, `EMPTY FILE`, a folder peek
   with entries, `EMPTY FOLDER`, an archive listing with the entry slab, an
   archive entry rendering, `EMPTY ARCHIVE - 0 ENTRIES`, `PACKAGE CONTENTS
   CANNOT BE LISTED`, `NETWORK BUSY`, or the failure reason. Content begins at
-  +82 inside the shell body, so the 287 px body leaves 205 px for it: seven
-  26 px text lines, or six with the truncated footer. The worker wraps text
-  and bounds a decoded image to that 880 × 205 content rect, and the scroll
-  clamp uses the same seven-line window.
+  +34 inside the shell body, so the 287 px body leaves 253 px for it: nine
+  26 px text lines, or eight with the truncated footer. The worker wraps text
+  and bounds a decoded image to that 880 × 253 content rect, and the scroll
+  clamp uses the same nine-line window.
 - **Legend:** only the keys that still act. The Circle action for the state
   draws in the title bar (`CLOSE`, `CANCEL`, or `BACK`) and is not repeated in
   the legend. `[X] OPEN` for a folder, a listable package, or a refused peek;

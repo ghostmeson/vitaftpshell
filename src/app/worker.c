@@ -71,10 +71,9 @@ typedef enum {
     PENDING_FOLDER_MOVE,
     PENDING_FOLDER_BUSY,
     PENDING_ARCHIVE_CONFLICT,
-    /* U9: the creation job's two questions are answered by kind, so a stale
-     * card cannot answer the other one. */
-    PENDING_CREATE_TARGET,
-    PENDING_CREATE_PASSWORD
+    /* U9: the creation job's target question is answered by kind, so a stale
+     * card cannot answer another prompt. */
+    PENDING_CREATE_TARGET
 } PendingKind;
 
 /* What a preflight parent-listing refresh did. The caller must tell them apart:
@@ -7220,9 +7219,7 @@ int worker_archive_extract_begin(Worker *worker,
 
 typedef enum {
     CREATE_STAGE_TARGET = 0,      /* the target conflict question is open */
-    CREATE_STAGE_PASSWORD,        /* the password question is open */
     CREATE_STAGE_TARGET_ANSWER,   /* a choice is latched for the pump */
-    CREATE_STAGE_PASSWORD_ANSWER, /* a choice is latched for the pump */
     CREATE_STAGE_PREFLIGHT,       /* free space, temp open, writer open */
     CREATE_STAGE_WRITE,           /* entries are streaming */
     CREATE_STAGE_TERMINAL
@@ -7277,9 +7274,8 @@ struct CreateJob {
     FsResult sink_error;
 
     /* -1 means "no answer latched"; calloc's 0 is UI_CHOICE_CANCEL, so the
-     * begin explicitly clears both. */
+     * begin explicitly clears it. */
     int target_choice;
-    int password_choice;
 
     uint64_t start_ms;
     uint64_t next_space_check;
@@ -7341,8 +7337,7 @@ static void create_job_free(Worker *worker, CreateJob *job)
         if (worker->create_job == job)
             worker->create_job = NULL;
         if (worker->pending.valid &&
-            (worker->pending.kind == PENDING_CREATE_TARGET ||
-             worker->pending.kind == PENDING_CREATE_PASSWORD)) {
+            worker->pending.kind == PENDING_CREATE_TARGET) {
             worker->pending.valid = 0;
             worker->pending.kind = PENDING_NONE;
         }
@@ -7502,24 +7497,13 @@ static void create_job_prompt_target(Worker *worker, CreateJob *job)
     worker->pending.kind = PENDING_CREATE_TARGET;
 }
 
-static void create_job_prompt_password(Worker *worker, CreateJob *job)
+static void create_job_after_target(CreateJob *job)
 {
-    job->stage = CREATE_STAGE_PASSWORD;
-    request_prompt(worker, UI_CONFIRM_ARCHIVE_PASSWORD, job->pane, job->target,
-                   0, 0, 0);
-    worker->pending.valid = 1;
-    worker->pending.kind = PENDING_CREATE_PASSWORD;
-}
-
-static void create_job_after_target(Worker *worker, CreateJob *job)
-{
-    /* A host passphrase skips the question; the UI path never supplies one, so
-     * the console flow keeps the NO PASSWORD / SET PASSWORD choice (R22). */
-    if (job->passphrase != NULL) {
-        job->stage = CREATE_STAGE_PREFLIGHT;
-        return;
-    }
-    create_job_prompt_password(worker, job);
+    /* U7/R10: a settled target goes straight to the writer. The creation
+     * question has no password answer, so nothing stands between the target
+     * and the preflight. `CreateJob.passphrase` is the host writer-test hook
+     * only; the console never supplies one. */
+    job->stage = CREATE_STAGE_PREFLIGHT;
 }
 
 /* R16: KEEP BOTH is the same copy-name rule the local planner uses. The target
@@ -7582,43 +7566,17 @@ static void create_job_apply_target(Worker *worker, CreateJob *job)
     if (choice == UI_CHOICE_OVERWRITE) {
         /* REPLACE changes nothing now: the aside commit swaps the old target
          * only after the last entry and a successful close (R16). */
-        create_job_after_target(worker, job);
+        create_job_after_target(job);
         return;
     }
     if (choice == UI_CHOICE_SAVE_DUPLICATE) {
         if (!create_job_pick_copy_name(worker, job))
             return;
-        create_job_after_target(worker, job);
+        create_job_after_target(job);
         return;
     }
     /* An answer that is not on the prompt's table confirms nothing. */
     create_job_prompt_target(worker, job);
-}
-
-static void create_job_apply_password(Worker *worker, CreateJob *job)
-{
-    int choice = job->password_choice;
-    job->password_choice = -1;
-
-    if (choice == UI_CHOICE_CANCEL) {
-        create_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
-                            OP_STAGE_COMMAND);
-        return;
-    }
-    if (choice == UI_CHOICE_NO_PASSWORD) {
-        job->stage = CREATE_STAGE_PREFLIGHT;
-        return;
-    }
-    if (choice == UI_CHOICE_SET_PASSWORD) {
-        /* R22/R23 AES stop: the current SDK cannot create AES, so SET is a
-         * refusal rather than a card. The question stays open so NO PASSWORD
-         * is still reachable; the writer is never started without a choice. */
-        emit_error(worker, job->pane, "ENCRYPTION UNAVAILABLE", OP_CAUSE_APP,
-                   OP_STAGE_PLAN);
-        create_job_prompt_password(worker, job);
-        return;
-    }
-    create_job_prompt_password(worker, job);
 }
 
 static void create_job_note_file(CreateJob *job, uint64_t size,
@@ -8096,16 +8054,12 @@ static void create_job_pump(Worker *worker)
     CreateJob *job = worker->create_job;
     switch (job->stage) {
     case CREATE_STAGE_TARGET:
-    case CREATE_STAGE_PASSWORD:
         if (archive_job_cancelled(worker))
             create_job_terminal(worker, job, 0, 1, "CANCELLED",
                                 OP_CAUSE_USER, OP_STAGE_COMMAND);
         break;
     case CREATE_STAGE_TARGET_ANSWER:
         create_job_apply_target(worker, job);
-        break;
-    case CREATE_STAGE_PASSWORD_ANSWER:
-        create_job_apply_password(worker, job);
         break;
     case CREATE_STAGE_PREFLIGHT:
         create_job_preflight(worker, job);
@@ -8190,7 +8144,6 @@ int worker_archive_compress_begin(Worker *worker,
     job->pane = pane;
     job->start_ms = now_ms(worker);
     job->target_choice = -1;
-    job->password_choice = -1;
     job->bytes_known = 1;
     fmt_copy(job->folder, sizeof(job->folder), folder.text);
 
@@ -8423,10 +8376,8 @@ int worker_archive_compress_begin(Worker *worker,
 
     if (target_exists)
         create_job_prompt_target(worker, job);
-    else if (job->passphrase != NULL)
-        job->stage = CREATE_STAGE_PREFLIGHT;
     else
-        create_job_prompt_password(worker, job);
+        job->stage = CREATE_STAGE_PREFLIGHT;
     return 1;
 }
 
@@ -16617,14 +16568,6 @@ static void handle_command(Worker *worker, const UiCommand *command)
                 if (job != NULL && job->stage == CREATE_STAGE_TARGET) {
                     job->target_choice = (int)command->choice;
                     job->stage = CREATE_STAGE_TARGET_ANSWER;
-                }
-                break;
-            }
-            case PENDING_CREATE_PASSWORD: {
-                CreateJob *job = worker->create_job;
-                if (job != NULL && job->stage == CREATE_STAGE_PASSWORD) {
-                    job->password_choice = (int)command->choice;
-                    job->stage = CREATE_STAGE_PASSWORD_ANSWER;
                 }
                 break;
             }

@@ -52,6 +52,14 @@ static float title_track(TextRole role)
 Rect ui_card_draw(Rect safe, const char *title, TextRole title_role,
                   const char *keycap, const char *key_label)
 {
+    return ui_card_draw_labeled(safe, title, title_role, keycap, key_label,
+                                C_DIM);
+}
+
+Rect ui_card_draw_labeled(Rect safe, const char *title, TextRole title_role,
+                          const char *keycap, const char *key_label,
+                          uint32_t key_color)
+{
     /* Every settled card rect is integer geometry from layout.c. The cast
      * keeps the frame, body, and shadow on the same pixel grid. */
     LayoutRect safe_l = {(int)safe.x, (int)safe.y, (int)safe.w, (int)safe.h};
@@ -86,9 +94,9 @@ Rect ui_card_draw(Rect safe, const char *title, TextRole title_role,
             frame.w - 2.0f * (float)LAYOUT_CARD_BODY_INSET);
 
     if (glyph != NULL) {
-        key_x = ui_keycap_right(glyph, key_label, right,
-                                frame.y + (float)LAYOUT_CARD_KEYCAP_Y,
-                                left + CARD_MIN_TITLE_W);
+        key_x = ui_keycap_right_color(glyph, key_label, right,
+                                      frame.y + (float)LAYOUT_CARD_KEYCAP_Y,
+                                      left + CARD_MIN_TITLE_W, key_color);
     } else {
         key_x = right;
     }

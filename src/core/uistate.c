@@ -781,16 +781,6 @@ static void open_confirm(UiState *state, UiConfirmKind kind)
         c->choice_count = 3;
         snprintf(c->title, sizeof(c->title), "TARGET EXISTS");
         break;
-    case UI_CONFIRM_ARCHIVE_PASSWORD:
-        /* R22/R23: NO PASSWORD is focused first, so an accidental Cross
-         * writes an unprotected ZIP rather than a silent AES refusal. SET is
-         * answered by the worker with ENCRYPTION UNAVAILABLE; no creation
-         * password card exists. */
-        c->choices[0] = UI_CHOICE_NO_PASSWORD;
-        c->choices[1] = UI_CHOICE_SET_PASSWORD;
-        c->choice_count = 2;
-        snprintf(c->title, sizeof(c->title), "PASSWORD");
-        break;
     case UI_CONFIRM_TEXTEDIT_CLOSE:
         /* R10/AE10: CANCEL is focused first so an accidental Cross keeps the
          * buffer. */
