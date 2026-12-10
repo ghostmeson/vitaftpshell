@@ -7,7 +7,7 @@ anything.
 ## Status
 
 <!-- status:begin -->
-`building`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
+`verified`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
 client, a local file manager over the model-gated mounted volumes, and an
 anonymous read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The nine
 screens, the app/worker runtime, and the eight Vita adapters are implemented,
@@ -15,18 +15,20 @@ and the host suites pass. The local workspace, the cross-pane folder transfer,
 the remote clipboard, the two-zone UI type pass (D121), the preview card
 (D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
 installation (D124), the 17-row model-gated drive list (D125), the shared
-power hold (D126), and the text editor (D130-D137) are host-complete, and the
-earlier review fixes are applied.
+power hold (D126), the text editor (D130-D137), and the UI polish pass
+(D140-D153) are shipped.
 The power hold initializes the shell-event system before the first PS-button
 lock (D127) and renews the auto-suspend tick from a dedicated adapter thread
 (D128); a manual power press remains the console's normal standby and is not
-intercepted (D129). The console matrix covers M36-M87 at the one pass that runs
-at v1 code freeze
-(D95); the preview, archive, install, drive, and power rows stay PENDING and the
-project is `building`, not `verified`. M24's `imc0:` row is N/A on the PCH-1000;
-the PCH-2000 row is future hardware. AES password creation and AES decryption
-are refused on the current VitaSDK libarchive; ZipCrypto reading is the password
-path.
+intercepted (D129).
+The D95 console pass ran on a PCH-1000 on 2026-12-10 against the UI-polish
+review-fix source (commit `5a562f4`): all 87 matrix rows pass, including the
+seven former PART rows (M5, M10, M13, M14, M25, M26, M27). The build number and
+artifact hash are in the evidence record. M24's `imc0:` leg is N/A on the
+PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0 release is a
+CI rebuild of the same application source. AES password creation and AES
+decryption are refused on the current VitaSDK libarchive; ZipCrypto reading is
+the password path.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).
@@ -85,23 +87,23 @@ shape; the transfer dock is where work is visible.
   listings.
 - Passwords are always remembered and stored unencrypted; they are never logged.
 - Multi-select and local recursive folder operations are v1; remote recursive
-  transfer is built on the host; its console rows are PENDING (R22/R23, D100).
+  transfer is built on the host; its console rows passed in the 2026-12-10 console pass (R22/R23, D100).
 - The preview card is D116-D120: one card over both panes, Cross is OPEN,
   transfers are the ACTIONS rows, the decode layer, the tagged payload lane,
-  `FsPort.read_at`, and the remote spool with the 5 MB gate. It is host-complete;
-  M39-M44 are PENDING, and it ships after the v1 freeze pass.
+  `FsPort.read_at`, and the remote spool with the 5 MB gate. It is verified;
+  M39-M44 passed in the 2026-12-10 console pass.
 - The text editor is D130-D137: a ninth full-screen surface with a worker-owned
   line-list document, a two-slot window lane, a fourth reserve lane, 2,048-unit
   multiline IME carriers, `.vtps.bkp` pre-edit copies, a server-private remote
   backup leaf, temp-plus-rename remote saves, and a queued open/save cancel. The
-  preview stays read-only. It is host-complete; M74-M87 are PENDING.
+  preview stays read-only. It is verified; M74-M87 passed in the 2026-12-10 console pass.
 - Local archive extraction and ZIP creation are v1 (D122): whole-archive and
   card-entry extraction into a wrapper, one collision answer, a bounded skip
   report, deflated ZIP creation, and one floating shell for the preview,
   password, and confirm surfaces. AES password creation and AES decryption are
   unavailable on the current VitaSDK libarchive (D123); ZipCrypto reads through
   the one-field prompt, and unprotected creation and extraction continue.
-  M45-M56 are PENDING and the archive ships after the console pass.
+  M45-M56 passed in the 2026-12-10 console pass.
 - The clipboard is one origin-tagged set: COPY on either pane arms it, a remote
   set pastes as a download into a local view, the remote pane refuses with
   `SAME SERVER`, a remote clip dies with its session, and the armed order is
@@ -368,9 +370,10 @@ window lane, the editor job and reserve lane, the 6 KiB IME carriers, the
 screen and either-stick pan, the save/close/checkpoint and unconfirmed-save
 rules, and the queued open/save cancel. D138 records the mid-save mutation
 refusal and the generation-based save baseline that keeps unwritten edits
-dirty. The PVF, preview, archive, install, drive, power, and text-editor
-console rows remain PENDING. D139 records the CI-only release build-number
-namespace.
+dirty. D139 records the CI-only release build-number namespace; D140-D153
+record the UI polish; D154 records the PCH-1000 N/A leg for M24. The PVF,
+preview, archive, install, drive, power, text-editor, and UI-polish console
+rows passed in the 2026-12-10 console pass.
 
 These remain open by design and belong to implementation, not to an agent's
 judgment call:
@@ -435,7 +438,7 @@ vitaFTPShell/
     PROJECT.md         scope, non-goals, roadmap, failure policy
     ARCHITECTURE.md    layers, ports, allowed platform files
     DESIGN.md          the settled layout, states, and input
-    DECISIONS.md       numbered decisions, D1-D139
+    DECISIONS.md       numbered decisions, D1-D154
     FIXES.md           chronological fix index with HW/HOST/PENDING status
     VERIFICATION.md    hardware matrix, build evidence, and the test record
     THIRD_PARTY.md     reused code, licenses, protocol references

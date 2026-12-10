@@ -313,23 +313,18 @@ jobs:
 
           ## Verification status
 
-          The host suites passed for this commit: ./tools/test/run.sh, the
+          The D95 console matrix passed on a PCH-1000 on 2026-12-10 against build
+          b135 (commit 5a562f4): all 87 rows pass, including the seven former PART
+          rows (M5, M10, M13, M14, M25, M26, M27). M24's imc0: leg is N/A on the
+          PCH-1000 (D154); the PCH-2000 row is future hardware. The release asset
+          is a CI rebuild of the same application source, with a CI-range build
+          number.
+
+          The host suites also passed for this commit: ./tools/test/run.sh, the
           AddressSanitizer and ThreadSanitizer runs, and the preview render.
 
-          These features are **not hardware-verified**. Nothing in this build
-          was run on a console, so the notes above describe host-tested behavior
-          only.
-
-          The console matrix is still pending: M24 and M36-M87 (archive M45-M56;
-          install, drive, and power M57-M73; editor M74-M87). Still unproven on
-          hardware: the package utility's behavior end to end, savedata
-          preservation on update, self-update survival, the model-gated drive
-          visibility, the single-press power cadence, the multiline 2,048-unit
-          system text-entry dialog, the right-stick range, the 16 MB heap
-          reading, and the remote temp-plus-rename behavior.
-
-          The pending rows, the evidence record, and the build history live in
-          docs/VERIFICATION.md and docs/FIXES.md in the repository.
+          The evidence record and the build history live in docs/VERIFICATION.md
+          and docs/FIXES.md in the repository.
           EOF
           echo "Notes written for $TAG / $ASSET_NAME."
 

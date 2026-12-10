@@ -12,7 +12,7 @@ target console with evidence. Host tests alone cannot promote it.
 
 | Project | Status | Last job | Next | Notes |
 |---|---|---|---|---|
-| `vitaFTPShell` | `building` | 2026-12-10 — the UI polish pass (twelve units, D140-D153) is host-complete and merged to `main` as `10fbe33`; b135 is the current host-tested VPK; the full suite, ASan, TSan, preview (91 states, 1x and 2x), and stack gate pass. The independent code review (run 20261210-025501-d819214e) returned Ready with fixes; the six P2s and the docs/one-line P3s are fixed. 2026-12-09 — README/release prep (U2-U5) on `feat/readme-release-v010`: reusable host-test workflow, digest-pinned tag release workflow with the CI build-number range, `docs/RELEASING.md` + D139, four new preview states, fourteen indexed host renders, and a screenshot-led README. The operator reports the D95 console pass complete on b135; the promotion and the `v0.1.0` publication follow. | Re-render the fourteen README screenshots from the polished `main`, record the b135 console pass and promote to `verified`, prove the `release.yml` build-only dispatch, then tag `v0.1.0` | GPLv3. One UNSAFE eboot. b135 is the host-tested artifact; the parity work is merged as `e67041d`. D127/D128 hold the console against idle auto-suspend; D129 leaves the hardware power button to the console. The matrix is 87 rows: 80 PENDING and 7 PART until the promotion commit. M24's `imc0:` row is N/A on the PCH-1000 and the PCH-2000 row is future hardware. M46/M47 remain the AES refusal probes (D123); M57-M73 cover install, drives, and power; M74-M87 cover the editor. The install uses the vendored VitaShell `head.bin` template (GPLv3, `THIRD_PARTY.md`). The public repo is https://github.com/ghostmeson/vitaftpshell; the text editor merged as `a6716ef` (PR #9); the UI polish merged as `10fbe33` (PR #12); the README/release plan is in flight on `feat/readme-release-v010`. |
+| `vitaFTPShell` | `verified` | 2026-12-10 — the D95 console pass on a PCH-1000 passed all 87 matrix rows on b135 (commit `5a562f4`), including the seven former PART rows; the project is promoted to `verified`, D154 records M24's PCH-1000 `imc0:` leg as N/A, and the status blocks, `docs/RELEASING.md`, and the release notes carry the scoped claim. The UI polish pass (D140-D153) merged to `main` as `10fbe33`; the release branch merged `main` and is being re-rendered. | Re-render the fourteen README screenshots from the polished `main`, prove the `release.yml` build-only dispatch, tag `v0.1.0`, and record the release evidence | GPLv3. One UNSAFE eboot. b135 is the verified artifact; the release asset is a CI rebuild of the same application source. D127/D128 hold the console against idle auto-suspend; D129 leaves the hardware power button to the console. M24's `imc0:` leg is N/A on the PCH-1000 (D154) and the PCH-2000 row is future hardware. M46/M47 remain the AES refusal probes (D123); M57-M73 cover install, drives, and power; M74-M87 cover the editor. The install uses the vendored VitaShell `head.bin` template (GPLv3, `THIRD_PARTY.md`). The public repo is https://github.com/ghostmeson/vitaftpshell; the text editor merged as `a6716ef` (PR #9); the UI polish merged as `10fbe33` (PR #12); the README/release plan is in flight on `feat/readme-release-v010`. |
 
 ## Phases
 
@@ -27,7 +27,7 @@ target console with evidence. Host tests alone cannot promote it.
 | 3. Protocol engines | done | Client and server machines against scripted peers |
 | 4. Operations and state | done | Queue, planner, executor, reducer, handoff |
 | 5. Screens and composition | done | Seven surfaces, adapters, runtime, host integration test |
-| 6. Hardware verification | in progress | the code is host-complete through the text editor; b133 is the latest host build, b77 the latest hardware-observed build; the 87-row matrix runs once on the code-freeze build (D95), with M74-M87 in the post-editor pass |
+| 6. Hardware verification | done | the 87-row matrix passed on b135 (commit `5a562f4`, 2026-12-10, PCH-1000); M24's `imc0:` leg is N/A by model (D154), and the PCH-2000 row is future hardware |
 
 ## Current state
 
@@ -37,8 +37,8 @@ target console with evidence. Host tests alone cannot promote it.
 - **Architecture:** settled. The plan holds the Key Technical Decisions, the
   thread and handoff model, the command table, the implementation units, and the
   six phases. `docs/ARCHITECTURE.md` is the module contract.
-- **Build:** Phases 1-5 are done and Phase 6 is host-complete, including the
-  cross-pane transfer and its review remediation. `./build.sh` emits one uniquely named VPK with
+- **Build:** Phases 1-6 are done. The 87-row console matrix passed on b135
+  (commit `5a562f4`, 2026-12-10, PCH-1000), and the release is being published. `./build.sh` emits one uniquely named VPK with
   the real app linked and keeps the unstripped ELF. `./tools/test/run.sh` runs
   the layering guard, the docs guard, and the host suites;
   `./tools/preview/run.sh` renders the settled screen states;
@@ -59,8 +59,8 @@ target console with evidence. Host tests alone cannot promote it.
 - **v1 scope:** client, manager, and server; VPK installation (single and
   marked batch); the model-gated local drive list; the shared power hold;
   multi-select and local recursive folder operations; an anonymous server accepting up to four clients with one
-  data transfer at a time; remote recursive transfer is built on the host, with its
-  console rows PENDING (R22/R23, D100); saved sites with remembered passwords;
+  data transfer at a time; remote recursive transfer passed its console rows in the
+  2026-12-10 pass (R22/R23, D100); saved sites with remembered passwords;
   plain passive FTP.
 - **Not in v1:** SFTP, FTPS, HTTP, WebDAV, resume, sync, background transfers,
   more than one network transfer or more than one local job at a time, a
@@ -84,6 +84,7 @@ target console with evidence. Host tests alone cannot promote it.
 
 | Date | Job | Result |
 |---|---|---|
+| 2026-12-10 | D95 console pass and promotion (b135) | The operator reports the full 87-row matrix passed on a PCH-1000 against b135 (commit `5a562f4`, 2026-12-10), including the seven former PART rows (M5, M10, M13, M14, M25, M26, M27). Promoted the status blocks, VERIFICATION, README/PROJECT, and the release claim to `verified`; added D154 for M24's model-gated `imc0:` leg; merged `origin/main` (`10fbe33`) into the release branch and resolved the D139/D140-D153, board, and design-index appends. The fourteen README renders and the v0.1.0 publication follow. |
 | 2026-11-10 | Phase 6 — hardware bring-up and the file-manager slice (U14) | b16 installed after the indexed-PNG fix. b18 ran: drives, listings, and traversal worked; file actions, the server, and the client did not. Added the always-on structured log (D54) and `tools/logs/pull.sh`. Found and fixed three file-manager defects with host tests: the volume-root action lock that disabled every child row, a run that stayed on ACTIONS with no visible result, and a listing apply race that could erase a populated folder. D55. Build `vitaftpshell-v01.00-b19.vpk`. No M1–M8 row passed. |
 | 2026-11-11 | Phase 6 — b18 log and crash evidence; IME fix (U14) | Analyzed the 724-line b18 log: five `open_ime` calls all ended `unavailable`, eight client failures were `stage=connect cls=network`, the server ran 32.6 s with no `server_client`, and the delete confirm was cancelled rather than run. The truncated 2,560-byte core still carried `THREAD_INFO`: `VFTPSHELL`, stop `0x30004`, PC `0x810485dc` in `libvita2d`. Followed the SDK IME sample: apputil init, concrete common-dialog language/enter values, forced English, `vita2d_common_dialog_update` every frame, a NONE grace, and `TextInputPort.last_error`. Added the raw `NetResult` to `connect_fail` and the address/port to `server_start`. D56. Build `vitaftpshell-v01.00-b20.vpk`. No M1–M8 row passed. |
 | 2026-11-12 | Phase 6 — b20 core and worker stack fix (U14) | The b20 IME fix opened the dialog and a rename reached the executor; the full core (160,672 B gzip, 5,071,200 B ELF) showed the worker thread `pthread` stop `0x30004` at `fsop_run+0x16`, called from `run_plan`. `fsop_run` reserved `0x4c54` on a `0x4d2c` stack because `run_copy_file`'s 8 KiB buffer was inlined. b21 gives the worker 128 KiB, marks `run_copy_file` noinline, uses 16-bit rollback indices, and cuts `fsop_run` to 5,476 B. D57. Build `vitaftpshell-v01.00-b21.vpk`. No M1–M8 row passed. |

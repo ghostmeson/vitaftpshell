@@ -295,13 +295,11 @@ and [verification matrix](docs/VERIFICATION.md) hold the deep material.
   `.pkg` and folder installation refused; no uninstall or app management;
   a move verifies only when the server reported sizes.
 - **Passwords are stored unencrypted** (never logged, never in errors).
-- **The console matrix is pending.** The project is `building`, not verified:
-  the host suites pass, but the full console pass (M24 and M36–M87) has not
-  run, and the install promoter, save-data behaviour on update, self-update
-  survival, model-gated drive visibility, power-button cadence, and the
-  editor's multiline IME, right-stick range, 16 MB heap reading, and remote
-  rename are console-only facts still to prove. M24's `imc0:` leg is N/A on
-  a PCH-1000.
+- **The console matrix passed.** The project is `verified`: the D95 pass ran on
+  a PCH-1000 on 2026-12-10 against the UI-polish review-fix source (commit `5a562f4`), and all 87
+  rows pass, including the seven former PART rows. M24's `imc0:` leg is N/A on
+  a PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0 release is
+  a CI rebuild of the same application source.
 
 ## Safety note
 
@@ -367,7 +365,7 @@ in [`docs/THIRD_PARTY.md`](docs/THIRD_PARTY.md).
 ## Status
 
 <!-- status:begin -->
-`building`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
+`verified`. vitaFTPShell is one PS Vita app with three roles: a passive FTP
 client, a local file manager over the model-gated mounted volumes, and an
 anonymous read-write FTP server on `ux0:`, `ur0:`, and `uma0:`. The nine
 screens, the app/worker runtime, and the eight Vita adapters are implemented,
@@ -375,18 +373,20 @@ and the host suites pass. The local workspace, the cross-pane folder transfer,
 the remote clipboard, the two-zone UI type pass (D121), the preview card
 (D116-D120), local archive extraction and ZIP creation (D122/D123), VPK
 installation (D124), the 17-row model-gated drive list (D125), the shared
-power hold (D126), and the text editor (D130-D137) are host-complete, and the
-earlier review fixes are applied.
+power hold (D126), the text editor (D130-D137), and the UI polish pass
+(D140-D153) are shipped.
 The power hold initializes the shell-event system before the first PS-button
 lock (D127) and renews the auto-suspend tick from a dedicated adapter thread
 (D128); a manual power press remains the console's normal standby and is not
-intercepted (D129). The console matrix covers M36-M87 at the one pass that runs
-at v1 code freeze
-(D95); the preview, archive, install, drive, and power rows stay PENDING and the
-project is `building`, not `verified`. M24's `imc0:` row is N/A on the PCH-1000;
-the PCH-2000 row is future hardware. AES password creation and AES decryption
-are refused on the current VitaSDK libarchive; ZipCrypto reading is the password
-path.
+intercepted (D129).
+The D95 console pass ran on a PCH-1000 on 2026-12-10 against the UI-polish
+review-fix source (commit `5a562f4`): all 87 matrix rows pass, including the
+seven former PART rows (M5, M10, M13, M14, M25, M26, M27). The build number and
+artifact hash are in the evidence record. M24's `imc0:` leg is N/A on the
+PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0 release is a
+CI rebuild of the same application source. AES password creation and AES
+decryption are refused on the current VitaSDK libarchive; ZipCrypto reading is
+the password path.
 
 The live state and the single next action are on [the board](PROJECTS.md); the
 hardware evidence is in [the evidence record](docs/VERIFICATION.md).

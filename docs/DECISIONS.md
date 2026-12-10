@@ -4222,3 +4222,31 @@ so its position is not incidental.
 **Consequences:** The inspect class reads PREVIEW, EDIT, EXTRACT on every text
 file, and the ten-row window keeps EDIT reachable while DELETE scrolls into
 view by one step.
+
+## D154. M24's `imc0:` leg is N/A on the PCH-1000 for the v1 exit
+
+**Date:** 2026-12-10
+**Status:** accepted; supersedes D95's every-row rule for M24's `imc0:` leg.
+
+**Context:** D95 requires every matrix row PASS before `verified`. M24 covers
+every mounted volume and includes `imc0:`, the internal memory card, which the
+PCH-1000 does not have. The D125 model-gated table already says `imc0:` is
+PCH-2000-only. The b135 console pass ran on a PCH-1000: every mount that model
+exposes passed, and `imc0:` was correctly absent. Requiring a PCH-2000 run would
+hold the v1 exit on hardware the project does not have, while the model-gated
+rule is exactly what the row exists to prove.
+
+**Decision:**
+
+1. **M24 is PASS on the PCH-1000 when every mount the model exposes passes and
+   `imc0:` is absent as a model-gated row.** The `imc0:` leg is N/A, not a
+   failure or a skipped row.
+2. **The PCH-2000 `imc0:` observation stays future hardware.** It is recorded
+   as a model-specific follow-up, not a v1 gate.
+3. **Every other D95 row still needs PASS.** This decision narrows the
+   every-row rule for one model-gated leg only; it does not relax any other row.
+
+**Consequences:** the b135 PCH-1000 pass satisfies D95 for v1; the matrix is 87
+PASS with M24's `imc0:` leg N/A. A PCH-2000 run can add the `imc0:` observation
+later without changing the v1 status. The status blocks and `docs/RELEASING.md`
+carry the scoped claim.
