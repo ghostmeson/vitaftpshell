@@ -43,6 +43,8 @@ const char *ui_command_name(UiCommandType type)
         return "transfer";
     case UI_CMD_REFRESH:
         return "refresh";
+    case UI_CMD_PROBE_WRITE:
+        return "probe_write";
     case UI_CMD_CONNECT_SITE:
         return "connect_site";
     case UI_CMD_EDIT_SITE:

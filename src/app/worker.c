@@ -53,6 +53,14 @@
  * batch carries UI_CLIP_MAX items, so the deduped set cannot overflow. */
 #define WORKER_CHANGED_DIRS_MAX (UI_CLIP_MAX * 2)
 #define WORKER_FOLDER_GONE_TEXT "FOLDER GONE"
+/* U10/R13: the lazy read-only probe's remote name and local empty source. */
+#define WORKER_PROBE_NAME ".vtps.probe"
+#define WORKER_PROBE_LOCAL PATH_EDITOR_SPOOL_DIR "/probe.bin"
+#define PROBE_STAGE_NONE 0
+#define PROBE_STAGE_MKD 1
+#define PROBE_STAGE_RMD 2
+#define PROBE_STAGE_STOR 3
+#define PROBE_STAGE_DELE 4
 /* The editor and the start path share the server's own range, so a port the
  * user can enter is a port the server can bind. */
 #define WORKER_SERVER_PORT_MIN FTP_SERVER_PORT_MIN
@@ -454,6 +462,15 @@ struct Worker {
     int remote_perm_mask;
     int remote_perm_pending;
     int remote_perm_active;
+    /* U10/R13: the lazy write probe's stage, observed bits, and path. */
+    int probe_active;
+    int probe_pending;
+    int probe_wait_step;
+    int user_command_seen;
+    int probe_stage;
+    int probe_mask;
+    int probe_rmd_retry;
+    char probe_path[PATH_MAX_LEN];
 
     FsOpFact facts[WORKER_FACTS_MAX];
     char fact_paths[WORKER_FACTS_MAX][PATH_MAX_LEN];
@@ -1460,14 +1477,19 @@ static void format_ip(uint32_t addr, char *out, size_t cap)
              (unsigned)(addr & 0xFF));
 }
 
-static void emit_server_state(Worker *worker, UiServerRun run, int clients)
+static void emit_server_state_full(Worker *worker, UiServerRun run,
+                                   int clients, const char *error,
+                                   int port_focus)
 {
     HandoffEvent event;
     event_init(&event, HANDOFF_EVT_SERVER_STATE);
     event.server_run = run;
     event.clients = clients;
     event.value = (int)run;
+    event.ok = port_focus;
     event.port = worker->settings.server_port;
+    if (error != NULL)
+        fmt_copy(event.detail, sizeof(event.detail), error);
 
     NetAddress lan = ftp_server_lan_address(worker->server);
     if (run == UI_SERVER_ON && lan.addr != 0) {
@@ -1480,6 +1502,11 @@ static void emit_server_state(Worker *worker, UiServerRun run, int clients)
 
     handoff_latch_server(worker->handoff, run, clients);
     emit(worker, &event);
+}
+
+static void emit_server_state(Worker *worker, UiServerRun run, int clients)
+{
+    emit_server_state_full(worker, run, clients, NULL, 0);
 }
 
 static void emit_listing_begin(Worker *worker, UiPane pane, const char *path)
@@ -4513,6 +4540,186 @@ static void remote_perm_pump(Worker *worker)
         worker->remote_perm_active = 1;
     else if (result == FTP_CLIENT_BUSY)
         worker->remote_perm_pending = 1;
+}
+
+/* --- lazy write probe (U10/R13) ---------------------------------------- */
+
+/* A 55x answer other than 552/553 is a permission-class refusal: the server
+ * understood the write and refused the path. */
+static int probe_refusal(const FtpClientEvent *event)
+{
+    int code = event != NULL ? event->reply_code : 0;
+    return code >= 550 && code <= 559 && code != 552 && code != 553;
+}
+
+static void probe_finish(Worker *worker, int known)
+{
+    worker->probe_active = 0;
+    worker->probe_pending = 0;
+    worker->probe_stage = PROBE_STAGE_NONE;
+    (void)worker->ports.fs->remove(worker->ports.fs->ctx, WORKER_PROBE_LOCAL);
+    if (known)
+        remote_perm_set(worker, (uint8_t)worker->probe_mask);
+    else
+        remote_perm_clear(worker, 1);
+}
+
+/* The file half of the probe: an empty local file uploaded as .vtps.probe.
+ * The upload is issued from the worker step, never inside an op-done. */
+static void probe_send_stor(Worker *worker)
+{
+    if (editplan_ensure_dirs(worker->ports.fs) != FS_OK ||
+        editplan_write_file(worker->ports.fs, WORKER_PROBE_LOCAL, "", 0) !=
+            FS_OK) {
+        probe_finish(worker, 0);
+        return;
+    }
+    worker->probe_stage = PROBE_STAGE_STOR;
+    FtpClientTransfer transfer;
+    memset(&transfer, 0, sizeof(transfer));
+    transfer.remote_path = worker->probe_path;
+    transfer.local_path = WORKER_PROBE_LOCAL;
+    FtpClientResult result = ftp_client_upload(worker->client, &transfer);
+    if (result == FTP_CLIENT_BUSY)
+        return;
+    if (result != FTP_CLIENT_OK) {
+        (void)worker->ports.fs->remove(worker->ports.fs->ctx,
+                                       WORKER_PROBE_LOCAL);
+        probe_finish(worker, 0);
+    }
+}
+
+static void probe_start(Worker *worker)
+{
+    if (worker == NULL || worker->probe_active || !worker->connected)
+        return;
+    if (ftp_client_busy(worker->client) || worker->transfer_active ||
+        xfer_busy(&worker->queue) || ftp_server_busy(worker->server) ||
+        worker->folder_job != NULL || worker_walk_active(worker) ||
+        worker->pending.valid) {
+        worker->probe_pending = 1;
+        return;
+    }
+    const char *cwd = ftp_client_cwd_text(worker->client);
+    size_t len = cwd != NULL ? strlen(cwd) : 0;
+    if (len == 0)
+        return;
+    int slash = cwd[len - 1] == '/';
+    int n = snprintf(worker->probe_path, sizeof(worker->probe_path), "%s%s%s",
+                     cwd, slash ? "" : "/", WORKER_PROBE_NAME);
+    if (n <= 0 || (size_t)n >= sizeof(worker->probe_path))
+        return;
+    worker->probe_pending = 0;
+    worker->probe_active = 1;
+    worker->probe_stage = PROBE_STAGE_MKD;
+    worker->probe_mask = 0;
+    worker->probe_rmd_retry = 0;
+}
+
+/* One probe operation per worker step: the client's op-done is still inside
+ * the client when the handler runs, so the next command is issued here. */
+static void probe_pump(Worker *worker)
+{
+    if (worker == NULL || !worker->probe_active ||
+        ftp_client_busy(worker->client))
+        return;
+    switch (worker->probe_stage) {
+    case PROBE_STAGE_MKD:
+        if (ftp_client_mkdir(worker->client, worker->probe_path) !=
+            FTP_CLIENT_OK)
+            probe_finish(worker, 0);
+        break;
+    case PROBE_STAGE_RMD:
+        if (ftp_client_rmdir(worker->client, worker->probe_path) !=
+            FTP_CLIENT_OK)
+            probe_finish(worker, 0);
+        break;
+    case PROBE_STAGE_STOR:
+        probe_send_stor(worker);
+        break;
+    case PROBE_STAGE_DELE:
+        if (ftp_client_delete(worker->client, worker->probe_path) !=
+            FTP_CLIENT_OK)
+            probe_finish(worker, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+static void probe_op_done(Worker *worker, const FtpClientEvent *event)
+{
+    switch (worker->probe_stage) {
+    case PROBE_STAGE_MKD:
+        if (event->ok) {
+            worker->probe_mask |= LISTING_PERM_MKDIR;
+            worker->probe_stage = PROBE_STAGE_RMD;
+        } else if (probe_refusal(event)) {
+            /* No directory was created; the file half still answers. */
+            worker->probe_stage = PROBE_STAGE_STOR;
+        } else {
+            probe_finish(worker, 0);
+        }
+        break;
+    case PROBE_STAGE_RMD:
+        if (event->ok) {
+            worker->probe_mask |= LISTING_PERM_DELETE;
+            worker->probe_stage = PROBE_STAGE_STOR;
+        } else if (worker->probe_rmd_retry == 0) {
+            worker->probe_rmd_retry = 1;
+        } else {
+            emit_error(worker, UI_PANE_REMOTE, "PROBE NOT REMOVED",
+                       OP_CAUSE_APP, OP_STAGE_COMMAND);
+            probe_finish(worker, 0);
+        }
+        break;
+    case PROBE_STAGE_STOR:
+        if (event->ok) {
+            worker->probe_mask |= LISTING_PERM_WRITE | LISTING_PERM_CREATE;
+            worker->probe_stage = PROBE_STAGE_DELE;
+        } else if (probe_refusal(event)) {
+            probe_finish(worker, 1);
+        } else {
+            probe_finish(worker, 0);
+        }
+        break;
+    case PROBE_STAGE_DELE:
+        if (event->ok) {
+            worker->probe_mask |= LISTING_PERM_DELETE;
+            probe_finish(worker, 1);
+        } else if (probe_refusal(event)) {
+            /* The probe file stayed; the plan leaves the folder unknown and
+             * names the leftover rather than hiding it. */
+            emit_error(worker, UI_PANE_REMOTE, "PROBE NOT REMOVED",
+                       OP_CAUSE_APP, OP_STAGE_COMMAND);
+            probe_finish(worker, 0);
+        } else {
+            probe_finish(worker, 0);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static int probe_handles(FtpClientOperation op)
+{
+    return op == FTP_CLIENT_OP_MKDIR || op == FTP_CLIENT_OP_RMDIR ||
+           op == FTP_CLIENT_OP_DELETE || op == FTP_CLIENT_OP_UPLOAD;
+}
+
+/* A refused real write stamps its own bit on a folder that already has facts;
+ * an unknown folder stays unknown until the next probe. */
+static void remote_perm_stamp(Worker *worker, int absent)
+{
+    if (worker == NULL || absent == 0)
+        return;
+    if (worker->remote_perm_known) {
+        worker->remote_perm_mask &= ~absent;
+        remote_perm_emit(worker);
+    } else {
+        remote_perm_clear(worker, 1);
+    }
 }
 
 /* --- site book and settings -------------------------------------------- */
@@ -10195,6 +10402,10 @@ static void reset_remote_session(Worker *worker)
     worker->remote_perm_mask = 0;
     worker->remote_perm_pending = 0;
     worker->remote_perm_active = 0;
+    worker->probe_active = 0;
+    worker->probe_pending = 0;
+    worker->probe_wait_step = 0;
+    worker->probe_stage = PROBE_STAGE_NONE;
     /* A new session starts unknown, so neither the dead session's mark nor a
      * reconnect to a same-looking root can dim the new folder (R18). */
     remote_perm_emit(worker);
@@ -11452,6 +11663,13 @@ static void client_listing_end(Worker *worker, const FtpClientEvent *event)
 
 static void client_operation_done(Worker *worker, const FtpClientEvent *event)
 {
+    /* U10/R13: the probe owns its MKD/RMD/STOR/DELE replies, so a refused
+     * probe never enters the user's action or transfer path. */
+    if (worker->probe_active && probe_handles(event->operation)) {
+        probe_op_done(worker, event);
+        return;
+    }
+
     if (event->operation == FTP_CLIENT_OP_CWD) {
         if (event->ok) {
             fmt_copy(worker->remote_path, sizeof(worker->remote_path),
@@ -11497,10 +11715,27 @@ static void client_operation_done(Worker *worker, const FtpClientEvent *event)
         event->operation == FTP_CLIENT_OP_RENAME ||
         event->operation == FTP_CLIENT_OP_DELETE ||
         event->operation == FTP_CLIENT_OP_RMDIR) {
-        if (!event->ok)
+        if (!event->ok) {
             emit_error(worker, UI_PANE_REMOTE,
                        event->detail != NULL ? event->detail : "REMOTE FAILED",
                        event->cause, event->stage);
+            /* U10/R13: a permission-class refusal is the first evidence a
+             * folder that did not answer the probe gives; a 552/553 is not. */
+            if (probe_refusal(event)) {
+                int absent = 0;
+                if (event->operation == FTP_CLIENT_OP_MKDIR)
+                    absent = LISTING_PERM_MKDIR;
+                else if (event->operation == FTP_CLIENT_OP_RENAME)
+                    absent = LISTING_PERM_WRITE;
+                else
+                    absent = LISTING_PERM_DELETE;
+                remote_perm_stamp(worker, absent);
+            }
+        } else if (worker->remote_perm_known) {
+            /* A successful write clears the probed verdict; the next ACTIONS
+             * open probes the folder again. */
+            remote_perm_clear(worker, 1);
+        }
         if (worker->remote_action_count == 0)
             worker->refresh_remote = 1;
         pump_remote_actions(worker);
@@ -11553,9 +11788,13 @@ static void client_operation_done(Worker *worker, const FtpClientEvent *event)
             refresh_local_after_download(worker, &finished);
             remote_install_prompt(worker, &finished);
         } else {
+            if (worker->remote_perm_known)
+                remote_perm_clear(worker, 1);
             worker->refresh_remote = 1;
         }
     } else {
+        if (finished.direction == XFER_DIR_UPLOAD && probe_refusal(event))
+            remote_perm_stamp(worker, LISTING_PERM_WRITE | LISTING_PERM_CREATE);
         emit_transfer_done(worker, finished.direction, finished.source.text, 0,
                            event->file_kept, event->bytes, event->total, event->total_known,
                            event->cause, event->stage,
@@ -16623,6 +16862,11 @@ static void handle_command(Worker *worker, const UiCommand *command)
             }
         }
         break;
+    case UI_CMD_PROBE_WRITE:
+        /* The probe waits one step so an immediate ledger action wins. */
+        worker->probe_pending = 1;
+        worker->probe_wait_step = 1;
+        break;
     case UI_CMD_REFRESH:
         if (ui_pane_is_local(command->pane)) {
             UiPane pane = (UiPane)command->pane;
@@ -16637,7 +16881,8 @@ static void handle_command(Worker *worker, const UiCommand *command)
             worker->remote_perm_pending = 1;
             if (worker->transfer_active || xfer_busy(&worker->queue) ||
                 ftp_server_busy(worker->server) ||
-                worker->folder_job != NULL || worker_walk_active(worker))
+                worker->folder_job != NULL || worker_walk_active(worker) ||
+                worker->probe_active)
                 /* Latch it; worker_step re-issues once the lanes are idle. */
                 worker->refresh_remote = 1;
             else if (remote_list(worker, ui_pane_remote_view()) !=
@@ -16960,7 +17205,8 @@ static void handle_command(Worker *worker, const UiCommand *command)
             !link.up) {
             emit_error(worker, UI_PANE_REMOTE, "NO NETWORK - CONNECT TO WI-FI",
                        OP_CAUSE_NETWORK, OP_STAGE_CONNECT);
-            emit_server_state(worker, UI_SERVER_OFF, 0);
+            emit_server_state_full(worker, UI_SERVER_OFF, 0,
+                                   "NO NETWORK - CONNECT TO WI-FI", 0);
             break;
         }
         FtpServerResult result = ftp_server_start(
@@ -16968,7 +17214,8 @@ static void handle_command(Worker *worker, const UiCommand *command)
         if (result == FTP_SERVER_NO_NETWORK) {
             emit_error(worker, UI_PANE_REMOTE, "NO NETWORK - CONNECT TO WI-FI",
                        OP_CAUSE_NETWORK, OP_STAGE_CONNECT);
-            emit_server_state(worker, UI_SERVER_OFF, 0);
+            emit_server_state_full(worker, UI_SERVER_OFF, 0,
+                                   "NO NETWORK - CONNECT TO WI-FI", 0);
         } else if (result == FTP_SERVER_BIND_FAILED) {
             char text[96];
             snprintf(text, sizeof(text),
@@ -16976,7 +17223,7 @@ static void handle_command(Worker *worker, const UiCommand *command)
                      worker->settings.server_port);
             emit_error(worker, UI_PANE_REMOTE, text, OP_CAUSE_APP,
                        OP_STAGE_CONNECT);
-            emit_server_state(worker, UI_SERVER_OFF, 0);
+            emit_server_state_full(worker, UI_SERVER_OFF, 0, text, 1);
         } else if (result == FTP_SERVER_INVALID) {
             /* The editor and the settings loader refuse this range, so the
              * answer is a backstop: say why, and leave the server OFF. */
@@ -16986,7 +17233,7 @@ static void handle_command(Worker *worker, const UiCommand *command)
                      WORKER_SERVER_PORT_MIN, WORKER_SERVER_PORT_MAX);
             emit_error(worker, UI_PANE_REMOTE, text, OP_CAUSE_APP,
                        OP_STAGE_CONNECT);
-            emit_server_state(worker, UI_SERVER_OFF, 0);
+            emit_server_state_full(worker, UI_SERVER_OFF, 0, text, 1);
         } else {
             /* ftp_server_start already emitted BINDING and ON. Do not emit a
              * second STARTING here: it would arrive after ON and overwrite it,
@@ -17348,12 +17595,15 @@ void worker_step(Worker *worker)
         return;
 
     drain_ui_log(worker);
+    worker->user_command_seen = 0;
 
     for (int i = 0; i < WORKER_CMD_BUDGET; ++i) {
         UiCommand command;
         if (!handoff_command_pop(worker->handoff, &command))
             break;
         log_command_received(worker, &command);
+        if (command.type != UI_CMD_PROBE_WRITE)
+            worker->user_command_seen = 1;
         handle_command(worker, &command);
         /* U11/R25: the command's own stack copy is a passphrase copy too. */
         if (command.type == UI_CMD_PASSWORD_SUBMIT)
@@ -17377,6 +17627,19 @@ void worker_step(Worker *worker)
     /* The folder probe goes first after a connect, a navigation, or a refresh,
      * so the pane learns the write facts before the new rows are acted on. */
     remote_perm_pump(worker);
+    if (worker->probe_pending && !worker->probe_active) {
+        if (worker->user_command_seen) {
+            /* A ledger action is already queued: the probe would only delay
+             * it, and the folder stays unknown until the next ACTIONS open. */
+            worker->probe_pending = 0;
+            worker->probe_wait_step = 0;
+        } else if (worker->probe_wait_step) {
+            worker->probe_wait_step = 0;
+        } else {
+            probe_start(worker);
+        }
+    }
+    probe_pump(worker);
     /* U8: the card's job starts, queues, or advances before the queue pump can
      * claim the lane; a preview that already owns it makes that pump yield. */
     texteditor_pump(worker);

@@ -492,6 +492,8 @@ static void drain_events(App *app)
             ui.value = event.value;
             ui.clients = event.clients;
             ui.port = event.port;
+            ui.ok = event.ok;
+            fmt_copy(ui.text, sizeof(ui.text), event.detail);
             ui.address_known = event.address_known;
             snprintf(ui.address, sizeof(ui.address), "%s", event.address);
             feed(app, &ui);

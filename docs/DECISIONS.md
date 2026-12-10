@@ -4504,8 +4504,8 @@ symlink size; the console rows are PENDING.
 ## D161. NEW TEXT FILE opens an untitled editor and creates the file only on a successful save
 
 **Date:** 2026-12-10
-**Status:** accepted; the host implementation is in progress for the handoff
-build. The console rows are PENDING.
+**Status:** accepted; implemented and host-tested. The console rows are
+PENDING for the handoff build.
 
 **Context:** The editor could open an existing file but not start a new one, so
 a user who wanted to write notes on the console had to create the file another
@@ -4544,8 +4544,8 @@ the failed save, and both close paths; the console rows are PENDING.
 ## D162. Read-only is per folder, learned lazily, and gates each row by its own bit
 
 **Date:** 2026-12-10
-**Status:** accepted; the host implementation is in progress for the handoff
-build. The console rows are PENDING.
+**Status:** accepted; implemented and host-tested. The console rows are
+PENDING for the handoff build.
 
 **Context:** A read-only remote folder was discovered only when a write failed,
 and the ledger dimmed six rows with one blanket `READ ONLY`. The band had no
@@ -4565,9 +4565,11 @@ connect-time probe would write on connect, which is worse than a lazy one.
    it observed. A transport error or a probe it cannot remove leaves the
    permissions unknown and reports the leftover; a failed removal is reported
    and retried.
-3. **A first refused write stamps only a permission-class refusal.** A
-   550-class refusal records the relevant bit; a 552 or 553 leaves the folder
-   unknown, because those are storage or name refusals, not policy.
+3. **A first refused write stamps only a permission-class refusal.** On a
+   folder whose facts are already known, a 550-class refusal clears the
+   relevant bit; an unknown folder stays unknown until the next probe. A 552
+   or 553 leaves the folder unknown, because those are storage or name
+   refusals, not policy.
 4. **Only observed bits gate rows.** Upload, paste, EDIT, and NEW TEXT FILE need
    write/create; new folder needs mkdir; rename needs write; delete needs
    delete. An unknown bit leaves its rows enabled.
@@ -4590,8 +4592,8 @@ editor refusal; the console rows are PENDING.
 ## D163. A server bind failure is a red error line with the port row focused
 
 **Date:** 2026-12-10
-**Status:** accepted; the host implementation is in progress for the handoff
-build. The console rows are PENDING.
+**Status:** accepted; implemented and host-tested. The console rows are
+PENDING for the handoff build.
 
 **Context:** `DESIGN.md` already drew the bind-failure state, but the
 implementation reported the failure as a transient dock status with START still

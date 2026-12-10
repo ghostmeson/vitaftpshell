@@ -1079,6 +1079,14 @@ static int preview_row_is_package(const UiRow *row)
  * archive); this names the refusal the ledger draws. A remote path is not a
  * Vita path, so only the session and the folder's write capability apply.
  */
+/* U10/R13: each write row checks the bit it needs. Unknown permissions never
+ * deny; only an observed absence does. */
+static int perm_denied(const UiPaneState *pane, int mask)
+{
+    return pane != NULL && pane->perm_known &&
+           (pane->perm_mask & mask) == 0;
+}
+
 static int textedit_path_allowed(const UiState *state, UiPane pane,
                                  const char *path, const char **reason)
 {
@@ -1112,8 +1120,7 @@ static int textedit_path_allowed(const UiState *state, UiPane pane,
                 *reason = "NOT CONNECTED";
             return 0;
         }
-        if (remote->perm_known &&
-            (remote->perm_mask & LISTING_PERM_WRITES) == 0) {
+        if (perm_denied(remote, LISTING_PERM_WRITE | LISTING_PERM_CREATE)) {
             if (reason != NULL)
                 *reason = "READ ONLY";
             return 0;
@@ -1424,12 +1431,6 @@ static int install_busy(const UiState *state)
            state->local_dock.direction == XFER_DIR_LOCAL_INSTALL;
 }
 
-static int pane_read_only(const UiPaneState *pane)
-{
-    return pane != NULL && pane->perm_known &&
-           (pane->perm_mask & LISTING_PERM_WRITES) == 0;
-}
-
 /* R3: a folder job owns the network lane from its scan to its terminal. The
  * dock carries the phase; a terminal keeps it for its own word, so `active`
  * is what separates a running job from a finished one. */
@@ -1449,11 +1450,6 @@ void ui_actions_prepare(UiState *state)
     int local_pane = ui_pane_is_local(pane_index);
     UiPane remote_view = ui_pane_remote_view();
     UiPaneState *pane = &state->panes[pane_index];
-    /* The remote folder's perm facts decide every write row, including the
-     * local pane's UPLOAD into it (R19). */
-    int remote_read_only =
-        state->right_view == remote_view &&
-        pane_read_only(&state->panes[remote_view]);
     /* Never read the row arena while a listing is being written. */
     const UiRow *row = pane->loading ? NULL : selected_row(state, pane_index);
     int job_busy = folder_job_busy(state);
@@ -1893,14 +1889,22 @@ void ui_actions_prepare(UiState *state)
         /* R19: the write rows dim for the folder, not for the selection.
          * DOWNLOAD and REFRESH stay live while the clipboard is empty; PASTE
          * takes DOWNLOAD's row when a local clipboard is armed (U5). */
-        if (remote_read_only) {
-            disable(actions, UI_ACTION_UPLOAD, "READ ONLY");
-            disable(actions, UI_ACTION_PASTE, "READ ONLY");
-            disable(actions, UI_ACTION_MOVE, "READ ONLY");
-            disable(actions, UI_ACTION_NEW_FOLDER, "READ ONLY");
-            disable(actions, UI_ACTION_NEW_TEXT, "READ ONLY");
-            disable(actions, UI_ACTION_RENAME, "READ ONLY");
-            disable(actions, UI_ACTION_DELETE, "READ ONLY");
+        {
+            const UiPaneState *remote = &state->panes[remote_view];
+            int file_write =
+                LISTING_PERM_WRITE | LISTING_PERM_CREATE;
+            if (perm_denied(remote, file_write)) {
+                disable(actions, UI_ACTION_UPLOAD, "READ ONLY");
+                disable(actions, UI_ACTION_PASTE, "READ ONLY");
+                disable(actions, UI_ACTION_MOVE, "READ ONLY");
+                disable(actions, UI_ACTION_NEW_TEXT, "READ ONLY");
+            }
+            if (perm_denied(remote, LISTING_PERM_MKDIR))
+                disable(actions, UI_ACTION_NEW_FOLDER, "READ ONLY");
+            if (perm_denied(remote, LISTING_PERM_WRITE))
+                disable(actions, UI_ACTION_RENAME, "READ ONLY");
+            if (perm_denied(remote, LISTING_PERM_DELETE))
+                disable(actions, UI_ACTION_DELETE, "READ ONLY");
         }
         /* R3: a folder job owns the network lane. The cursor, the marks, and
          * the view switch stay live; a folder download and a second folder
@@ -1926,7 +1930,8 @@ void ui_actions_prepare(UiState *state)
          * NO SELECTION cannot mask it. */
         if (state->right_view != remote_view)
             disable(actions, UI_ACTION_UPLOAD, "NO REMOTE VIEW");
-        else if (remote_read_only)
+        else if (perm_denied(&state->panes[remote_view],
+                             LISTING_PERM_WRITE | LISTING_PERM_CREATE))
             disable(actions, UI_ACTION_UPLOAD, "READ ONLY");
         else if (has_selection && !state->panes[remote_view].connected)
             disable(actions, UI_ACTION_UPLOAD, "NOT CONNECTED");
@@ -3120,6 +3125,17 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
     case UI_KEY_TRIANGLE:
         enter_screen(state, UI_SCREEN_ACTIONS);
         ui_actions_prepare(state);
+        /* U10/R13: the ledger's write rows need the folder's facts. The
+         * probe is lazy: it starts only when the user opens ACTIONS on a
+         * remote folder whose permissions are still unknown. */
+        if (state->active_pane == ui_pane_remote_view() &&
+            state->panes[state->active_pane].connected &&
+            !state->panes[state->active_pane].loading &&
+            !state->panes[state->active_pane].perm_known) {
+            UiCommand *c = emit(out, max, count, UI_CMD_PROBE_WRITE);
+            if (c != NULL)
+                c->pane = state->active_pane;
+        }
         return;
     case UI_KEY_START:
         enter_screen(state, UI_SCREEN_SERVER);
@@ -5685,8 +5701,20 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
     case UI_EVT_SERVER_STATE:
         state->server.run = (UiServerRun)event->value;
         state->server.clients = event->clients;
-        if (event->port > 0)
+        if (event->port > 0) {
+            if (state->server.port != event->port)
+                state->server.error[0] = '\0';
             state->server.port = event->port;
+        }
+        /* U11/R14: a bind failure keeps its reason on the screen and points
+         * at the port row; a successful start clears it. */
+        if (event->text[0] != '\0')
+            fmt_copy(state->server.error, sizeof(state->server.error),
+                     event->text);
+        if (event->ok)
+            state->server.focus_start = 0;
+        if (state->server.run == UI_SERVER_ON)
+            state->server.error[0] = '\0';
         if (event->address_known) {
             fmt_copy(state->server.address, sizeof(state->server.address), event->address);
             state->server.address_known = 1;
@@ -6071,6 +6099,9 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             UiPaneState *pane = &state->panes[event->pane];
             pane->perm_known = event->perm_known;
             pane->perm_mask = event->perm_mask;
+            if (state->screen == UI_SCREEN_ACTIONS &&
+                state->active_pane == (UiPane)event->pane)
+                ui_actions_prepare(state);
         }
         break;
     case UI_EVT_EDIT_SITE:

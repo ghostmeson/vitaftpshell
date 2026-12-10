@@ -899,6 +899,99 @@ static void test_pane_keys_and_cursor_memory(void)
     CHECK(s_state.panes[UI_PANE_LOCAL].selected == 1);
 }
 
+/* U10/R13: ACTIONS opens the lazy probe only on a connected remote folder
+ * whose permissions are unknown, and the answer re-prepares the open ledger. */
+static void test_probe_on_actions(void)
+{
+    UiStateEvent event;
+
+    reset();
+    send_key(UI_KEY_R1);
+    CHECK(s_state.active_pane == UI_PANE_REMOTE);
+    s_state.panes[UI_PANE_REMOTE].perm_known = 0;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(command(UI_CMD_PROBE_WRITE) != NULL);
+
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].perm_known = 1;
+    s_state.panes[UI_PANE_REMOTE].perm_mask = LISTING_PERM_WRITES;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(command(UI_CMD_PROBE_WRITE) == NULL);
+
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].connected = 0;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(command(UI_CMD_PROBE_WRITE) == NULL);
+
+    /* The answer lands while ACTIONS is open and re-gates the rows. */
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].perm_known = 0;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.screen == UI_SCREEN_ACTIONS);
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_REMOTE_PERM;
+    event.pane = UI_PANE_REMOTE;
+    event.perm_known = 1;
+    event.perm_mask = LISTING_PERM_MKDIR;
+    send_event(&event);
+    CHECK(s_state.screen == UI_SCREEN_ACTIONS);
+    CHECK(s_state.actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_UPLOAD] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_UPLOAD], "READ ONLY") == 0);
+}
+
+/* U11/R14: a bind failure keeps its reason and focuses the port; a
+ * successful start or a port change clears the line. */
+static void test_server_bind_failure(void)
+{
+    UiStateEvent event;
+    reset();
+    s_state.server.focus_start = 1;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SERVER_STATE;
+    event.value = UI_SERVER_OFF;
+    event.port = 1337;
+    event.ok = 1;
+    snprintf(event.text, sizeof(event.text),
+             "PORT 1337 BUSY - ANOTHER SERVER MAY USE IT");
+    send_event(&event);
+    CHECK(s_state.server.run == UI_SERVER_OFF);
+    CHECK(strstr(s_state.server.error, "BUSY") != NULL);
+    CHECK(s_state.server.focus_start == 0);
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SERVER_STATE;
+    event.value = UI_SERVER_ON;
+    event.port = 1337;
+    send_event(&event);
+    CHECK(s_state.server.run == UI_SERVER_ON);
+    CHECK(s_state.server.error[0] == '\0');
+
+    /* A no-network failure keeps START focused. */
+    s_state.server.focus_start = 1;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SERVER_STATE;
+    event.value = UI_SERVER_OFF;
+    event.port = 1337;
+    event.ok = 0;
+    snprintf(event.text, sizeof(event.text),
+             "NO NETWORK - CONNECT TO WI-FI");
+    send_event(&event);
+    CHECK(strstr(s_state.server.error, "NO NETWORK") != NULL);
+    CHECK(s_state.server.focus_start == 1);
+
+    /* A port change clears the old reason. */
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SERVER_STATE;
+    event.value = UI_SERVER_OFF;
+    event.port = 1338;
+    send_event(&event);
+    CHECK(s_state.server.error[0] == '\0');
+}
+
 static void test_open_and_parent(void)
 {
     reset();
@@ -3747,14 +3840,30 @@ static void test_remote_read_only_actions(void)
     CHECK(s_state.actions.enabled[UI_ACTION_PASTE] == 0);
     CHECK(strcmp(s_state.actions.reason[UI_ACTION_PASTE], "READ ONLY") == 0);
 
-    /* A write grant from any of the four letters makes the folder writable. */
+    /* U10/R13: each write row checks its own bit. A file-write grant keeps
+     * PASTE, MOVE, and RENAME live but not NEW FOLDER (mkdir) or DELETE. */
     s_state.panes[UI_PANE_REMOTE].perm_mask = LISTING_PERM_WRITE;
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_NEW_FOLDER] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_FOLDER],
+                 "READ ONLY") == 0);
     CHECK(s_state.actions.enabled[UI_ACTION_PASTE] == 1);
     CHECK(s_state.actions.enabled[UI_ACTION_RENAME] == 1);
-    CHECK(s_state.actions.enabled[UI_ACTION_DELETE] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_DELETE] == 0);
     CHECK(s_state.actions.enabled[UI_ACTION_MOVE] == 1);
+
+    /* The mkdir grant keeps NEW FOLDER live and leaves the file rows off. */
+    s_state.panes[UI_PANE_REMOTE].perm_mask = LISTING_PERM_MKDIR;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_PASTE] == 0);
+    CHECK(s_state.actions.enabled[UI_ACTION_RENAME] == 0);
+
+    /* The delete grant enables DELETE alone. */
+    s_state.panes[UI_PANE_REMOTE].perm_mask = LISTING_PERM_DELETE;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_DELETE] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_RENAME] == 0);
 
     /* An absent perm fact is unknown, so the folder stays enabled. */
     s_state.panes[UI_PANE_REMOTE].perm_known = 0;
@@ -7233,6 +7342,8 @@ int main(void)
     test_clear_at_terminal();
     test_session_lost_reconnect();
     test_pane_keys_and_cursor_memory();
+    test_probe_on_actions();
+    test_server_bind_failure();
     test_open_and_parent();
     test_preview_open_and_close();
     test_preview_size_confirm();

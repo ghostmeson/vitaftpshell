@@ -195,6 +195,9 @@ typedef enum {
     UI_CMD_GO_PARENT,
     UI_CMD_TRANSFER,
     UI_CMD_REFRESH,
+    /* U10/R13: the lazy read-only probe, sent when ACTIONS opens on a remote
+     * folder whose permissions are unknown. */
+    UI_CMD_PROBE_WRITE,
     UI_CMD_CONNECT_SITE,
     UI_CMD_EDIT_SITE,
     UI_CMD_NEW_SITE,

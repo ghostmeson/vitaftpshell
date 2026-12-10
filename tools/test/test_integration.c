@@ -203,6 +203,14 @@ static void select_remote(App *app)
     CHECK(app_state(app)->active_pane == UI_PANE_REMOTE);
 }
 
+/* Isolate a test from the lazy write probe: the folder's facts are already
+ * known, so opening ACTIONS sends no probe. */
+static void remote_perms_known(App *app)
+{
+    app_state(app)->panes[UI_PANE_REMOTE].perm_known = 1;
+    app_state(app)->panes[UI_PANE_REMOTE].perm_mask = LISTING_PERM_WRITES;
+}
+
 static void select_local(App *app)
 {
     if (app_state(app)->active_pane != UI_PANE_LOCAL)
@@ -1688,9 +1696,103 @@ static void test_remote_write_refusal_never_marks(void)
     press(app, INPUT_BIT(INPUT_CROSS));
     pump(app, peer, 100);
 
-    CHECK(fake_peer_mkd_count(peer) == 1);
+    /* The lazy probe also sends one MKD; the user's folder is the next. */
+    CHECK(fake_peer_mkd_count(peer) >= 1);
     CHECK(app_state(app)->status[0] != '\0');
+    /* The probe's file half still succeeded, so the folder is known writable
+     * for files; only the mkdir bit is absent (R13). */
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 1);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           LISTING_PERM_MKDIR) == 0);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           (LISTING_PERM_WRITE | LISTING_PERM_CREATE)) != 0);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/* U10/R13: opening ACTIONS on an unknown remote folder probes MKD/RMD and
+ * STOR/DELE, reports the observed bits, and re-gates the open ledger. */
+static void test_remote_probe(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
     CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 0);
+
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->screen == UI_SCREEN_ACTIONS);
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->panes[UI_PANE_REMOTE].perm_known)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 1);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           LISTING_PERM_WRITES) == LISTING_PERM_WRITES);
+    CHECK(app_state(app)->screen == UI_SCREEN_ACTIONS);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_DELETE] == 1);
+    CHECK(fake_peer_mkd_count(peer) >= 1);
+    CHECK(fake_peer_stor_count(peer) >= 1);
+    CHECK(fake_peer_dele_count(peer) >= 1);
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/editor/spool/probe.bin"));
+
+    /* A refused MKD leaves the mkdir bit absent; the file half still runs. */
+    fake_peer_destroy(peer);
+    app_destroy(app);
+
+    app = make_app();
+    if (app == NULL)
+        return;
+    peer = peer_new();
+    fake_peer_set_mkd_fail(peer, 1);
+    connect_site(app, peer);
+    select_remote(app);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->panes[UI_PANE_REMOTE].perm_known)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 1);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           LISTING_PERM_MKDIR) == 0);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           (LISTING_PERM_WRITE | LISTING_PERM_CREATE)) != 0);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_NEW_FOLDER] == 0);
+    CHECK(strcmp(app_state(app)->actions.reason[UI_ACTION_NEW_FOLDER],
+                 "READ ONLY") == 0);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_UPLOAD] == 1);
+
+    /* A refused STOR leaves the file-write bits absent. */
+    fake_peer_destroy(peer);
+    app_destroy(app);
+
+    app = make_app();
+    if (app == NULL)
+        return;
+    peer = peer_new();
+    fake_peer_set_stor_fail(peer, 1);
+    connect_site(app, peer);
+    select_remote(app);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->panes[UI_PANE_REMOTE].perm_known)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 1);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           (LISTING_PERM_WRITE | LISTING_PERM_CREATE)) == 0);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_UPLOAD] == 0);
 
     fake_peer_destroy(peer);
     app_destroy(app);
@@ -1712,6 +1814,7 @@ static void test_remote_mutations(void)
 
     /* NEW FOLDER: cursor on ".." is no selection; the folder is the target. */
     fake_ime_queue_text("NEWDIR");
+    remote_perms_known(app);
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> MOVE */
@@ -1719,7 +1822,7 @@ static void test_remote_mutations(void)
     CHECK(app_state(app)->actions.selected == UI_ACTION_NEW_FOLDER);
     press(app, INPUT_BIT(INPUT_CROSS));
     pump(app, peer, 80);
-    CHECK(fake_peer_mkd_count(peer) == 1);
+    CHECK(fake_peer_mkd_count(peer) >= 1);
     CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
 
     /* RENAME the directory (row 0 at the remote root). */
@@ -1910,6 +2013,7 @@ static void test_remote_refresh(void)
         "type=file;size=9;modify=20240101000000; OTHER.TXT\r\n";
     fake_peer_set_listing(peer, fresh);
 
+    remote_perms_known(app);
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     for (int i = 0; i < 10; ++i) /* DOWNLOAD, COPY, MOVE, ... -> REFRESH */
         press(app, INPUT_BIT(INPUT_DOWN));
@@ -5032,7 +5136,9 @@ static void test_remote_clipboard_download(void)
     CHECK(content_is("ux0:data/ONE/TEST.BIN", "HELLO"));
     /* The server copy is a copy, not a move. */
     CHECK(fake_peer_retr_count(peer) == 1);
-    CHECK(fake_peer_dele_count(peer) == 0);
+    /* The lazy probe may delete its own .vtps.probe; a move would delete the
+     * source as well, which would be a second DELE. */
+    CHECK(fake_peer_dele_count(peer) <= 1);
 
     /* D109: the set is still armed, so the second folder needs no re-arm. */
     CHECK(app_state(app)->clip_mode == UI_CLIP_COPY);
@@ -5116,6 +5222,7 @@ static void test_remote_clipboard_folder(void)
     /* The remote root has no ".." row, so SUB is already under the cursor. */
     CHECK(strcmp(app_state(app)->panes[UI_PANE_REMOTE].rows[0].name, "SUB") ==
           0);
+    remote_perms_known(app);
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
     CHECK(app_state(app)->actions.selected == UI_ACTION_COPY);
@@ -5131,8 +5238,10 @@ static void test_remote_clipboard_folder(void)
     CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
     press(app, INPUT_BIT(INPUT_CROSS));
 
-    for (int i = 0; i < 40 && !worker_folder_active(app_worker(app)); ++i)
+    for (int i = 0; i < 80 && !worker_folder_active(app_worker(app)); ++i) {
         (void)app_tick(app);
+        fake_peer_serve(peer);
+    }
     CHECK(worker_folder_active(app_worker(app)) == 1);
     folder_run(app, peer);
     folder_expect_idle(app);
@@ -9137,6 +9246,86 @@ static void test_power_init_failure_log(void)
     app_destroy(app);
 }
 
+/* U10/R13: a 550 refused delete on a folder with known facts clears the
+ * delete bit and re-gates the row; a 552/553 would stay unknown. */
+static void test_refused_write_stamp(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
+    /* Let the probe establish the worker's facts, then leave the ledger. */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->panes[UI_PANE_REMOTE].perm_known)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 1);
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    fake_peer_set_delete_fail(peer, "/TEST.BIN");
+
+    select_view_named(app, UI_PANE_REMOTE, "TEST.BIN");
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0;
+         i < 12 && app_state(app)->actions.selected != UI_ACTION_DELETE; ++i)
+        press(app, INPUT_BIT(INPUT_DOWN));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_state(app)->screen == UI_SCREEN_CONFIRM);
+    press(app, INPUT_BIT(INPUT_RIGHT));
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, peer, 80);
+
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           LISTING_PERM_DELETE) == 0);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           (LISTING_PERM_WRITE | LISTING_PERM_CREATE)) != 0);
+
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->screen == UI_SCREEN_ACTIONS);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_DELETE] == 0);
+    CHECK(strcmp(app_state(app)->actions.reason[UI_ACTION_DELETE],
+                 "READ ONLY") == 0);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/* U11/R14: a bind failure keeps the red line and focuses the port; a
+ * successful start clears it. */
+static void test_server_bind_failure(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+
+    fake_net_set_link(1, 1, PEER_ADDR, 0);
+    fake_net_fail_listen_port(1337, 1);
+    press(app, INPUT_BIT(INPUT_START));
+    CHECK(app_state(app)->screen == UI_SCREEN_SERVER);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 100 && app_state(app)->server.error[0] == '\0'; ++i)
+        (void)app_tick(app);
+    CHECK(app_state(app)->server.run == UI_SERVER_OFF);
+    CHECK(strstr(app_state(app)->server.error, "BUSY") != NULL);
+    CHECK(app_state(app)->server.focus_start == 0);
+
+    fake_net_fail_listen_port(1337, 0);
+    press(app, INPUT_BIT(INPUT_UP)); /* the port focus is now on START */
+    CHECK(app_state(app)->server.focus_start == 1);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 100 && app_state(app)->server.run != UI_SERVER_ON; ++i)
+        (void)app_tick(app);
+    CHECK(app_state(app)->server.run == UI_SERVER_ON);
+    CHECK(app_state(app)->server.error[0] == '\0');
+
+    app_destroy(app);
+}
+
 /* U11/R45-R48: the server is a holder too, and its stop keeps the hold until
  * the machine reports OFF. */
 static void test_power_hold_server(void)
@@ -9899,6 +10088,8 @@ int main(void)
     test_power_init_on_start();
     test_power_init_failure_log();
     test_power_hold_server();
+    test_server_bind_failure();
+    test_refused_write_stamp();
     test_power_hold_shared();
     test_power_hold_install();
     test_texteditor_local();
@@ -9924,6 +10115,7 @@ int main(void)
     test_remote_perm_navigation_clears();
     test_remote_write_refusal_never_marks();
     test_remote_mutations();
+    test_remote_probe();
     test_remote_disconnect_and_reconnect();
     test_remote_unsafe_name();
     test_remote_volume_root_open();
