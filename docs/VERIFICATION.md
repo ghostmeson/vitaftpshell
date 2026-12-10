@@ -35,6 +35,10 @@ UI 80 B, all inside budget.
 clipboard, the restored cursor, the one-line preview, the `△ COMMANDS` hint,
 the saved remote file, the symlink preview, the new file, `READ ONLY` on a
 read-only host, and the bind-failure line.
+**Test note:** one full-suite run before the final gate hit a transient
+`test_app_thread_xfer` STOR-byte assertion (the peer thread's capture was read
+before the append); two subsequent full runs and both sanitizer runs passed.
+The harness timing race is a follow-up, not a product failure.
 
 ## D95 console pass (b135, PCH-1000)
 
