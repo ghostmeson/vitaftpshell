@@ -111,6 +111,13 @@ which can be `READING` or `FETCHING_TEXT`, then asserted `TEXT` immediately.
 helper instead of the first non-queued state. Test-only; no app behavior
 change. Host suite, ASan, and TSan pass.
 
+## Release pipeline (2026-12-10, host)
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| release dry run 48463176928 | The build job failed at setup: `actions/upload-artifact@v8` does not exist (the latest is v7.0.2) | Use `upload-artifact@v7` in the build job; `download-artifact@v8` is valid | The next dispatch reached the build | `HOST` |
+| release dry run 48466012359 | The static link failed on a duplicate `z_errmsg` between the image's `libz.a` and `libturbojpeg.a`; `LDFLAGS` did not reach the CMake link line | Add `target_link_options(vitaftpshell PRIVATE -Wl,--allow-multiple-definition)` | The next dispatch passed the build; the tag run published | `HOST` |
+
 ## Text editor (b133, host)
 
 | Build | Symptom → cause | Fix | Evidence | Status |

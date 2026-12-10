@@ -40,6 +40,27 @@ The release asset is a CI build of the same application source (`src/` is
 unchanged between `5a562f4` and the tagged `main`); the release build number is
 in the CI range, so the asset is a rebuild, not the b135 file.
 
+## v0.1.0 release (2026-12-10)
+
+**Tag:** `v0.1.0`
+**Commit:** `b21955c` on `main`
+**Workflow:** release run `48475085911` (tag push) — host gate, build, and
+publish all succeeded. The build-only run `48471855527` proved the path first
+and produced `vitaftpshell-v01.00-b1000004.vpk` as a run artifact with no
+release.
+**Release:** https://github.com/ghostmeson/vitaftpshell/releases/tag/v0.1.0
+(published, not a draft)
+**Asset:** `vitaftpshell-v01.00-b1000005.vpk` (1,714,991 bytes)
+**SHA-256:** `51414570cb981d140dad00aa7e321b48fe579b4a1eb03ae9f41adbfbbcd78633`
+**Result:** exactly one `.vpk` asset. The notes name the b135 console pass, the
+feature set, the Unsafe Homebrew requirement, and the PCH-2000 `imc0:`
+follow-up.
+**Scope:** the asset is a CI rebuild of the same application source as the b135
+pass (`src/` is unchanged), built in the pinned image with
+`-Wl,--allow-multiple-definition` for the image's duplicate zlib `z_errmsg`.
+The b135 VPK remains the tested artifact; the release asset is not
+byte-identical.
+
 ## Text editor (b133, host)
 
 **Date:** 2026-12-09
