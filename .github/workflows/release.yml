@@ -84,7 +84,7 @@ jobs:
           echo "Built: $asset"
 
       - name: Upload the VPK
-        uses: actions/upload-artifact@v8
+        uses: actions/upload-artifact@v7
         with:
           name: vpk
           path: build/vitaftpshell-v*.vpk
