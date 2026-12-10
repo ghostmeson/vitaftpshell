@@ -552,11 +552,6 @@ void draw_tri(float x0, float y0, float x1, float y1, float x2, float y2,
     }
 }
 
-void draw_set_additive(int on)
-{
-    vita2d_set_blend_mode_add(on ? 1 : 0);
-}
-
 uint32_t draw_alpha(uint32_t color, float alpha)
 {
     if (alpha <= 0.0f)
@@ -574,9 +569,7 @@ static void draw_flat_wash(float x, float y, float w, float h, uint32_t color,
 
     if ((tint >> 24) == 0)
         return;
-    draw_set_additive(1);
     draw_rect(x, y, w, h, tint);
-    draw_set_additive(0);
 }
 
 void draw_glow(float x, float y, float w, float h, uint32_t color, float alpha)
@@ -589,11 +582,14 @@ void draw_glow(float x, float y, float w, float h, uint32_t color, float alpha)
     if ((tint >> 24) == 0)
         return;
 
-    draw_set_additive(1);
+    /*
+     * Alpha blending, not the additive path: the mask's alpha times the tint's
+     * alpha is the coverage. The console's ONE/ONE additive blend discards
+     * both, which drew the pool as a solid quad (D155).
+     */
     vita2d_draw_texture_tint_scale(s_glow_mask, x, y,
                                    w / (float)MASK_GLOW_DIM,
                                    h / (float)MASK_GLOW_DIM, tint);
-    draw_set_additive(0);
 }
 
 void draw_fade(float x, float y, float w, float h, uint32_t color,
@@ -640,11 +636,13 @@ void draw_fade(float x, float y, float w, float h, uint32_t color,
     }
     tex_h = span * (float)MASK_FADE_H;
 
-    draw_set_additive(1);
+    /*
+     * The ramp is drawn under alpha blending so the mask's alpha is the
+     * coverage; additive would add the tint at full strength (D155).
+     */
     vita2d_draw_texture_tint_part_scale(s_fade_mask, x, quad_y, 0.0f, tex_y,
                                         (float)MASK_FADE_W, tex_h,
                                         w / (float)MASK_FADE_W, y_scale,
                                         draw_alpha(color, 1.0f));
-    draw_set_additive(0);
 }
 

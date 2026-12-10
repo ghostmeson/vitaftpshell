@@ -88,7 +88,9 @@ int vita2d_common_dialog_update(void);
 void vita2d_swap_buffers(void);
 
 /* Draw-call trace for geometry assertions. A rectangle records x,y,w,h; a
- * line records x,y as the start and w,h as the end. */
+ * line records x,y as the start and w,h as the end. `additive` records the
+ * blend mode the draw used, so a test can prove a mask quad is not additive
+ * (D155). */
 typedef enum {
     PREVIEW_TRACE_RECT = 0,
     PREVIEW_TRACE_LINE
@@ -98,6 +100,7 @@ typedef struct {
     PreviewTraceKind kind;
     float x, y, w, h;
     unsigned int color;
+    int additive;
 } PreviewTrace;
 
 void preview_trace_reset(void);

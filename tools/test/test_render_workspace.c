@@ -36,6 +36,23 @@ static uint32_t trace_tint(uint32_t color, float alpha)
            (color & 0x00FFFFFFu);
 }
 
+/* A mask-backed quad must draw through the alpha path, not the console's
+ * ONE/ONE additive path (D155). */
+static int trace_rect_is_alpha(float x, float y, float w, float h,
+                               uint32_t color)
+{
+    for (int i = 0; i < preview_trace_count(); ++i) {
+        PreviewTrace t;
+
+        if (!preview_trace_get(i, &t))
+            continue;
+        if (t.kind == PREVIEW_TRACE_RECT && near(t.x, x) && near(t.y, y) &&
+            near(t.w, w) && near(t.h, h) && t.color == color)
+            return t.additive == 0;
+    }
+    return 0;
+}
+
 static void row_init(int i, const char *name, UiRowType type, uint64_t size,
                      int size_known, int risk)
 {
@@ -228,6 +245,8 @@ static void test_active_pane(void)
      * edge, and the two additive offset outlines are gone. */
     CHECK(trace_has_rect(18.0f, 76.0f - (float)LAYOUT_GLOW_H, 456.0f,
                          (float)LAYOUT_GLOW_H, C_YELLOW));
+    CHECK(trace_rect_is_alpha(18.0f, 76.0f - (float)LAYOUT_GLOW_H, 456.0f,
+                              (float)LAYOUT_GLOW_H, C_YELLOW));
     CHECK(!trace_has_rect(486.0f, 76.0f - (float)LAYOUT_GLOW_H, 456.0f,
                           (float)LAYOUT_GLOW_H, C_YELLOW));
     CHECK(!trace_has_line(16.0f, 74.0f, 16.0f + 456.0f - 14.0f, 74.0f,
@@ -707,6 +726,18 @@ static void test_header(void)
         CHECK(glow_index >= 0);
         CHECK(s_wordmark_text_seen);
         CHECK(glow_index < s_wordmark_marks_before_text);
+        {
+            PreviewTrace glow_trace;
+            const uint32_t *fb = preview_pixels();
+            int width = preview_width();
+            uint32_t pool = fb[4 * width + 160];
+
+            CHECK(preview_trace_get(glow_index, &glow_trace) == 1);
+            CHECK(glow_trace.additive == 0);
+            /* Above the glyphs the pool is a faint yellow, not the full tint. */
+            CHECK((pool & 0xFFu) >= 4 && (pool & 0xFFu) < 64);
+            CHECK(((pool >> 16) & 0xFFu) < 4);
+        }
     }
 
     /* Line one is one address ending on the shared right edge. */
@@ -880,15 +911,21 @@ static void test_pane_band(void)
 
     CHECK(trace_has_rect(32.0f, 76.0f, 428.0f, (float)LAYOUT_BAND_STRIP_H,
                          C_WHITE));
-    /* R36: the strip is a fade whose top is brighter than its bottom. Sample a
-     * column clear of the title and metric; the field under it is C_PANEL. */
+    CHECK(trace_rect_is_alpha(32.0f, 76.0f, 428.0f,
+                              (float)LAYOUT_BAND_STRIP_H, C_WHITE));
+    /* R1: the strip is a fade whose top is brighter than its bottom and a
+     * faint wash, not the solid white the additive path draws. Sample a
+     * column clear of the title and metric, below the pane's top outline (the
+     * doubled stroke is U2's defect); the field under it is C_PANEL. */
     {
         const uint32_t *fb = preview_pixels();
         int width = preview_width();
-        int top = (int)(fb[77 * width + 250] & 0xFFu);
+        int top = (int)(fb[78 * width + 250] & 0xFFu);
         int bottom = (int)(fb[96 * width + 250] & 0xFFu);
 
         CHECK(top > bottom);
+        CHECK(top < 64);
+        CHECK(bottom < 64);
     }
     CHECK(trace_text_at("LOCAL", 32.0f, 80.0f));
     CHECK(trace_text_at_role("LOCAL", 32.0f, 80.0f, TEXT_TITLE));

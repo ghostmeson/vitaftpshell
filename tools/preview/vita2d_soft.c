@@ -14,8 +14,9 @@
  *
  * It implements the calls gfx/draw.c makes, with the same semantics: colours
  * are ABGR, rectangles and lines replace under alpha blending, and additive
- * mode adds instead. It is not a GXM emulator; it exists so the layout and type
- * can be looked at without a console.
+ * mode adds the source RGB at full strength with the source alpha discarded
+ * (the console's ONE/ONE blend, D155). It is not a GXM emulator; it exists so
+ * the layout and type can be looked at without a console.
  */
 
 #define FB_W_BASE 960
@@ -49,6 +50,7 @@ static void trace_push(PreviewTraceKind kind, float x, float y, float w,
     t->w = w;
     t->h = h;
     t->color = color;
+    t->additive = s_additive;
 }
 
 void preview_trace_reset(void)
@@ -96,9 +98,15 @@ static void put(int x, int y, uint32_t c)
     int db = (int)((*p >> 16) & 0xFF);
 
     if (s_additive) {
-        dr = clamp_u8(dr + sr * sa / 255);
-        dg = clamp_u8(dg + sg * sa / 255);
-        db = clamp_u8(db + sb * sa / 255);
+        /*
+         * GXM's additive blend is ONE/ONE (D155): the source RGB is added at
+         * full strength and the source alpha is discarded. Scaling by `sa`
+         * here is what let the preview show a falloff the console could not
+         * draw.
+         */
+        dr = clamp_u8(dr + sr);
+        dg = clamp_u8(dg + sg);
+        db = clamp_u8(db + sb);
     } else {
         dr = clamp_u8((sr * sa + dr * (255 - sa)) / 255);
         dg = clamp_u8((sg * sa + dg * (255 - sa)) / 255);
