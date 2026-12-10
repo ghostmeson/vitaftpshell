@@ -144,6 +144,14 @@ or `X INSTALL` by row; the port focus with `EDIT PORT`; `1 ITEM`; the corrected
 consequence; and one `host:port` format. The b135 M9 PASS covers the old
 pixels and does not sign off the corrected emission.
 
+**Review:** the focused review (correctness plus a local adversarial read; the
+cross-model peer is prohibited by the workspace model rule) returned Ready to
+merge. The one plan-scoped finding is the bind-failure preview focus, already
+recorded in the plan's Scope Boundaries as a separate signal job; the `.pkg`
+legend wording was corrected in `docs/DESIGN.md`. The review's non-blocking
+notes: `pane_outline`'s offset parameter is now always 0 (cleanup), and the
+client-address fit is limited by the 32-byte field.
+
 | Build | Symptom → cause | Fix | Evidence | Status |
 |---|---|---|---|---|
 | b136 | Solid band strips, wordmark pool, pane bloom, and editor bloom → the console's ONE/ONE additive blend discards the mask and tint alphas; the shim scaled by alpha | Alpha-blend `draw_glow`/`draw_fade`/`draw_flat_wash`; model ONE/ONE for textures and rectangles in the shim; add the trace `additive` flag | `test_draw_masks` gray-field, additive-model, and degraded cases; `test_render_workspace` band/wordmark pixels | HOST |
