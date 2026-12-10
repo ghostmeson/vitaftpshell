@@ -263,11 +263,11 @@ static void test_workspace_nav(void)
     s_state.dock.active = 1;
     send_key(UI_KEY_DOWN);
     CHECK(s_state.dock.focused == 1);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     CHECK(s_state.active_pane == UI_PANE_REMOTE);
     CHECK(s_state.dock.focused == 0);
     CHECK(s_state.focus == UI_FOCUS_LIST);
-    send_key(UI_KEY_R1);
+    send_key(UI_KEY_L1);
     CHECK(s_state.active_pane == UI_PANE_LOCAL);
 }
 
@@ -278,29 +278,25 @@ static void test_stick_selection(void)
         snprintf(s_many_rows[i].name, sizeof(s_many_rows[i].name), "F%02d", i);
     ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_many_rows, 15, 0);
 
+    /* U4/R7: one row per tilt, whatever the deflection. */
     send_stick(1);
     CHECK(s_state.panes[UI_PANE_LOCAL].selected == 1);
     CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 0);
 
     send_stick(5);
-    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 6);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 2);
     CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 0);
 
     send_stick(5);
-    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 11);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 3);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 3);
+    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 0);
 
     send_stick(-5);
-    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 6);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 3);
-
-    /* A step above the window moves the view back with the cursor. */
-    send_stick(-5);
-    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 1);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 1);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 2);
+    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 0);
 }
 
-static void test_stick_wrap(void)
+static void test_stick_clamp(void)
 {
     reset();
     for (int i = 0; i < 40; ++i)
@@ -310,14 +306,18 @@ static void test_stick_wrap(void)
     s_state.panes[UI_PANE_LOCAL].selected = 38;
     s_state.panes[UI_PANE_LOCAL].scroll = 29;
 
-    /* A full deflection from row 38 of 40 lands on row 3. */
+    /* The list clamps at the ends; only the d-pad wraps. */
     send_stick(5);
-    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 3);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 3);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 39);
+    send_stick(5);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 39);
 
     send_stick(-5);
     CHECK(s_state.panes[UI_PANE_LOCAL].selected == 38);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 30);
+    s_state.panes[UI_PANE_LOCAL].selected = 0;
+    s_state.panes[UI_PANE_LOCAL].scroll = 0;
+    send_stick(-5);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 0);
 
     /* Up on the first row wraps to the last; Down on the last wraps back. */
     s_state.panes[UI_PANE_LOCAL].selected = 0;
@@ -528,19 +528,28 @@ static void test_marks(void)
     CHECK(s_commands[0].total == 10 && s_commands[0].total_known == 1);
     CHECK(strcmp(s_commands[0].path2, "/") == 0);
 
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     CHECK(s_state.active_pane == UI_PANE_REMOTE);
     CHECK(mark_count(UI_PANE_REMOTE) == 0);
-    send_key(UI_KEY_R1);
+    send_key(UI_KEY_L1);
     CHECK(mark_count(UI_PANE_LOCAL) == 1);
 
+    /* R15/D166: a reload of the same folder keeps the set; a move to another
+     * folder drops it the moment the new listing begins. */
     UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "ux0:data");
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 1);
+
     memset(&event, 0, sizeof(event));
     event.kind = UI_EVT_LISTING_BEGIN;
     event.pane = UI_PANE_LOCAL;
     snprintf(event.path, sizeof(event.path), "ux0:data/sub");
     send_event(&event);
-    CHECK(mark_count(UI_PANE_LOCAL) == 1);
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
 
     memset(&event, 0, sizeof(event));
     event.kind = UI_EVT_LISTING_BEGIN;
@@ -549,7 +558,21 @@ static void test_marks(void)
     send_event(&event);
     CHECK(mark_count(UI_PANE_LOCAL) == 0);
 
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "ux0:data");
+    send_event(&event);
     ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_local_rows, 3, 0);
+    /* The cleared set no longer arms the ledger: with the cursor on "..",
+     * DELETE reads NO SELECTION. */
+    s_state.panes[UI_PANE_LOCAL].selected = 0;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.screen == UI_SCREEN_ACTIONS);
+    CHECK(s_state.actions.enabled[UI_ACTION_DELETE] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_DELETE], "NO SELECTION") == 0);
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
     s_state.panes[UI_PANE_LOCAL].selected = 1;
     send_key(UI_KEY_SQUARE);
     CHECK(mark_count(UI_PANE_LOCAL) == 1);
@@ -558,7 +581,7 @@ static void test_marks(void)
     send_event(&event);
     CHECK(mark_count(UI_PANE_LOCAL) == 1);
 
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_DOWN);
     send_key(UI_KEY_DOWN);
     send_key(UI_KEY_SQUARE);
@@ -577,6 +600,475 @@ static void test_marks(void)
     CHECK(command(UI_CMD_RECONNECT) != NULL);
     send_key(UI_KEY_CIRCLE);
     CHECK(s_state.panes[UI_PANE_REMOTE].session_lost == 0);
+}
+
+/* U1/R1-R3: a batch terminal clears the marks of the operation that used
+ * them and the clipboard set a paste consumed, and nothing else. The
+ * terminal carries its batch id, so a newer batch on the same lane is
+ * untouched. */
+static void test_clear_at_terminal(void)
+{
+    UiStateEvent event;
+
+    /* A marked upload clears both panes' marks only on the last item. */
+    reset();
+    send_key(UI_KEY_DOWN); /* folder */
+    send_key(UI_KEY_SQUARE);
+    send_key(UI_KEY_DOWN); /* A.TXT */
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_LOCAL) == 2);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_UPLOAD;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 2);
+    unsigned upload_id = s_commands[0].batch_id;
+    CHECK(upload_id != 0);
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = upload_id;
+    event.item_index = 1;
+    event.item_total = 2;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 2);
+
+    event.item_index = 2;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
+
+    /* A local batch terminal is the other lane's spelling of the same
+     * clear. */
+    reset();
+    set_local_marks("ux0:data/A.TXT", UI_ROW_FILE, 10, "ux0:data/folder",
+                    UI_ROW_DIR, 0);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_COMPRESS;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 2);
+    unsigned compress_id = s_commands[0].batch_id;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_BATCH_DONE;
+    event.batch_id = compress_id;
+    event.item_index = 2;
+    event.item_total = 2;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
+
+    /* A single-row upload never used the marked set on the other pane. */
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN */
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_UPLOAD;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 1);
+    unsigned single_id = s_commands[0].batch_id;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = single_id;
+    event.item_index = 1;
+    event.item_total = 1;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+
+    /* A paste clears its own set at the terminal, not at the emit. */
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_COPY;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.clip_mode == UI_CLIP_COPY);
+    send_key(UI_KEY_R1);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PASTE;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 1);
+    unsigned paste_id = s_commands[0].batch_id;
+    CHECK(paste_id != 0);
+    CHECK(s_state.clip_mode == UI_CLIP_COPY);
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = paste_id;
+    event.item_index = 1;
+    event.item_total = 1;
+    send_event(&event);
+    CHECK(s_state.clip_mode == UI_CLIP_NONE);
+    CHECK(s_state.clip_count == 0);
+
+    /* A cancelled paste clears too. */
+    reset();
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "ux0:data/A.TXT");
+    send_key(UI_KEY_R1);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PASTE;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 1);
+    unsigned cancel_id = s_commands[0].batch_id;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_CANCELLED;
+    event.batch_id = cancel_id;
+    send_event(&event);
+    CHECK(s_state.clip_mode == UI_CLIP_NONE);
+
+    /* AE1: a paste of a marked set clears those marks at its terminal. */
+    reset();
+    send_key(UI_KEY_DOWN); /* folder */
+    send_key(UI_KEY_SQUARE);
+    send_key(UI_KEY_DOWN); /* A.TXT */
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_LOCAL) == 2);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_COPY;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.clip_mode == UI_CLIP_COPY);
+    send_key(UI_KEY_R1);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PASTE;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 2);
+    unsigned marked_paste = s_commands[0].batch_id;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = marked_paste;
+    event.item_index = 1;
+    event.item_total = 2;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 2);
+    event.item_index = 2;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
+    CHECK(s_state.clip_mode == UI_CLIP_NONE);
+
+    /* A COPY armed while the paste runs is a newer generation and stays. */
+    reset();
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "ux0:data/A.TXT");
+    send_key(UI_KEY_R1);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PASTE;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 1);
+    unsigned running_id = s_commands[0].batch_id;
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_LOCAL].selected = 1; /* folder */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_COPY;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.clip_mode == UI_CLIP_COPY);
+    CHECK(strcmp(s_state.clip_paths[0].text, "ux0:data/folder") == 0);
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = running_id;
+    event.item_index = 1;
+    event.item_total = 1;
+    send_event(&event);
+    CHECK(s_state.clip_mode == UI_CLIP_COPY);
+    CHECK(s_state.clip_count == 1);
+    CHECK(strcmp(s_state.clip_paths[0].text, "ux0:data/folder") == 0);
+}
+
+/* U2/R4: a lost session leaves no stale row or selection, keeps the dim last
+ * path, and offers RECONNECT plus the switch; both reconnect entries carry
+ * the path back to the worker. */
+static void test_session_lost_reconnect(void)
+{
+    UiStateEvent event;
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2;
+    s_state.panes[UI_PANE_REMOTE].scroll = 1;
+    snprintf(s_state.panes[UI_PANE_REMOTE].path,
+             sizeof(s_state.panes[UI_PANE_REMOTE].path), "/DOCS");
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SESSION_LOST;
+    event.pane = UI_PANE_REMOTE;
+    snprintf(event.text, sizeof(event.text), "CONTROL LOST");
+    send_event(&event);
+    CHECK(s_state.panes[UI_PANE_REMOTE].row_count == 0);
+    CHECK(s_state.panes[UI_PANE_REMOTE].selected == 0);
+    CHECK(s_state.panes[UI_PANE_REMOTE].scroll == 0);
+    CHECK(s_state.panes[UI_PANE_REMOTE].session_lost == 1);
+    CHECK(strcmp(s_state.panes[UI_PANE_REMOTE].path, "/DOCS") == 0);
+
+    /* The ledger is exactly the recovery pair. */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 2);
+    CHECK(s_state.actions.visible[0] == UI_ACTION_RECONNECT);
+    CHECK(s_state.actions.visible[1] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.selected == UI_ACTION_RECONNECT);
+    send_key(UI_KEY_CROSS);
+    UiCommand *reconnect = command(UI_CMD_RECONNECT);
+    CHECK(reconnect != NULL);
+    CHECK(reconnect != NULL && strcmp(reconnect->path, "/DOCS") == 0);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.panes[UI_PANE_REMOTE].session_lost == 0);
+    CHECK(strcmp(s_state.panes[UI_PANE_REMOTE].path, "/DOCS") == 0);
+
+    /* The workspace's own Cross on the lost prompt is the same recovery. */
+    reset();
+    send_key(UI_KEY_R1);
+    snprintf(s_state.panes[UI_PANE_REMOTE].path,
+             sizeof(s_state.panes[UI_PANE_REMOTE].path), "/MEDIA");
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SESSION_LOST;
+    event.pane = UI_PANE_REMOTE;
+    snprintf(event.text, sizeof(event.text), "CONTROL LOST");
+    send_event(&event);
+    send_key(UI_KEY_CROSS);
+    reconnect = command(UI_CMD_RECONNECT);
+    CHECK(reconnect != NULL);
+    CHECK(reconnect != NULL && strcmp(reconnect->path, "/MEDIA") == 0);
+}
+
+/* U3/R5-R6: L1/R1 name a side, the d-pad enters and leaves folders, and each
+ * folder restores its own cursor. */
+static void test_pane_keys_and_cursor_memory(void)
+{
+    UiStateEvent event;
+    UiRow child_rows[] = {
+        {.name = "..", .type = UI_ROW_UP},
+        {.name = "ROW", .type = UI_ROW_FILE, .size = 4, .size_known = 1},
+        {.name = "TAIL.TXT", .type = UI_ROW_FILE, .size = 5, .size_known = 1},
+    };
+
+    /* Absolute pane keys; a repeat is a no-op. */
+    reset();
+    CHECK(s_state.active_pane == UI_PANE_LOCAL);
+    send_key(UI_KEY_L1);
+    CHECK(s_state.active_pane == UI_PANE_LOCAL);
+    send_key(UI_KEY_R1);
+    CHECK(s_state.active_pane == UI_PANE_REMOTE);
+    send_key(UI_KEY_R1);
+    CHECK(s_state.active_pane == UI_PANE_REMOTE);
+    send_key(UI_KEY_L1);
+    CHECK(s_state.active_pane == UI_PANE_LOCAL);
+    CHECK(s_command_count == 0);
+
+    /* Right enters a folder; a file has no right. Left is the parent. */
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 1; /* folder */
+    send_key(UI_KEY_RIGHT);
+    CHECK(command(UI_CMD_OPEN_PATH) != NULL);
+    CHECK(command(UI_CMD_OPEN_PATH) != NULL &&
+          strcmp(command(UI_CMD_OPEN_PATH)->path, "ux0:data/folder") == 0);
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    send_key(UI_KEY_RIGHT);
+    CHECK(s_command_count == 0);
+    reset();
+    send_key(UI_KEY_LEFT);
+    CHECK(command(UI_CMD_GO_PARENT) != NULL);
+
+    /* Enter the folder, move to ROW, leave: the parent lands on the folder
+     * row, and the child restores ROW on the next entry. */
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 1; /* folder */
+    send_key(UI_KEY_RIGHT);
+    CHECK(command(UI_CMD_OPEN_PATH) != NULL);
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "ux0:data/folder");
+    send_event(&event);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, child_rows, 3, 0);
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_END;
+    event.pane = UI_PANE_LOCAL;
+    event.ok = 1;
+    send_event(&event);
+    s_state.panes[UI_PANE_LOCAL].selected = 1; /* ROW */
+    send_key(UI_KEY_LEFT);
+    CHECK(command(UI_CMD_GO_PARENT) != NULL);
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "ux0:data");
+    send_event(&event);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_local_rows, 3, 0);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 1); /* the folder row */
+
+    send_key(UI_KEY_RIGHT);
+    CHECK(command(UI_CMD_OPEN_PATH) != NULL);
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "ux0:data/folder");
+    send_event(&event);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, child_rows, 3, 0);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 1); /* ROW restored */
+
+    /* Nine folders fill the eight slots and evict the oldest. */
+    reset();
+    for (int i = 0; i < 9; ++i) {
+        char path[32];
+        snprintf(path, sizeof(path), "ux0:data/F%d", i);
+        snprintf(s_state.panes[UI_PANE_LOCAL].path,
+                 sizeof(s_state.panes[UI_PANE_LOCAL].path), "%s", path);
+        s_state.panes[UI_PANE_LOCAL].rows = child_rows;
+        s_state.panes[UI_PANE_LOCAL].row_count = 3;
+        s_state.panes[UI_PANE_LOCAL].selected = 1;
+        send_key(UI_KEY_LEFT);
+        memset(&event, 0, sizeof(event));
+        event.kind = UI_EVT_LISTING_BEGIN;
+        event.pane = UI_PANE_LOCAL;
+        snprintf(event.path, sizeof(event.path), "ux0:data");
+        send_event(&event);
+        ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_local_rows, 3, 0);
+    }
+    /* F0 is gone; F8, the most recent, restores. */
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "ux0:data");
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "ux0:data/F0");
+    send_event(&event);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, child_rows, 3, 0);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 0);
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "ux0:data");
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "ux0:data/F8");
+    send_event(&event);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, child_rows, 3, 0);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 1);
+}
+
+/* U10/R13: ACTIONS opens the lazy probe only on a connected remote folder
+ * whose permissions are unknown, and the answer re-prepares the open ledger. */
+static void test_probe_on_actions(void)
+{
+    UiStateEvent event;
+
+    reset();
+    send_key(UI_KEY_R1);
+    CHECK(s_state.active_pane == UI_PANE_REMOTE);
+    s_state.panes[UI_PANE_REMOTE].perm_known = 0;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(command(UI_CMD_PROBE_WRITE) != NULL);
+
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].perm_known = 1;
+    s_state.panes[UI_PANE_REMOTE].perm_mask = LISTING_PERM_WRITES;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(command(UI_CMD_PROBE_WRITE) == NULL);
+
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].connected = 0;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(command(UI_CMD_PROBE_WRITE) == NULL);
+
+    /* The answer lands while ACTIONS is open and re-gates the rows. */
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].perm_known = 0;
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.screen == UI_SCREEN_ACTIONS);
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_REMOTE_PERM;
+    event.pane = UI_PANE_REMOTE;
+    event.perm_known = 1;
+    event.perm_mask = LISTING_PERM_MKDIR;
+    send_event(&event);
+    CHECK(s_state.screen == UI_SCREEN_ACTIONS);
+    CHECK(s_state.actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_UPLOAD] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_UPLOAD], "READ ONLY") == 0);
+
+    /* The answer must not move the cursor off the row the user chose. */
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].perm_known = 0;
+    send_key(UI_KEY_TRIANGLE);
+    for (int i = 0;
+         i < 12 && s_state.actions.selected != UI_ACTION_NEW_FOLDER; ++i)
+        send_key(UI_KEY_DOWN);
+    CHECK(s_state.actions.selected == UI_ACTION_NEW_FOLDER);
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_REMOTE_PERM;
+    event.pane = UI_PANE_REMOTE;
+    event.perm_known = 1;
+    event.perm_mask = LISTING_PERM_MKDIR;
+    send_event(&event);
+    CHECK(s_state.actions.selected == UI_ACTION_NEW_FOLDER);
+}
+
+/* U11/R14: a bind failure keeps its reason and focuses the port; a
+ * successful start or a port change clears the line. */
+static void test_server_bind_failure(void)
+{
+    UiStateEvent event;
+    reset();
+    s_state.server.focus_start = 1;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SERVER_STATE;
+    event.value = UI_SERVER_OFF;
+    event.port = 1337;
+    event.focus = UI_SERVER_FOCUS_PORT;
+    snprintf(event.text, sizeof(event.text),
+             "PORT 1337 BUSY - ANOTHER SERVER MAY USE IT");
+    send_event(&event);
+    CHECK(s_state.server.run == UI_SERVER_OFF);
+    CHECK(strstr(s_state.server.error, "BUSY") != NULL);
+    CHECK(s_state.server.focus_start == 0);
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SERVER_STATE;
+    event.value = UI_SERVER_ON;
+    event.port = 1337;
+    send_event(&event);
+    CHECK(s_state.server.run == UI_SERVER_ON);
+    CHECK(s_state.server.error[0] == '\0');
+
+    /* A no-network failure moves START back into focus, even after a bind
+     * failure left the port focused. */
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SERVER_STATE;
+    event.value = UI_SERVER_OFF;
+    event.port = 1337;
+    event.focus = UI_SERVER_FOCUS_PORT;
+    snprintf(event.text, sizeof(event.text),
+             "PORT 1337 BUSY - ANOTHER SERVER MAY USE IT");
+    send_event(&event);
+    CHECK(s_state.server.focus_start == 0);
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SERVER_STATE;
+    event.value = UI_SERVER_OFF;
+    event.port = 1337;
+    event.focus = UI_SERVER_FOCUS_START;
+    snprintf(event.text, sizeof(event.text),
+             "NO NETWORK - CONNECT TO WI-FI");
+    send_event(&event);
+    CHECK(strstr(s_state.server.error, "NO NETWORK") != NULL);
+    CHECK(s_state.server.focus_start == 1);
+
+    /* A port change clears the old reason. */
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SERVER_STATE;
+    event.value = UI_SERVER_OFF;
+    event.port = 1338;
+    send_event(&event);
+    CHECK(s_state.server.error[0] == '\0');
 }
 
 static void test_open_and_parent(void)
@@ -632,14 +1124,14 @@ static void test_open_and_parent(void)
     CHECK(strcmp(s_state.status, "AT ROOT") == 0);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_CIRCLE);
     CHECK(command(UI_CMD_GO_PARENT) == NULL);
     CHECK(strcmp(s_state.status, "AT ROOT") == 0);
 
     reset();
     s_state.panes[UI_PANE_REMOTE].connected = 0;
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     send_key(UI_KEY_CROSS);
     CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
@@ -815,7 +1307,7 @@ static void test_remote_install_intent(void)
     /* R10: Cross on a remote VPK is a download with the install flag. */
     reset();
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1; /* GAME.VPK */
     send_key(UI_KEY_CROSS);
     UiCommand *run = command(UI_CMD_RUN_ACTION);
@@ -829,7 +1321,7 @@ static void test_remote_install_intent(void)
     /* The ACTIONS INSTALL row carries the same intent. */
     reset();
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1;
     send_key(UI_KEY_TRIANGLE);
     s_state.actions.selected = UI_ACTION_INSTALL;
@@ -844,7 +1336,7 @@ static void test_remote_install_intent(void)
     /* A plain DOWNLOAD sets no intent. */
     reset();
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1;
     send_key(UI_KEY_TRIANGLE);
     s_state.actions.selected = UI_ACTION_DOWNLOAD;
@@ -859,7 +1351,7 @@ static void test_remote_install_intent(void)
     /* A marked remote set never offers INSTALL ALL (R44). */
     reset();
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_package_rows, 3, 0);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].mark_count = 2;
     s_state.panes[UI_PANE_REMOTE].marks[0].type = UI_ROW_FILE;
     snprintf(s_state.panes[UI_PANE_REMOTE].marks[0].path.text,
@@ -1086,7 +1578,7 @@ static void test_preview_unsafe_remote(void)
 {
     reset();
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_unsafe_file_rows, 3, 0);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1; /* A/B */
 
     send_key(UI_KEY_CROSS);
@@ -1205,7 +1697,7 @@ static void test_preview_switch_pane(void)
     send_key(UI_KEY_CROSS);
     s_state.preview.state = UI_PREVIEW_FETCHING_TEXT;
 
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     CHECK(s_state.active_pane == UI_PANE_REMOTE);
     CHECK(s_state.preview.state == UI_PREVIEW_DECODING);
     CHECK(s_state.preview.pane == UI_PANE_REMOTE);
@@ -1216,7 +1708,7 @@ static void test_preview_switch_pane(void)
     CHECK(s_commands[1].type == UI_CMD_PREVIEW_BEGIN);
     CHECK(strcmp(s_commands[1].path, "/B.BIN") == 0);
 
-    send_key(UI_KEY_R1);
+    send_key(UI_KEY_L1);
     CHECK(s_state.active_pane == UI_PANE_LOCAL);
     CHECK(s_state.preview.pane == UI_PANE_LOCAL);
     CHECK(strcmp(s_state.preview.path, "ux0:data/A.TXT") == 0);
@@ -1384,7 +1876,7 @@ static void test_preview_archive_extract_key(void)
     /* A remote archive card shows the key and refuses with DOWNLOAD FIRST;
      * the card stays open and no mark is toggled. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_archive_rows, 5, 0);
     s_state.panes[UI_PANE_REMOTE].selected = 2; /* GAME.ZIP */
     send_key(UI_KEY_CROSS);
@@ -1493,7 +1985,7 @@ static void test_extract_action(void)
 
     /* A remote pane offers neither archive row. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
     CHECK(!visible_has(UI_ACTION_EXTRACT));
     CHECK(!visible_has(UI_ACTION_COMPRESS));
@@ -1695,39 +2187,6 @@ static void test_archive_confirms(void)
         CHECK(command(UI_CMD_CONFIRM)->choice == UI_CHOICE_OVERWRITE);
         CHECK(command(UI_CMD_CONFIRM)->prompt_id == 8);
     }
-
-    memset(&event, 0, sizeof(event));
-    event.kind = UI_EVT_CONFIRM_REQUEST;
-    event.confirm = UI_CONFIRM_ARCHIVE_PASSWORD;
-    event.pane = UI_PANE_LOCAL;
-    event.prompt_id = 9;
-    snprintf(event.text, sizeof(event.text), "ux0:data/game.zip");
-    send_event(&event);
-    CHECK(s_state.confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    CHECK(strcmp(s_state.confirm.title, "PASSWORD") == 0);
-    CHECK(strcmp(s_state.confirm.context, "ux0:data/game.zip") == 0);
-    CHECK(s_state.confirm.choices[0] == UI_CHOICE_NO_PASSWORD);
-    CHECK(s_state.confirm.choices[1] == UI_CHOICE_SET_PASSWORD);
-    CHECK(s_state.confirm.choice_count == 2);
-    CHECK(s_state.confirm.choice_focus == 0);
-    send_key(UI_KEY_CROSS);
-    CHECK(command(UI_CMD_CONFIRM) != NULL);
-    if (command(UI_CMD_CONFIRM) != NULL)
-        CHECK(command(UI_CMD_CONFIRM)->choice == UI_CHOICE_NO_PASSWORD);
-
-    /* Circle cancels the password question from anywhere. */
-    memset(&event, 0, sizeof(event));
-    event.kind = UI_EVT_CONFIRM_REQUEST;
-    event.confirm = UI_CONFIRM_ARCHIVE_PASSWORD;
-    event.pane = UI_PANE_LOCAL;
-    event.prompt_id = 10;
-    send_event(&event);
-    send_key(UI_KEY_CIRCLE);
-    CHECK(command(UI_CMD_CONFIRM) != NULL);
-    if (command(UI_CMD_CONFIRM) != NULL) {
-        CHECK(command(UI_CMD_CONFIRM)->confirm == UI_CONFIRM_ARCHIVE_PASSWORD);
-        CHECK(command(UI_CMD_CONFIRM)->choice == UI_CHOICE_CANCEL);
-    }
 }
 
 /* R10/R21/R33: the archive jobs own the local lane and its dock, report n OF m,
@@ -1835,47 +2294,51 @@ static void test_archive_ledger_rows(void)
 {
     reset();
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 11);
     CHECK(s_state.actions.visible[0] == UI_ACTION_COPY);
     CHECK(s_state.actions.visible[1] == UI_ACTION_MOVE);
     CHECK(s_state.actions.visible[2] == UI_ACTION_UPLOAD);
     CHECK(s_state.actions.visible[3] == UI_ACTION_NEW_FOLDER);
-    CHECK(s_state.actions.visible[4] == UI_ACTION_RENAME);
-    CHECK(s_state.actions.visible[5] == UI_ACTION_COMPRESS);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_INSTALL);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[4] == UI_ACTION_NEW_TEXT);
+    CHECK(s_state.actions.visible[5] == UI_ACTION_RENAME);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_COMPRESS);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_INSTALL);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
     CHECK(s_state.actions.selected == UI_ACTION_COPY);
     CHECK(s_state.actions.first == 0);
 
     /* Ten rows fit, so the whole ledger moves without a scroll. */
     for (int i = 0; i < 9; ++i)
         send_key(UI_KEY_DOWN);
-    CHECK(s_state.actions.selected == UI_ACTION_DELETE);
+    CHECK(s_state.actions.selected == UI_ACTION_EXTRACT);
     CHECK(s_state.actions.first == 0);
+    send_key(UI_KEY_DOWN);
+    CHECK(s_state.actions.selected == UI_ACTION_DELETE);
+    CHECK(s_state.actions.first == 1);
 
-    for (int i = 0; i < 9; ++i)
+    for (int i = 0; i < 10; ++i)
         send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_COPY);
     CHECK(s_state.actions.first == 0);
 
-    /* A text file's eleventh row puts DELETE below the fold and scrolls. */
+    /* A text file's twelfth row puts DELETE below the fold and scrolls. */
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EDIT_TEXT);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
-    for (int i = 0; i < 10; ++i)
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EDIT_TEXT);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_DELETE);
+    for (int i = 0; i < 11; ++i)
         send_key(UI_KEY_DOWN);
     CHECK(s_state.actions.selected == UI_ACTION_DELETE);
-    CHECK(s_state.actions.first == 1);
+    CHECK(s_state.actions.first == 2);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible_count == 12);
     CHECK(!visible_has(UI_ACTION_EXTRACT));
     CHECK(!visible_has(UI_ACTION_COMPRESS));
 }
@@ -1976,7 +2439,7 @@ static void test_preview_all_drives_exit(void)
 static void test_preview_session_loss(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     send_key(UI_KEY_CROSS);
     CHECK(s_state.preview.state != UI_PREVIEW_CLOSED);
@@ -2037,7 +2500,7 @@ static void test_preview_action_availability(void)
     CHECK(strcmp(s_state.actions.reason[UI_ACTION_PREVIEW], "ROOT") == 0);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     s_state.panes[UI_PANE_REMOTE].loading = 1;
     ui_actions_prepare(&s_state);
@@ -2525,14 +2988,19 @@ static void test_marks_pruned_after_delete(void)
     ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_local_rows, 2, 0);
     CHECK(ui_state_mark_count(&s_state, UI_PANE_LOCAL) == 0);
 
-    /* A mark in another folder survives a listing of this folder. */
+    /* R15/D166: a mark in another folder is dropped when that folder's
+     * listing begins; only a same-folder reload keeps it. */
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_SQUARE);
-    snprintf(s_state.panes[UI_PANE_LOCAL].path,
-             sizeof(s_state.panes[UI_PANE_LOCAL].path), "ux0:data/sub");
-    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_empty_rows, 1, 0);
     CHECK(ui_state_mark_count(&s_state, UI_PANE_LOCAL) == 1);
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_LOCAL;
+    snprintf(event.path, sizeof(event.path), "ux0:data/sub");
+    send_event(&event);
+    CHECK(ui_state_mark_count(&s_state, UI_PANE_LOCAL) == 0);
 }
 
 /* A reload of the folder in place puts the cursor back on the same name, not
@@ -2758,26 +3226,26 @@ static void test_sites_stick(void)
     CHECK(s_state.sites.selected == 7);
     CHECK(s_state.sites.first == 2);
 
-    /* The stick moves by its step, wraps, and resets the window. */
+    /* U4/R7: one row per tilt, clamped; the d-pad wraps. */
     send_stick(1);
-    CHECK(s_state.sites.selected == 0);
-    CHECK(s_state.sites.first == 0);
+    CHECK(s_state.sites.selected == 7);
+    CHECK(s_state.sites.first == 2);
 
     send_stick(-1);
-    CHECK(s_state.sites.selected == 7);
-    CHECK(s_state.sites.first == 2);
+    CHECK(s_state.sites.selected == 6);
 
     send_stick(-5);
-    CHECK(s_state.sites.selected == 2);
-    CHECK(s_state.sites.first == 2);
+    CHECK(s_state.sites.selected == 5);
 
     send_stick(5);
+    CHECK(s_state.sites.selected == 6);
+
+    s_state.sites.selected = 0;
+    send_stick(-5);
+    CHECK(s_state.sites.selected == 0);
+
+    send_key(UI_KEY_UP);
     CHECK(s_state.sites.selected == 7);
-    CHECK(s_state.sites.first == 2);
-
-    send_stick(5);
-    CHECK(s_state.sites.selected == 4);
-    CHECK(s_state.sites.first == 0);
 }
 
 /* R25: only the workspace lists and the site book wrap. ACTIONS, CONFIRM, and
@@ -3328,7 +3796,7 @@ static void test_listing_and_dock(void)
 static void test_remote_volume_marks(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     snprintf(s_state.panes[UI_PANE_REMOTE].path,
              sizeof(s_state.panes[UI_PANE_REMOTE].path), "/UX0:/DATA");
     s_state.panes[UI_PANE_REMOTE].selected = 2;
@@ -3342,7 +3810,8 @@ static void test_remote_volume_marks(void)
     event.pane = UI_PANE_REMOTE;
     snprintf(event.path, sizeof(event.path), "/UX0:/OTHER");
     send_event(&event);
-    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+    /* R15/D166: any folder change clears the set, even inside one volume. */
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
 
     memset(&event, 0, sizeof(event));
     event.kind = UI_EVT_LISTING_BEGIN;
@@ -3352,7 +3821,7 @@ static void test_remote_volume_marks(void)
     CHECK(mark_count(UI_PANE_REMOTE) == 0);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     snprintf(s_state.panes[UI_PANE_REMOTE].path,
              sizeof(s_state.panes[UI_PANE_REMOTE].path), "/");
     s_state.panes[UI_PANE_REMOTE].selected = 2;
@@ -3363,13 +3832,13 @@ static void test_remote_volume_marks(void)
     event.pane = UI_PANE_REMOTE;
     snprintf(event.path, sizeof(event.path), "/GNU/");
     send_event(&event);
-    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
 }
 
 static void test_remote_actions_availability(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     CHECK(s_state.active_pane == UI_PANE_REMOTE);
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
@@ -3382,7 +3851,7 @@ static void test_remote_actions_availability(void)
     CHECK(s_state.actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].connected = 0;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_DISCONNECT] == 0);
@@ -3397,7 +3866,7 @@ static void test_remote_actions_availability(void)
     CHECK(s_state.actions.enabled[UI_ACTION_DELETE] == 0);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     s_state.panes[UI_PANE_REMOTE].loading = 1;
     CHECK(ui_state_selected_row(&s_state, UI_PANE_REMOTE) == NULL);
@@ -3424,7 +3893,7 @@ static void test_remote_read_only_actions(void)
     /* R18/R19: a folder whose perm facts grant no write, create, delete, or
      * mkdir dims every remote write row with READ ONLY. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN */
     s_state.panes[UI_PANE_REMOTE].perm_known = 1;
     s_state.panes[UI_PANE_REMOTE].perm_mask = 0;
@@ -3456,14 +3925,30 @@ static void test_remote_read_only_actions(void)
     CHECK(s_state.actions.enabled[UI_ACTION_PASTE] == 0);
     CHECK(strcmp(s_state.actions.reason[UI_ACTION_PASTE], "READ ONLY") == 0);
 
-    /* A write grant from any of the four letters makes the folder writable. */
+    /* U10/R13: each write row checks its own bit. A file-write grant keeps
+     * PASTE, MOVE, and RENAME live but not NEW FOLDER (mkdir) or DELETE. */
     s_state.panes[UI_PANE_REMOTE].perm_mask = LISTING_PERM_WRITE;
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_NEW_FOLDER] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_FOLDER],
+                 "READ ONLY") == 0);
     CHECK(s_state.actions.enabled[UI_ACTION_PASTE] == 1);
     CHECK(s_state.actions.enabled[UI_ACTION_RENAME] == 1);
-    CHECK(s_state.actions.enabled[UI_ACTION_DELETE] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_DELETE] == 0);
     CHECK(s_state.actions.enabled[UI_ACTION_MOVE] == 1);
+
+    /* The mkdir grant keeps NEW FOLDER live and leaves the file rows off. */
+    s_state.panes[UI_PANE_REMOTE].perm_mask = LISTING_PERM_MKDIR;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_PASTE] == 0);
+    CHECK(s_state.actions.enabled[UI_ACTION_RENAME] == 0);
+
+    /* The delete grant enables DELETE alone. */
+    s_state.panes[UI_PANE_REMOTE].perm_mask = LISTING_PERM_DELETE;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.enabled[UI_ACTION_DELETE] == 1);
+    CHECK(s_state.actions.enabled[UI_ACTION_RENAME] == 0);
 
     /* An absent perm fact is unknown, so the folder stays enabled. */
     s_state.panes[UI_PANE_REMOTE].perm_known = 0;
@@ -3522,22 +4007,26 @@ static void test_remote_read_only_actions(void)
 
 static void test_action_switch(void)
 {
-    /* The left pane keeps ten rows and never offers a switch. */
+    /* The left pane keeps eleven rows and never offers a switch. */
     reset();
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 11);
     CHECK(!visible_has(UI_ACTION_SWITCH_LOCAL));
     CHECK(!visible_has(UI_ACTION_SWITCH_REMOTE));
 
     /* The right remote view adds SWITCH TO LOCAL last. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN */
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+    s_state.panes[UI_PANE_REMOTE].selected = 0; /* keep the ".." ledger order */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_REMOTE);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
 
     /* The switch is reducer-only: no command, the new view is active, and
@@ -3553,11 +4042,11 @@ static void test_action_switch(void)
     /* The right local view adds SWITCH TO REMOTE last. */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_LOCAL_RIGHT);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_REMOTE);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_REMOTE] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_REMOTE;
     send_key(UI_KEY_CROSS);
@@ -3566,27 +4055,32 @@ static void test_action_switch(void)
     CHECK(s_state.active_pane == UI_PANE_REMOTE);
     CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
     CHECK(strcmp(s_state.status, "SWITCHED TO REMOTE") == 0);
+    /* D166: the view switch does not change either view's folder, so the
+     * remote set stays armed. */
+    CHECK(mark_count(UI_PANE_REMOTE) == 1);
 
     /* A disconnected remote view still enters ACTIONS with the switch live. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].connected = 0;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
 
-    /* A lost remote view keeps the prepared switch row reachable. */
+    /* U2/R4: a lost remote view offers recovery and the switch, nothing
+     * that would read its dead listing. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
     s_state.panes[UI_PANE_REMOTE].connected = 0;
     s_state.panes[UI_PANE_REMOTE].session_lost = 1;
     ui_actions_prepare(&s_state);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 2);
+    CHECK(s_state.actions.visible[0] == UI_ACTION_RECONNECT);
+    CHECK(s_state.actions.visible[1] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     send_key(UI_KEY_CROSS);
@@ -3611,7 +4105,7 @@ static void test_action_switch(void)
 static void test_remote_disconnect_action(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     snprintf(s_state.panes[UI_PANE_REMOTE].path,
              sizeof(s_state.panes[UI_PANE_REMOTE].path), "/SUB");
     send_key(UI_KEY_TRIANGLE);
@@ -3634,7 +4128,7 @@ static void test_remote_disconnect_action(void)
 static void test_remote_delete_confirm_and_type(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1; /* REMOTE, a directory */
     send_key(UI_KEY_TRIANGLE);
     s_state.actions.selected = UI_ACTION_DELETE;
@@ -3658,7 +4152,7 @@ static void test_remote_delete_confirm_and_type(void)
 static void test_remote_error_clears_reading(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].loading = 1;
     snprintf(s_state.panes[UI_PANE_REMOTE].pending_path,
              sizeof(s_state.panes[UI_PANE_REMOTE].pending_path), "/NEXT");
@@ -3702,7 +4196,11 @@ static void test_session_lost_clears_identity(void)
     CHECK(s_state.panes[UI_PANE_REMOTE].site[0] == '\0');
     CHECK(s_state.site_known == 0);
     CHECK(s_state.site_host[0] == '\0');
-    CHECK(s_state.panes[UI_PANE_REMOTE].row_count == 3); /* R3 keeps rows */
+    /* U2/R4: the dead listing and its selection are gone; the path stays
+     * for the dim band and the reconnect. */
+    CHECK(s_state.panes[UI_PANE_REMOTE].row_count == 0);
+    CHECK(s_state.panes[UI_PANE_REMOTE].selected == 0);
+    CHECK(strcmp(s_state.panes[UI_PANE_REMOTE].path, "/") == 0);
     CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
 }
 
@@ -3908,7 +4406,7 @@ static void test_connect_failure_after_leaving_sites(void)
 static void test_pane_reconnect_not_from_sites(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     UiStateEvent lost = connect_fail_event(UI_EVT_SESSION_LOST, "CONTROL LOST");
     send_event(&lost);
     CHECK(s_state.panes[UI_PANE_REMOTE].session_lost == 1);
@@ -3931,15 +4429,16 @@ static void test_pane_reconnect_not_from_sites(void)
 static void test_screen_keys_on_lost_view(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     UiStateEvent lost = connect_fail_event(UI_EVT_SESSION_LOST, "CONTROL LOST");
     send_event(&lost);
     CHECK(s_state.panes[UI_PANE_REMOTE].session_lost == 1);
 
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_REMOTE);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 2);
+    CHECK(s_state.actions.visible[0] == UI_ACTION_RECONNECT);
+    CHECK(s_state.actions.visible[1] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     send_key(UI_KEY_CROSS);
@@ -3948,7 +4447,7 @@ static void test_screen_keys_on_lost_view(void)
     CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     lost = connect_fail_event(UI_EVT_SESSION_LOST, "CONTROL LOST");
     send_event(&lost);
     send_key(UI_KEY_SELECT);
@@ -3970,7 +4469,7 @@ static void test_screen_keys_on_lost_view(void)
 static void test_remote_marks_pruned(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN */
     send_key(UI_KEY_SQUARE);
     CHECK(mark_count(UI_PANE_REMOTE) == 1);
@@ -3983,7 +4482,8 @@ static void test_remote_marks_pruned(void)
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, without, 2, 0);
     CHECK(mark_count(UI_PANE_REMOTE) == 0);
 
-    /* A mark in another remote folder survives a root listing. */
+    /* R15/D166: a mark in another remote folder is dropped when the root
+     * listing begins. */
     s_state.panes[UI_PANE_REMOTE].path[0] = '\0';
     snprintf(s_state.panes[UI_PANE_REMOTE].path,
              sizeof(s_state.panes[UI_PANE_REMOTE].path), "/SUB");
@@ -3995,10 +4495,14 @@ static void test_remote_marks_pruned(void)
     s_state.panes[UI_PANE_REMOTE].selected = 1;
     send_key(UI_KEY_SQUARE);
     CHECK(mark_count(UI_PANE_REMOTE) == 1);
-    snprintf(s_state.panes[UI_PANE_REMOTE].path,
-             sizeof(s_state.panes[UI_PANE_REMOTE].path), "/");
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_LISTING_BEGIN;
+    event.pane = UI_PANE_REMOTE;
+    snprintf(event.path, sizeof(event.path), "/");
+    send_event(&event);
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_remote_rows, 3, 0);
-    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
 }
 
 static void test_remote_multi_download(void)
@@ -4010,7 +4514,7 @@ static void test_remote_multi_download(void)
         {.name = "TWO.TXT", .type = UI_ROW_FILE, .size = 5, .size_known = 1},
     };
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, rows, 3, 0);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1;
     send_key(UI_KEY_SQUARE);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
@@ -4040,7 +4544,7 @@ static void test_remote_download_from_all_drives(void)
      * with no concrete folder must reach the worker's ux0:data fallback. */
     snprintf(s_state.panes[UI_PANE_LOCAL].path,
              sizeof(s_state.panes[UI_PANE_LOCAL].path), "*");
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.selected == UI_ACTION_DOWNLOAD);
@@ -4084,7 +4588,7 @@ static void test_remote_volume_root_open(void)
         {.name = "UX0:", .type = UI_ROW_DIR, .unsafe = 1},
     };
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, rows, 2, 0);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1;
     send_key(UI_KEY_CROSS);
 
@@ -4101,7 +4605,7 @@ static void test_remote_volume_root_open(void)
 static void test_remote_marked_dir_delete_type(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1; /* REMOTE, a directory */
     send_key(UI_KEY_SQUARE);
     CHECK(mark_count(UI_PANE_REMOTE) == 1);
@@ -4122,7 +4626,7 @@ static void test_remote_marked_dir_delete_type(void)
 static void test_remote_refresh_action(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_REFRESH] == 1);
     s_state.actions.selected = UI_ACTION_REFRESH;
@@ -4141,7 +4645,7 @@ static void test_remote_unsafe_and_folder(void)
         {.name = "FOLDER", .type = UI_ROW_DIR},
     };
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, rows, 3, 0);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_DOWNLOAD] == 0);
@@ -4176,7 +4680,7 @@ static void test_remote_unsafe_and_folder(void)
         {.name = "FOLDER", .type = UI_ROW_DIR},
     };
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, folder, 2, 0);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_DOWNLOAD] == 1);
@@ -4262,7 +4766,7 @@ static void test_views_keep_state(void)
 
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL;
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     CHECK(s_state.active_pane == UI_PANE_LOCAL_RIGHT);
     CHECK(strcmp(s_state.panes[UI_PANE_LOCAL].path, "ux0:data") == 0);
     CHECK(strcmp(s_state.panes[UI_PANE_LOCAL_RIGHT].path, "ur0:data") == 0);
@@ -4274,12 +4778,12 @@ static void test_views_keep_state(void)
     CHECK(mark_count(UI_PANE_LOCAL_RIGHT) == 1);
     CHECK(mark_count(UI_PANE_REMOTE) == 1);
 
-    send_key(UI_KEY_R1);
+    send_key(UI_KEY_L1);
     CHECK(s_state.active_pane == UI_PANE_LOCAL);
 
     s_state.right_view = UI_PANE_REMOTE;
     s_state.active_pane = UI_PANE_LOCAL;
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     CHECK(s_state.active_pane == UI_PANE_REMOTE);
     CHECK(s_state.panes[UI_PANE_LOCAL_RIGHT].selected == 2);
     CHECK(mark_count(UI_PANE_LOCAL_RIGHT) == 1);
@@ -4561,51 +5065,55 @@ static void test_folder_move_prompt_and_dock(void)
 static void test_remote_ledger_order_and_scroll(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
     static const UiAction order[] = {
-        UI_ACTION_DOWNLOAD,   UI_ACTION_COPY,      UI_ACTION_MOVE,
-        UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,    UI_ACTION_INSTALL,
-        UI_ACTION_PREVIEW,    UI_ACTION_DELETE,    UI_ACTION_REFRESH,
-        UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
+        UI_ACTION_DOWNLOAD,   UI_ACTION_COPY,       UI_ACTION_MOVE,
+        UI_ACTION_NEW_FOLDER, UI_ACTION_NEW_TEXT,   UI_ACTION_RENAME,
+        UI_ACTION_INSTALL,    UI_ACTION_PREVIEW,    UI_ACTION_DELETE,
+        UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
     };
-    CHECK(s_state.actions.visible_count == 11);
-    for (int i = 0; i < 11; ++i)
+    CHECK(s_state.actions.visible_count == 12);
+    for (int i = 0; i < 12; ++i)
         CHECK(s_state.actions.visible[i] == (int)order[i]);
     CHECK(s_state.actions.first == 0);
 
     /* Ten rows draw; the switch is the one below the fold. */
     for (int i = 0; i < 9; ++i)
         send_key(UI_KEY_DOWN);
-    CHECK(s_state.actions.selected == UI_ACTION_DISCONNECT);
+    CHECK(s_state.actions.selected == UI_ACTION_REFRESH);
     CHECK(s_state.actions.first == 0);
     send_key(UI_KEY_DOWN);
-    CHECK(s_state.actions.selected == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.selected == UI_ACTION_DISCONNECT);
     CHECK(s_state.actions.first == 1);
+    send_key(UI_KEY_DOWN);
+    CHECK(s_state.actions.selected == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.first == 2);
 
     send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_DISCONNECT);
-    CHECK(s_state.actions.first == 1);
-    for (int i = 0; i < 9; ++i)
+    CHECK(s_state.actions.first == 2);
+    for (int i = 0; i < 10; ++i)
         send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_DOWNLOAD);
     CHECK(s_state.actions.first == 0);
 
-    /* The left local ledger is ten rows with no switch: transfer out, create,
-     * package, inspect, destructive. */
+    /* The left local ledger is eleven rows with no switch: transfer out,
+     * create, package, inspect, destructive. */
     reset();
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 11);
     CHECK(s_state.actions.visible[0] == UI_ACTION_COPY);
     CHECK(s_state.actions.visible[1] == UI_ACTION_MOVE);
     CHECK(s_state.actions.visible[2] == UI_ACTION_UPLOAD);
     CHECK(s_state.actions.visible[3] == UI_ACTION_NEW_FOLDER);
-    CHECK(s_state.actions.visible[4] == UI_ACTION_RENAME);
-    CHECK(s_state.actions.visible[5] == UI_ACTION_COMPRESS);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_INSTALL);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[4] == UI_ACTION_NEW_TEXT);
+    CHECK(s_state.actions.visible[5] == UI_ACTION_RENAME);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_COMPRESS);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_INSTALL);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
     CHECK(!visible_has(UI_ACTION_SWITCH_LOCAL));
     CHECK(s_state.actions.first == 0);
 
@@ -4614,11 +5122,11 @@ static void test_remote_ledger_order_and_scroll(void)
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_REMOTE);
 }
 
 /* D111: an armed set takes the first four rows on both panes, keeps COPY and
@@ -4637,12 +5145,13 @@ static void test_armed_ledger_orders(void)
         UI_ACTION_PASTE,           UI_ACTION_COPY,
         UI_ACTION_MOVE,            UI_ACTION_CLEAR_CLIPBOARD,
         UI_ACTION_UPLOAD,          UI_ACTION_NEW_FOLDER,
-        UI_ACTION_RENAME,          UI_ACTION_COMPRESS,
-        UI_ACTION_INSTALL,         UI_ACTION_PREVIEW,
-        UI_ACTION_EXTRACT,         UI_ACTION_DELETE,
+        UI_ACTION_NEW_TEXT,        UI_ACTION_RENAME,
+        UI_ACTION_COMPRESS,        UI_ACTION_INSTALL,
+        UI_ACTION_PREVIEW,         UI_ACTION_EXTRACT,
+        UI_ACTION_DELETE,
     };
-    CHECK(s_state.actions.visible_count == 12);
-    for (int i = 0; i < 12; ++i)
+    CHECK(s_state.actions.visible_count == 13);
+    for (int i = 0; i < 13; ++i)
         CHECK(s_state.actions.visible[i] == (int)left[i]);
     CHECK(s_state.actions.selected == UI_ACTION_PASTE);
 
@@ -4655,12 +5164,12 @@ static void test_armed_ledger_orders(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 13);
+    CHECK(s_state.actions.visible_count == 14);
     CHECK(s_state.actions.visible[0] == UI_ACTION_PASTE);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[11] == UI_ACTION_DELETE);
-    CHECK(s_state.actions.visible[12] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[12] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[13] == UI_ACTION_SWITCH_REMOTE);
 
     reset();
     s_state.clip_mode = UI_CLIP_COPY;
@@ -4668,25 +5177,26 @@ static void test_armed_ledger_orders(void)
     s_state.clip_count = 1;
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "/B.BIN");
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
     static const UiAction remote[] = {
         UI_ACTION_PASTE,      UI_ACTION_COPY,
         UI_ACTION_MOVE,       UI_ACTION_CLEAR_CLIPBOARD,
-        UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,
-        UI_ACTION_INSTALL,    UI_ACTION_PREVIEW,
-        UI_ACTION_DELETE,     UI_ACTION_REFRESH,
-        UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
+        UI_ACTION_NEW_FOLDER, UI_ACTION_NEW_TEXT,
+        UI_ACTION_RENAME,     UI_ACTION_INSTALL,
+        UI_ACTION_PREVIEW,    UI_ACTION_DELETE,
+        UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT,
+        UI_ACTION_SWITCH_LOCAL,
     };
-    CHECK(s_state.actions.visible_count == 12);
-    for (int i = 0; i < 12; ++i)
+    CHECK(s_state.actions.visible_count == 13);
+    for (int i = 0; i < 13; ++i)
         CHECK(s_state.actions.visible[i] == (int)remote[i]);
     CHECK(!visible_has(UI_ACTION_DOWNLOAD));
 
-    for (int i = 0; i < 11; ++i)
+    for (int i = 0; i < 12; ++i)
         send_key(UI_KEY_DOWN);
     CHECK(s_state.actions.selected == UI_ACTION_SWITCH_LOCAL);
-    CHECK(s_state.actions.first == 2);
+    CHECK(s_state.actions.first == 3);
 }
 
 /* R10/R12: the remote MOVE row is live for a file and a folder, reaches the
@@ -4694,7 +5204,7 @@ static void test_armed_ledger_orders(void)
 static void test_remote_move_actions(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.visible[1] == UI_ACTION_COPY);
@@ -4711,7 +5221,7 @@ static void test_remote_move_actions(void)
 
     /* A folder is a source too. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1; /* REMOTE, a folder */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_MOVE] == 1);
@@ -4719,7 +5229,7 @@ static void test_remote_move_actions(void)
 
     /* R12: the left local volume is read-only, so a move has nowhere to land. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     snprintf(s_state.panes[UI_PANE_LOCAL].path,
              sizeof(s_state.panes[UI_PANE_LOCAL].path), "app0:data");
@@ -4733,7 +5243,7 @@ static void test_remote_move_actions(void)
 
     /* R18: the source folder grants no write. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     s_state.panes[UI_PANE_REMOTE].perm_known = 1;
     s_state.panes[UI_PANE_REMOTE].perm_mask = 0;
@@ -4747,13 +5257,13 @@ static void test_remote_move_actions(void)
 static void test_remote_paste_slot(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.clip_mode = UI_CLIP_COPY;
     s_state.clip_count = 1;
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible_count == 13);
     CHECK(s_state.actions.visible[0] == UI_ACTION_PASTE);
     CHECK(!visible_has(UI_ACTION_DOWNLOAD));
     CHECK(s_state.actions.selected == UI_ACTION_PASTE);
@@ -4778,19 +5288,19 @@ static void test_remote_paste_slot(void)
     CHECK(s_state.clip_mode == UI_CLIP_NONE);
     /* A cleared set leaves no stale origin behind. */
     CHECK(s_state.clip_origin == UI_CLIP_ORIGIN_LOCAL);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.visible[0] == UI_ACTION_DOWNLOAD);
     CHECK(visible_has(UI_ACTION_DOWNLOAD));
 }
 
 /* R11: a remote paste emits one command per clipboard path into the current
- * remote folder, with the clipboard's intent; a MOVE set disarms after it
- * while a COPY set stays armed (D109). */
+ * remote folder, with the clipboard's intent; the set disarms at its
+ * terminal, not at the emit (U1/KD2). */
 static void test_remote_paste_emits(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.clip_mode = UI_CLIP_MOVE;
     s_state.clip_count = 2;
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
@@ -4812,6 +5322,17 @@ static void test_remote_paste_emits(void)
     }
     CHECK(strcmp(s_commands[0].path, "ux0:data/A.TXT") == 0);
     CHECK(strcmp(s_commands[1].path, "ux0:data/folder") == 0);
+    CHECK(s_state.clip_mode == UI_CLIP_MOVE);
+    CHECK(s_state.clip_count == 2);
+
+    /* The terminal consumes the set it captured. */
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = s_commands[0].batch_id;
+    event.item_index = 2;
+    event.item_total = 2;
+    send_event(&event);
     CHECK(s_state.clip_mode == UI_CLIP_NONE);
     CHECK(s_state.clip_count == 0);
 }
@@ -4822,7 +5343,7 @@ static void test_remote_paste_emits(void)
 static void test_remote_clipboard_arm(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN */
     send_key(UI_KEY_SQUARE);
     send_key(UI_KEY_TRIANGLE);
@@ -4840,7 +5361,7 @@ static void test_remote_clipboard_arm(void)
 
     /* No mark: the row under the cursor, and a folder keeps its type. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1; /* REMOTE, a folder */
     send_key(UI_KEY_TRIANGLE);
     s_state.actions.selected = UI_ACTION_COPY;
@@ -4853,7 +5374,7 @@ static void test_remote_clipboard_arm(void)
 
     /* D107: a remote MOVE is still the one-shot verified move. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     send_key(UI_KEY_TRIANGLE);
     s_state.actions.selected = UI_ACTION_MOVE;
@@ -4881,7 +5402,7 @@ static void test_remote_clipboard_arm(void)
 
     /* Each marked entry freezes its own type and size, not the first one's. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1; /* REMOTE, a folder */
     send_key(UI_KEY_SQUARE);
     send_key(UI_KEY_DOWN);
@@ -4946,7 +5467,7 @@ static void test_remote_clipboard_session(void)
 
     /* A user disconnect says the clip went with it; with none it is plain. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.clip_mode = UI_CLIP_COPY;
     s_state.clip_origin = UI_CLIP_ORIGIN_REMOTE;
     s_state.clip_count = 1;
@@ -4959,7 +5480,7 @@ static void test_remote_clipboard_session(void)
     CHECK(s_state.clip_mode == UI_CLIP_NONE);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
     s_state.actions.selected = UI_ACTION_DISCONNECT;
     send_key(UI_KEY_CROSS);
@@ -4972,7 +5493,7 @@ static void test_remote_clipboard_session(void)
     s_state.clip_count = 1;
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "/B.BIN");
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].session_lost = 1;
     send_key(UI_KEY_CROSS); /* RECONNECT */
     CHECK(command(UI_CMD_RECONNECT) != NULL);
@@ -5053,7 +5574,7 @@ static void test_remote_clipboard_paste(void)
 static void test_remote_clipboard_refusals(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.clip_mode = UI_CLIP_COPY;
     s_state.clip_origin = UI_CLIP_ORIGIN_REMOTE;
     s_state.clip_count = 1;
@@ -5143,7 +5664,7 @@ static void test_remote_clipboard_refusals(void)
 static void test_remote_copy_states(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
     CHECK(visible_has(UI_ACTION_COPY));
     CHECK(s_state.actions.enabled[UI_ACTION_COPY] == 0);
@@ -5151,21 +5672,21 @@ static void test_remote_copy_states(void)
 
     reset();
     ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_remote_unsafe_rows, 2, 0);
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_COPY] == 0);
     CHECK(strcmp(s_state.actions.reason[UI_ACTION_COPY], "UNSAFE NAME") == 0);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].loading = 1;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_COPY] == 0);
     CHECK(strcmp(s_state.actions.reason[UI_ACTION_COPY], "READING") == 0);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].connected = 0;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.enabled[UI_ACTION_COPY] == 0);
@@ -5174,7 +5695,7 @@ static void test_remote_copy_states(void)
     /* Arming writes nothing, so COPY survives a read-only folder, a running
      * job, and a read-only left view. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     s_state.panes[UI_PANE_REMOTE].perm_known = 1;
     s_state.panes[UI_PANE_REMOTE].perm_mask = 0;
@@ -5182,7 +5703,7 @@ static void test_remote_copy_states(void)
     CHECK(s_state.actions.enabled[UI_ACTION_COPY] == 1);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     s_state.dock.active = 1;
     s_state.dock.state = UI_DOCK_ACTIVE;
@@ -5193,7 +5714,7 @@ static void test_remote_copy_states(void)
     CHECK(s_state.actions.enabled[UI_ACTION_COPY] == 1);
 
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     snprintf(s_state.panes[UI_PANE_LOCAL].path,
              sizeof(s_state.panes[UI_PANE_LOCAL].path), "app0:data");
@@ -5210,7 +5731,7 @@ static void test_remote_copy_states(void)
 static void test_folder_job_busy_dims(void)
 {
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN, a file */
     s_state.dock.active = 1;
     s_state.dock.state = UI_DOCK_ACTIVE;
@@ -5251,7 +5772,7 @@ static void test_folder_job_busy_dims(void)
 
     /* A remote folder open is refused without starting a listing. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 1;
     s_state.dock.active = 1;
     s_state.dock.state = UI_DOCK_ACTIVE;
@@ -5770,18 +6291,18 @@ static void test_edit_text_ledger(void)
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EDIT_TEXT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EDIT_TEXT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_DELETE);
     CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 1);
 
     /* A folder, `..`, a package, and an archive have no row at all. */
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 1;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 11);
     CHECK(!visible_has(UI_ACTION_EDIT_TEXT));
 
     reset();
@@ -5873,13 +6394,13 @@ static void test_edit_text_ledger(void)
     /* A remote file is present and dims READ ONLY when the folder refuses
      * writes. A disconnected session has no edit. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 12);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_EDIT_TEXT);
-    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 13);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EDIT_TEXT);
+    CHECK(s_state.actions.visible[12] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 1);
     s_state.panes[UI_PANE_REMOTE].perm_known = 1;
     s_state.panes[UI_PANE_REMOTE].perm_mask = 0;
@@ -5900,35 +6421,23 @@ static void test_edit_text_ledger_counts(void)
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible_count == 12);
 
     reset();
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 2;
-    send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 12);
-
-    reset();
-    send_key(UI_KEY_L1);
-    s_state.panes[UI_PANE_REMOTE].selected = 2;
-    ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 12);
-
-    reset();
-    s_state.panes[UI_PANE_LOCAL].selected = 2;
-    s_state.clip_mode = UI_CLIP_COPY;
-    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
-    s_state.clip_count = 1;
-    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
-             "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.visible_count == 13);
 
     reset();
-    s_state.right_view = UI_PANE_LOCAL_RIGHT;
-    s_state.active_pane = UI_PANE_LOCAL_RIGHT;
-    s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 2;
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2;
+    ui_actions_prepare(&s_state);
+    CHECK(s_state.actions.visible_count == 13);
+
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2;
     s_state.clip_mode = UI_CLIP_COPY;
     s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
     s_state.clip_count = 1;
@@ -5938,7 +6447,19 @@ static void test_edit_text_ledger_counts(void)
     CHECK(s_state.actions.visible_count == 14);
 
     reset();
-    send_key(UI_KEY_L1);
+    s_state.right_view = UI_PANE_LOCAL_RIGHT;
+    s_state.active_pane = UI_PANE_LOCAL_RIGHT;
+    s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 2;
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "ux0:data/A.TXT");
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 15);
+
+    reset();
+    send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     s_state.clip_mode = UI_CLIP_COPY;
     s_state.clip_origin = UI_CLIP_ORIGIN_REMOTE;
@@ -5946,18 +6467,18 @@ static void test_edit_text_ledger_counts(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "/B.BIN");
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 13);
+    CHECK(s_state.actions.visible_count == 14);
     CHECK(!visible_has(UI_ACTION_DOWNLOAD));
 
-    /* The multi-VPK INSTALL ALL variant adds its one row at rest (12 left,
-     * 13 right). An armed ledger keeps the row too, so it counts 14 and 15
-     * here; the plan's 12/13 armed variant line omits that row. */
+    /* The multi-VPK INSTALL ALL variant adds its one row at rest (13 left,
+     * 14 right). An armed ledger keeps the row too, so it counts 15 and 16
+     * here; the plan's armed variant line omits that row. */
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     set_local_marks("ux0:data/A.VPK", UI_ROW_FILE, 100, "ux0:data/B.VPK",
                     UI_ROW_FILE, 100);
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible_count == 13);
     CHECK(visible_has(UI_ACTION_INSTALL_ALL));
 
     reset();
@@ -5975,7 +6496,7 @@ static void test_edit_text_ledger_counts(void)
     s_state.panes[UI_PANE_LOCAL_RIGHT].marked_bytes_known =
         s_state.panes[UI_PANE_LOCAL].marked_bytes_known;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 13);
+    CHECK(s_state.actions.visible_count == 14);
     CHECK(visible_has(UI_ACTION_INSTALL_ALL));
 
     /* The remote ledger never carries INSTALL ALL, even with marked VPKs. */
@@ -5987,9 +6508,9 @@ static void test_edit_text_ledger_counts(void)
              "/A.VPK");
     snprintf(s_remote_marks[1].path.text, sizeof(s_remote_marks[1].path.text),
              "/B.VPK");
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible_count == 12);
     CHECK(!visible_has(UI_ACTION_INSTALL_ALL));
 
     reset();
@@ -6002,7 +6523,7 @@ static void test_edit_text_ledger_counts(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 14);
+    CHECK(s_state.actions.visible_count == 15);
 }
 
 static void test_edit_text_open(void)
@@ -6047,7 +6568,7 @@ static void test_edit_text_open(void)
     /* A remote preview queues its open, the card says so, and Circle cancels
      * it before the transfer. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     preview_text_for_edit(UI_PANE_REMOTE);
     send_key(UI_KEY_SQUARE);
     send_texteditor_view(UI_TEXTEDITOR_QUEUED, UI_TEXTEDITOR_SAVE_NONE, 0, 0,
@@ -6574,7 +7095,7 @@ static void test_texteditor_prompts(void)
 
     /* An unknown-size open asks on the origin; EDIT releases the read. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     preview_text_for_edit(UI_PANE_REMOTE);
     send_key(UI_KEY_SQUARE);
     {
@@ -6596,7 +7117,7 @@ static void test_texteditor_prompts(void)
 
     /* SIZE CANCEL ends the open and restores the covered preview. */
     reset();
-    send_key(UI_KEY_L1);
+    send_key(UI_KEY_R1);
     preview_text_for_edit(UI_PANE_REMOTE);
     send_key(UI_KEY_SQUARE);
     send_texteditor_view(UI_TEXTEDITOR_QUEUED, UI_TEXTEDITOR_SAVE_NONE, 0, 0, 0,
@@ -6692,6 +7213,217 @@ static void test_texteditor_hold(void)
     CHECK(hold.value == 0);
 }
 
+/* U9/R12: the untitled buffer's view carries no path. */
+static void send_new_texteditor_view(UiTextEditorState state,
+                                     UiTextEditorSave save, int dirty,
+                                     uint32_t line_count, const char *message)
+{
+    UiTextEditorView view;
+
+    memset(&view, 0, sizeof(view));
+    view.generation = ++s_te_generation;
+    view.state = state;
+    view.save = save;
+    view.line_count = line_count;
+    view.dirty = dirty;
+    view.visible_lines = (int)(line_count < UI_TEXTEDITOR_LINES
+                                   ? line_count
+                                   : UI_TEXTEDITOR_LINES);
+    if (message != NULL)
+        snprintf(view.message, sizeof(view.message), "%s", message);
+    for (uint32_t i = 0; i < line_count && i < UI_TEXTEDITOR_LINES; ++i) {
+        snprintf(view.lines[i].text, sizeof(view.lines[i].text), "LINE %u",
+                 i + 1u);
+        view.lines[i].len = (uint16_t)strlen(view.lines[i].text);
+    }
+    ui_state_set_texteditor_view(&s_state, &view);
+    {
+        UiCommand hold;
+        (void)ui_state_texteditor_hold(&s_state, &hold);
+    }
+}
+
+static void test_new_text_ledger(void)
+{
+    /* The row sits immediately after NEW FOLDER in both orders. */
+    reset();
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(visible_has(UI_ACTION_NEW_TEXT));
+    CHECK(s_state.actions.visible[3] == UI_ACTION_NEW_FOLDER);
+    CHECK(s_state.actions.visible[4] == UI_ACTION_NEW_TEXT);
+    CHECK(s_state.actions.enabled[UI_ACTION_NEW_TEXT] == 1);
+
+    reset();
+    send_key(UI_KEY_R1);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(visible_has(UI_ACTION_NEW_TEXT));
+    CHECK(s_state.actions.visible[3] == UI_ACTION_NEW_FOLDER);
+    CHECK(s_state.actions.visible[4] == UI_ACTION_NEW_TEXT);
+
+    /* A read-only local mount dims with the mount reason. */
+    reset();
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "os0:");
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_readonly_rows, 2, 0);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(visible_has(UI_ACTION_NEW_TEXT));
+    CHECK(s_state.actions.enabled[UI_ACTION_NEW_TEXT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_TEXT],
+                 "READ-ONLY MOUNT") == 0);
+
+    /* The ALL DRIVES root has no new-file row at all. */
+    reset();
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "*");
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_volume_rows, 2, 0);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(!visible_has(UI_ACTION_NEW_TEXT));
+
+    /* A remote pane dims while it reads, when it is disconnected, and when its
+     * permissions refuse every write. */
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].loading = 1;
+    ui_actions_prepare(&s_state);
+    CHECK(visible_has(UI_ACTION_NEW_TEXT));
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_TEXT], "READING") == 0);
+
+    s_state.panes[UI_PANE_REMOTE].loading = 0;
+    s_state.panes[UI_PANE_REMOTE].connected = 0;
+    ui_actions_prepare(&s_state);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_TEXT],
+                 "NOT CONNECTED") == 0);
+
+    s_state.panes[UI_PANE_REMOTE].connected = 1;
+    s_state.panes[UI_PANE_REMOTE].perm_known = 1;
+    s_state.panes[UI_PANE_REMOTE].perm_mask = 0;
+    ui_actions_prepare(&s_state);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_TEXT], "READ ONLY") == 0);
+}
+
+static void test_new_text_open_and_save(void)
+{
+    /* The action opens an untitled buffer with no path. */
+    reset();
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_NEW_TEXT;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.texteditor.state == UI_TEXTEDITOR_OPENING);
+    CHECK(s_state.texteditor.new_file == 1);
+    CHECK(command(UI_CMD_TEXTEDIT_NEW) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_OPEN) == NULL);
+    if (command(UI_CMD_TEXTEDIT_NEW) != NULL)
+        CHECK(command(UI_CMD_TEXTEDIT_NEW)->pane == UI_PANE_LOCAL);
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 1,
+                             "");
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(s_state.texteditor.state == UI_TEXTEDITOR_OPEN);
+    CHECK(s_state.texteditor.new_file == 1);
+    CHECK(s_state.texteditor.path[0] == '\0');
+
+    /* An untouched buffer has nothing to save. */
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 1,
+                             "");
+    s_state.texteditor.rail_focus = 1;
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_SAVE;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 0);
+    CHECK(strcmp(s_state.texteditor.message, "NO CHANGES") == 0);
+
+    /* A dirty Save asks for the name first; the command carries the typed
+     * name and no close. */
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 1,
+                             "");
+    s_state.texteditor.rail_focus = 1;
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_SAVE;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_OPEN_IME) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE) == NULL);
+    CHECK(command(UI_CMD_OPEN_IME)->field == UI_FIELD_NAME);
+    CHECK(strcmp(command(UI_CMD_OPEN_IME)->title, "FILE NAME") == 0);
+    CHECK(s_state.text.open == 1);
+    ime_feed("notes");
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE) != NULL);
+    CHECK(strcmp(command(UI_CMD_TEXTEDIT_SAVE)->text, "notes") == 0);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE)->value == 0);
+    CHECK(strcmp(s_state.texteditor.new_name, "notes") == 0);
+    CHECK(s_state.texteditor.name_prompt == 0);
+
+    /* An existing target shows the overwrite card; CANCEL returns to the
+     * editor and sends the negative answer. */
+    {
+        UiStateEvent prompt;
+        memset(&prompt, 0, sizeof(prompt));
+        prompt.kind = UI_EVT_TEXTEDIT;
+        prompt.value = UI_TEXTEDITOR_PROMPT_FILE_CHANGED;
+        prompt.ok = 0;
+        snprintf(prompt.text, sizeof(prompt.text), "FILE CHANGED");
+        send_event(&prompt);
+    }
+    CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_FILE_CHANGED);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_OVERWRITE);
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE)->value == 0);
+    CHECK(s_state.texteditor.path[0] == '\0');
+
+    /* A failed first save keeps the name; the next Save seeds it. */
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_FAILED, 1,
+                             1, "SAVE FAILED");
+    CHECK(s_state.texteditor.path[0] == '\0');
+    CHECK(s_state.texteditor.new_file == 1);
+    s_state.texteditor.rail_focus = 1;
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_SAVE;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_OPEN_IME) != NULL);
+    CHECK(strcmp(command(UI_CMD_OPEN_IME)->text, "notes") == 0);
+
+    /* Back on an untouched buffer closes with no save and no name prompt. */
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 1,
+                             "");
+    s_state.texteditor.rail_focus = 0;
+    s_command_count = send_key(UI_KEY_CIRCLE);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE)->value == 0);
+    CHECK(command(UI_CMD_OPEN_IME) == NULL);
+
+    /* Back with edits asks SAVE/DISCARD/CANCEL; SAVE asks the name and the
+     * answer carries the close-after flag. */
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 1,
+                             "");
+    s_state.texteditor.rail_focus = 0;
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_CLOSE);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_SAVE);
+    CHECK(s_state.confirm.choices[2] == UI_CHOICE_DISCARD);
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(command(UI_CMD_OPEN_IME) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE) == NULL);
+    if (command(UI_CMD_OPEN_IME) != NULL)
+        CHECK(strcmp(command(UI_CMD_OPEN_IME)->text, "notes") == 0);
+    ime_feed("notes");
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE)->value == 1);
+
+    /* Once the worker publishes the created path, the buffer is no longer
+     * untitled and Save sends the save directly. */
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 1, 0,
+                         "");
+    CHECK(s_state.texteditor.new_file == 0);
+    CHECK(strcmp(s_state.texteditor.path, "ux0:data/A.TXT") == 0);
+    s_state.texteditor.rail_focus = 1;
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_SAVE;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE) != NULL);
+    CHECK(command(UI_CMD_OPEN_IME) == NULL);
+}
+
 int main(void)
 {
     test_workspace_nav();
@@ -6701,9 +7433,14 @@ int main(void)
     test_transfer_targets();
     test_session_loss_only_remote();
     test_stick_selection();
-    test_stick_wrap();
+    test_stick_clamp();
     test_dock_entry();
     test_marks();
+    test_clear_at_terminal();
+    test_session_lost_reconnect();
+    test_pane_keys_and_cursor_memory();
+    test_probe_on_actions();
+    test_server_bind_failure();
     test_open_and_parent();
     test_preview_open_and_close();
     test_preview_size_confirm();
@@ -6796,6 +7533,8 @@ int main(void)
     test_password_screen();
     test_edit_text_ledger();
     test_edit_text_ledger_counts();
+    test_new_text_ledger();
+    test_new_text_open_and_save();
     test_edit_text_open();
     test_texteditor_keys();
     test_texteditor_close_paths();

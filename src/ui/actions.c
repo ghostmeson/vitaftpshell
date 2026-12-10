@@ -29,6 +29,8 @@ static const char *action_label(UiAction action)
         return "DOWNLOAD";
     case UI_ACTION_NEW_FOLDER:
         return "NEW FOLDER";
+    case UI_ACTION_NEW_TEXT:
+        return "NEW TEXT FILE";
     case UI_ACTION_RENAME:
         return "RENAME";
     case UI_ACTION_DELETE:
@@ -53,6 +55,8 @@ static const char *action_label(UiAction action)
         return "INSTALL";
     case UI_ACTION_INSTALL_ALL:
         return "INSTALL ALL";
+    case UI_ACTION_RECONNECT:
+        return "RECONNECT";
     default:
         return "";
     }
@@ -113,6 +117,10 @@ static const char *action_desc(const UiState *state, UiAction action,
         return "THIS PACKAGE";
     case UI_ACTION_INSTALL_ALL:
         return "THE MARKED PACKAGES";
+    case UI_ACTION_RECONNECT:
+        return "TO THE LAST FOLDER";
+    case UI_ACTION_NEW_TEXT:
+        return "OPENS AN EMPTY EDITOR";
     default:
         return "";
     }
@@ -167,6 +175,10 @@ static const char *action_consequence(const UiState *state, UiAction action,
         return "VALIDATES, EXTRACTS, AND PROMOTES.";
     case UI_ACTION_INSTALL_ALL:
         return "INSTALLS EACH MARKED VPK IN TURN.";
+    case UI_ACTION_NEW_TEXT:
+        return "STARTS AN UNTITLED BUFFER. SAVES AS .TXT.";
+    case UI_ACTION_RECONNECT:
+        return "RETURNS TO THE LAST FOLDER.";
     default:
         return "";
     }

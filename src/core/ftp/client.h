@@ -81,6 +81,10 @@ typedef struct {
     NetAddress peer; /* resolved address, valid from CONNECTING onward */
     FtpClientOperation operation;
     int ok;
+    /* U10: the final reply's code, so a refused write can be classified as a
+     * permission refusal (550-class) without parsing the detail text. 0 when
+     * no reply was read. */
+    int reply_code;
     const char *path;
     const char *detail;
     const ListingEntry *row;
@@ -156,6 +160,9 @@ const char *ftp_client_last_detail(const FtpClient *client);
 
 FtpClientResult ftp_client_connect(FtpClient *client,
                                    const FtpClientLogin *login);
+/* U2/R4: the first listing after the next connect starts at this path. An
+ * empty path keeps the login folder. The value is consumed by the connect. */
+void ftp_client_set_start_path(FtpClient *client, const char *path);
 FtpClientResult ftp_client_list(FtpClient *client, const char *path);
 FtpClientResult ftp_client_nlst(FtpClient *client, const char *path);
 FtpClientResult ftp_client_cwd(FtpClient *client, const char *path);

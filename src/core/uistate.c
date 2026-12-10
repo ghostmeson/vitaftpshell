@@ -75,8 +75,25 @@ UiPane ui_pane_remote_view(void)
     return UI_PANE_REMOTE;
 }
 
+/* U3/R5: L1 names the left slot and R1 the right slot's current view, so the
+ * two key handlers cannot drift. */
+static UiPane pane_slot_target(const UiState *state, UiKey key)
+{
+    if (key == UI_KEY_L1)
+        return UI_PANE_LOCAL;
+    return state != NULL ? state->right_view : UI_PANE_REMOTE;
+}
+
 /* Every command in one reducer emission carries the same batch id, so the
  * worker can report one terminal state for the whole set. */
+static unsigned begin_batch(UiState *state, int consumes_marks)
+{
+    state->batch_seq++;
+    if (consumes_marks)
+        state->marks_batch = state->batch_seq;
+    return state->batch_seq;
+}
+
 static void stamp_batch(UiState *state, UiCommand *command, int index,
                         int total)
 {
@@ -87,6 +104,11 @@ static void stamp_batch(UiState *state, UiCommand *command, int index,
     command->batch_total = total;
     command->batch_last = index + 1 >= total;
 }
+
+static void begin_remote_connect(UiState *state, int from_sites,
+                                 const char *start_path);
+static void begin_remote_reconnect(UiState *state, UiCommand *out, int max,
+                                   int *count);
 
 static UiFocus focus_for_screen(UiScreen screen)
 {
@@ -236,8 +258,6 @@ static void clear_action_error(UiPaneState *pane)
     if (pane != NULL && pane->row_count > 0 && !pane->session_lost)
         pane->error[0] = '\0';
 }
-
-static void begin_remote_connect(UiState *state, int from_sites);
 
 static void enter_screen(UiState *state, UiScreen screen)
 {
@@ -777,16 +797,6 @@ static void open_confirm(UiState *state, UiConfirmKind kind)
         c->choice_count = 3;
         snprintf(c->title, sizeof(c->title), "TARGET EXISTS");
         break;
-    case UI_CONFIRM_ARCHIVE_PASSWORD:
-        /* R22/R23: NO PASSWORD is focused first, so an accidental Cross
-         * writes an unprotected ZIP rather than a silent AES refusal. SET is
-         * answered by the worker with ENCRYPTION UNAVAILABLE; no creation
-         * password card exists. */
-        c->choices[0] = UI_CHOICE_NO_PASSWORD;
-        c->choices[1] = UI_CHOICE_SET_PASSWORD;
-        c->choice_count = 2;
-        snprintf(c->title, sizeof(c->title), "PASSWORD");
-        break;
     case UI_CONFIRM_TEXTEDIT_CLOSE:
         /* R10/AE10: CANCEL is focused first so an accidental Cross keeps the
          * buffer. */
@@ -1079,6 +1089,19 @@ static int preview_row_is_package(const UiRow *row)
                FILE_ICON_PACKAGE;
 }
 
+/* U10/R13: each write row checks the bit it needs. Unknown permissions never
+ * deny; only an observed absence does. */
+static int perm_denied(const UiPaneState *pane, int mask)
+{
+    return pane != NULL && pane->perm_known &&
+           (pane->perm_mask & mask) == 0;
+}
+
+int ui_state_pane_read_only(const UiPaneState *pane)
+{
+    return perm_denied(pane, LISTING_PERM_WRITES);
+}
+
 /*
  * U6/R3/R31-R32: the one path gate for both EDIT entry points. The caller has
  * already settled the row-level absence rules (folder, `..`, volume, package,
@@ -1118,8 +1141,7 @@ static int textedit_path_allowed(const UiState *state, UiPane pane,
                 *reason = "NOT CONNECTED";
             return 0;
         }
-        if (remote->perm_known &&
-            (remote->perm_mask & LISTING_PERM_WRITES) == 0) {
+        if (perm_denied(remote, LISTING_PERM_WRITE | LISTING_PERM_CREATE)) {
             if (reason != NULL)
                 *reason = "READ ONLY";
             return 0;
@@ -1161,6 +1183,56 @@ static const UiRow *row_by_name(const UiRow *rows, int count, const char *name)
     return NULL;
 }
 
+/* U3/R6: the per-folder cursor memory. Paths compare like the pane's own
+ * names (local volumes are case-insensitive), and the MRU order is the
+ * eviction order once the eight slots are full. */
+static int cursor_mem_find(const UiPaneState *pane, int local,
+                           const char *path)
+{
+    for (int i = 0; i < pane->cursor_mem_count; ++i) {
+        int same = local ? ci_equal(pane->cursor_mem[i].path, path)
+                         : strcmp(pane->cursor_mem[i].path, path) == 0;
+        if (same)
+            return i;
+    }
+    return -1;
+}
+
+static const char *cursor_mem_get(const UiPaneState *pane, int local,
+                                  const char *path)
+{
+    int i = cursor_mem_find(pane, local, path);
+    return i >= 0 ? pane->cursor_mem[i].name : NULL;
+}
+
+static void cursor_mem_store(UiPaneState *pane, int local, const char *path,
+                             const char *name)
+{
+    if (pane == NULL || path == NULL || path[0] == '\0' || name == NULL ||
+        name[0] == '\0')
+        return;
+    int i = cursor_mem_find(pane, local, path);
+    int count = pane->cursor_mem_count;
+    if (i < 0) {
+        if (count < UI_CURSOR_MEMORY)
+            count++;
+        i = count - 1;
+    }
+    for (int j = i; j > 0; --j)
+        pane->cursor_mem[j] = pane->cursor_mem[j - 1];
+    fmt_copy(pane->cursor_mem[0].path, sizeof(pane->cursor_mem[0].path),
+             path);
+    fmt_copy(pane->cursor_mem[0].name, sizeof(pane->cursor_mem[0].name),
+             name);
+    pane->cursor_mem_count = count;
+}
+
+static void cursor_mem_clear(UiPaneState *pane)
+{
+    if (pane != NULL)
+        pane->cursor_mem_count = 0;
+}
+
 /* U6/R22: the ledger order is explicit, never the enum order. Rows sort by
  * operation class: transfer out, create, package, inspect, destructive,
  * session, then view. While a set is armed the first four come from
@@ -1168,17 +1240,18 @@ static const UiRow *row_by_name(const UiRow *rows, int count, const char *name)
  * last; only the right local view draws a switch. */
 static const UiAction LOCAL_ORDER[] = {
     UI_ACTION_COPY,       UI_ACTION_MOVE,       UI_ACTION_UPLOAD,
-    UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,     UI_ACTION_COMPRESS,
-    UI_ACTION_INSTALL,    UI_ACTION_INSTALL_ALL, UI_ACTION_PREVIEW,
-    UI_ACTION_EDIT_TEXT,  UI_ACTION_EXTRACT,    UI_ACTION_DELETE,
-    UI_ACTION_SWITCH_REMOTE,
+    UI_ACTION_NEW_FOLDER, UI_ACTION_NEW_TEXT,   UI_ACTION_RENAME,
+    UI_ACTION_COMPRESS,   UI_ACTION_INSTALL,    UI_ACTION_INSTALL_ALL,
+    UI_ACTION_PREVIEW,    UI_ACTION_EDIT_TEXT,  UI_ACTION_EXTRACT,
+    UI_ACTION_DELETE,     UI_ACTION_SWITCH_REMOTE,
 };
 
 static const UiAction REMOTE_ORDER[] = {
     UI_ACTION_DOWNLOAD,   UI_ACTION_COPY,       UI_ACTION_MOVE,
-    UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,     UI_ACTION_INSTALL,
-    UI_ACTION_PREVIEW,    UI_ACTION_EDIT_TEXT,  UI_ACTION_DELETE,
-    UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
+    UI_ACTION_NEW_FOLDER, UI_ACTION_NEW_TEXT,   UI_ACTION_RENAME,
+    UI_ACTION_INSTALL,    UI_ACTION_PREVIEW,    UI_ACTION_EDIT_TEXT,
+    UI_ACTION_DELETE,     UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT,
+    UI_ACTION_SWITCH_LOCAL,
 };
 
 /* D111: the four rows that lead an armed ledger, in order. One table drives
@@ -1205,6 +1278,7 @@ static int action_is_write(UiAction action)
     case UI_ACTION_UPLOAD:
     case UI_ACTION_DOWNLOAD:
     case UI_ACTION_NEW_FOLDER:
+    case UI_ACTION_NEW_TEXT:
     case UI_ACTION_RENAME:
     case UI_ACTION_DELETE:
     case UI_ACTION_EXTRACT:
@@ -1225,6 +1299,8 @@ static int action_for_pane(UiPane pane, UiAction action, UiClipMode clip)
         return pane == UI_PANE_REMOTE;
     if (action == UI_ACTION_SWITCH_REMOTE)
         return pane == UI_PANE_LOCAL_RIGHT;
+    if (action == UI_ACTION_RECONNECT)
+        return pane == UI_PANE_REMOTE;
 
     if (action == UI_ACTION_PASTE ||
         action == UI_ACTION_CLEAR_CLIPBOARD)
@@ -1239,10 +1315,11 @@ static int action_for_pane(UiPane pane, UiAction action, UiClipMode clip)
     if (action == UI_ACTION_DOWNLOAD)
         return clip == UI_CLIP_NONE;
     return action == UI_ACTION_COPY || action == UI_ACTION_MOVE ||
-           action == UI_ACTION_NEW_FOLDER || action == UI_ACTION_RENAME ||
-           action == UI_ACTION_DELETE || action == UI_ACTION_REFRESH ||
-           action == UI_ACTION_DISCONNECT || action == UI_ACTION_INSTALL ||
-           action == UI_ACTION_PREVIEW || action == UI_ACTION_EDIT_TEXT;
+           action == UI_ACTION_NEW_FOLDER || action == UI_ACTION_NEW_TEXT ||
+           action == UI_ACTION_RENAME || action == UI_ACTION_DELETE ||
+           action == UI_ACTION_REFRESH || action == UI_ACTION_DISCONNECT ||
+           action == UI_ACTION_INSTALL || action == UI_ACTION_PREVIEW ||
+           action == UI_ACTION_EDIT_TEXT;
 }
 
 static void append_action(UiActions *actions, UiAction action, UiPane pane,
@@ -1282,11 +1359,20 @@ static void remove_visible(UiActions *actions, UiAction action)
 }
 
 static void prepare_visible(UiActions *actions, UiPane pane, UiClipMode clip,
-                            int install_all)
+                            int install_all, int lost)
 {
     actions->pane = (int)pane;
     actions->visible_count = 0;
     actions->first = 0;
+    if (lost) {
+        /* U2/R4: the dead session offers recovery and the other view, and no
+         * row that would read its old listing. */
+        append_action(actions, UI_ACTION_RECONNECT, pane, clip);
+        append_action(actions, UI_ACTION_SWITCH_LOCAL, pane, clip);
+        if (actions->visible_count > 0)
+            actions->selected = actions->visible[0];
+        return;
+    }
     int armed = clip != UI_CLIP_NONE;
     if (armed) {
         for (size_t i = 0; i < sizeof(ARMED_ORDER) / sizeof(ARMED_ORDER[0]);
@@ -1366,12 +1452,6 @@ static int install_busy(const UiState *state)
            state->local_dock.direction == XFER_DIR_LOCAL_INSTALL;
 }
 
-static int pane_read_only(const UiPaneState *pane)
-{
-    return pane != NULL && pane->perm_known &&
-           (pane->perm_mask & LISTING_PERM_WRITES) == 0;
-}
-
 /* R3: a folder job owns the network lane from its scan to its terminal. The
  * dock carries the phase; a terminal keeps it for its own word, so `active`
  * is what separates a running job from a finished one. */
@@ -1391,11 +1471,6 @@ void ui_actions_prepare(UiState *state)
     int local_pane = ui_pane_is_local(pane_index);
     UiPane remote_view = ui_pane_remote_view();
     UiPaneState *pane = &state->panes[pane_index];
-    /* The remote folder's perm facts decide every write row, including the
-     * local pane's UPLOAD into it (R19). */
-    int remote_read_only =
-        state->right_view == remote_view &&
-        pane_read_only(&state->panes[remote_view]);
     /* Never read the row arena while a listing is being written. */
     const UiRow *row = pane->loading ? NULL : selected_row(state, pane_index);
     int job_busy = folder_job_busy(state);
@@ -1406,7 +1481,8 @@ void ui_actions_prepare(UiState *state)
     }
     actions->protected_root = 0;
     prepare_visible(actions, pane_index, state->clip_mode,
-                    local_pane && install_mark_count(pane) > 1);
+                    local_pane && install_mark_count(pane) > 1,
+                    pane->session_lost);
 
     /*
      * A selection is a row that is not "..", or any mark. The cursor sitting
@@ -1746,9 +1822,13 @@ void ui_actions_prepare(UiState *state)
         if (dest_read_only) {
             disable(actions, UI_ACTION_PASTE, "READ-ONLY MOUNT");
             disable(actions, UI_ACTION_NEW_FOLDER, "READ-ONLY MOUNT");
+            disable(actions, UI_ACTION_NEW_TEXT, "READ-ONLY MOUNT");
         }
-        if (virtual_root)
+        if (virtual_root) {
             disable(actions, UI_ACTION_NEW_FOLDER, "ROOT");
+            /* R12: a new text file has no destination at the drive list. */
+            remove_visible(actions, UI_ACTION_NEW_TEXT);
+        }
         if (pane->mark_count > 1)
             disable(actions, UI_ACTION_RENAME, "ONE ITEM ONLY");
         if (state->clip_mode != UI_CLIP_NONE) {
@@ -1779,6 +1859,7 @@ void ui_actions_prepare(UiState *state)
             disable(actions, UI_ACTION_MOVE, "NOT CONNECTED");
             disable(actions, UI_ACTION_PASTE, "NOT CONNECTED");
             disable(actions, UI_ACTION_NEW_FOLDER, "NOT CONNECTED");
+            disable(actions, UI_ACTION_NEW_TEXT, "NOT CONNECTED");
             disable(actions, UI_ACTION_RENAME, "NOT CONNECTED");
             disable(actions, UI_ACTION_DELETE, "NOT CONNECTED");
             disable(actions, UI_ACTION_REFRESH, "NOT CONNECTED");
@@ -1791,6 +1872,7 @@ void ui_actions_prepare(UiState *state)
             disable(actions, UI_ACTION_MOVE, "READING");
             disable(actions, UI_ACTION_PASTE, "READING");
             disable(actions, UI_ACTION_NEW_FOLDER, "READING");
+            disable(actions, UI_ACTION_NEW_TEXT, "READING");
             disable(actions, UI_ACTION_RENAME, "READING");
             disable(actions, UI_ACTION_DELETE, "READING");
             disable(actions, UI_ACTION_REFRESH, "READING");
@@ -1828,13 +1910,22 @@ void ui_actions_prepare(UiState *state)
         /* R19: the write rows dim for the folder, not for the selection.
          * DOWNLOAD and REFRESH stay live while the clipboard is empty; PASTE
          * takes DOWNLOAD's row when a local clipboard is armed (U5). */
-        if (remote_read_only) {
-            disable(actions, UI_ACTION_UPLOAD, "READ ONLY");
-            disable(actions, UI_ACTION_PASTE, "READ ONLY");
-            disable(actions, UI_ACTION_MOVE, "READ ONLY");
-            disable(actions, UI_ACTION_NEW_FOLDER, "READ ONLY");
-            disable(actions, UI_ACTION_RENAME, "READ ONLY");
-            disable(actions, UI_ACTION_DELETE, "READ ONLY");
+        {
+            const UiPaneState *remote = &state->panes[remote_view];
+            int file_write =
+                LISTING_PERM_WRITE | LISTING_PERM_CREATE;
+            if (perm_denied(remote, file_write)) {
+                disable(actions, UI_ACTION_UPLOAD, "READ ONLY");
+                disable(actions, UI_ACTION_PASTE, "READ ONLY");
+                disable(actions, UI_ACTION_MOVE, "READ ONLY");
+                disable(actions, UI_ACTION_NEW_TEXT, "READ ONLY");
+            }
+            if (perm_denied(remote, LISTING_PERM_MKDIR))
+                disable(actions, UI_ACTION_NEW_FOLDER, "READ ONLY");
+            if (perm_denied(remote, LISTING_PERM_WRITE))
+                disable(actions, UI_ACTION_RENAME, "READ ONLY");
+            if (perm_denied(remote, LISTING_PERM_DELETE))
+                disable(actions, UI_ACTION_DELETE, "READ ONLY");
         }
         /* R3: a folder job owns the network lane. The cursor, the marks, and
          * the view switch stay live; a folder download and a second folder
@@ -1845,6 +1936,7 @@ void ui_actions_prepare(UiState *state)
             disable(actions, UI_ACTION_MOVE, "TRANSFER IN PROGRESS");
             disable(actions, UI_ACTION_PASTE, "TRANSFER IN PROGRESS");
             disable(actions, UI_ACTION_NEW_FOLDER, "TRANSFER IN PROGRESS");
+            disable(actions, UI_ACTION_NEW_TEXT, "TRANSFER IN PROGRESS");
             disable(actions, UI_ACTION_RENAME, "TRANSFER IN PROGRESS");
             disable(actions, UI_ACTION_DELETE, "TRANSFER IN PROGRESS");
             disable(actions, UI_ACTION_REFRESH, "TRANSFER IN PROGRESS");
@@ -1859,7 +1951,8 @@ void ui_actions_prepare(UiState *state)
          * NO SELECTION cannot mask it. */
         if (state->right_view != remote_view)
             disable(actions, UI_ACTION_UPLOAD, "NO REMOTE VIEW");
-        else if (remote_read_only)
+        else if (perm_denied(&state->panes[remote_view],
+                             LISTING_PERM_WRITE | LISTING_PERM_CREATE))
             disable(actions, UI_ACTION_UPLOAD, "READ ONLY");
         else if (has_selection && !state->panes[remote_view].connected)
             disable(actions, UI_ACTION_UPLOAD, "NOT CONNECTED");
@@ -1999,6 +2092,70 @@ static void texteditor_begin_open(UiState *state, UiPane pane,
         set_status(state, "WAITING FOR NETWORK LANE");
 }
 
+/*
+ * R12/KTD9: the new-file entry opens an empty buffer with no path. Nothing is
+ * written and nothing is stat'd; the worker publishes OPEN at once, and the
+ * name arrives only when the first save needs a target.
+ */
+static void texteditor_begin_new(UiState *state, UiPane pane, UiCommand *out,
+                                 int max, int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+    UiCommand *c;
+
+    texteditor_reset(editor);
+    editor->state = UI_TEXTEDITOR_OPENING;
+    editor->pane = pane;
+    editor->origin_screen = UI_SCREEN_WORKSPACE;
+    editor->new_file = 1;
+    editor->rail_index = UI_TEXTEDITOR_ROW_FIND;
+    editor->match_case = 0;
+    editor->cursor_line = 0;
+    editor->cursor_column = 0;
+    editor->first_line = 0;
+    editor->horizontal = 0;
+
+    c = emit(out, max, count, UI_CMD_TEXTEDIT_NEW);
+    if (c != NULL)
+        c->pane = pane;
+}
+
+/* R12: the untitled buffer has no path until its first save. */
+static int texteditor_needs_name(const UiTextEditor *editor)
+{
+    return editor->new_file && editor->path[0] == '\0';
+}
+
+/*
+ * R12: the system dialog collects the file name. A failed first save keeps the
+ * last name so the prompt seeds it; `close_after` is set only by the
+ * Back-with-edits SAVE answer.
+ */
+static void texteditor_ask_name(UiState *state, UiCommand *out, int max,
+                                int *count, int close_after)
+{
+    UiTextEditor *editor = &state->texteditor;
+    UiCommand *c = emit(out, max, count, UI_CMD_OPEN_IME);
+
+    if (c == NULL)
+        return;
+    c->field = UI_FIELD_NAME;
+    c->value = PATH_NAME_MAX - 1;
+    c->index = 0;
+    fmt_copy(c->title, sizeof(c->title), "FILE NAME");
+    fmt_copy(c->text, sizeof(c->text), editor->new_name);
+
+    state->text.open = 1;
+    state->text.field = UI_FIELD_NAME;
+    state->text.masked = 0;
+    state->text.max = PATH_NAME_MAX - 1;
+    fmt_copy(state->text.title, sizeof(state->text.title), "FILE NAME");
+    fmt_copy(state->text.value, sizeof(state->text.value), editor->new_name);
+
+    editor->name_prompt = 1;
+    editor->name_prompt_close = close_after;
+}
+
 /* R1/R4: the window follows the cursor in whole rows. */
 static void texteditor_reveal(UiTextEditor *editor)
 {
@@ -2125,6 +2282,10 @@ static void texteditor_run_rail(UiState *state, UiCommand *out, int max,
         }
         if (!editor->dirty) {
             texteditor_message(editor, "NO CHANGES");
+            return;
+        }
+        if (texteditor_needs_name(editor)) {
+            texteditor_ask_name(state, out, max, count, 0);
             return;
         }
         {
@@ -2547,6 +2708,13 @@ static void texteditor_confirm_choice(UiState *state, UiConfirmKind kind,
                          "SAVE IN PROGRESS.");
                 return;
             }
+            if (texteditor_needs_name(editor)) {
+                /* R12: Back-with-edits SAVE asks the name; the answer saves
+                 * and then closes. */
+                close_confirm(state, 0);
+                texteditor_ask_name(state, out, max, count, 1);
+                return;
+            }
             cmd = emit(out, max, count, UI_CMD_TEXTEDIT_CLOSE);
             if (cmd != NULL)
                 cmd->value = 1;
@@ -2694,17 +2862,20 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
         preview_close(state, out, max, count);
         return 0;
     case UI_KEY_L1:
-    case UI_KEY_R1:
-        /* R4: cancel any fetch, switch slots, and re-attach to the new view's
-         * cursor. The cancel precedes the bind so no old sidecar survives. */
+    case UI_KEY_R1: {
+        /* U3/R5: the keys name a side here too. A repeat leaves the card
+         * bound where it is; a real switch cancels the fetch and re-attaches
+         * to the new view's cursor. */
+        UiPane target = pane_slot_target(state, event->key);
+        if (state->active_pane == target)
+            return 1;
         preview_cancel(state, out, max, count);
-        state->active_pane = state->active_pane == UI_PANE_LOCAL
-                                 ? state->right_view
-                                 : UI_PANE_LOCAL;
+        state->active_pane = target;
         set_focus(state, UI_FOCUS_LIST);
         if (!preview_bind_cursor(state, state->active_pane, out, max, count))
             preview_clear(state);
         return 1;
+    }
     case UI_KEY_LEFT:
     case UI_KEY_RIGHT:
         /* The d-pad has no horizontal meaning in the card; consume it so it
@@ -2850,6 +3021,74 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
     }
 }
 
+/* U3/R6: leaving a folder stores its cursor, and the parent's cursor becomes
+ * the folder row the user is leaving. */
+static void go_parent(UiState *state, UiPaneState *pane, int local_pane,
+                      UiCommand *out, int max, int *count)
+{
+    if (local_pane && strcmp(pane->path, "*") == 0) {
+        set_status(state, "AT ROOT");
+        return;
+    }
+    if (!local_pane && !pane->connected) {
+        set_status(state, "NOT CONNECTED");
+        return;
+    }
+    if (!local_pane && pane->loading) {
+        set_status(state, "READING");
+        return;
+    }
+    if (!local_pane && strcmp(pane->path, "/") == 0) {
+        set_status(state, "AT ROOT");
+        return;
+    }
+    if (local_pane && path_is_volume_root(pane->path)) {
+        cursor_mem_store(pane, local_pane, "*", pane->path);
+    } else {
+        const char *child = path_leaf(pane->path);
+        Path parent;
+        if (child[0] != '\0' && path_parent(pane->path, &parent) == PATH_OK)
+            cursor_mem_store(pane, local_pane, parent.text, child);
+    }
+    UiCommand *c = emit(out, max, count, UI_CMD_GO_PARENT);
+    if (c != NULL)
+        c->pane = state->active_pane;
+}
+
+/* U3/R5: one folder open for Cross and the d-pad's Right. */
+static void open_row_folder(UiState *state, UiPaneState *pane, int local_pane,
+                            const UiRow *row, UiCommand *out, int max,
+                            int *count)
+{
+    char full[PATH_MAX_LEN];
+    if (row->type == UI_ROW_VOLUME) {
+        fmt_copy(full, sizeof(full), row->name);
+    } else if (!join_path(state->active_pane, pane, row->name, full,
+                          sizeof(full))) {
+        set_status(state, "PATH TOO LONG");
+        return;
+    }
+    if (!local_pane && !pane->connected) {
+        set_status(state, "NOT CONNECTED");
+        return;
+    }
+    if (!local_pane && pane->loading) {
+        set_status(state, "READING");
+        return;
+    }
+    if (!local_pane && folder_job_busy(state)) {
+        set_action_error(state, pane, "TRANSFER IN PROGRESS");
+        return;
+    }
+    fmt_copy(pane->pending_path, sizeof(pane->pending_path), full);
+    pane->loading = 1;
+    UiCommand *c = emit(out, max, count, UI_CMD_OPEN_PATH);
+    if (c != NULL) {
+        c->pane = state->active_pane;
+        fmt_copy(c->path, sizeof(c->path), full);
+    }
+}
+
 static void handle_workspace_key(UiState *state, const UiStateEvent *event,
                                  UiCommand *out, int max, int *count)
 {
@@ -2880,11 +3119,13 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
     }
 
     if (key == UI_KEY_L1 || key == UI_KEY_R1) {
-        /* L/R moves between the left slot and whichever view the right slot
-         * shows; it is a slot move, never a session action (KTD1). */
-        state->active_pane = state->active_pane == UI_PANE_LOCAL
-                                 ? state->right_view
-                                 : UI_PANE_LOCAL;
+        /* U3/R5: the keys name a side, never a toggle: L1 is always the left
+         * slot and R1 is always the right slot's current view. A repeat is a
+         * no-op. */
+        UiPane target = pane_slot_target(state, key);
+        if (state->active_pane == target)
+            return;
+        state->active_pane = target;
         set_focus(state, UI_FOCUS_LIST);
         return;
     }
@@ -2896,6 +3137,17 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
     case UI_KEY_TRIANGLE:
         enter_screen(state, UI_SCREEN_ACTIONS);
         ui_actions_prepare(state);
+        /* U10/R13: the ledger's write rows need the folder's facts. The
+         * probe is lazy: it starts only when the user opens ACTIONS on a
+         * remote folder whose permissions are still unknown. */
+        if (state->active_pane == ui_pane_remote_view() &&
+            state->panes[state->active_pane].connected &&
+            !state->panes[state->active_pane].loading &&
+            !state->panes[state->active_pane].perm_known) {
+            UiCommand *c = emit(out, max, count, UI_CMD_PROBE_WRITE);
+            if (c != NULL)
+                c->pane = state->active_pane;
+        }
         return;
     case UI_KEY_START:
         enter_screen(state, UI_SCREEN_SERVER);
@@ -2909,10 +3161,7 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
 
     if (pane->session_lost) {
         if (key == UI_KEY_CROSS) {
-            begin_remote_connect(state, 0);
-            UiCommand *c = emit(out, max, count, UI_CMD_RECONNECT);
-            if (c != NULL)
-                c->pane = state->active_pane;
+            begin_remote_reconnect(state, out, max, count);
         } else if (key == UI_KEY_CIRCLE) {
             pane->session_lost = 0;
             set_status(state, "");
@@ -3032,27 +3281,7 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
             /* The unsafe-name rule protects the local path a transfer builds.
              * It must not block navigation: the Vita server's own volume roots
              * are named `UX0:`, `UR0:`, and `UMA0:` (D65). */
-            if (!local_pane && !pane->connected) {
-                set_status(state, "NOT CONNECTED");
-                return;
-            }
-            if (!local_pane && pane->loading) {
-                set_status(state, "READING");
-                return;
-            }
-            /* R3: a remote folder open is dim while a folder job owns the
-             * lane; the row stays drawn and the reason takes the pane line. */
-            if (!local_pane && folder_job_busy(state)) {
-                set_action_error(state, pane, "TRANSFER IN PROGRESS");
-                return;
-            }
-            fmt_copy(pane->pending_path, sizeof(pane->pending_path), full);
-            pane->loading = 1;
-            UiCommand *c = emit(out, max, count, UI_CMD_OPEN_PATH);
-            if (c != NULL) {
-                c->pane = state->active_pane;
-                fmt_copy(c->path, sizeof(c->path), full);
-            }
+            open_row_folder(state, pane, local_pane, row, out, max, count);
             return;
         }
 
@@ -3065,34 +3294,21 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
         return;
     }
     case UI_KEY_CIRCLE:
-        if (local_pane && strcmp(pane->path, "*") == 0) {
-            set_status(state, "AT ROOT");
-            return;
-        }
-        if (local_pane && path_is_volume_root(pane->path)) {
-            UiCommand *c = emit(out, max, count, UI_CMD_GO_PARENT);
-            if (c != NULL)
-                c->pane = state->active_pane;
-            return;
-        }
-        if (!local_pane && !pane->connected) {
-            set_status(state, "NOT CONNECTED");
-            return;
-        }
-        if (!local_pane && pane->loading) {
-            set_status(state, "READING");
-            return;
-        }
-        if (!local_pane && strcmp(pane->path, "/") == 0) {
-            set_status(state, "AT ROOT");
-            return;
-        }
-        {
-            UiCommand *c = emit(out, max, count, UI_CMD_GO_PARENT);
-            if (c != NULL)
-                c->pane = state->active_pane;
-        }
+        go_parent(state, pane, local_pane, out, max, count);
         return;
+    case UI_KEY_LEFT:
+        /* U3/R5: Left is the parent, the same trip as Circle on "..". */
+        go_parent(state, pane, local_pane, out, max, count);
+        return;
+    case UI_KEY_RIGHT: {
+        /* U3/R5: Right enters the selected folder; a file has no right. */
+        const UiRow *row = selected_row(state, state->active_pane);
+        if (row == NULL ||
+            (row->type != UI_ROW_DIR && row->type != UI_ROW_VOLUME))
+            return;
+        open_row_folder(state, pane, local_pane, row, out, max, count);
+        return;
+    }
     case UI_KEY_SQUARE: {
         const UiRow *row = selected_row(state, state->active_pane);
         if (row == NULL || row->type == UI_ROW_UP ||
@@ -3124,6 +3340,46 @@ static void clip_clear(UiState *state)
     state->clip_mode = UI_CLIP_NONE;
     state->clip_origin = UI_CLIP_ORIGIN_LOCAL;
     state->clip_count = 0;
+    state->clip_from_marks = 0;
+    /* U1/KTD1: a newer clipboard invalidates a running paste's right to clear
+     * it at its terminal. */
+    state->clip_gen++;
+}
+
+/* U1/KTD1: a terminal ends only the operation it belongs to. Marks clear when
+ * the terminal's batch is the one that consumed them; the clipboard clears
+ * when the paste's generation is still the current one. */
+static void clear_at_terminal(UiState *state, const UiStateEvent *event)
+{
+    unsigned id = event->batch_id;
+    if (id == 0)
+        return;
+    int terminal = 0;
+    switch (event->kind) {
+    case UI_EVT_BATCH_DONE:
+    case UI_EVT_TRANSFER_CANCELLED:
+        terminal = 1;
+        break;
+    case UI_EVT_TRANSFER_DONE:
+    case UI_EVT_TRANSFER_FAILED:
+        terminal = event->item_total <= 0 ||
+                   event->item_index >= event->item_total;
+        break;
+    default:
+        break;
+    }
+    if (!terminal)
+        return;
+    if (state->marks_batch == id) {
+        for (int i = 0; i < UI_PANE_COUNT; ++i)
+            clear_marks(&state->panes[i]);
+        state->marks_batch = 0;
+    }
+    if (state->clip_batch == id) {
+        if (state->clip_gen == state->clip_paste_gen)
+            clip_clear(state);
+        state->clip_batch = 0;
+    }
 }
 
 static void clear_remote_session(UiState *state)
@@ -3158,15 +3414,35 @@ static void clear_remote_session(UiState *state)
         clip_clear(state);
 }
 
-static void begin_remote_connect(UiState *state, int from_sites)
+static void begin_remote_connect(UiState *state, int from_sites,
+                                 const char *start_path)
 {
     /* A connect attempt replaces the current session before it dials: the
      * pane drops its rows and identity now, so a failure cannot leave the old
      * session looking live (KTD4, R13). */
     clear_remote_session(state);
+    if (start_path != NULL && start_path[0] != '\0')
+        fmt_copy(state->panes[ui_pane_remote_view()].path,
+                 sizeof(state->panes[ui_pane_remote_view()].path), start_path);
     state->panes[ui_pane_remote_view()].loading = 1;
     state->sites.connecting = 1;
     state->sites.connect_from_sites = from_sites;
+}
+
+/* U2/R4: a reconnect keeps the dead session's last path so the worker can
+ * return to it; a fresh connect still starts at the root. */
+static void begin_remote_reconnect(UiState *state, UiCommand *out, int max,
+                                   int *count)
+{
+    char last[PATH_MAX_LEN];
+    UiPane view = ui_pane_remote_view();
+    fmt_copy(last, sizeof(last), state->panes[view].path);
+    begin_remote_connect(state, 0, last);
+    UiCommand *c = emit(out, max, count, UI_CMD_RECONNECT);
+    if (c != NULL) {
+        c->pane = state->active_pane;
+        fmt_copy(c->path, sizeof(c->path), last);
+    }
 }
 
 /* One connect failure, recorded where the site card reads it. The card keeps
@@ -3183,15 +3459,21 @@ static void set_site_failure(UiState *state, const char *text)
 /* The site book is a wrapping list too. A wrap starts a fresh window instead
  * of leaving the old offset behind: down shows the top, up shows the last
  * window (R24, AE11). */
-static void move_site_selection(UiState *state, int delta)
+static void move_site_selection(UiState *state, int delta, int wrap)
 {
     UiSiteList *sites = &state->sites;
     if (sites->count <= 0)
         return;
 
     int raw = sites->selected + delta;
-    int next = ((raw % sites->count) + sites->count) % sites->count;
-    int wrapped = raw < 0 || raw >= sites->count;
+    int next;
+    int wrapped = 0;
+    if (wrap) {
+        next = ((raw % sites->count) + sites->count) % sites->count;
+        wrapped = raw < 0 || raw >= sites->count;
+    } else {
+        next = raw < 0 ? 0 : raw >= sites->count ? sites->count - 1 : raw;
+    }
     sites->selected = next;
 
     if (wrapped) {
@@ -3210,10 +3492,10 @@ static void handle_sites_key(UiState *state, const UiStateEvent *event,
 {
     switch (event->key) {
     case UI_KEY_UP:
-        move_site_selection(state, -1);
+        move_site_selection(state, -1, 1);
         return;
     case UI_KEY_DOWN:
-        move_site_selection(state, 1);
+        move_site_selection(state, 1, 1);
         return;
     case UI_KEY_CROSS: {
         if (state->sites.count <= 0) {
@@ -3226,7 +3508,7 @@ static void handle_sites_key(UiState *state, const UiStateEvent *event,
             set_status(state, "TRANSFER IN PROGRESS");
             return;
         }
-        begin_remote_connect(state, 1);
+        begin_remote_connect(state, 1, NULL);
         UiCommand *c = emit(out, max, count, UI_CMD_CONNECT_SITE);
         if (c != NULL)
             c->index = state->sites.selected;
@@ -3589,6 +3871,16 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
          * it. Flipping the view preserves the session and both views' state
          * (R8, KTD3). It stays reachable when the remote view is lost or
          * disconnected because nothing here reads the session. */
+        if (action == UI_ACTION_RECONNECT) {
+            if (state->panes[ui_pane_remote_view()].session_lost) {
+                begin_remote_reconnect(state, out, max, count);
+                leave_screen(state);
+            } else {
+                set_status(state, "NOT CONNECTED");
+            }
+            return;
+        }
+
         if (action == UI_ACTION_SWITCH_LOCAL ||
             action == UI_ACTION_SWITCH_REMOTE) {
             UiPane view = action == UI_ACTION_SWITCH_LOCAL
@@ -3596,6 +3888,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                               : ui_pane_remote_view();
             state->right_view = view;
             state->active_pane = view;
+            cursor_mem_clear(&state->panes[view]);
             leave_screen(state);
             set_status(state, action == UI_ACTION_SWITCH_LOCAL
                                   ? "SWITCHED TO LOCAL"
@@ -3663,7 +3956,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 set_status(state, "MAX 32 PER BATCH");
                 return;
             }
-            state->batch_seq++;
+            begin_batch(state, 1);
             int index = 0;
             for (int i = 0; i < pane->mark_count && index < total; ++i) {
                 const char *name = pane->marks[i].path.text;
@@ -3715,6 +4008,19 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             leave_screen(state);
             texteditor_begin_open(state, state->active_pane, full, 1, out,
                                   max, count);
+            return;
+        }
+
+        /* U9/R12: NEW TEXT FILE opens the untitled editor. The reducer has
+         * already removed the row where it cannot apply; a stale ledger that
+         * still names it must not create anything. */
+        if (action == UI_ACTION_NEW_TEXT) {
+            if (!ui_state_writes_allowed(state)) {
+                set_status(state, "FONT UNAVAILABLE");
+                return;
+            }
+            leave_screen(state);
+            texteditor_begin_new(state, state->active_pane, out, max, count);
             return;
         }
 
@@ -3802,7 +4108,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 source_count = 1;
             }
 
-            state->batch_seq++;
+            begin_batch(state, pane->mark_count > 0);
             for (int i = 0; i < source_count; ++i) {
                 UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
                 if (c == NULL) {
@@ -3851,6 +4157,8 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 state->clip_sizes[0] = state->actions.source_size;
                 state->clip_size_known[0] =
                     (uint8_t)state->actions.source_size_known;
+                state->clip_from_marks = 0;
+                state->clip_gen++;
                 leave_screen(state);
                 return;
             }
@@ -3868,6 +4176,8 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 state->clip_sizes[i] = pane->marks[i].size;
                 state->clip_size_known[i] = (uint8_t)pane->marks[i].size_known;
             }
+            state->clip_from_marks = 1;
+            state->clip_gen++;
             leave_screen(state);
             return;
         }
@@ -3960,7 +4270,10 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                      destination);
             state->confirm_from_worker = 0;
 
-            state->batch_seq++;
+            /* U1/KTD1/AE1: a paste of a marked set consumes those marks too;
+             * the terminal clears them with the clipboard. */
+            state->clip_batch = begin_batch(state, state->clip_from_marks);
+            state->clip_paste_gen = state->clip_gen;
             int index = 0;
             for (int i = 0; i < state->clip_count; ++i) {
                 if (!keep[i])
@@ -3990,8 +4303,6 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                          state->clip_paths[i].text);
                 fmt_copy(c->path2, sizeof(c->path2), destination);
             }
-            if (state->clip_mode == UI_CLIP_MOVE)
-                clip_clear(state);
             leave_screen(state);
             return;
         }
@@ -4024,7 +4335,8 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
-        if (!state->actions.has_selection && action != UI_ACTION_NEW_FOLDER) {
+        if (!state->actions.has_selection && action != UI_ACTION_NEW_FOLDER &&
+            action != UI_ACTION_NEW_TEXT) {
             set_status(state, "NO SELECTION");
             return;
         }
@@ -4149,7 +4461,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
 
         if (action == UI_ACTION_UPLOAD || action == UI_ACTION_DOWNLOAD ||
             remote_move) {
-            state->batch_seq++;
+            begin_batch(state, use_marks);
             for (int i = 0; i < source_count; ++i) {
                 UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
                 if (c == NULL) {
@@ -4330,7 +4642,7 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
                      state->pending_action == UI_ACTION_UPLOAD ||
                      state->pending_action == UI_ACTION_DOWNLOAD) &&
                     pending->mark_count > 0) {
-                    state->batch_seq++;
+                    begin_batch(state, 1);
                     for (int i = 0; i < pending->mark_count; ++i) {
                         UiCommand *run = emit(out, max, count,
                                               UI_CMD_RUN_ACTION);
@@ -4595,9 +4907,10 @@ int ui_state_writes_allowed(const UiState *state)
     return state != NULL && state->font_ready != 0;
 }
 
-/* A mark in the folder being listed must match a row. Marks in other folders
- * survive directory changes, but a deleted file must not stay marked and
- * reappear in the next DELETE confirmation. */
+/* A mark in the folder being listed must match a row, or a deleted file would
+ * stay marked and reappear in the next DELETE confirmation. Marks outside the
+ * listed folder are the navigation clear's job (R15); this pass leaves them
+ * untouched. */
 static void prune_marks(UiPaneState *pane, int remote)
 {
     int keep = 0;
@@ -4674,13 +4987,15 @@ void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
     capture_mounts(state, pane, rows, count, truncated);
     UiPaneState *p = &state->panes[pane];
     int restored = -1;
-    if (p->cursor_valid) {
-        /* Put the cursor back on the name it held before the reload; a name
-         * that is gone keeps the old index and lets clamp_pane settle it. */
-        int local = ui_pane_is_local(pane);
+    int local = ui_pane_is_local(pane);
+    const char *remembered = cursor_mem_get(p, local, p->path);
+    if (remembered != NULL) {
+        /* U3/R6: put the cursor back on the row this folder remembered; a
+         * name that is gone keeps the old index and lets clamp_pane settle
+         * it. The entry stays, so a later visit restores it again. */
         for (int r = 0; r < count; ++r) {
-            int same = local ? ci_equal(rows[r].name, p->cursor_name)
-                             : strcmp(rows[r].name, p->cursor_name) == 0;
+            int same = local ? ci_equal(rows[r].name, remembered)
+                             : strcmp(rows[r].name, remembered) == 0;
             if (same) {
                 restored = r;
                 break;
@@ -4688,7 +5003,6 @@ void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
         }
         if (restored >= 0)
             p->selected = restored;
-        p->cursor_valid = 0;
     }
     p->rows = rows;
     p->row_count = count;
@@ -4814,6 +5128,12 @@ void ui_state_set_texteditor_view(UiState *state, const UiTextEditorView *view)
         editor->cursor_column = view->cursor_column;
         editor->first_line = view->first_line;
         editor->horizontal = view->horizontal;
+        /* R12: the first save publishes its new path; from then on the buffer
+         * is an ordinary file and Save no longer asks for a name. */
+        if (view->path[0] != '\0') {
+            fmt_copy(editor->path, sizeof(editor->path), view->path);
+            editor->new_file = 0;
+        }
         /* R13: a find that found nothing is not an active find. */
         if (strcmp(view->message, "NOT FOUND") == 0)
             editor->find_active = 0;
@@ -4954,13 +5274,14 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         }
         if (state->screen == UI_SCREEN_WORKSPACE &&
             state->focus == UI_FOCUS_LIST) {
-            /* The stick moves the cursor like a list control: the step is the
-             * deflection and the view follows, never a detached scroll. */
-            move_selection(&state->panes[state->active_pane], event->stick_y,
-                           1);
+            /* U4/KTD3: one row per tilt on the lists, clamped at the ends;
+             * the deflection's magnitude belongs to the editor and the card
+             * scroll. */
+            move_selection(&state->panes[state->active_pane],
+                           event->stick_y > 0 ? 1 : -1, 0);
         } else if (state->screen == UI_SCREEN_SITES &&
                    state->focus == UI_FOCUS_SITES) {
-            move_site_selection(state, event->stick_y);
+            move_site_selection(state, event->stick_y > 0 ? 1 : -1, 0);
         }
         break;
     case UI_EVT_LISTING_BEGIN: {
@@ -4979,18 +5300,16 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             strcmp(state->preview.folder, next) != 0)
             preview_close(state, out, max, &count);
         if (volume_changed(event->pane, pane->path, next))
-            clear_marks(pane);
+            cursor_mem_clear(pane);
         int path_changed = strcmp(pane->path, next) != 0;
         int new_session = !pane->connected || pane->session_lost;
-        /* A reload lists the folder already open: remember the cursor's name
-         * so the new rows can put the cursor back on it (R9, KTD7). */
-        pane->cursor_valid = 0;
-        if (!path_changed && !new_session && pane->rows != NULL &&
-            pane->selected >= 0 && pane->selected < pane->row_count) {
-            fmt_copy(pane->cursor_name, sizeof(pane->cursor_name),
-                     pane->rows[pane->selected].name);
-            pane->cursor_valid = pane->cursor_name[0] != '\0';
-        }
+        /* U3/R6: remember the folder's cursor before it leaves the screen. A
+         * reload stores the row it is about to re-find; a folder open stores
+         * the row the user is leaving behind. */
+        if (!new_session && pane->rows != NULL && pane->selected >= 0 &&
+            pane->selected < pane->row_count)
+            cursor_mem_store(pane, ui_pane_is_local((UiPane)event->pane),
+                             pane->path, pane->rows[pane->selected].name);
         fmt_copy(pane->path, sizeof(pane->path), next);
         pane->pending_path[0] = '\0';
         pane->loading = 1;
@@ -5011,6 +5330,11 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             clear_marks(pane);
         }
         if (path_changed) {
+            /* R15/D166: a marked set belongs to the folder it was made in.
+             * Moving to another folder drops it at the listing begin, the
+             * way a desktop selection clears when the folder changes; a
+             * reload of the same folder keeps it. */
+            clear_marks(pane);
             pane->rows = NULL;
             pane->row_count = 0;
             pane->selected = 0;
@@ -5054,8 +5378,6 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
                 pane->selected = 0;
                 pane->scroll = 0;
                 pane->empty = 1;
-                /* No rows arrived, so a reload has nothing to restore. */
-                pane->cursor_valid = 0;
                 fmt_copy(pane->error, sizeof(pane->error), event->text);
             } else {
                 pane->error[0] = '\0';
@@ -5088,7 +5410,14 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             pane->session_lost = 1;
             pane->loading = 0;
             pane->pending_path[0] = '\0';
-            pane->empty = pane->row_count == 0;
+            /* U2/R4: no stale file survives the session; the dim band keeps
+             * the last path for the reconnect. */
+            pane->rows = NULL;
+            pane->row_count = 0;
+            pane->selected = 0;
+            pane->scroll = 0;
+            cursor_mem_clear(pane);
+            pane->empty = 1;
             pane->perm_known = 0;
             pane->perm_mask = 0;
             /* Do not keep showing the dead site as if it were still current. */
@@ -5263,6 +5592,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     }
     case UI_EVT_TRANSFER_DONE: {
+        clear_at_terminal(state, event);
         UiDock *lane = lane_for(state, event);
         lane->active = 0;
         if (lane == &state->dock && lane->focused)
@@ -5293,6 +5623,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     }
     case UI_EVT_TRANSFER_CANCELLED: {
+        clear_at_terminal(state, event);
         UiDock *lane = event->direction_known ? lane_for(state, event)
                                               : &state->dock;
         lane->active = 0;
@@ -5329,6 +5660,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     }
     case UI_EVT_TRANSFER_FAILED: {
+        clear_at_terminal(state, event);
         UiDock *lane = lane_for(state, event);
         lane->active = 0;
         if (lane == &state->dock && lane->focused)
@@ -5353,6 +5685,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     }
     case UI_EVT_BATCH_DONE: {
+        clear_at_terminal(state, event);
         UiDock *lane = &state->local_dock;
         lane->active = 0;
         lane->queued = 0;
@@ -5377,14 +5710,27 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         if (event->text[0] != '\0')
             fmt_copy(lane->message, sizeof(lane->message), event->text);
         lane_terminal(state, lane);
-        /* D18: a completed batch does not clear marks. */
         break;
     }
     case UI_EVT_SERVER_STATE:
         state->server.run = (UiServerRun)event->value;
         state->server.clients = event->clients;
-        if (event->port > 0)
+        if (event->port > 0) {
+            if (state->server.port != event->port)
+                state->server.error[0] = '\0';
             state->server.port = event->port;
+        }
+        /* U11/R14: a bind failure keeps its reason on the screen and points
+         * at the port row; a successful start clears it. */
+        if (event->text[0] != '\0')
+            fmt_copy(state->server.error, sizeof(state->server.error),
+                     event->text);
+        if (event->focus == UI_SERVER_FOCUS_PORT)
+            state->server.focus_start = 0;
+        else if (event->focus == UI_SERVER_FOCUS_START)
+            state->server.focus_start = 1;
+        if (state->server.run == UI_SERVER_ON)
+            state->server.error[0] = '\0';
         if (event->address_known) {
             fmt_copy(state->server.address, sizeof(state->server.address), event->address);
             state->server.address_known = 1;
@@ -5597,6 +5943,45 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             ui_state_password_close(state);
             break;
         }
+        /* R12: the untitled buffer's name prompt answers the editor, not the
+         * site book. The typed name travels raw; the worker normalizes the
+         * `.txt` suffix and checks the target. */
+        if (state->texteditor.name_prompt &&
+            state->text.field == UI_FIELD_NAME &&
+            state->screen == UI_SCREEN_TEXT_EDITOR) {
+            UiTextEditor *editor = &state->texteditor;
+            int close_after = editor->name_prompt_close;
+            const char *text =
+                event->ime_text != NULL ? event->ime_text : event->text;
+            size_t len = event->ime_text != NULL ? event->ime_len
+                                                 : strlen(event->text);
+
+            state->text.open = 0;
+            editor->name_prompt = 0;
+            editor->name_prompt_close = 0;
+            if (!event->ok)
+                break;
+            if (event->truncated) {
+                texteditor_message(editor, "NAME TRUNCATED");
+                break;
+            }
+            if (len == 0) {
+                texteditor_message(editor, "NAME REQUIRED");
+                break;
+            }
+            if (len > PATH_NAME_MAX - 1u)
+                len = PATH_NAME_MAX - 1u;
+            memcpy(editor->new_name, text, len);
+            editor->new_name[len] = '\0';
+            {
+                UiCommand *cmd = emit(out, max, &count, UI_CMD_TEXTEDIT_SAVE);
+                if (cmd != NULL) {
+                    fmt_copy(cmd->text, sizeof(cmd->text), editor->new_name);
+                    cmd->value = close_after ? 1 : 0;
+                }
+            }
+            break;
+        }
         /* U6/R7: the editor's three field ids copy the transient result into
          * the worker command (line) or the card's own field (term and
          * replacement). A truncated result is refused and the line stays. */
@@ -5730,6 +6115,19 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             UiPaneState *pane = &state->panes[event->pane];
             pane->perm_known = event->perm_known;
             pane->perm_mask = event->perm_mask;
+            if (state->screen == UI_SCREEN_ACTIONS &&
+                state->active_pane == (UiPane)event->pane) {
+                /* U10/R13: the answer re-gates the open ledger but must not
+                 * move the user's cursor off the row they chose. */
+                UiAction keep = (UiAction)state->actions.selected;
+                int had = state->actions.visible_count > 0;
+                ui_actions_prepare(state);
+                if (had && keep < UI_ACTION_COUNT &&
+                    state->actions.enabled[keep]) {
+                    state->actions.selected = (int)keep;
+                    actions_reveal(&state->actions);
+                }
+            }
         }
         break;
     case UI_EVT_EDIT_SITE:

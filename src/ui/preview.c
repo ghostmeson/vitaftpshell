@@ -22,11 +22,9 @@
  * dock and legend survive without a compositing rule.
  */
 
-#define CARD_BAND_LABEL_Y 4.0f
-#define CARD_BAND_PATH_BASELINE 36.5f
-#define CARD_BAND_RULE_Y 43.0f
-#define CARD_BAND_SUBJECT_Y 50.0f
-#define CARD_BAND_SUBJECT_RULE_Y 74.0f
+#define CARD_BAND_BASELINE 24.0f
+#define CARD_BAND_RULE_Y 33.0f
+#define CARD_BAND_LABEL_GAP 8.0f
 #define CARD_CRUMB_H 26.0f
 #define CARD_VALUE_GAP 12.0f
 
@@ -73,8 +71,6 @@ static int preview_has_entry_cursor(const UiPreview *preview)
 
 static const char *pane_label(UiPane pane)
 {
-    if (pane == UI_PANE_LOCAL_RIGHT)
-        return "LOCAL RIGHT";
     if (pane == UI_PANE_REMOTE)
         return "REMOTE";
     return "LOCAL";
@@ -149,6 +145,8 @@ static void archive_dir_prefix(const UiPreview *preview, char *out, size_t cap)
     out[n] = '\0';
 }
 
+static const UiPreviewEntry *cursor_entry(const UiPreview *preview);
+
 static void crumb_text(const UiPreview *preview, char *out, size_t cap)
 {
     if (out == NULL || cap == 0)
@@ -167,11 +165,22 @@ static void crumb_text(const UiPreview *preview, char *out, size_t cap)
 
     if (preview_is_archive(preview) || preview->state == UI_PREVIEW_PACKAGE) {
         char prefix[PATH_MAX_LEN];
+        const UiPreviewEntry *entry = cursor_entry(preview);
+
         archive_dir_prefix(preview, prefix, sizeof(prefix));
         if (prefix[0] != '\0')
             snprintf(out, cap, "%s / %s", preview->name, prefix);
         else
             snprintf(out, cap, "%s", preview->name);
+        if (entry != NULL) {
+            char leaf[PATH_NAME_MAX + 4];
+            size_t used;
+
+            leaf_name(entry->name, leaf, sizeof(leaf));
+            used = strlen(out);
+            if (leaf[0] != '\0' && used < cap)
+                snprintf(out + used, cap - used, " / %s", leaf);
+        }
     }
 }
 
@@ -187,73 +196,28 @@ static const UiPreviewEntry *cursor_entry(const UiPreview *preview)
     return &preview->payload.entries[preview->entry_selected];
 }
 
-/* R3: position follows the entry cursor inside an archive and the pane's
- * selection everywhere else. */
-static void row_position(const UiState *state, int *row, int *total)
-{
-    const UiPreview *preview = &state->preview;
-
-    if (preview_is_archive(preview)) {
-        int count = preview->payload.entry_total > 0
-                        ? preview->payload.entry_total
-                        : preview->entry_count;
-        *total = count;
-        *row = preview->entry_count > 0 && preview->entry_selected >= 0
-                   ? preview->entry_selected + 1
-                   : 0;
-        if (*row > count)
-            *row = count;
-        return;
-    }
-
-    {
-        const UiPaneState *pane = &state->panes[preview->pane];
-        *total = pane->row_count;
-        *row = pane->row_count > 0 && pane->selected >= 0 &&
-                       pane->selected < pane->row_count
-                   ? pane->selected + 1
-                   : 0;
-    }
-}
-
 static void band_draw(const UiState *state, const Rect *b)
 {
     const UiPreview *preview = &state->preview;
     const UiPreviewEntry *entry = cursor_entry(preview);
+    const char *path = preview->path[0] != '\0' ? preview->path
+                                                : preview->folder;
     float left = b->x;
     float right = b->x + b->w;
-    float width = b->w;
-    int row = 0;
-    int total = 0;
-
-    row_position(state, &row, &total);
-
-    font_text_role(TEXT_TITLE, pane_label(preview->pane), left,
-                   b->y + CARD_BAND_LABEL_Y, C_YELLOW, TEXT_TRACK_TITLE);
-
-    char position[40];
-    snprintf(position, sizeof(position), "ROW %d OF %d", row, total);
-    font_text_role_right(TEXT_LABEL, position, right,
-                         b->y + CARD_BAND_LABEL_Y, C_DIM,
-                         TEXT_TRACK_NONE);
-
+    float baseline = b->y + CARD_BAND_BASELINE;
+    char label[16];
     char fitted[PATH_MAX_LEN + 4];
-    font_fit_role(TEXT_READING, preview->folder, width, fitted, sizeof(fitted),
-                  TEXT_TRACK_NONE);
-    font_text_role_baseline(TEXT_READING, fitted, left,
-                            b->y + CARD_BAND_PATH_BASELINE, C_CYAN,
-                            TEXT_TRACK_NONE);
-
-    ui_hair(left, b->y + CARD_BAND_RULE_Y, width);
-
-    char subject[PATH_NAME_MAX + 4];
-    if (entry != NULL)
-        leaf_name(entry->name, subject, sizeof(subject));
-    else
-        snprintf(subject, sizeof(subject), "%s", preview->name);
-
     char size[32];
+    char facts[64];
     const char *type;
+    float label_w;
+    float facts_w;
+    float path_x;
+    float path_max;
+
+    snprintf(label, sizeof(label), "%s:", pane_label(preview->pane));
+    label_w = font_width_role(TEXT_TITLE, label, TEXT_TRACK_TITLE);
+
     if (entry != NULL) {
         fmt_size(size, sizeof(size), entry->size, entry->size_known);
         type = entry->is_dir ? "DIR" : "FILE";
@@ -272,23 +236,25 @@ static void band_draw(const UiState *state, const Rect *b)
         type = "FILE";
     }
 
-    char facts[64];
     snprintf(facts, sizeof(facts), "%s  %s", size, type);
-    float facts_w = font_width_role(TEXT_LABEL, facts, TEXT_TRACK_NONE);
-    float subject_baseline =
-        b->y + CARD_BAND_SUBJECT_Y + font_ascent_role(TEXT_READING);
-    font_text_role_baseline(TEXT_LABEL, facts, right - facts_w,
-                            subject_baseline, C_DIM, TEXT_TRACK_NONE);
+    facts_w = font_width_role(TEXT_LABEL, facts, TEXT_TRACK_NONE);
 
-    float name_max = width - facts_w - CARD_VALUE_GAP;
-    if (name_max < 24.0f)
-        name_max = 24.0f;
-    font_fit_role(TEXT_READING, subject, name_max, fitted, sizeof(fitted),
-                  TEXT_TRACK_NONE);
-    font_text_role(TEXT_READING, fitted, left,
-                   b->y + CARD_BAND_SUBJECT_Y, C_WHITE, TEXT_TRACK_NONE);
+    font_text_role_baseline(TEXT_TITLE, label, left, baseline, C_WHITE,
+                            TEXT_TRACK_TITLE);
+    font_text_role_baseline(TEXT_LABEL, facts, right - facts_w, baseline,
+                            C_DIM, TEXT_TRACK_NONE);
 
-    ui_hair(left, b->y + CARD_BAND_SUBJECT_RULE_Y, width);
+    path_x = left + label_w + CARD_BAND_LABEL_GAP;
+    path_max = right - facts_w - CARD_VALUE_GAP - path_x;
+    if (path_max < 0.0f)
+        path_max = 0.0f;
+    font_fit_role_start(TEXT_READING, path, path_max, fitted, sizeof(fitted),
+                        TEXT_TRACK_NONE);
+    if (fitted[0] != '\0')
+        font_text_role_baseline(TEXT_READING, fitted, path_x, baseline, C_DIM,
+                                TEXT_TRACK_NONE);
+
+    ui_hair(left, b->y + CARD_BAND_RULE_Y, b->w);
 }
 
 /* The state's own rows begin below the band, inside the shell body. */
@@ -828,8 +794,15 @@ void preview_draw(const UiState *state)
     safe.w = (float)r[0].w;
     safe.h = (float)r[0].h;
 
-    body = ui_card_draw(safe, "PREVIEW", TEXT_TITLE, "O",
-                        circle_label(preview));
+    {
+        const char *key_label = circle_label(preview);
+        uint32_t key_color =
+            key_label != NULL && strcmp(key_label, "CLOSE") == 0 ? C_RED
+                                                                 : C_DIM;
+
+        body = ui_card_draw_labeled(safe, "PREVIEW", TEXT_TITLE, "O",
+                                    key_label, key_color);
+    }
     band_draw(state, &body);
     content = content_rect(body);
     card_body(state, &content);

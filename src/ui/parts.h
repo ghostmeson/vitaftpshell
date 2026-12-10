@@ -90,6 +90,14 @@ float ui_keycap(const char *glyph, const char *label, float x, float y);
 float ui_keycap_right(const char *glyph, const char *label, float x_right,
                       float y, float min_x);
 
+/* The bare keycap triangle at a keycap origin; no plate, no label. */
+void ui_triangle(float x, float y);
+
+/* The right-aligned keycap with an explicit label colour. */
+float ui_keycap_right_color(const char *glyph, const char *label,
+                            float x_right, float y, float min_x,
+                            uint32_t label_color);
+
 /* A right-aligned legend run, returning the x of its left edge. */
 float ui_legend_right(TextRole role, const char *text, float x_right, float y,
                       uint32_t color);

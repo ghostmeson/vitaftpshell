@@ -180,6 +180,16 @@ static Rect band(const UiState *state, UiPane pane, const LayoutRect *r)
     } else {
         float text_max = width;
 
+        if (ui_state_pane_read_only(p)) {
+            snprintf(value, sizeof(value), "READ ONLY");
+            value_color = C_RED;
+            text_max -= font_width_role(TEXT_READING, value,
+                                        TEXT_TRACK_NONE) +
+                        PANE_PATH_GAP;
+            if (text_max < 0.0f)
+                text_max = 0.0f;
+        }
+
         if (p->site[0] != '\0') {
             char host[128];
             const char *separator = "  ";

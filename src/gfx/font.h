@@ -79,6 +79,14 @@ void font_fit_role(TextRole role, const char *s, float max_w, char *out,
                    size_t out_n, float track);
 
 /*
+ * The tail-keeping fit: when the whole string does not fit, the head is
+ * dropped on a UTF-8 boundary and the result begins with `..`, so the end of a
+ * path stays readable. A string that fits is copied unchanged.
+ */
+void font_fit_role_start(TextRole role, const char *s, float max_w, char *out,
+                         size_t out_n, float track);
+
+/*
  * Greedy word wrap to at most two lines at the role's own face and width.
  * Returns the number of lines written (0, 1, or 2). A line breaks at a space,
  * never inside a word, and a string longer than two lines ends its second line

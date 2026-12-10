@@ -1,17 +1,61 @@
 # Verification
 
-**Build:** vitaftpshell-v01.00-b136.vpk (packaged 2026-12-10)
-**SHA-256:** 9222ce1d73ec08f43793bcc0fb2f9f5603ee689c123321a90d60090fc75f75aa
-**ELF:** build/vitaftpshell, 3,228,620 bytes
-**Commit:** `2ab0334` on `fix/ui-polish-regressions` (U1 through U7; the U8 docs commit follows)
+**Build:** vitaftpshell-v01.01-b142.vpk (packaged 2026-12-10)
+**SHA-256:** 0fa52a3e813ef896173f502813e0c4855528a125b51f57595979f6acdda4dfb5
+**ELF:** build/vitaftpshell, 3,240,160 bytes
+**Commit:** the U13 tree on `fix/ux-bugs-followup` (the handoff commit)
 **Console:** PS Vita 3.65 Enso (PCH-1000); the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-10
 **Status:** `verified` for the 87-row functional matrix (D95, D154) and for the
 b136 UI regression fix row M88 (operator report, 2026-12-10, PCH-1000). The
-v0.1.0 release is a CI rebuild of the b135 application source; the v0.1.1
+b142 handoff (the review-hardened UX and bug pass plus U13's folder-scoped
+marks) is host-complete; its console rows are PENDING. The v0.1.0 release is a
+CI rebuild of the b135 application source; the
+v0.1.1
 release is the b136 fix release. AES password
 creation and AES decryption are refused on the current VitaSDK libarchive;
 ZipCrypto reading is the password path.
+
+## UX and bug pass (b141, host)
+
+**Build:** `vitaftpshell-v01.01-b141.vpk` (1,686,047 bytes; SHA-256
+`19c1e154e64e2e7372bff297dbd44cb0c8ac40bc8a648de3d8aaa7d4d631f917`)
+**ELF:** `build/vitaftpshell`, 3,240,160 bytes
+**Source:** the review-hardened U12 tree on `fix/ux-bugs-followup`
+(D165)
+**Host:** `./tools/test/run.sh` passes; ASan and TSan pass; the 94-state
+preview renders; the docs gate passes; `./build.sh` emits one b141 VPK.
+The review-hardened suites add the paste-terminal marks, ledger keep, three
+focus states, exact-pair negatives, plain-rename 550, directory target, aside
+rollback, reply-code reset, existing probe, refused DELE, unknown-STAT save,
+and `.vtps.old` debris cases.
+**Stack gate:** handle_action 9,848 B, fixed chain 55,616 B, scan 1,188 B,
+UI 80 B, all inside budget.
+**Console:** PENDING. The operator's pass records the cleared marks and
+clipboard, the restored cursor, the one-line preview, the `△ COMMANDS` hint,
+the saved remote file, the symlink preview, the new file, `READ ONLY` on a
+read-only host, and the bind-failure line.
+**Test note:** one full-suite run before the final gate hit a transient
+`test_app_thread_xfer` STOR-byte assertion (the peer thread's capture was read
+before the append); two subsequent full runs and both sanitizer runs passed.
+The harness timing race is a follow-up, not a product failure.
+
+## Marks clear on navigation (b142, host)
+
+**Build:** `vitaftpshell-v01.01-b142.vpk` (1,686,090 bytes; SHA-256
+`0fa52a3e813ef896173f502813e0c4855528a125b51f57595979f6acdda4dfb5`)
+**ELF:** `build/vitaftpshell`, 3,240,160 bytes
+**Source:** the U13 tree on `fix/ux-bugs-followup` (D166)
+**Host:** `./tools/test/run.sh` passes; ASan and TSan pass; the 94-state
+preview renders; the docs gate passes; `./build.sh` emits one b142 VPK.
+The mark tests assert a local and a remote navigation clear, a same-folder
+reload keep, the L/R keep, the right-pane switch keep, and the volume change.
+**Stack gate:** handle_action 9,848 B, fixed chain 55,616 B, scan 1,188 B,
+UI 80 B, all inside budget.
+**Console:** PENDING. The operator's pass records that a marked set clears when
+the pane enters another folder, a same-folder refresh keeps it, L/R and the
+view switch keep it, and the clipboard still crosses the folder change,
+alongside the b141 rows.
 
 ## D95 console pass (b135, PCH-1000)
 

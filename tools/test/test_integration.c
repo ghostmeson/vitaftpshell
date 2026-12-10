@@ -196,11 +196,19 @@ static void connect_site(App *app, FakePeer *peer)
 
 static void select_remote(App *app)
 {
-    /* A connect from SITES already activates the remote view; pressing L/R
-     * again would move back to the left pane. */
+    /* A connect from SITES already activates the remote view; R1 names the
+     * right slot whether or not it is already active. */
     if (app_state(app)->active_pane != UI_PANE_REMOTE)
-        press(app, INPUT_BIT(INPUT_L1));
+        press(app, INPUT_BIT(INPUT_R1));
     CHECK(app_state(app)->active_pane == UI_PANE_REMOTE);
+}
+
+/* Isolate a test from the lazy write probe: the folder's facts are already
+ * known, so opening ACTIONS sends no probe. */
+static void remote_perms_known(App *app)
+{
+    app_state(app)->panes[UI_PANE_REMOTE].perm_known = 1;
+    app_state(app)->panes[UI_PANE_REMOTE].perm_mask = LISTING_PERM_WRITES;
 }
 
 static void select_local(App *app)
@@ -321,6 +329,7 @@ static void test_download_destination_failure(void)
 }
 
 static void select_local_named(App *app, const char *name);
+static void select_view_named(App *app, UiPane view, const char *name);
 static void enter_ux0_data(App *app);
 static void start_upload(App *app, FakePeer *peer);
 static void enter_local_named(App *app, const char *name, const char *path);
@@ -623,7 +632,7 @@ static void test_local_rename_aside_notice(void)
     select_local_named(app, "OLD.TXT");
     fake_ime_queue_text("NEW.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -747,6 +756,68 @@ static void test_connect_from_sites_returns(void)
     app_destroy(app);
 }
 
+/* U2/R4: a dropped session clears the dead listing but keeps the last path,
+ * and RECONNECT's first listing asks for that path instead of the root. */
+static void test_reconnect_last_path(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+
+    FakePeer *peer = peer_new();
+    static const char *listing =
+        "type=dir;modify=20240101000000; SUB\r\n"
+        "type=file;size=5;modify=20240101000000; TEST.BIN\r\n";
+    static const char *sub =
+        "type=file;size=3;modify=20240101000000; INNER.TXT\r\n";
+    connect_site_listing(app, peer, listing, "HELLO");
+    fake_peer_set_sub_listing(peer, sub);
+    select_view_named(app, UI_PANE_REMOTE, "SUB");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 120; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        UiPaneState *pane = &app_state(app)->panes[UI_PANE_REMOTE];
+        if (strcmp(pane->path, "/SUB") == 0 && !pane->loading)
+            break;
+    }
+    CHECK(strcmp(app_state(app)->panes[UI_PANE_REMOTE].path, "/SUB") == 0);
+    CHECK(remote_row_named(app, "INNER.TXT") != NULL);
+
+    /* Drop the control channel; the client reports the lost session. */
+    fake_net_reset_peer(fake_peer_control(peer));
+    for (int i = 0; i < 200; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->panes[UI_PANE_REMOTE].session_lost)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].session_lost == 1);
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].row_count == 0);
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].selected == 0);
+    CHECK(strcmp(app_state(app)->panes[UI_PANE_REMOTE].path, "/SUB") == 0);
+
+    /* The lost ledger offers RECONNECT first; its first listing is /SUB. */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.visible_count == 2);
+    CHECK(app_state(app)->actions.visible[0] == (int)UI_ACTION_RECONNECT);
+    CHECK(app_state(app)->actions.selected == (int)UI_ACTION_RECONNECT);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    (void)app_tick(app);
+    fake_peer_open(peer);
+    for (int i = 0; i < 200; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        UiPaneState *pane = &app_state(app)->panes[UI_PANE_REMOTE];
+        if (pane->connected && !pane->loading)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].connected == 1);
+    CHECK(strcmp(fake_peer_last_list_path(peer), "/SUB") == 0);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
 /* Leaving SITES while the worker dials keeps the screen and the pane focus;
  * only the right slot's view switches to remote (R13). */
 static void test_connect_success_after_leaving_sites(void)
@@ -861,7 +932,8 @@ static void test_failed_connect_replaces_session(void)
 static void select_view_named(App *app, UiPane view, const char *name)
 {
     if (app_state(app)->active_pane != view)
-        press(app, INPUT_BIT(INPUT_L1));
+        press(app, view == UI_PANE_LOCAL ? INPUT_BIT(INPUT_L1)
+                                         : INPUT_BIT(INPUT_R1));
     CHECK(app_state(app)->active_pane == view);
 
     /* Drive the cursor to the row by index, never across the last row: with a
@@ -921,7 +993,7 @@ static void switch_right_view(App *app, int to_local)
 {
     UiPane slot = app_state(app)->right_view;
     if (app_state(app)->active_pane != slot)
-        press(app, INPUT_BIT(INPUT_L1));
+        press(app, INPUT_BIT(INPUT_R1));
     CHECK(app_state(app)->active_pane == slot);
 
     press(app, INPUT_BIT(INPUT_TRIANGLE));
@@ -929,7 +1001,7 @@ static void switch_right_view(App *app, int to_local)
     int want = (int)(to_local ? UI_ACTION_SWITCH_LOCAL
                               : UI_ACTION_SWITCH_REMOTE);
     for (int guard = 0;
-         guard < 12 && app_state(app)->actions.selected != want; ++guard)
+         guard < 16 && app_state(app)->actions.selected != want; ++guard)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == want);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1014,7 +1086,7 @@ static void test_local_file_actions(void)
     CHECK(app_state(app)->screen == UI_SCREEN_ACTIONS);
     CHECK(strcmp(app_state(app)->actions.path, "ux0:data/OLD.TXT") == 0);
     CHECK(app_state(app)->actions.enabled[UI_ACTION_DELETE] == 1);
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1041,7 +1113,7 @@ static void test_local_file_actions(void)
     select_local_named(app, "NEWDIR");
     fake_ime_queue_text("RENAMED");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1144,10 +1216,9 @@ static void test_clipboard_copy(void)
     pump(app, NULL, 20);
 
     CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
-    /* D109: a COPY set survives its paste, so one clip can feed several
-     * destinations. The MOVE test still asserts the clear. */
-    CHECK(app_state(app)->clip_mode == UI_CLIP_COPY);
-    CHECK(app_state(app)->clip_count == 1);
+    /* U1/KD2: the paste terminal consumes the set; one job, one clip. */
+    CHECK(app_state(app)->clip_mode == UI_CLIP_NONE);
+    CHECK(app_state(app)->clip_count == 0);
     CHECK(fake_fs_exists("ux0:data/DEST/SRC.TXT"));
     CHECK(fake_fs_exists("ux0:data/SRC.TXT"));
     CHECK(content_is("ux0:data/DEST/SRC.TXT", "HELLO"));
@@ -1199,7 +1270,7 @@ static void test_delete_confirm_fresh(void)
     select_local_named(app, "A.TXT");
     press(app, INPUT_BIT(INPUT_SQUARE));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* COPY..DELETE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1216,7 +1287,7 @@ static void test_delete_confirm_fresh(void)
     /* The next delete must name B, never the removed A. */
     select_local_named(app, "B.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     CHECK(app_state(app)->screen == UI_SCREEN_CONFIRM);
@@ -1245,7 +1316,7 @@ static void test_delete_inside_tai_and_protected(void)
      * high-risk gate. */
     select_local_named(app, "x.suprx");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     CHECK(app_state(app)->screen == UI_SCREEN_CONFIRM);
@@ -1260,7 +1331,7 @@ static void test_delete_inside_tai_and_protected(void)
     /* Confirm it. */
     select_local_named(app, "x.suprx");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     press(app, INPUT_BIT(INPUT_RIGHT));
@@ -1271,7 +1342,7 @@ static void test_delete_inside_tai_and_protected(void)
     /* boot_config.txt is denied before a confirmation can open. */
     select_local_named(app, "boot_config.txt");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     CHECK(app_state(app)->confirm.kind == UI_CONFIRM_NONE);
@@ -1625,9 +1696,145 @@ static void test_remote_write_refusal_never_marks(void)
     press(app, INPUT_BIT(INPUT_CROSS));
     pump(app, peer, 100);
 
-    CHECK(fake_peer_mkd_count(peer) == 1);
+    /* The lazy probe also sends one MKD; the user's folder is the next. */
+    CHECK(fake_peer_mkd_count(peer) >= 1);
     CHECK(app_state(app)->status[0] != '\0');
+    /* The probe's file half still succeeded, so the folder is known writable
+     * for files; only the mkdir bit is absent (R13). */
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 1);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           LISTING_PERM_MKDIR) == 0);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           (LISTING_PERM_WRITE | LISTING_PERM_CREATE)) != 0);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/* U10/R13: opening ACTIONS on an unknown remote folder probes MKD/RMD and
+ * STOR/DELE, reports the observed bits, and re-gates the open ledger. */
+static void test_remote_probe(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
     CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 0);
+
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->screen == UI_SCREEN_ACTIONS);
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->panes[UI_PANE_REMOTE].perm_known)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 1);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           LISTING_PERM_WRITES) == LISTING_PERM_WRITES);
+    CHECK(app_state(app)->screen == UI_SCREEN_ACTIONS);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_DELETE] == 1);
+    CHECK(fake_peer_mkd_count(peer) >= 1);
+    CHECK(fake_peer_stor_count(peer) >= 1);
+    CHECK(fake_peer_dele_count(peer) >= 1);
+    CHECK(!fake_fs_exists("ux0:data/vitaFTPShell/editor/spool/probe.bin"));
+
+    /* A refused MKD leaves the mkdir bit absent; the file half still runs. */
+    fake_peer_destroy(peer);
+    app_destroy(app);
+
+    app = make_app();
+    if (app == NULL)
+        return;
+    peer = peer_new();
+    fake_peer_set_mkd_fail(peer, 1);
+    connect_site(app, peer);
+    select_remote(app);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->panes[UI_PANE_REMOTE].perm_known)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 1);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           LISTING_PERM_MKDIR) == 0);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           (LISTING_PERM_WRITE | LISTING_PERM_CREATE)) != 0);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_NEW_FOLDER] == 0);
+    CHECK(strcmp(app_state(app)->actions.reason[UI_ACTION_NEW_FOLDER],
+                 "READ ONLY") == 0);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_UPLOAD] == 1);
+
+    /* A refused STOR leaves the file-write bits absent. */
+    fake_peer_destroy(peer);
+    app_destroy(app);
+
+    app = make_app();
+    if (app == NULL)
+        return;
+    peer = peer_new();
+    fake_peer_set_stor_fail(peer, 1);
+    connect_site(app, peer);
+    select_remote(app);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->panes[UI_PANE_REMOTE].perm_known)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 1);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           (LISTING_PERM_WRITE | LISTING_PERM_CREATE)) == 0);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_UPLOAD] == 0);
+
+    /* A pre-existing .vtps.probe is never adopted: the folder stays unknown
+     * and the leftover is named. */
+    fake_peer_destroy(peer);
+    app_destroy(app);
+    app = make_app();
+    if (app == NULL)
+        return;
+    peer = peer_new();
+    fake_peer_set_exists_path(peer, "/.vtps.probe");
+    connect_site(app, peer);
+    select_remote(app);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->panes[UI_PANE_REMOTE].perm_known ||
+            strstr(app_state(app)->status, "PROBE FILE EXISTS") != NULL)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 0);
+    CHECK(strstr(app_state(app)->status, "PROBE FILE EXISTS") != NULL);
+
+    /* A refused removal leaves the folder unknown and reports the leftover. */
+    fake_peer_destroy(peer);
+    app_destroy(app);
+    app = make_app();
+    if (app == NULL)
+        return;
+    peer = peer_new();
+    fake_peer_set_delete_fail(peer, "/.vtps.probe");
+    connect_site(app, peer);
+    select_remote(app);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0; i < 200; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (strstr(app_state(app)->status, "PROBE NOT REMOVED") != NULL)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 0);
+    CHECK(strstr(app_state(app)->status, "PROBE NOT REMOVED") != NULL);
 
     fake_peer_destroy(peer);
     app_destroy(app);
@@ -1649,6 +1856,7 @@ static void test_remote_mutations(void)
 
     /* NEW FOLDER: cursor on ".." is no selection; the folder is the target. */
     fake_ime_queue_text("NEWDIR");
+    remote_perms_known(app);
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> MOVE */
@@ -1667,6 +1875,7 @@ static void test_remote_mutations(void)
     press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> MOVE */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> NEW FOLDER */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* -> NEW TEXT FILE */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> RENAME */
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1678,7 +1887,7 @@ static void test_remote_mutations(void)
     press(app, INPUT_BIT(INPUT_UP));
     press(app, INPUT_BIT(INPUT_UP));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 8; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* -> DELETE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1703,9 +1912,9 @@ static void test_remote_disconnect_and_reconnect(void)
     connect_site(app, peer);
     select_remote(app);
 
-    /* DISCONNECT is the eleventh remote action. */
+    /* DISCONNECT is the twelfth remote action. */
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DISCONNECT);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1846,8 +2055,9 @@ static void test_remote_refresh(void)
         "type=file;size=9;modify=20240101000000; OTHER.TXT\r\n";
     fake_peer_set_listing(peer, fresh);
 
+    remote_perms_known(app);
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 9; ++i) /* DOWNLOAD, COPY, MOVE, ... -> REFRESH */
+    for (int i = 0; i < 10; ++i) /* DOWNLOAD, COPY, MOVE, ... -> REFRESH */
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_REFRESH);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -2674,7 +2884,7 @@ static void test_download_final_reply_loses_queue(void)
     CHECK(fake_peer_listing_count(again) >= 1);
 
     if (app_state(app)->active_pane != UI_PANE_REMOTE)
-        press(app, INPUT_BIT(INPUT_L1));
+        press(app, INPUT_BIT(INPUT_R1));
     CHECK(app_state(app)->active_pane == UI_PANE_REMOTE);
     (void)app_tick(app);
     press(app, INPUT_BIT(INPUT_SQUARE));
@@ -3122,8 +3332,14 @@ static void test_local_duplicate_prompt(void)
     CHECK(!fake_fs_exists("ux0:data/A copy.TXT"));
     CHECK(content_is("ux0:data/A.TXT", "A"));
 
-    /* D109: the COPY set survived the cancelled paste, so PASTE is still the
-     * first row. SAVE DUPLICATES takes A copy.TXT and leaves the original. */
+    /* U1/KD2: the cancelled paste consumed the set too. Re-arm the COPY,
+     * then SAVE DUPLICATES takes A copy.TXT and leaves the original. */
+    CHECK(app_state(app)->clip_mode == UI_CLIP_NONE);
+    CHECK(app_state(app)->clip_count == 0);
+    select_local_named(app, "A.TXT");
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    app_state(app)->actions.selected = UI_ACTION_COPY;
+    press(app, INPUT_BIT(INPUT_CROSS));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3141,7 +3357,12 @@ static void test_local_duplicate_prompt(void)
     CHECK(app_state(app)->local_dock.skipped == 0);
     CHECK(app_state(app)->local_dock.failed == 0);
 
-    /* A second run takes the next free name (AE4), still without a re-arm. */
+    /* A second run takes the next free name (AE4) from a fresh COPY. */
+    CHECK(app_state(app)->clip_mode == UI_CLIP_NONE);
+    select_local_named(app, "A.TXT");
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    app_state(app)->actions.selected = UI_ACTION_COPY;
+    press(app, INPUT_BIT(INPUT_CROSS));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3372,7 +3593,7 @@ static void test_deferred_worker_confirmation(void)
     enter_ux0_data(app);
     select_local_named(app, "DEL.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3421,7 +3642,7 @@ static void test_local_rename_conflict(void)
     select_local_named(app, "OLD.TXT");
     fake_ime_queue_text("NEW.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3440,7 +3661,7 @@ static void test_local_rename_conflict(void)
     select_local_named(app, "OLD.TXT");
     fake_ime_queue_text("NEW.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     pump(app, NULL, 20);
@@ -3693,7 +3914,7 @@ static void test_cross_view_delete_reload(void)
     /* The left pane deletes A.TXT through ACTIONS. */
     select_view_named(app, UI_PANE_LOCAL, "A.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* COPY..DELETE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3739,7 +3960,7 @@ static void test_unaffected_local_view_stays(void)
 
     select_view_named(app, UI_PANE_LOCAL, "A.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3882,7 +4103,7 @@ static void test_rename_reloads_parent(void)
     select_view_named(app, UI_PANE_LOCAL, "B.TXT");
     fake_ime_queue_text("C.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* COPY..RENAME */
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -4927,6 +5148,7 @@ static void test_remote_clipboard_download(void)
 
     /* Cursor on TEST.BIN (row 1); COPY is the second remote row. */
     press(app, INPUT_BIT(INPUT_DOWN));
+    remote_perms_known(app);
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DOWNLOAD);
     press(app, INPUT_BIT(INPUT_DOWN));
@@ -5041,6 +5263,7 @@ static void test_remote_clipboard_folder(void)
     /* The remote root has no ".." row, so SUB is already under the cursor. */
     CHECK(strcmp(app_state(app)->panes[UI_PANE_REMOTE].rows[0].name, "SUB") ==
           0);
+    remote_perms_known(app);
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
     CHECK(app_state(app)->actions.selected == UI_ACTION_COPY);
@@ -5056,8 +5279,10 @@ static void test_remote_clipboard_folder(void)
     CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
     press(app, INPUT_BIT(INPUT_CROSS));
 
-    for (int i = 0; i < 40 && !worker_folder_active(app_worker(app)); ++i)
+    for (int i = 0; i < 80 && !worker_folder_active(app_worker(app)); ++i) {
         (void)app_tick(app);
+        fake_peer_serve(peer);
+    }
     CHECK(worker_folder_active(app_worker(app)) == 1);
     folder_run(app, peer);
     folder_expect_idle(app);
@@ -7972,6 +8197,24 @@ static CreateOutcome create_finish(ArchiveHarness *harness, int max_steps)
     return outcome;
 }
 
+/* U7/R10/AE7: a creation job past its target must reach its terminal without
+ * a second card. The pre-fix flow queued the password card here, so a take
+ * that finds one is the regression. It runs the lane to its terminal exactly
+ * like create_finish, which then only drains the published events. */
+static int create_no_card(ArchiveHarness *harness, int max_steps)
+{
+    for (int i = 0; i < max_steps; ++i) {
+        HandoffConfirm confirm;
+        memset(&confirm, 0, sizeof(confirm));
+        if (handoff_confirm_take(harness->handoff, &confirm))
+            return 0;
+        if (worker_local_kind(harness->worker) == LOCAL_JOB_NONE)
+            return 1;
+        worker_step(harness->worker);
+    }
+    return 1;
+}
+
 /* The archive inspection stays inside its 16 KiB read buffer. The first local
  * header is at offset 0. */
 static unsigned create_le16(const unsigned char *p)
@@ -8051,11 +8294,13 @@ static void test_create_single_file(void)
     int done_before = log_count("\ttransfer_done\t");
     CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
 
+    /* U7/R10/AE7: a free target asks nothing. The begin used to queue the
+     * creation password card before the first step ran, so this take is the
+     * regression check: no card, and the lane is already writing. */
     HandoffConfirm confirm;
     memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CHECK(handoff_confirm_take(harness.handoff, &confirm) == 0);
+    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_COMPRESS);
 
     CreateOutcome outcome = create_finish(&harness, 2000);
     CHECK(outcome.started_seen);
@@ -8100,10 +8345,6 @@ static void test_create_folder_and_empty(void)
 
     const char *game[] = {"ux0:data/game"};
     CHECK(create_begin(&harness, "ux0:data", game, 1, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome folder = create_finish(&harness, 2000);
     CHECK(folder.terminal_seen);
     CHECK(folder.terminal.ok == 1);
@@ -8115,9 +8356,6 @@ static void test_create_folder_and_empty(void)
 
     const char *empty[] = {"ux0:data/empty"};
     CHECK(create_begin(&harness, "ux0:data", empty, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome empty_zip = create_finish(&harness, 2000);
     CHECK(empty_zip.terminal_seen);
     CHECK(empty_zip.terminal.ok == 1);
@@ -8145,10 +8383,6 @@ static void test_create_marks_name(void)
     const char *sources[] = {"ux0:data/games/a.txt", "ux0:data/games/b.txt",
                              "ux0:data/games/c"};
     CHECK(create_begin(&harness, "ux0:data/games", sources, 3, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome outcome = create_finish(&harness, 2000);
     CHECK(outcome.terminal_seen);
     CHECK(outcome.terminal.ok == 1);
@@ -8174,10 +8408,6 @@ static void test_create_volume_root_and_source_collision(void)
 
     const char *marks[] = {"ux0:a.txt", "ux0:b.txt"};
     CHECK(create_begin(&harness, "ux0:", marks, 2, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome root = create_finish(&harness, 2000);
     CHECK(root.terminal_seen);
     CHECK(root.terminal.ok == 1);
@@ -8185,10 +8415,6 @@ static void test_create_volume_root_and_source_collision(void)
 
     const char *zip[] = {"ux0:data/game.zip"};
     CHECK(create_begin(&harness, "ux0:data", zip, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome collision = create_finish(&harness, 2000);
     CHECK(collision.terminal_seen);
     CHECK(collision.terminal.ok == 1);
@@ -8233,10 +8459,8 @@ static void test_create_target_conflict(void)
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
     archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    /* U7/R10: REPLACE is the last question; no password card follows. */
+    CHECK(create_no_card(&harness, 2000) == 1);
     CreateOutcome replaced = create_finish(&harness, 2000);
     CHECK(replaced.terminal_seen);
     CHECK(replaced.terminal.ok == 1);
@@ -8254,9 +8478,6 @@ static void test_create_target_conflict(void)
     memset(&confirm, 0, sizeof(confirm));
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     fake_fs_fail_op(FAKE_FS_OP_READ, FS_DENIED);
     CreateOutcome failed = create_finish(&harness, 2000);
     CHECK(failed.terminal_seen);
@@ -8271,9 +8492,6 @@ static void test_create_target_conflict(void)
     memset(&confirm, 0, sizeof(confirm));
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     archive_answer(&harness, &confirm, UI_CHOICE_SAVE_DUPLICATE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome both = create_finish(&harness, 2000);
     CHECK(both.terminal_seen);
     CHECK(both.terminal.ok == 1);
@@ -8387,9 +8605,6 @@ static void test_create_unreadable_entry(void)
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
     archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     fake_fs_fail_op(FAKE_FS_OP_READ, FS_DENIED);
     CreateOutcome outcome = create_finish(&harness, 2000);
     CHECK(outcome.terminal_seen);
@@ -8404,9 +8619,6 @@ static void test_create_unreadable_entry(void)
     fake_fs_seed_file("ux0:data/locked/inside.txt", "I", 1);
     const char *folder[] = {"ux0:data/locked"};
     CHECK(create_begin(&harness, "ux0:data", folder, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     fake_fs_fail_op(FAKE_FS_OP_LIST, FS_DENIED);
     CreateOutcome unreadable = create_finish(&harness, 2000);
     CHECK(unreadable.terminal_seen);
@@ -8436,10 +8648,6 @@ static void test_create_size_change(void)
 
     const char *sources[] = {"ux0:data/big.bin"};
     CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
 
     /* PREFLIGHT opens the temp; the next step stats the source and opens it. */
     worker_step(harness.worker);
@@ -8464,9 +8672,6 @@ static void test_create_size_change(void)
     fake_fs_seed_file("ux0:data/root.bin", root_a, sizeof(root_a));
     const char *root_sources[] = {"ux0:data/root.bin"};
     CHECK(create_begin(&harness, "ux0:data", root_sources, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     fake_fs_seed_file("ux0:data/root.bin", root_b, sizeof(root_b));
     CreateOutcome root = create_finish(&harness, 2000);
     CHECK(root.terminal_seen);
@@ -8484,9 +8689,6 @@ static void test_create_size_change(void)
     fake_fs_seed_file("ux0:data/same.bin", big, sizeof(big));
     const char *same_sources[] = {"ux0:data/same.bin"};
     CHECK(create_begin(&harness, "ux0:data", same_sources, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     worker_step(harness.worker);
     worker_step(harness.worker);
     fake_fs_seed_file("ux0:data/same.bin", same, sizeof(same));
@@ -8520,10 +8722,6 @@ static void test_create_close_failure(void)
 
     const char *sources[] = {"ux0:data/close.txt"};
     CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
 
     worker_step(harness.worker); /* preflight: temp and writer */
     worker_step(harness.worker); /* entry start: stat and open */
@@ -8561,9 +8759,6 @@ static void test_create_cancel(void)
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
     archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
 
     worker_step(harness.worker);
     CHECK(fake_fs_exists("ux0:data/big.zip.vftp.part"));
@@ -8585,10 +8780,9 @@ static void test_create_cancel(void)
     archive_harness_free(&harness);
 }
 
-/* R22-R24: no password writes an unprotected ZIP; a host passphrase writes
- * AES-256 and the session remembers it, so extraction opens without a prompt.
- * SET PASSWORD refuses with ENCRYPTION UNAVAILABLE and returns to the
- * question; an answer that is not on the table starts nothing. */
+/* R10/R22-R24: a creation asks no password question and writes an unprotected
+ * ZIP. The host-only `passphrase` hook still reaches AES-256 and the session
+ * remembers it, so extraction opens without a prompt. */
 static void test_create_password(void)
 {
     ArchiveHarness harness;
@@ -8626,9 +8820,8 @@ static void test_create_password(void)
     CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
     CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_TARGET);
     archive_answer(&harness, &confirm, UI_CHOICE_OVERWRITE);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    /* U7/R10: the overwrite answer is the last question. */
+    CHECK(create_no_card(&harness, 2000) == 1);
     CreateOutcome replaced = create_finish(&harness, 2000);
     CHECK(replaced.terminal_seen);
     CHECK(replaced.terminal.ok == 1);
@@ -8636,33 +8829,19 @@ static void test_create_password(void)
     CHECK(worker_password_lookup(harness.worker, "ux0:data/secret.zip",
                                  remembered, sizeof(remembered)) == 0);
 
-    /* SET is refused before a card or a writer exists; NO PASSWORD still
-     * writes the unprotected archive. */
+    /* R10/AE7: a free target writes the unprotected archive with no card at
+     * all. The console has no password answer, so the `passphrase` hook above
+     * is the only way to a protected ZIP and the only test of it. */
     fake_fs_seed_file("ux0:data/plain.txt", "plain\n", 6);
     const char *plain[] = {"ux0:data/plain.txt"};
     CHECK(create_begin(&harness, "ux0:data", plain, 1, NULL) == 1);
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    archive_answer(&harness, &confirm, UI_CHOICE_SET_PASSWORD);
-    CHECK(log_has("ENCRYPTION%20UNAVAILABLE"));
-    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_COMPRESS);
-    CHECK(!fake_fs_exists("ux0:data/plain.zip.vftp.part"));
-
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    CHECK(confirm.kind == UI_CONFIRM_ARCHIVE_PASSWORD);
-    archive_answer(&harness, &confirm, UI_CHOICE_SKIP);
-    CHECK(worker_local_kind(harness.worker) == LOCAL_JOB_COMPRESS);
-    CHECK(!fake_fs_exists("ux0:data/plain.zip.vftp.part"));
-
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
+    CHECK(handoff_confirm_take(harness.handoff, &confirm) == 0);
     CreateOutcome plain_zip = create_finish(&harness, 2000);
+    CHECK(plain_zip.started_seen);
     CHECK(plain_zip.terminal_seen);
     CHECK(plain_zip.terminal.ok == 1);
     CHECK(create_zip_method("ux0:data/plain.zip") == 8);
+    CHECK(!fake_fs_exists("ux0:data/plain.zip.vftp.part"));
 
     archive_harness_free(&harness);
 }
@@ -8705,10 +8884,6 @@ static void test_create_space(void)
 
     const char *sources[] = {"ux0:data/big.bin"};
     CHECK(create_begin(&harness, "ux0:data", sources, 1, NULL) == 1);
-    HandoffConfirm confirm;
-    memset(&confirm, 0, sizeof(confirm));
-    CHECK(archive_wait_confirm(&harness, &confirm, 100) == 1);
-    archive_answer(&harness, &confirm, UI_CHOICE_NO_PASSWORD);
     CreateOutcome outcome = create_finish(&harness, 2000);
     CHECK(outcome.terminal_seen);
     CHECK(outcome.terminal.ok == 0);
@@ -9108,6 +9283,86 @@ static void test_power_init_failure_log(void)
     }
     CHECK(logged);
     CHECK(!fake_power_held());
+
+    app_destroy(app);
+}
+
+/* U10/R13: a 550 refused delete on a folder with known facts clears the
+ * delete bit and re-gates the row; a 552/553 would stay unknown. */
+static void test_refused_write_stamp(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
+    /* Let the probe establish the worker's facts, then leave the ledger. */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->panes[UI_PANE_REMOTE].perm_known)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 1);
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    fake_peer_set_delete_fail(peer, "/TEST.BIN");
+
+    select_view_named(app, UI_PANE_REMOTE, "TEST.BIN");
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0;
+         i < 12 && app_state(app)->actions.selected != UI_ACTION_DELETE; ++i)
+        press(app, INPUT_BIT(INPUT_DOWN));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    CHECK(app_state(app)->screen == UI_SCREEN_CONFIRM);
+    press(app, INPUT_BIT(INPUT_RIGHT));
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, peer, 80);
+
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           LISTING_PERM_DELETE) == 0);
+    CHECK((app_state(app)->panes[UI_PANE_REMOTE].perm_mask &
+           (LISTING_PERM_WRITE | LISTING_PERM_CREATE)) != 0);
+
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->screen == UI_SCREEN_ACTIONS);
+    CHECK(app_state(app)->actions.enabled[UI_ACTION_DELETE] == 0);
+    CHECK(strcmp(app_state(app)->actions.reason[UI_ACTION_DELETE],
+                 "READ ONLY") == 0);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/* U11/R14: a bind failure keeps the red line and focuses the port; a
+ * successful start clears it. */
+static void test_server_bind_failure(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+
+    fake_net_set_link(1, 1, PEER_ADDR, 0);
+    fake_net_fail_listen_port(1337, 1);
+    press(app, INPUT_BIT(INPUT_START));
+    CHECK(app_state(app)->screen == UI_SCREEN_SERVER);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 100 && app_state(app)->server.error[0] == '\0'; ++i)
+        (void)app_tick(app);
+    CHECK(app_state(app)->server.run == UI_SERVER_OFF);
+    CHECK(strstr(app_state(app)->server.error, "BUSY") != NULL);
+    CHECK(app_state(app)->server.focus_start == 0);
+
+    fake_net_fail_listen_port(1337, 0);
+    press(app, INPUT_BIT(INPUT_UP)); /* the port focus is now on START */
+    CHECK(app_state(app)->server.focus_start == 1);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 100 && app_state(app)->server.run != UI_SERVER_ON; ++i)
+        (void)app_tick(app);
+    CHECK(app_state(app)->server.run == UI_SERVER_ON);
+    CHECK(app_state(app)->server.error[0] == '\0');
 
     app_destroy(app);
 }
@@ -9554,6 +9809,276 @@ static void test_texteditor_local(void)
     app_destroy(app);
 }
 
+/* U9/R12: the new-file flow at the worker boundary. Nothing exists until the
+ * first atomic save; the name normalization, overwrite question, failure
+ * return, and Back-with-edits close are the state changes. */
+static void test_texteditor_new_local(void)
+{
+    App *app = make_app_ex(NULL, NULL, "ux0:data", NULL, NULL);
+    CHECK(app != NULL);
+    if (app == NULL)
+        return;
+
+    HandoffTextEditor ed;
+
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+
+    /* Open an untitled buffer: one empty line, no path, no file. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.line_count == 1);
+    CHECK(ed.dirty == 0);
+    CHECK(!fake_fs_exists("ux0:data/notes.txt"));
+
+    /* The first save appends `.txt` and creates the file only then. */
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "hello");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    CHECK(ed.dirty == 1);
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(strcmp(ed.path, "ux0:data/notes.txt") == 0);
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ux0:data/notes.txt", body, sizeof(body));
+        CHECK(n == 5);
+        CHECK(memcmp(body, "hello", 5) == 0);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* The created file is in the folder listing the worker serves. */
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+    {
+        UiPaneState *pane = &app_state(app)->panes[UI_PANE_LOCAL];
+        int found = 0;
+        for (int i = 0; i < pane->row_count; ++i) {
+            if (strcmp(pane->rows[i].name, "notes.txt") == 0)
+                found = 1;
+        }
+        CHECK(found);
+    }
+
+    /* A typed `.txt` keeps its one suffix. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "two");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "plain.txt");
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(strcmp(ed.path, "ux0:data/plain.txt") == 0);
+    CHECK(fake_fs_exists("ux0:data/plain.txt"));
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* Another suffix gets `.txt` after it. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "md");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes.md");
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(strcmp(ed.path, "ux0:data/notes.md.txt") == 0);
+    CHECK(fake_fs_exists("ux0:data/notes.md.txt"));
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* An existing name asks before replacing it; CANCEL returns to the
+     * untitled buffer and the original bytes stay. */
+    fake_fs_seed_file("ux0:data/notes.txt", "original\n", 9);
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "changed");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(te_wait_prompt(app, UI_TEXTEDITOR_PROMPT_FILE_CHANGED, &ed, 60));
+    CHECK(ed.dirty == 1);
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ux0:data/notes.txt", body, sizeof(body));
+        CHECK(n == 9);
+        CHECK(memcmp(body, "original\n", 9) == 0);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.dirty == 1);
+
+    /* The retry asks again, and the accepted answer writes the new bytes. */
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(te_wait_prompt(app, UI_TEXTEDITOR_PROMPT_FILE_CHANGED, &ed, 60));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 1, NULL);
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(strcmp(ed.path, "ux0:data/notes.txt") == 0);
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ux0:data/notes.txt", body, sizeof(body));
+        CHECK(n == 7);
+        CHECK(memcmp(body, "changed", 7) == 0);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* A failed first save returns to the untitled buffer; the same name works
+     * once the write succeeds. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "retry");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    fake_fs_fail_op(FAKE_FS_OP_WRITE, FS_IO);
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "retry");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 60));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.save == UI_TEXTEDITOR_SAVE_FAILED);
+    CHECK(ed.dirty == 1);
+    fake_fs_fail_op(FAKE_FS_OP_WRITE, FS_OK);
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "retry");
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(strcmp(ed.path, "ux0:data/retry.txt") == 0);
+    CHECK(fake_fs_exists("ux0:data/retry.txt"));
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* Back on an untouched buffer closes and creates nothing. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+    CHECK(!fake_fs_exists("ux0:data/untitled.txt"));
+
+    /* A save from Back-with-edits carries the close flag and closes after the
+     * write. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "bye");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 1, "backed");
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 60));
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ux0:data/backed.txt", body, sizeof(body));
+        CHECK(n == 3);
+        CHECK(memcmp(body, "bye", 3) == 0);
+    }
+    CHECK(!worker_texteditor_active(app_worker(app)));
+
+    /* A name the path table refuses keeps the buffer and writes nothing. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "denied");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "../escape");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.save == UI_TEXTEDITOR_SAVE_FAILED);
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    te_ticks(app, 3);
+
+    app_destroy(app);
+}
+
+/* U9/R12: the action reaches the untitled buffer through the app, the dirty
+ * Save asks for the name through the system dialog, and the created path keeps
+ * the editor open; a Back-with-edits save closes after its write. */
+static void test_texteditor_new_app(void)
+{
+    App *app = make_app_ex(NULL, NULL, "ux0:data", NULL, NULL);
+    CHECK(app != NULL);
+    if (app == NULL)
+        return;
+
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+    app_actions_choose(app, UI_ACTION_NEW_TEXT);
+    CHECK(app_wait_screen(app, UI_SCREEN_TEXT_EDITOR, 100));
+    CHECK(app_state(app)->texteditor.new_file == 1);
+    CHECK(app_state(app)->texteditor.view.path[0] == '\0');
+    CHECK(app_state(app)->texteditor.view.line_count == 1);
+
+    /* Type one line. */
+    fake_ime_queue_text("hello");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 30);
+    CHECK(app_state(app)->texteditor.dirty == 1);
+    CHECK(app_state(app)->texteditor.view.current_len == 5);
+
+    /* Save asks for the name; the answer creates `appnote.txt`. */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_DOWN));
+    fake_ime_queue_text("appnote");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 120);
+    CHECK(app_state(app)->screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(app_state(app)->texteditor.new_file == 0);
+    CHECK(strcmp(app_state(app)->texteditor.view.path,
+                 "ux0:data/appnote.txt") == 0);
+    CHECK(content_is("ux0:data/appnote.txt", "hello"));
+    CHECK(worker_texteditor_active(app_worker(app)) == 1);
+
+    /* Back with edits asks; SAVE writes the open path and closes. */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    fake_ime_queue_text("changed");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 30);
+    CHECK(app_state(app)->texteditor.dirty == 1);
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    CHECK(app_state(app)->confirm.kind == UI_CONFIRM_TEXTEDIT_CLOSE);
+    press(app, INPUT_BIT(INPUT_RIGHT));
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 120);
+    CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
+    CHECK(app_state(app)->texteditor.state == UI_TEXTEDITOR_CLOSED);
+    CHECK(worker_texteditor_active(app_worker(app)) == 0);
+    CHECK(content_is("ux0:data/appnote.txt", "changed"));
+
+    app_destroy(app);
+}
+
+/* U9/R12: a new remote file whose existence cannot be answered asks before
+ * the atomic replace instead of overwriting the name (D161). */
+static void test_texteditor_new_remote_unknown_stat(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
+    fake_peer_set_mlst(peer, FAKE_PEER_MLST_UNSUPPORTED);
+    fake_peer_set_size_supported(peer, 0);
+
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    pump(app, peer, 80);
+    for (int i = 0; i < 4; ++i)
+        press(app, INPUT_BIT(INPUT_DOWN));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_NEW_TEXT);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, peer, 40);
+    CHECK(app_state(app)->screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(app_state(app)->texteditor.view.path[0] == '\0');
+
+    fake_ime_queue_text("ghost");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, peer, 20);
+    CHECK(app_state(app)->texteditor.dirty == 1);
+
+    unsigned stor_before = fake_peer_stor_count(peer);
+    unsigned rename_before = fake_peer_rename_count(peer);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_DOWN));
+    fake_ime_queue_text("ghost");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, peer, 160);
+    CHECK(strstr(app_state(app)->texteditor.message,
+                 "REMOTE STATUS UNKNOWN") != NULL);
+    CHECK(fake_peer_stor_count(peer) == stor_before);
+    CHECK(fake_peer_rename_count(peer) == rename_before);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
 /* U7: the app's editor lane, IME routing, and power hold through app_tick. */
 static void test_texteditor_app(void)
 {
@@ -9639,6 +10164,7 @@ int main(void)
     test_wait_resume_rechecks();
     test_connect_list_download();
     test_connect_from_sites_returns();
+    test_reconnect_last_path();
     test_connect_success_after_leaving_sites();
     test_connect_failure_reasons();
     test_failed_connect_replaces_session();
@@ -9648,10 +10174,15 @@ int main(void)
     test_power_init_on_start();
     test_power_init_failure_log();
     test_power_hold_server();
+    test_server_bind_failure();
+    test_refused_write_stamp();
     test_power_hold_shared();
     test_power_hold_install();
     test_texteditor_local();
+    test_texteditor_new_local();
     test_texteditor_app();
+    test_texteditor_new_app();
+    test_texteditor_new_remote_unknown_stat();
     test_pch1000_drive_list();
     test_right_local_listing_keeps_left();
     test_right_local_error_on_right();
@@ -9671,6 +10202,7 @@ int main(void)
     test_remote_perm_navigation_clears();
     test_remote_write_refusal_never_marks();
     test_remote_mutations();
+    test_remote_probe();
     test_remote_disconnect_and_reconnect();
     test_remote_unsafe_name();
     test_remote_volume_root_open();

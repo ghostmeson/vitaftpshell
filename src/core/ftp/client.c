@@ -103,6 +103,9 @@ struct FtpClient {
     char password[128];
 
     char cwd[FTP_PATH_MAX];
+    /* U2/R4: a reconnect's first listing starts here; consumed by the next
+     * connect's reset. */
+    char start_path[FTP_PATH_MAX];
     char list_path[FTP_PATH_MAX];
     char pending_path[FTP_PATH_MAX];
     char rename_from[FTP_PATH_MAX];
@@ -316,6 +319,9 @@ static void client_emit_op_done(FtpClient *client, int ok, FtpCause cause,
     event.cause = cause;
     event.operation = client->op;
     event.ok = ok;
+    /* U10: only a server-cause failure carries a reply code; a network
+     * failure must not inherit the previous command's 55x. */
+    event.reply_code = cause == FTP_CAUSE_SERVER ? client->reply.code : 0;
     event.detail = detail;
     event.file_kept = client->file_kept;
     if (client->op == FTP_CLIENT_OP_DOWNLOAD ||
@@ -410,6 +416,9 @@ static void client_enter_terminal(FtpClient *client, FtpClientState state,
     client->cause = cause;
     client->stage = stage;
     client->budget_active = 0;
+    /* U2/R4: a connect that never reached the login must not leave its start
+     * path armed for the next one. */
+    client->start_path[0] = '\0';
     if (detail != NULL)
         copy_str(client->last_detail, sizeof(client->last_detail), detail);
     client_set_state(client, state);
@@ -1112,6 +1121,12 @@ static void client_handle_reply(FtpClient *client, const Reply *reply)
     case CSTEP_PWD:
         if (reply->code == 257)
             client_parse_pwd(client, reply);
+        /* U2/R4: the login's PWD names the root; a reconnect replaces it with
+         * the pane's last folder before the first listing is chosen. */
+        if (client->start_path[0] != '\0') {
+            copy_str(client->cwd, sizeof(client->cwd), client->start_path);
+            client->start_path[0] = '\0';
+        }
         client->step = CSTEP_FEAT;
         client_send(client, "FEAT");
         return;
@@ -1999,6 +2014,7 @@ FtpClientResult ftp_client_disconnect(FtpClient *client)
     client->abor_grace = 0;
     client->abor_grace_deadline = 0;
     client->keepalive_pending = 0;
+    client->start_path[0] = '\0';
     client->last_activity = 0;
     client->step = CSTEP_NONE;
     client->stage = FTP_STAGE_NONE;
@@ -2190,6 +2206,15 @@ FtpDataState ftp_client_data_state(const FtpClient *client)
 FtpStage ftp_client_stage(const FtpClient *client)
 {
     return client != NULL ? client->stage : FTP_STAGE_NONE;
+}
+
+void ftp_client_set_start_path(FtpClient *client, const char *path)
+{
+    if (client == NULL)
+        return;
+    if (path == NULL)
+        path = "";
+    copy_str(client->start_path, sizeof(client->start_path), path);
 }
 
 const char *ftp_client_cwd_text(const FtpClient *client)

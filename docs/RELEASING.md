@@ -107,15 +107,16 @@ A release is the tested source, not a fresh hardware test.
   review-fix source (commit `5a562f4`; the build number and artifact hash are
   in `docs/VERIFICATION.md`): all 87 matrix rows pass, including the seven
   former PART rows (M5, M10, M13, M14, M25, M26, M27). The UI regression fix
-  row M88 passed on the fix build (the `src/` at `7fae3fa`). M24's `imc0:` leg is N/A on
-  the PCH-1000 (D154); the PCH-2000 row is future hardware.
-- The release asset is that source: the tag's application source (`src/`) is
-  identical to `7fae3fa`, and CI rebuilds it with `VITA_VERSION` `01.01` and a
-  CI-range build number. The filename differs from the local artifact; the
-  code is the tested code.
-- Do not borrow the console result for a different source tree. If `src/` changes
-  after `7fae3fa`, the pass no longer covers the release and a new console pass
-  is required.
+  row M88 passed on the fix build (the `src/` at `7fae3fa`). M24's `imc0:`
+  leg is N/A on the PCH-1000 (D154); the PCH-2000 row is future hardware.
+- The v0.2.0 release asset is the UX and bug pass source: the tag's
+  application source (`src/`) is the UX and bug pass source (commit `3f64183`), and CI
+  rebuilds it with `VITA_VERSION` `02.00` and a CI-range build number. The
+  UX and bug pass console rows are PENDING; the release notes say so and do
+  not claim a fresh console run.
+- Do not borrow a console result for a different source tree. If `src/` changes
+  after that source, the host-tested build no longer covers the release and a
+  new console pass is required.
 - The release notes name the tested builds and commits and the PCH-2000
   `imc0:` follow-up; they do not claim a fresh console run.
 

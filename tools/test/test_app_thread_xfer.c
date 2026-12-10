@@ -1401,6 +1401,75 @@ static void test_remote_text_preview(void)
     app_destroy(app);
 }
 
+static const UiRow *remote_row_named(App *app, const char *name)
+{
+    const UiPaneState *pane = &app_state(app)->panes[UI_PANE_REMOTE];
+    for (int i = 0; i < pane->row_count; ++i) {
+        if (strcmp(pane->rows[i].name, name) == 0)
+            return &pane->rows[i];
+    }
+    return NULL;
+}
+
+/* U8/R11/KTD8: a symlink row's listing size is the link length, not the
+ * target's; the row carries unknown size so the preview asks SIZE and opens
+ * the real file instead of failing a size check. */
+static void test_remote_symlink_preview(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=OS.unix=slink;size=12;modify=20240101000000; LINK.TXT\r\n"
+        "type=file;size=100;modify=20240101000000; BIG.BIN\r\n";
+    static char payload[6001];
+    memset(payload, 'A', 6000);
+    memcpy(payload, "BRAVO\n", 6);
+    payload[6000] = '\0';
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, payload);
+    fake_peer_set_size_supported(script.peer, 1);
+    fake_peer_set_exists_path(script.peer, "/LINK.TXT");
+    /* The link length is 12; the target is 6,000 bytes. The pre-fix code
+     * confirms 12, downloads 6,000, and cancels as larger than confirmed. */
+    fake_peer_set_exists_size(script.peer, 6000);
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+
+    connect_site(app);
+    select_remote(app);
+    const UiRow *row = remote_row_named(app, "LINK.TXT");
+    CHECK(row != NULL);
+    if (row != NULL) {
+        CHECK(row->type == UI_ROW_FILE);
+        CHECK(row->size_known == 0);
+    }
+    select_remote_named(app, "LINK.TXT");
+    press(app, INPUT_BIT(INPUT_CROSS));
+
+    int ok = wait_preview_state(app, UI_PREVIEW_TEXT);
+    CHECK(ok);
+    if (ok) {
+        const UiPreview *preview = &app_state(app)->preview;
+        CHECK(preview->payload.data != NULL);
+        CHECK(strstr((const char *)preview->payload.data, "BRAVO") != NULL);
+    }
+    CHECK(wait_dock_done(app));
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    CHECK(fake_peer_size_count(script.peer) >= 1);
+    CHECK(fake_peer_retr_count(script.peer) == 1);
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
 /* R12/KTD8: a binary remote file stops at 4096 bytes, publishes the HEX body,
  * and only then removes the spool. */
 static void test_remote_hex_stops_at_probe(void)
@@ -2442,6 +2511,94 @@ static void test_remote_editor(void)
     app_destroy(app);
 }
 
+/* U9/R12: a new remote text file uses the same editor-first flow; its first
+ * save joins the current remote folder, normalizes `.txt`, and creates the
+ * target through the temp-plus-rename. */
+static void test_remote_editor_new(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=12;modify=20240101000000; NOTES.TXT\r\n"
+        "type=file;size=9;modify=20240101000000; OTHER.TXT\r\n";
+    static const char *payload = "ALPHA\nBRAVO\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    if (script.peer == NULL) {
+        app_destroy(app);
+        return;
+    }
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, payload);
+
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+    connect_site(app);
+
+    HandoffTextEditor ed;
+
+    push_editor(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 6000));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.line_count == 1);
+    CHECK(ed.dirty == 0);
+
+    push_editor(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "hello");
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 1000));
+    CHECK(ed.dirty == 1);
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(wait_editor_saved(app, &ed, 6000));
+    CHECK(strcmp(ed.path, "/notes.txt") == 0);
+    CHECK(strcmp(fake_peer_last_stor(script.peer),
+                 "/notes.txt.vtps.part") == 0);
+    CHECK(fake_peer_rename_count(script.peer) >= 1);
+    {
+        char stored[64];
+        size_t n = fake_peer_stor_bytes(script.peer, stored, sizeof(stored));
+        CHECK(n == 5);
+        CHECK(memcmp(stored, "hello", 5) == 0);
+    }
+
+    /* An existing remote name asks before replacing it; CANCEL returns to the
+     * untitled buffer, and the accepted retry writes. */
+    fake_peer_set_exists_path(script.peer, "/notes.txt");
+    fake_peer_set_exists_size(script.peer, 5);
+    push_editor(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_CLOSED, &ed, 2000));
+    push_editor(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 6000));
+    push_editor(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "second");
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 1000));
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(wait_editor_prompt(app, UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED, &ed,
+                             6000));
+    CHECK(ed.dirty == 1);
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 2000));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.dirty == 1);
+
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(wait_editor_prompt(app, UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED, &ed,
+                             6000));
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 1, NULL);
+    CHECK(wait_editor_saved(app, &ed, 6000));
+    CHECK(strcmp(ed.path, "/notes.txt") == 0);
+
+    push_editor(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_CLOSED, &ed, 2000));
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
 int main(void)
 {
     test_download_completes();
@@ -2455,6 +2612,7 @@ int main(void)
     test_local_empty_preview();
     test_launch_empties_spool();
     test_remote_text_preview();
+    test_remote_symlink_preview();
     test_remote_hex_stops_at_probe();
     test_remote_size_confirm_cancel();
     test_remote_short_volume();
@@ -2469,6 +2627,7 @@ int main(void)
     test_preview_keeps_batch_counter();
     test_remote_peek_lists();
     test_remote_editor();
+    test_remote_editor_new();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_app_thread_xfer: %d failure(s)\n", s_failures);

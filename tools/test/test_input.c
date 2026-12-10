@@ -95,58 +95,79 @@ static void test_stick(void)
     CHECK(events[0].kind == UI_INPUT_STICK);
     CHECK(events[0].stick_y == 1);
     CHECK(input_repeat_poll(&repeat, &s, 150, events, 4) == 0);
-    CHECK(input_repeat_poll(&repeat, &s, 200, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 240, events, 4) == 1);
     CHECK(events[0].stick_y == 1);
 
     /* Returning to centre resets the cadence, so the next deflection fires
-     * immediately even though the previous step was 100 ms ago. */
+     * immediately even though the previous step was 140 ms ago. */
     s = state(0, 0, 0);
-    CHECK(input_repeat_poll(&repeat, &s, 220, events, 4) == 0);
+    CHECK(input_repeat_poll(&repeat, &s, 260, events, 4) == 0);
     s = state(0, 0, 33);
-    CHECK(input_repeat_poll(&repeat, &s, 230, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 270, events, 4) == 1);
     CHECK(events[0].stick_y == 1);
 
     s = state(0, 0, 0);
-    CHECK(input_repeat_poll(&repeat, &s, 250, events, 4) == 0);
+    CHECK(input_repeat_poll(&repeat, &s, 290, events, 4) == 0);
     s = state(0, 0, 63);
-    CHECK(input_repeat_poll(&repeat, &s, 260, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 300, events, 4) == 1);
     CHECK(events[0].stick_y == 2);
 
     s = state(0, 0, 0);
-    CHECK(input_repeat_poll(&repeat, &s, 280, events, 4) == 0);
+    CHECK(input_repeat_poll(&repeat, &s, 320, events, 4) == 0);
     s = state(0, 0, 95);
-    CHECK(input_repeat_poll(&repeat, &s, 290, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 330, events, 4) == 1);
     CHECK(events[0].stick_y == 3);
 
     s = state(0, 0, 0);
-    CHECK(input_repeat_poll(&repeat, &s, 310, events, 4) == 0);
+    CHECK(input_repeat_poll(&repeat, &s, 350, events, 4) == 0);
     s = state(0, 0, 127);
-    CHECK(input_repeat_poll(&repeat, &s, 320, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 360, events, 4) == 1);
     CHECK(events[0].stick_y == 5);
 
     s = state(0, 0, 0);
-    CHECK(input_repeat_poll(&repeat, &s, 340, events, 4) == 0);
+    CHECK(input_repeat_poll(&repeat, &s, 380, events, 4) == 0);
     s = state(0, 0, -33);
-    CHECK(input_repeat_poll(&repeat, &s, 350, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 390, events, 4) == 1);
     CHECK(events[0].stick_y == -1);
 
     s = state(0, 0, 0);
-    CHECK(input_repeat_poll(&repeat, &s, 370, events, 4) == 0);
+    CHECK(input_repeat_poll(&repeat, &s, 410, events, 4) == 0);
     s = state(0, 0, -63);
-    CHECK(input_repeat_poll(&repeat, &s, 380, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 420, events, 4) == 1);
     CHECK(events[0].stick_y == -2);
 
     s = state(0, 0, 0);
-    CHECK(input_repeat_poll(&repeat, &s, 400, events, 4) == 0);
+    CHECK(input_repeat_poll(&repeat, &s, 440, events, 4) == 0);
     s = state(0, 0, -95);
-    CHECK(input_repeat_poll(&repeat, &s, 410, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 450, events, 4) == 1);
     CHECK(events[0].stick_y == -3);
 
     s = state(0, 0, 0);
-    CHECK(input_repeat_poll(&repeat, &s, 430, events, 4) == 0);
+    CHECK(input_repeat_poll(&repeat, &s, 470, events, 4) == 0);
     s = state(0, 0, -127);
-    CHECK(input_repeat_poll(&repeat, &s, 440, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 480, events, 4) == 1);
     CHECK(events[0].stick_y == -5);
+}
+
+/* U4/KTD3: the held stick repeats at 140 ms, then at 50 ms after 600 ms. */
+static void test_stick_acceleration(void)
+{
+    InputRepeat repeat;
+    input_repeat_init(&repeat);
+    UiInputEvent events[4];
+    InputState s = state(0, 0, 127);
+
+    CHECK(input_repeat_poll(&repeat, &s, 0, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 139, events, 4) == 0);
+    CHECK(input_repeat_poll(&repeat, &s, 140, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 280, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 420, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 560, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 659, events, 4) == 0);
+    CHECK(input_repeat_poll(&repeat, &s, 700, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 750, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 800, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 820, events, 4) == 0);
 }
 
 static void test_change_direction(void)
@@ -300,6 +321,7 @@ int main(void)
     test_mapping();
     test_repeat();
     test_stick();
+    test_stick_acceleration();
     test_right_stick();
     test_change_direction();
     test_small_buffer();

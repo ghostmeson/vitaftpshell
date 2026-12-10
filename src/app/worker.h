@@ -273,10 +273,10 @@ int worker_archive_extract_begin(Worker *worker,
  * derived without a prompt and committed beside the selection.
  *
  * `passphrase`/`passphrase_len` are the host writer-test hook, not the UI
- * path: with a passphrase the job skips the password question and writes
- * AES-256; a writer without AES refuses with ENCRYPTION UNAVAILABLE, never a
- * ZipCrypto fallback (R23). The UI's SET PASSWORD choice refuses the same
- * way, so a console build never reaches a two-field password card. A
+ * path: with a passphrase the job writes AES-256; a writer without AES
+ * refuses with ENCRYPTION UNAVAILABLE, never a ZipCrypto fallback (R23).
+ * The console never sets a passphrase and COMPRESS asks no password
+ * question (U7/R10), so a console build never reaches a password card. A
  * passphrase over WORKER_PASSWORD_MAX refuses the request.
  *
  * `begin` claims the local lane, validates the selection, derives and

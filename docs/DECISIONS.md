@@ -4291,3 +4291,467 @@ console row M88 passed on a PCH-1000 on 2026-12-10, so the corrected emission is
 the console evidence. The release session's v0.1.0 tag is unaffected. D149
 points 2 and 5 are superseded as the mechanism and host-parity claim; the rest
 of D140-D153 stands.
+
+## D156. Marks clear at the batch terminal and a paste consumes its clipboard set
+
+**Date:** 2026-12-10
+**Status:** accepted; supersedes D18's persist-after-batch rule and D109's
+COPY-survives-paste rule. Implemented and host-tested; the console rows are
+PENDING for the handoff build.
+
+**Context:** D18 kept marks after a completed batch so that repeating the job
+was one Cross away. In use the leftovers read as a fresh selection: a copy,
+delete, install, extraction, or compression finishes and the still-armed marks
+make the next Cross repeat a job the user thought was done. The clipboard had
+the same shape: D109 kept a COPY set armed after its paste, so a second paste
+duplicated the same files, and the user had to reason about which clip was
+still live. The eleven-item UX pass settled both: one job leaves no state
+behind.
+
+**Decision:**
+
+1. **Marks clear at every terminal of a batch that used them, in both panes.**
+   The four terminals are done, partial, cancelled, and failed. A single-row
+   operation is not a batch and changes nothing.
+2. **The reducer records an operation id.** `UiState` stores the mark-consuming
+   operation's batch id only when the emitted command's sources came from the
+   marked set. A cursor-row operation, a plain download, and a plain upload
+   never set one.
+3. **The terminals are the two lane shapes.** The local batch lane ends at
+   `UI_EVT_BATCH_DONE`. The network, install, and compress lanes end at the
+   last per-item `UI_EVT_TRANSFER_DONE`, `UI_EVT_TRANSFER_CANCELLED`, or
+   `UI_EVT_TRANSFER_FAILED` whose `item_index == item_total`. Extraction reads
+   the cursor archive even while marks are armed, so it records no operation
+   id and its terminal leaves the marks alone (R3).
+4. **A terminal clears marks only when its operation id matches the recorded
+   batch id.** Another lane's terminal leaves the marks alone, so a local job
+   finishing beside a download does not clear a set armed for the next local
+   job.
+5. **The clipboard carries a generation.** Every COPY, MOVE, and CLEAR
+   increments it; a paste captures the generation at the emit. The paste
+   terminal clears the clipboard only when the captured generation still
+   matches, so a COPY armed while the paste runs stays armed.
+6. **A paste consumes the set it started with, regardless of outcome.** A COPY
+   set no longer survives its paste (supersedes D109), and a remote set pasted
+   as a download is consumed at the download terminal. One job, one clip.
+7. **The R3 single-row exception is explicit.** An operation that never used
+   marks leaves marks and the clipboard untouched, and Cross after a clear acts
+   on the cursor row.
+
+**Consequences:** D18's persist clause and D109's COPY-survives-paste clause are
+superseded; the rest of both entries stands. D106-D108, D110, D111, and D112
+keep their origin tagging, freeze, session-owned clip, armed order, and silent
+replace rules. Repeating a job now means re-marking, which is the visible
+action the leftovers used to hide. The reducer owns the only writer for both
+clears, so a second clear path is a design bug. The host cases cover the local
+batch, each per-item lane, the cancelled paste, the newer COPY during a paste,
+and the single-row exception; the console rows are PENDING.
+
+## D157. L1/R1 are absolute, the d-pad enters and leaves folders, and each pane remembers eight folder cursors
+
+**Date:** 2026-12-10
+**Status:** accepted; implemented and host-tested. The console rows are
+PENDING for the handoff build.
+
+**Context:** L/R toggled the active pane between the two slots, so the same key
+changed meaning with the state: L could select the remote pane when the user
+meant the left one, and the preview card handled the pair differently from the
+workspace. The cursor was one remembered name per pane, so leaving a folder and
+coming back lost the row, and the parent pane did not return to the folder the
+user had just left.
+
+**Decision:**
+
+1. **L1 selects the left local pane; R1 selects the right slot's current view.**
+   The rule is absolute in every handler, including the preview card. A repeat
+   of the already-active key is a no-op and emits no command, so a held key
+   cannot rebind or cancel a preview fetch.
+2. **The d-pad changes folders.** Left goes to the parent (the Circle path);
+   Right opens the selected folder. Right on a file does nothing. Up/Down and
+   the stick keep their selection role, and Down from the last row still enters
+   an active dock.
+3. **Each pane carries eight `{path, name}` cursor entries in LRU order.** The
+   table replaces `cursor_valid`/`cursor_name`. On a listing end and on folder
+   exit the current row's name is stored for the old path; on entry the name is
+   restored when that row exists, otherwise the cursor starts at the top.
+4. **A same-folder reload routes through the table,** so a refresh keeps the
+   row the user was on.
+5. **The memory is session-scoped.** It holds at most eight folders per pane,
+   evicting the least recently used, and it is never persisted. It clears on
+   session loss, on a volume-root change, and on a view switch, so a reconnect
+   or a local/remote switch starts at the top rather than restoring a row from
+   another context.
+
+**Consequences:** A folder round trip restores the row whether the user entered
+by Cross or by d-pad, and leaving puts the parent cursor on the folder row. The
+ninth folder evicts the first. Both panes use the same table, so the right local
+view behaves like the left. The render tests cover the absolute keys, the
+preview-card no-op, the file-row Right no-op, the eight-entry eviction, and the
+session-loss clear; the console rows are PENDING.
+
+## D158. The list stick moves one row per tilt, accelerates, and clamps
+
+**Date:** 2026-12-10
+**Status:** accepted; implemented and host-tested. The console rows are
+PENDING for the handoff build.
+
+**Context:** The workspace and site-book stick stepped one to five rows by
+deflection and wrapped with the list. A full tilt jumped five rows, the wrap
+passed the user's place, and holding the stick did not speed up, so a long
+folder was either too slow or uncontrollable. The preview card's body scroll
+and the editor's pan genuinely want magnitude, so one rule could not serve all
+three.
+
+**Decision:**
+
+1. **The workspace and site-book list paths move one row per tilt or repeat.**
+   Deflection magnitude no longer scales the step there.
+2. **A held tilt accelerates.** The repeat interval starts at 140 ms and drops
+   to 50 ms after 600 ms held, and it restarts at 140 ms on release or a
+   direction change.
+3. **The list stick clamps at both ends and never wraps.** The reducer calls
+   the selection move with `wrap = 0` for stick events. The d-pad keeps
+   `wrap = 1`, and Down on the last row still enters an active dock before any
+   wrap would matter.
+4. **The preview card and the editor keep their magnitude.** The card's stick
+   is a pure body scroll and moves no selection; the editor's pan keeps its
+   multi-unit deflection step (D135).
+
+**Consequences:** A long folder is one row per nudge and a held stick is a
+controlled fast scroll that stops at the ends, while the d-pad remains the
+wrapping control. The input and reducer tests cover the one-row step, the
+acceleration after 600 ms, the clamp, the d-pad wrap, the site book, the editor
+pan, and the card scroll; the console rows are PENDING.
+
+## D159. The preview band is one line with the path, size, and a red CLOSE
+
+**Date:** 2026-12-10
+**Status:** accepted; implemented and host-tested. The console rows are
+PENDING for the handoff build.
+
+**Context:** The preview card drew the pane and the folder on two lines with a
+`ROW n OF m` counter and a separate subject row. The pane word sat apart from
+the thing it described, the counter took space without answering a question
+the user asked, and the two-line band cost the body a text line. The Circle
+keycap and `CLOSE` read like every other card action even though closing is the
+card's only exit.
+
+**Decision:**
+
+1. **The band is one line: `LOCAL: <full path>` or `REMOTE: <full path>`.**
+   The right local view reads `LOCAL`, not a right-hand variant. The label is
+   white stencil; the path is dim PVF.
+2. **A long path keeps its tail and gains a leading `..`,** so the label, the
+   parent segment, and the leaf stay visible. The fit is a leading fit, the
+   mirror of the existing trailing fit.
+3. **The row's size and type sit at the right edge,** `--` when unknown. They
+   are the same values the pane row shows.
+4. **Inside an archive the band names the archive path and the entry's size and
+   type,** and the breadcrumb on the body's first line carries the entry name.
+5. **The subject row and `ROW n OF m` are removed.** `PREVIEW_BAND_H` and the
+   worker's text window follow the shorter band, so the body keeps its nine
+   26 px text lines (eight with the truncated footer).
+6. **Only `CLOSE` draws red.** The Circle keycap stays in the title bar and no
+   other label takes the red role.
+
+**Consequences:** The pane prefix, path, and size read as one statement, the
+card gains no new surface, and the body keeps the line the counter cost. The
+archive binding is distinguishable from a plain file by the crumb and the
+entry size, not by a second band row. The render tests cover the long-path fit,
+the label and dim colours, the right-edge size, the archive binding, the red
+CLOSE, the absent counter, and the right local view; the console rows are
+PENDING.
+
+## D160. The editor's own commit is exempt from its target hold, and the server commits through an aside
+
+**Date:** 2026-12-10
+**Status:** accepted; implemented and host-tested. The console rows are
+PENDING for the handoff build.
+
+**Context:** Saving a file through the app's own FTP server failed at the
+commit rename: the editor holds its target path in the reservation table for the
+whole job, and the server's tree-write check saw that same hold and answered
+`450 Path busy`. The path rule was not the gate. Even with the gate fixed, the
+server's `RNTO` called the platform rename directly, and the adapter reports
+replace-on-exists as unknown (D48), so the local commit's aside fallback was
+needed on the server side too. Separately, a symlink row carried the listing
+size, which is the link target's text length, so the preview preflight refused a
+real file as `FILE LARGER THAN CONFIRMED`.
+
+**Decision:**
+
+1. **The editor's own commit is exempt from its target hold.** The commit may
+   replace the target the job itself reserved; every other writer's hold still
+   refuses the rename.
+2. **The `.vftp.part` source denial stays.** A rename whose source is a
+   transfer temp is still refused, so the exemption opens the commit and
+   nothing else.
+3. **The server uses the `.vtps.old` aside fallback when replace-on-exists is
+   unknown.** `RNTO` renames the target to the aside, renames the temp to the
+   target, then removes the aside; a target that cannot be replaced reports
+   `SERVER CANNOT REPLACE` with no direct-overwrite fallback.
+4. **A symlink listing row carries unknown size.** An unclassified
+   `LISTING_OTHER` row sets `size_known = 0`, so the preview preflight's `SIZE`
+   resolves the link target and the oversize check compares the real size.
+
+**Consequences:** A remote edit saves on the app's own server with `SAVED`, and
+a symlink preview opens or confirms its real size instead of failing. The
+original stays intact until the swap, so a failed commit leaves the old bytes.
+No direct overwrite is introduced. The integration, server, listing, and path
+tests cover the editor save, the aside swap, the part-source denial, and the
+symlink size; the console rows are PENDING.
+
+## D161. NEW TEXT FILE opens an untitled editor and creates the file only on a successful save
+
+**Date:** 2026-12-10
+**Status:** accepted; implemented and host-tested. The console rows are
+PENDING for the handoff build.
+
+**Context:** The editor could open an existing file but not start a new one, so
+a user who wanted to write notes on the console had to create the file another
+way or leave the app. Creating the file when the editor opened would be worse:
+backing out of an untouched buffer would leave an empty file the user never
+asked for, and a failed save would leave a zero-byte target.
+
+**Decision:**
+
+1. **`NEW TEXT FILE` is one ACTIONS row, immediately after `NEW FOLDER`, in
+   both pane orders.** It follows the same state gating as `NEW FOLDER`: dim
+   `READING` while loading, absent at the ALL DRIVES root, dim
+   `READ-ONLY MOUNT`, `NOT CONNECTED`, or `READ ONLY` by state.
+2. **The row opens the editor on an empty untitled buffer.** The header reads
+   `UNTITLED`, and nothing is written and no path is claimed.
+3. **The name is asked on save.** Save, or Back with edits followed by `SAVE`,
+   opens the name prompt. The worker normalizes the name, appends `.txt` unless
+   the name already ends in `.txt`, checks the write rule, and confirms an
+   existing name before replacing it.
+4. **The atomic save creates the file.** The temp-plus-rename path runs with the
+   staleness check skipped for the new file, so the target appears only when the
+   save completes.
+5. **Failures keep the work.** A failed first save returns to the untitled
+   buffer with the name kept and the reason shown; Back on an untouched buffer
+   creates nothing and closes.
+6. **A success keeps the editor open on the new path,** except a save that
+   came from Back with edits, which closes after writing.
+
+**Consequences:** No file exists until a save succeeds, so an abandoned or
+failed first save leaves no empty artifact. The name rule is visible and
+repeatable (`notes` and `notes.txt` both land on `notes.txt`; `notes.md` lands
+on `notes.md.txt`). The reducer and integration tests cover the row order and
+gating, the untitled open, the name normalization, the existing-name confirm,
+the failed save, and both close paths; the console rows are PENDING.
+
+## D162. Read-only is per folder, learned lazily, and gates each row by its own bit
+
+**Date:** 2026-12-10
+**Status:** accepted; implemented and host-tested. The console rows are
+PENDING for the handoff build.
+
+**Context:** A read-only remote folder was discovered only when a write failed,
+and the ledger dimmed six rows with one blanket `READ ONLY`. The band had no
+read-only value, users learned the folder's policy by losing a transfer
+attempt, and a folder that allowed a new folder but refused file writes could
+not say so before the attempt. MLSD `perm` facts are rarely advertised, and a
+connect-time probe would write on connect, which is worse than a lazy one.
+
+**Decision:**
+
+1. **Read-only is a per-folder verdict.** Write, create, delete, and mkdir are
+   four separate observed bits; there is no server-level or session-level
+   read-only flag.
+2. **The probe is lazy and two-part.** When ACTIONS opens on a remote folder
+   with unknown permissions, the reducer emits `UI_CMD_PROBE_WRITE`; the worker
+   tries `MKD`/`RMD` and `STOR`/`DELE` on `.vtps.probe` and sets only the bits
+   it observed. A transport error or a probe it cannot remove leaves the
+   permissions unknown and reports the leftover; a failed removal is reported
+   and retried.
+3. **A first refused write stamps only a permission-class refusal.** On a
+   folder whose facts are already known, a 550-class refusal clears the
+   relevant bit; an unknown folder stays unknown until the next probe. A 552
+   or 553 leaves the folder unknown, because those are storage or name
+   refusals, not policy.
+4. **Only observed bits gate rows.** Upload, paste, EDIT, and NEW TEXT FILE need
+   write/create; new folder needs mkdir; rename needs write; delete needs
+   delete. An unknown bit leaves its rows enabled.
+5. **The badge draws only when all four bits are absent.** `READ ONLY` in red
+   occupies the remote band's value slot; it never replaces, hides, or shortens
+   the folder name, and its width is reserved from the path.
+6. **The verdict refreshes.** The open ACTIONS ledger re-prepares when
+   `UI_EVT_REMOTE_PERM` arrives, the editor save refuses early, a successful
+   write clears a probed verdict, and a refresh or reconnect re-probes.
+
+**Consequences:** A user sees `READ ONLY` before a write, a folder that allows
+mkdir keeps just new folder live, and an unknown folder shows no badge and no
+false refusal. The probe leaves either its own removal or a reported leftover;
+it never leaves a silent file. The app's own server does not advertise `perm`
+facts, so its own mounts stay unbadged; their writability is the probe's
+answer. The reducer, render, and integration tests cover the observed bits, the
+unknown and leftover cases, the re-prepare, the stamped refusal, and the early
+editor refusal; the console rows are PENDING.
+
+## D163. A server bind failure is a red error line with the port row focused
+
+**Date:** 2026-12-10
+**Status:** accepted; implemented and host-tested. The console rows are
+PENDING for the handoff build.
+
+**Context:** `DESIGN.md` already drew the bind-failure state, but the
+implementation reported the failure as a transient dock status with START still
+focused. The thing to fix is the port, so the cursor has to land on the port row
+and the error has to stay on the screen's own line.
+
+**Decision:**
+
+1. **The server state event carries the failure and the focus choice.** The
+   worker sends the error in the event detail and a port-focus flag beside it;
+   the app copies the detail into the reducer's text.
+2. **A bind failure writes the red error line and focuses the port row.** The
+   state stays OFF, the start slab remains available, and the header reads
+   `SERVER OFF`.
+3. **A no-network failure writes the same line and keeps START focused,** since
+   the port is not the thing to change.
+4. **A successful start or a port change clears the error.** A failed retry
+   replaces it.
+
+**Consequences:** The user is taken to the control that fixes the failure, and
+the error survives until it is resolved instead of scrolling away with the
+dock. The reducer and integration tests cover the bind failure, the no-network
+case, the successful retry, and the port change; the console rows are PENDING.
+
+## D164. ZIP creation never asks for a password
+
+**Date:** 2026-12-10
+**Status:** accepted; supersedes D123 point 1 and the archive plan's creation
+password step. D123 points 2-4 (the ZipCrypto read prompt and the AES refusal)
+stand. Implemented and host-tested; the console rows are PENDING for the
+handoff build.
+
+**Context:** D123 point 1 kept a creation card with NO PASSWORD and SET
+PASSWORD, where SET could only answer `ENCRYPTION UNAVAILABLE` on the current
+VitaSDK libarchive. The card asked a question with one usable answer, added a
+confirmation step before every creation, and left a dead branch in the worker's
+stage machine.
+
+**Decision:**
+
+1. **The creation password question is removed.** `COMPRESS` goes from the
+   target or overwrite answer straight to the writer's preflight; no password
+   stage, prompt helper, `SET PASSWORD` choice, or creation password card
+   remains.
+2. **Creation is unprotected by design on this build.** The console never sets
+   a passphrase, and `SET PASSWORD` no longer exists to refuse.
+3. **The host-only `CreateJob.passphrase` hook stays for tests.** It is
+   unreachable from the console and keeps the AES writer path covered for a
+   future SDK rebuild.
+4. **The read and extract prompt is untouched.** An encrypted archive still
+   asks through the one-field ZipCrypto prompt (D123), and an AES entry this
+   build cannot decrypt still ends with `ENCRYPTION UNAVAILABLE` or
+   `ENCRYPTED - UNSUPPORTED`.
+
+**Consequences:** Creation is one prompt shorter and the stage machine has no
+dead terminal. D122's all-or-nothing creation rule, the existing-target
+CANCEL/REPLACE/KEEP BOTH question, and the aside commit carry forward. The
+integration and reducer tests cover a direct creation, the existing-target
+question, and the absent SET choice; the console rows are PENDING.
+
+## D165. The editor commit is an exact recorded pair, and the probe pre-checks its name
+
+**Date:** 2026-12-10
+**Status:** accepted; supersedes D160 points 1 and 3, refines D162 point 2, and
+replaces D163's boolean port-focus field. Implemented and host-tested; the
+console rows are PENDING for the handoff build.
+
+**Context:** The code review found that D160's commit exemption was inferred
+from the two filenames, so any second client could borrow it with a crafted
+`.vtps.part` source, and the aside fallback applied to every `RNTO`, so an
+ordinary rename onto a directory could displace that directory and answer
+`250`. The probe joined `.vtps.probe` and wrote immediately, so a leftover name
+was adopted, overwritten, and deleted. The client's `reply_code` carried the
+last 55x into a later transport failure, the new-file save treated an
+unanswerable existence check as "free", and a permission refresh rebuilt the
+open ledger and reset the cursor. The bind state also reused `ok` for port
+focus, so a no-network retry could not move focus back to START.
+
+**Decision:**
+
+1. **The commit exemption is the worker's exact canonical pair.** The worker
+   calls `ftp_server_set_editor_commit(from, to)` immediately before its
+   `RNTO`; the server consumes the record one-shot and exempts only that pair.
+   A missing or different record keeps the 450 hold. The `.vftp.part` source
+   denial stays.
+2. **The `.vtps.old` aside is editor-commit-only.** A plain `RNTO` keeps the
+   plain answer. The aside refuses a directory target, restores the original
+   when the second rename fails, and never reports `250` for a displaced
+   directory.
+3. **The probe checks its name before it writes.** `MLST` (with the `SIZE`
+   fallback) runs first; an existing probe path reports `PROBE FILE EXISTS`
+   and leaves the folder unknown. An unsupported existence answer proceeds to
+   the write half. Every failed cleanup reports `PROBE NOT REMOVED`, retries a
+   failed `RMD` or `DELE` once, and a session reset names an abandoned probe
+   and removes its local spool.
+4. **A reply code belongs to the command that received it.** The client
+   reports `reply_code` only for a server-cause failure, so a transport failure
+   cannot inherit the previous 55x and stamp a false `READ ONLY`.
+5. **An unanswerable new-file existence check asks.** The first save of an
+   untitled remote buffer prompts `REMOTE STATUS UNKNOWN` instead of taking the
+   atomic replace path; an existing name keeps `REMOTE FILE EXISTS`.
+6. **A permission refresh preserves the ledger cursor.** The reducer captures
+   the selected row before the re-prepare and restores it when the row is still
+   enabled; a disabled row falls back to the first visible row.
+7. **Server-state focus is three-state.** `UI_SERVER_FOCUS_KEEP` leaves the
+   focus alone (a status tick, a stop, a saved edit), `START` returns it to the
+   START row (a no-network refusal), and `PORT` moves it to the port row (a
+   bind or range refusal).
+
+**Consequences:** A second client can no longer bypass the in-flight hold or
+turn a rename onto a directory into a silent displacement. A leftover probe
+name is reported instead of destroyed, a transport failure no longer reads as
+a permission refusal, and a new remote file cannot replace an unconfirmed name
+without a question. The marks pasted from a set now clear with it. The server,
+client, reducer, and integration suites cover the exact pair, the plain rename,
+the directory target, the rollback, the probe pre-check and leftover, the
+reply-code reset, the unknown-STAT prompt, the cursor keep, and the three focus
+states; the console rows are PENDING. The 550-class real-write stamp still
+treats any 55x other than 552/553 as permission-class per D162; narrowing it
+needs a product answer on server reply texts and remains open.
+
+## D166. Marks clear when the view moves to another folder
+
+**Date:** 2026-12-10
+**Status:** accepted; supersedes D18's persist-across-directory clause and the
+cross-folder sentence in D61. Implemented and host-tested; the console rows are
+PENDING for the handoff build.
+
+**Context:** D18 and D61 kept marks across directory changes because the
+original copy/move flow (D27) marked the sources, navigated to the destination,
+and ran MOVE/COPY from the ledger. D60 and D106 replaced that flow with the
+origin-tagged clipboard: COPY and MOVE freeze the set, the user navigates, and
+PASTE runs it. Cross-folder marks no longer carry a job, but they still stayed
+armed after the pane moved. The band reported `n MARKED` for rows the user could
+not see, and a later mark-consuming action acted on an invisible set. The user
+asked for the desktop rule: a selection belongs to the folder it was made in,
+and changing folders drops it.
+
+**Decision:**
+
+1. **A path-changing listing clears that pane's marks at the listing begin.**
+   `UI_EVT_LISTING_BEGIN` compares the reported path with the pane's path; a
+   different path clears the pane's mark set before the new rows land.
+2. **A same-folder reload keeps the marks.** A refresh reports the same path, so
+   the set survives, and `prune_marks` still drops a mark whose row vanished
+   from its own folder.
+3. **L/R and the right-pane switch keep the marks.** The three views own
+   separate panes, and neither action changes a pane's path.
+4. **The clipboard still crosses folders.** COPY and MOVE freeze the set before
+   the user navigates, and PASTE consumes it at its terminal (D156).
+5. **The `SAME FOLDER ONLY` guards remain as defense.** The reducer can no
+   longer produce a cross-folder mark through navigation, but the actions and
+   the compress emit still refuse one if state is injected directly.
+
+**Consequences:** D18's "persistent across directory changes" clause and D61's
+"marks in other folders survive" sentence are superseded; the rest of both
+entries stands. D27's navigation step is obsolete: the clipboard is the
+cross-folder carrier. A mark can no longer be out of sight, so the band's count
+always names rows in the current folder. The host cases cover a local and a
+remote navigation clear, a same-folder reload keep, a volume change, the L/R
+keep, and the view-switch keep; the console rows are PENDING.

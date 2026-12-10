@@ -34,6 +34,7 @@
 #define EDITOR_NUMBER_RIGHT 60.0f
 #define EDITOR_ROW_BASELINE 18.0f
 #define EDITOR_RAIL_PITCH 30.0f
+#define EDITOR_RAIL_HINT_GAP 16.0f
 #define EDITOR_HEADER_PATH_Y 22.0f
 #define EDITOR_HEADER_LINE_Y 46.0f
 
@@ -85,13 +86,14 @@ static void header_draw(const UiState *state, const LayoutRect *r)
     const UiTextEditor *editor = &state->texteditor;
     const UiTextEditorView *view = &editor->view;
     const char *path = view->path[0] != '\0' ? view->path : editor->path;
+    const char *shown = path[0] != '\0' ? path : "UNTITLED";
     char fitted[PATH_MAX_LEN + 4];
     char line[32];
 
     float path_max =
         (float)LAYOUT_RIGHT - ((float)r->x + (float)LAYOUT_MARGIN) -
         font_width_role(TEXT_TITLE, "UNSAVED", TEXT_TRACK_TITLE) - 12.0f;
-    font_fit_role(TEXT_READING, path, path_max, fitted, sizeof(fitted),
+    font_fit_role(TEXT_READING, shown, path_max, fitted, sizeof(fitted),
                   TEXT_TRACK_NONE);
     font_text_role(TEXT_READING, fitted, (float)r->x + (float)LAYOUT_MARGIN,
                    EDITOR_HEADER_PATH_Y, C_CYAN, TEXT_TRACK_NONE);
@@ -264,8 +266,13 @@ static void rail_draw(const UiState *state, const LayoutRect *r)
     Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
     /* R1/R34: the rail takes the shared compact band, so its title and rows
      * share the 14 px inset and the rows start at the returned body top. */
-    UiBand title_band = {"COMMANDS", C_CYAN, NULL, 0, NULL, 0, NULL, 0, 0};
+    UiBand title_band = {NULL, 0, NULL, 0, NULL, 0, NULL, 0, 0};
     Rect body = ui_band(panel, &title_band);
+    float left = (float)r->x + (float)LAYOUT_INSET;
+
+    ui_triangle(left, (float)r->y);
+    font_text_role(TEXT_TITLE, "COMMANDS", left + EDITOR_RAIL_HINT_GAP,
+                   (float)r->y + 4.0f, C_CYAN, TEXT_TRACK_TITLE);
 
     for (int i = 0; i < UI_TEXTEDITOR_ROW_COUNT; ++i) {
         float y = body.y + (float)i * EDITOR_RAIL_PITCH;

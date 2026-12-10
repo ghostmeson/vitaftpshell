@@ -43,6 +43,8 @@ const char *ui_command_name(UiCommandType type)
         return "transfer";
     case UI_CMD_REFRESH:
         return "refresh";
+    case UI_CMD_PROBE_WRITE:
+        return "probe_write";
     case UI_CMD_CONNECT_SITE:
         return "connect_site";
     case UI_CMD_EDIT_SITE:
@@ -100,6 +102,8 @@ const char *ui_command_name(UiCommandType type)
         return "password_submit";
     case UI_CMD_PASSWORD_CANCEL:
         return "password_cancel";
+    case UI_CMD_TEXTEDIT_NEW:
+        return "textedit_new";
     case UI_CMD_TEXTEDIT_OPEN:
         return "textedit_open";
     case UI_CMD_TEXTEDIT_EDIT:

@@ -52,6 +52,9 @@ typedef enum {
     UI_ACTION_UPLOAD,
     UI_ACTION_DOWNLOAD,
     UI_ACTION_NEW_FOLDER,
+    /* U9/R12: the editor-first new text file. The row sits after NEW FOLDER
+     * and opens an untitled buffer; nothing is created until a save. */
+    UI_ACTION_NEW_TEXT,
     UI_ACTION_RENAME,
     UI_ACTION_DELETE,
     UI_ACTION_REFRESH,
@@ -75,6 +78,9 @@ typedef enum {
     /* U6/R1-R2: install the cursor VPK, or the marked VPKs. */
     UI_ACTION_INSTALL,
     UI_ACTION_INSTALL_ALL,
+    /* U2/R4: the lost remote session's only recovery row; the workspace's
+     * Cross does the same. */
+    UI_ACTION_RECONNECT,
     UI_ACTION_COUNT
 } UiAction;
 
@@ -105,10 +111,6 @@ typedef enum {
     /* U9/R16: a derived creation target already exists. CANCEL is first;
      * REPLACE swaps only at commit; KEEP BOTH uses the copy-name rule. */
     UI_CONFIRM_ARCHIVE_TARGET,
-    /* U9/R22: after the target is settled. NO PASSWORD is first; SET is
-     * refused with ENCRYPTION UNAVAILABLE until the SDK can create AES
-     * (R23), so no two-field creation card is built. */
-    UI_CONFIRM_ARCHIVE_PASSWORD,
     /*
      * U6/R10: the editor's own questions. CLOSE and REVERT are reducer-local
      * choices; the remaining prompts mirror the worker's
@@ -146,12 +148,6 @@ typedef enum {
     UI_CHOICE_PREVIEW,
     /* R24: the only answer of the install refusal. */
     UI_CHOICE_CLOSE,
-    /* U9/R22: the creation password question. NO PASSWORD is focused first,
-     * so an accidental Cross writes an unprotected ZIP, never a silent AES
-     * refusal; SET is answered by the worker with ENCRYPTION UNAVAILABLE
-     * while the SDK has no AES writer. */
-    UI_CHOICE_NO_PASSWORD,
-    UI_CHOICE_SET_PASSWORD,
     /* U6/R6: the install card's committing answers. */
     UI_CHOICE_INSTALL,
     UI_CHOICE_UPDATE,
@@ -199,6 +195,9 @@ typedef enum {
     UI_CMD_GO_PARENT,
     UI_CMD_TRANSFER,
     UI_CMD_REFRESH,
+    /* U10/R13: the lazy read-only probe, sent when ACTIONS opens on a remote
+     * folder whose permissions are unknown. */
+    UI_CMD_PROBE_WRITE,
     UI_CMD_CONNECT_SITE,
     UI_CMD_EDIT_SITE,
     UI_CMD_NEW_SITE,
@@ -248,6 +247,9 @@ typedef enum {
      * REPLACE sends its term through FIND first, so no command needs two.
      * U6/R13 adds the match step: FIND with `index` 1 or -1 moves to the
      * next or previous match of the held term instead of searching again. */
+    /* U9/R12: open an empty untitled buffer. The name arrives on the first
+     * SAVE and carries no path. */
+    UI_CMD_TEXTEDIT_NEW,
     UI_CMD_TEXTEDIT_OPEN,
     UI_CMD_TEXTEDIT_EDIT,
     UI_CMD_TEXTEDIT_INSERT,

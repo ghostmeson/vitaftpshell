@@ -83,6 +83,16 @@ typedef struct {
     uint8_t type; /* UI_ROW_FILE or UI_ROW_DIR; remote delete needs it */
 } UiMark;
 
+/* U3/R6: each folder remembers the row its cursor last held. The entries are
+ * MRU-ordered and the pane keeps at most eight; the name is re-found in the
+ * new listing so a vanished row keeps the clamped index. */
+#define UI_CURSOR_MEMORY 8
+
+typedef struct {
+    char path[PATH_MAX_LEN];
+    char name[PATH_NAME_MAX];
+} UiCursorMemory;
+
 typedef struct {
     char path[PATH_MAX_LEN];
     char pending_path[PATH_MAX_LEN];
@@ -105,10 +115,9 @@ typedef struct {
     int selected;
     int scroll;
 
-    /* A listing of the folder already open is a reload: the cursor's name is
-     * captured at the begin and re-found in the new rows (R9, KTD7). */
-    char cursor_name[PATH_NAME_MAX];
-    int cursor_valid;
+    /* U3/R6: the per-folder cursor memory, most recent first. */
+    UiCursorMemory cursor_mem[UI_CURSOR_MEMORY];
+    int cursor_mem_count;
 
     UiMark *marks;
     int mark_count;
@@ -261,6 +270,16 @@ typedef enum {
     UI_SERVER_STARTING,
     UI_SERVER_ON
 } UiServerRun;
+
+/* U11/R14: where a server-state answer moves the focus. KEEP leaves it alone
+ * (a status tick, a stop, a saved port edit); START returns it to the START
+ * row (a no-network refusal); PORT moves it to the port row (a bind or range
+ * refusal) so the value can be corrected. */
+typedef enum {
+    UI_SERVER_FOCUS_KEEP = 0,
+    UI_SERVER_FOCUS_START,
+    UI_SERVER_FOCUS_PORT
+} UiServerFocus;
 
 typedef struct {
     /* U6: the confirmed snapshot the card draws. A batch keeps every item in
@@ -544,6 +563,12 @@ typedef struct {
     int overlong;
     int queued_save;
     int hidden;
+    /* U9/R12: the untitled buffer waits for a name on its first save. The
+     * name is kept so a failed first save can be retried without retyping. */
+    int new_file;
+    int name_prompt;
+    int name_prompt_close;
+    char new_name[PATH_NAME_MAX];
     /* U7/R12: the last hold the worker was told about. True while the editor
      * is dirty or the system dialog is open. */
     int hold;
@@ -655,6 +680,13 @@ typedef struct {
     int local_shown;
     UiDockLane dock_primary;
     unsigned batch_seq;
+    /* U1/KTD1: the batch whose terminal clears the marks it consumed, and the
+     * paste batch with the clipboard generation it captured. A terminal whose
+     * id does not match leaves the newer operation's state alone. */
+    unsigned marks_batch;
+    unsigned clip_batch;
+    unsigned clip_gen;
+    unsigned clip_paste_gen;
     UiConfirm confirm;
     UiSiteList sites;
     UiEditor editor;
@@ -672,6 +704,9 @@ typedef struct {
      * D108). */
     UiClipMode clip_mode;
     UiClipOrigin clip_origin;
+    /* The set was armed from marks, so the paste terminal that consumes the
+     * clipboard also clears those marks (AE1). */
+    int clip_from_marks;
     int clip_count;
     Path clip_paths[UI_CLIP_MAX];
     uint8_t clip_types[UI_CLIP_MAX];
@@ -749,6 +784,7 @@ typedef struct {
     int stick_x; /* signed column step, -5..5 */
     int stick_y; /* signed row step, -5..5 */
     int ok;
+    UiServerFocus focus;
     char path[PATH_MAX_LEN];
     char text[256];
     /* KTD5: the IME result is a transient pointer valid only during feed. */
@@ -783,6 +819,7 @@ typedef struct {
     /* The dock's item count, or a confirm request's true item count when its
      * visible list is capped. */
     int item_total;
+    unsigned batch_id;
     uint64_t elapsed_ms;
     int elapsed_known;
     uint64_t rate;
@@ -846,6 +883,8 @@ int ui_state_texteditor_hold(UiState *state, UiCommand *out);
  * a text or empty file preview whose path check allows a write and whose
  * volume is writable. */
 int ui_preview_can_edit(const UiState *state);
+/* U10/R13: the remote band's badge predicate: every write bit is absent. */
+int ui_state_pane_read_only(const UiPaneState *pane);
 int ui_state_mark_count(const UiState *state, UiPane pane);
 int ui_state_is_marked(const UiState *state, UiPane pane, const char *path);
 /* D106: the armed set lives on the server, so its paste is a download and its

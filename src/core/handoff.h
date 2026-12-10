@@ -86,6 +86,9 @@ typedef struct {
     uint64_t total;
     int total_known;
     int ok;
+    /* U11/R14: where a server-state answer moves the focus; KEEP is a status
+     * tick or a saved edit. */
+    UiServerFocus focus;
     UiServerRun server_run;
     int clients;
     OpCause cause;
@@ -102,6 +105,11 @@ typedef struct {
     char op[32];
     int item_index;
     int item_total;
+    /* U1/KTD1: the batch the terminal belongs to, echoed from the command so
+     * the reducer can clear the state of the operation that just ended
+     * without touching a newer batch on the same lane. 0 when the event is
+     * not a batch terminal. */
+    unsigned batch_id;
     int batch_skipped;
     int batch_failed;
     int batch_cancelled;

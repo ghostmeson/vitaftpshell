@@ -975,13 +975,6 @@ static void confirm_states(void)
     state.confirm.choice_count = 3;
     save_state("confirm-archive-target", &state);
 
-    confirm_state(&state, UI_CONFIRM_ARCHIVE_PASSWORD, "PASSWORD",
-                  "ux0:data/game.zip", "");
-    state.confirm.choices[0] = UI_CHOICE_NO_PASSWORD;
-    state.confirm.choices[1] = UI_CHOICE_SET_PASSWORD;
-    state.confirm.choice_count = 2;
-    save_state("confirm-archive-password", &state);
-
     /* U4: the single VPK install card (R38, D124). The package facts fill the
      * two four-row columns and FULL draws red beside its diamond. */
     {

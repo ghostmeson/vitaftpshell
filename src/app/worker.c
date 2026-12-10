@@ -53,6 +53,17 @@
  * batch carries UI_CLIP_MAX items, so the deduped set cannot overflow. */
 #define WORKER_CHANGED_DIRS_MAX (UI_CLIP_MAX * 2)
 #define WORKER_FOLDER_GONE_TEXT "FOLDER GONE"
+/* U10/R13: the lazy read-only probe's remote name and local empty source. */
+#define WORKER_PROBE_NAME ".vtps.probe"
+#define WORKER_PROBE_LOCAL PATH_EDITOR_SPOOL_DIR "/probe.bin"
+typedef enum {
+    PROBE_STAGE_NONE = 0,
+    PROBE_STAGE_CHECK,
+    PROBE_STAGE_MKD,
+    PROBE_STAGE_RMD,
+    PROBE_STAGE_STOR,
+    PROBE_STAGE_DELE
+} ProbeStage;
 /* The editor and the start path share the server's own range, so a port the
  * user can enter is a port the server can bind. */
 #define WORKER_SERVER_PORT_MIN FTP_SERVER_PORT_MIN
@@ -71,10 +82,9 @@ typedef enum {
     PENDING_FOLDER_MOVE,
     PENDING_FOLDER_BUSY,
     PENDING_ARCHIVE_CONFLICT,
-    /* U9: the creation job's two questions are answered by kind, so a stale
-     * card cannot answer the other one. */
-    PENDING_CREATE_TARGET,
-    PENDING_CREATE_PASSWORD
+    /* U9: the creation job's target question is answered by kind, so a stale
+     * card cannot answer another prompt. */
+    PENDING_CREATE_TARGET
 } PendingKind;
 
 /* What a preflight parent-listing refresh did. The caller must tell them apart:
@@ -455,6 +465,15 @@ struct Worker {
     int remote_perm_mask;
     int remote_perm_pending;
     int remote_perm_active;
+    /* U10/R13: the lazy write probe's stage, observed bits, and path. */
+    int probe_active;
+    int probe_pending;
+    int probe_wait_step;
+    ProbeStage probe_stage;
+    int probe_mask;
+    int probe_retry; /* one bounded retry for a failed RMD or DELE */
+    int probe_file_written;
+    char probe_path[PATH_MAX_LEN];
 
     FsOpFact facts[WORKER_FACTS_MAX];
     char fact_paths[WORKER_FACTS_MAX][PATH_MAX_LEN];
@@ -464,6 +483,10 @@ struct Worker {
     PendingWork pending;
     int pending_command_count;
     UiCommand pending_commands[64];
+    /* D77: the command the step loop is handling. It lives here so
+     * worker_step's frame does not carry a full UiCommand (the stack gate
+     * measured the copy at 66,656 B before this moved). */
+    UiCommand step_command;
     /* U10/R13: the UI sends one COMPRESS command per source in one batch; the
      * job begins once the last arrives. The paths are copied because the
      * command slot is transient and U9 takes a source array. */
@@ -1013,6 +1036,7 @@ static void local_batch_emit_done(Worker *worker)
     done.direction = batch->direction;
     done.item_index = batch->done;
     done.item_total = batch->total;
+    done.batch_id = batch->id;
     done.batch_skipped = batch->skipped;
     done.batch_failed = batch->failed;
     done.batch_cancelled = batch->cancelled;
@@ -1460,14 +1484,19 @@ static void format_ip(uint32_t addr, char *out, size_t cap)
              (unsigned)(addr & 0xFF));
 }
 
-static void emit_server_state(Worker *worker, UiServerRun run, int clients)
+static void emit_server_state_full(Worker *worker, UiServerRun run,
+                                   int clients, const char *error,
+                                   UiServerFocus focus)
 {
     HandoffEvent event;
     event_init(&event, HANDOFF_EVT_SERVER_STATE);
     event.server_run = run;
     event.clients = clients;
     event.value = (int)run;
+    event.focus = focus;
     event.port = worker->settings.server_port;
+    if (error != NULL)
+        fmt_copy(event.detail, sizeof(event.detail), error);
 
     NetAddress lan = ftp_server_lan_address(worker->server);
     if (run == UI_SERVER_ON && lan.addr != 0) {
@@ -1480,6 +1509,11 @@ static void emit_server_state(Worker *worker, UiServerRun run, int clients)
 
     handoff_latch_server(worker->handoff, run, clients);
     emit(worker, &event);
+}
+
+static void emit_server_state(Worker *worker, UiServerRun run, int clients)
+{
+    emit_server_state_full(worker, run, clients, NULL, UI_SERVER_FOCUS_KEEP);
 }
 
 static void emit_listing_begin(Worker *worker, UiPane pane, const char *path)
@@ -1564,6 +1598,7 @@ static void emit_transfer_done(Worker *worker, XferDirection direction,
     event.stage = stage;
     event.item_index = worker->batch_done > 0 ? worker->batch_done : 1;
     event.item_total = worker->batch_total > 0 ? worker->batch_total : 1;
+    event.batch_id = worker->transfer_batch_id;
     event.rate_known = 0;
     if (start_ms != 0) {
         uint64_t elapsed = now_ms(worker) - start_ms;
@@ -1937,7 +1972,9 @@ static void worker_list_local(Worker *worker, UiPane pane, const char *path)
         row->size = entry.size;
         row->size_known = entry.size_known;
         row->debris =
-            (uint8_t)(path_sidecar_kind(entry.name) == PATH_SIDECAR_OLD);
+            (uint8_t)(path_sidecar_kind(entry.name) == PATH_SIDECAR_OLD ||
+                      path_sidecar_kind(entry.name) ==
+                          PATH_SIDECAR_EDITOR_OLD);
         row->risk = (uint8_t)row_risk(canonical.text, entry.name);
     }
     worker->ports.fs->list_close(worker->ports.fs->ctx, dir);
@@ -2032,9 +2069,15 @@ static void remote_listing_row(Worker *worker, const ListingEntry *entry)
                     ? UI_ROW_DIR
                     : (entry->type == LISTING_FILE ? UI_ROW_FILE : UI_ROW_FILE);
     row->size = entry->size;
-    row->size_known = entry->size_known;
+    /* U8/KTD8: a symlink's listing size is the link target's name length, not
+     * the file's; carry unknown so the preview preflight asks SIZE and checks
+     * the real size. */
+    row->size_known =
+        entry->type == LISTING_OTHER ? 0 : entry->size_known;
     row->debris =
-        (uint8_t)(path_sidecar_kind(entry->name) == PATH_SIDECAR_OLD);
+        (uint8_t)(path_sidecar_kind(entry->name) == PATH_SIDECAR_OLD ||
+                  path_sidecar_kind(entry->name) ==
+                      PATH_SIDECAR_EDITOR_OLD);
     row->unsafe = (uint8_t)!path_name_is_safe(entry->name);
 }
 
@@ -4484,8 +4527,11 @@ static void remote_perm_clear(Worker *worker, int announce)
 
 static void remote_perm_set(Worker *worker, uint8_t mask)
 {
+    int masked = (int)(mask & LISTING_PERM_WRITES);
+    if (worker->remote_perm_known && worker->remote_perm_mask == masked)
+        return;
     worker->remote_perm_known = 1;
-    worker->remote_perm_mask = (int)(mask & LISTING_PERM_WRITES);
+    worker->remote_perm_mask = masked;
     remote_perm_emit(worker);
 }
 
@@ -4508,6 +4554,215 @@ static void remote_perm_pump(Worker *worker)
         worker->remote_perm_active = 1;
     else if (result == FTP_CLIENT_BUSY)
         worker->remote_perm_pending = 1;
+}
+
+/* --- lazy write probe (U10/R13) ---------------------------------------- */
+
+/* A 55x answer other than 552/553 is a permission-class refusal: the server
+ * understood the write and refused the path. */
+static int probe_refusal(const FtpClientEvent *event)
+{
+    int code = event != NULL ? event->reply_code : 0;
+    return code >= 550 && code <= 559 && code != 552 && code != 553;
+}
+
+static void probe_finish(Worker *worker, int known)
+{
+    worker->probe_active = 0;
+    worker->probe_pending = 0;
+    worker->probe_stage = PROBE_STAGE_NONE;
+    if (worker->probe_file_written) {
+        if (worker->ports.fs->remove(worker->ports.fs->ctx,
+                                     WORKER_PROBE_LOCAL) != FS_OK)
+            log_detail(worker, LOGEV_LOG, "probe source left");
+        worker->probe_file_written = 0;
+    }
+    if (known)
+        remote_perm_set(worker, (uint8_t)worker->probe_mask);
+    else
+        remote_perm_clear(worker, 1);
+}
+
+/* The file half of the probe: an empty local file uploaded as .vtps.probe.
+ * The upload is issued from the worker step, never inside an op-done. */
+static void probe_send_stor(Worker *worker)
+{
+    if (editplan_ensure_dirs(worker->ports.fs) != FS_OK ||
+        editplan_write_file(worker->ports.fs, WORKER_PROBE_LOCAL, "", 0) !=
+            FS_OK) {
+        probe_finish(worker, 0);
+        return;
+    }
+    worker->probe_file_written = 1;
+    worker->probe_stage = PROBE_STAGE_STOR;
+    FtpClientTransfer transfer;
+    memset(&transfer, 0, sizeof(transfer));
+    transfer.remote_path = worker->probe_path;
+    transfer.local_path = WORKER_PROBE_LOCAL;
+    FtpClientResult result = ftp_client_upload(worker->client, &transfer);
+    if (result == FTP_CLIENT_BUSY)
+        return;
+    if (result != FTP_CLIENT_OK)
+        probe_finish(worker, 0);
+}
+
+static void probe_start(Worker *worker)
+{
+    if (worker == NULL || worker->probe_active || !worker->connected)
+        return;
+    if (ftp_client_busy(worker->client) || worker->transfer_active ||
+        xfer_busy(&worker->queue) || ftp_server_busy(worker->server) ||
+        worker->folder_job != NULL || worker_walk_active(worker) ||
+        worker->pending.valid) {
+        worker->probe_pending = 1;
+        return;
+    }
+    const char *cwd = ftp_client_cwd_text(worker->client);
+    if (cwd == NULL || cwd[0] == '\0' ||
+        !remote_join(cwd, WORKER_PROBE_NAME, worker->probe_path,
+                     sizeof(worker->probe_path))) {
+        /* No buildable probe path: stay unknown until the next ACTIONS open
+         * instead of retrying the same no-op every step. */
+        worker->probe_pending = 0;
+        worker->probe_wait_step = 0;
+        return;
+    }
+    worker->probe_pending = 0;
+    worker->probe_active = 1;
+    worker->probe_stage = PROBE_STAGE_CHECK;
+    worker->probe_mask = 0;
+    worker->probe_retry = 0;
+    worker->probe_file_written = 0;
+}
+
+/* One probe operation per worker step: the client's op-done is still inside
+ * the client when the handler runs, so the next command is issued here. */
+static void probe_pump(Worker *worker)
+{
+    if (worker == NULL || !worker->probe_active ||
+        ftp_client_busy(worker->client))
+        return;
+    switch (worker->probe_stage) {
+    case PROBE_STAGE_CHECK:
+        if (ftp_client_mlst(worker->client, worker->probe_path) !=
+            FTP_CLIENT_OK)
+            probe_finish(worker, 0);
+        break;
+    case PROBE_STAGE_MKD:
+        if (ftp_client_mkdir(worker->client, worker->probe_path) !=
+            FTP_CLIENT_OK)
+            probe_finish(worker, 0);
+        break;
+    case PROBE_STAGE_RMD:
+        if (ftp_client_rmdir(worker->client, worker->probe_path) !=
+            FTP_CLIENT_OK)
+            probe_finish(worker, 0);
+        break;
+    case PROBE_STAGE_STOR:
+        probe_send_stor(worker);
+        break;
+    case PROBE_STAGE_DELE:
+        if (ftp_client_delete(worker->client, worker->probe_path) !=
+            FTP_CLIENT_OK)
+            probe_finish(worker, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+static void probe_op_done(Worker *worker, const FtpClientEvent *event)
+{
+    switch (worker->probe_stage) {
+    case PROBE_STAGE_CHECK:
+        if (event->unsupported) {
+            /* No stat support: go on; the MKD answer is the only fact. */
+            worker->probe_stage = PROBE_STAGE_MKD;
+        } else if (event->ok && event->exists) {
+            emit_error(worker, UI_PANE_REMOTE, "PROBE FILE EXISTS",
+                       OP_CAUSE_APP, OP_STAGE_COMMAND);
+            probe_finish(worker, 0);
+        } else if (event->ok) {
+            worker->probe_stage = PROBE_STAGE_MKD;
+        } else {
+            probe_finish(worker, 0);
+        }
+        break;
+    case PROBE_STAGE_MKD:
+        if (event->ok) {
+            worker->probe_mask |= LISTING_PERM_MKDIR;
+            worker->probe_stage = PROBE_STAGE_RMD;
+        } else if (probe_refusal(event)) {
+            /* No directory was created; the file half still answers. */
+            worker->probe_stage = PROBE_STAGE_STOR;
+        } else {
+            probe_finish(worker, 0);
+        }
+        break;
+    case PROBE_STAGE_RMD:
+        if (event->ok) {
+            worker->probe_mask |= LISTING_PERM_DELETE;
+            worker->probe_stage = PROBE_STAGE_STOR;
+        } else if (worker->probe_retry == 0) {
+            worker->probe_retry = 1;
+        } else {
+            emit_error(worker, UI_PANE_REMOTE, "PROBE NOT REMOVED",
+                       OP_CAUSE_APP, OP_STAGE_COMMAND);
+            probe_finish(worker, 0);
+        }
+        break;
+    case PROBE_STAGE_STOR:
+        if (event->ok) {
+            worker->probe_mask |= LISTING_PERM_WRITE | LISTING_PERM_CREATE;
+            worker->probe_stage = PROBE_STAGE_DELE;
+        } else if (probe_refusal(event)) {
+            /* The server refused the STOR before writing; nothing to remove. */
+            probe_finish(worker, 1);
+        } else {
+            /* The upload died in flight; the empty file may exist. Try the
+             * removal path so a leftover is reported rather than hidden. */
+            worker->probe_stage = PROBE_STAGE_DELE;
+            worker->probe_retry = 0;
+        }
+        break;
+    case PROBE_STAGE_DELE:
+        if (event->ok) {
+            worker->probe_mask |= LISTING_PERM_DELETE;
+            probe_finish(worker, 1);
+        } else if (worker->probe_retry == 0) {
+            /* One bounded retry; the file was written, so a failure is a
+             * leftover either way. */
+            worker->probe_retry = 1;
+        } else {
+            emit_error(worker, UI_PANE_REMOTE, "PROBE NOT REMOVED",
+                       OP_CAUSE_APP, OP_STAGE_COMMAND);
+            probe_finish(worker, 0);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static int probe_handles(FtpClientOperation op)
+{
+    return op == FTP_CLIENT_OP_STAT || op == FTP_CLIENT_OP_MKDIR ||
+           op == FTP_CLIENT_OP_RMDIR || op == FTP_CLIENT_OP_DELETE ||
+           op == FTP_CLIENT_OP_UPLOAD;
+}
+
+/* A refused real write stamps its own bit on a folder that already has facts;
+ * an unknown folder stays unknown until the next probe. */
+static void remote_perm_stamp(Worker *worker, int absent)
+{
+    if (worker == NULL || absent == 0)
+        return;
+    if (worker->remote_perm_known) {
+        remote_perm_set(worker,
+                        (uint8_t)(worker->remote_perm_mask & ~absent));
+    } else {
+        remote_perm_clear(worker, 1);
+    }
 }
 
 /* --- site book and settings -------------------------------------------- */
@@ -5035,6 +5290,7 @@ static void finish_local_run(Worker *worker, FsOpRunResult result)
     done.stage = progress.stage;
     done.item_index = item_index;
     done.item_total = item_total;
+    done.batch_id = batch->id;
     done.direction = direction;
     fmt_copy(done.path, sizeof(done.path), command.path);
     if (progress.notice[0] != '\0') {
@@ -5666,6 +5922,7 @@ static void archive_job_terminal(Worker *worker, ArchiveJob *job, int ok,
     done.stage = stage;
     done.item_index = job->attempted;
     done.item_total = job->total;
+    done.batch_id = 0; /* extraction reads the cursor archive, not marks */
     done.bytes = job->bytes_done;
     done.total = job->bytes_total;
     done.total_known = job->bytes_known;
@@ -7216,9 +7473,7 @@ int worker_archive_extract_begin(Worker *worker,
 
 typedef enum {
     CREATE_STAGE_TARGET = 0,      /* the target conflict question is open */
-    CREATE_STAGE_PASSWORD,        /* the password question is open */
     CREATE_STAGE_TARGET_ANSWER,   /* a choice is latched for the pump */
-    CREATE_STAGE_PASSWORD_ANSWER, /* a choice is latched for the pump */
     CREATE_STAGE_PREFLIGHT,       /* free space, temp open, writer open */
     CREATE_STAGE_WRITE,           /* entries are streaming */
     CREATE_STAGE_TERMINAL
@@ -7236,6 +7491,9 @@ struct CreateJob {
     CreateStage stage;
     FsPort *fs;
     UiPane pane;
+    /* U1/KTD1: the command batch this job belongs to, echoed at its
+     * terminal so the reducer clears only this operation's state. */
+    unsigned batch_id;
     char folder[PATH_MAX_LEN];
     char target[PATH_MAX_LEN];
     char *passphrase;
@@ -7270,9 +7528,8 @@ struct CreateJob {
     FsResult sink_error;
 
     /* -1 means "no answer latched"; calloc's 0 is UI_CHOICE_CANCEL, so the
-     * begin explicitly clears both. */
+     * begin explicitly clears it. */
     int target_choice;
-    int password_choice;
 
     uint64_t start_ms;
     uint64_t next_space_check;
@@ -7334,8 +7591,7 @@ static void create_job_free(Worker *worker, CreateJob *job)
         if (worker->create_job == job)
             worker->create_job = NULL;
         if (worker->pending.valid &&
-            (worker->pending.kind == PENDING_CREATE_TARGET ||
-             worker->pending.kind == PENDING_CREATE_PASSWORD)) {
+            worker->pending.kind == PENDING_CREATE_TARGET) {
             worker->pending.valid = 0;
             worker->pending.kind = PENDING_NONE;
         }
@@ -7372,6 +7628,7 @@ static void create_job_terminal(Worker *worker, CreateJob *job, int ok,
     done.stage = stage;
     done.item_index = job->attempted;
     done.item_total = job->total;
+    done.batch_id = job->batch_id;
     done.bytes = job->bytes_done;
     done.total = job->bytes_total;
     done.total_known = job->bytes_known;
@@ -7494,24 +7751,13 @@ static void create_job_prompt_target(Worker *worker, CreateJob *job)
     worker->pending.kind = PENDING_CREATE_TARGET;
 }
 
-static void create_job_prompt_password(Worker *worker, CreateJob *job)
+static void create_job_after_target(CreateJob *job)
 {
-    job->stage = CREATE_STAGE_PASSWORD;
-    request_prompt(worker, UI_CONFIRM_ARCHIVE_PASSWORD, job->pane, job->target,
-                   0, 0, 0);
-    worker->pending.valid = 1;
-    worker->pending.kind = PENDING_CREATE_PASSWORD;
-}
-
-static void create_job_after_target(Worker *worker, CreateJob *job)
-{
-    /* A host passphrase skips the question; the UI path never supplies one, so
-     * the console flow keeps the NO PASSWORD / SET PASSWORD choice (R22). */
-    if (job->passphrase != NULL) {
-        job->stage = CREATE_STAGE_PREFLIGHT;
-        return;
-    }
-    create_job_prompt_password(worker, job);
+    /* U7/R10: a settled target goes straight to the writer. The creation
+     * question has no password answer, so nothing stands between the target
+     * and the preflight. `CreateJob.passphrase` is the host writer-test hook
+     * only; the console never supplies one. */
+    job->stage = CREATE_STAGE_PREFLIGHT;
 }
 
 /* R16: KEEP BOTH is the same copy-name rule the local planner uses. The target
@@ -7574,43 +7820,17 @@ static void create_job_apply_target(Worker *worker, CreateJob *job)
     if (choice == UI_CHOICE_OVERWRITE) {
         /* REPLACE changes nothing now: the aside commit swaps the old target
          * only after the last entry and a successful close (R16). */
-        create_job_after_target(worker, job);
+        create_job_after_target(job);
         return;
     }
     if (choice == UI_CHOICE_SAVE_DUPLICATE) {
         if (!create_job_pick_copy_name(worker, job))
             return;
-        create_job_after_target(worker, job);
+        create_job_after_target(job);
         return;
     }
     /* An answer that is not on the prompt's table confirms nothing. */
     create_job_prompt_target(worker, job);
-}
-
-static void create_job_apply_password(Worker *worker, CreateJob *job)
-{
-    int choice = job->password_choice;
-    job->password_choice = -1;
-
-    if (choice == UI_CHOICE_CANCEL) {
-        create_job_terminal(worker, job, 0, 1, "CANCELLED", OP_CAUSE_USER,
-                            OP_STAGE_COMMAND);
-        return;
-    }
-    if (choice == UI_CHOICE_NO_PASSWORD) {
-        job->stage = CREATE_STAGE_PREFLIGHT;
-        return;
-    }
-    if (choice == UI_CHOICE_SET_PASSWORD) {
-        /* R22/R23 AES stop: the current SDK cannot create AES, so SET is a
-         * refusal rather than a card. The question stays open so NO PASSWORD
-         * is still reachable; the writer is never started without a choice. */
-        emit_error(worker, job->pane, "ENCRYPTION UNAVAILABLE", OP_CAUSE_APP,
-                   OP_STAGE_PLAN);
-        create_job_prompt_password(worker, job);
-        return;
-    }
-    create_job_prompt_password(worker, job);
 }
 
 static void create_job_note_file(CreateJob *job, uint64_t size,
@@ -8088,16 +8308,12 @@ static void create_job_pump(Worker *worker)
     CreateJob *job = worker->create_job;
     switch (job->stage) {
     case CREATE_STAGE_TARGET:
-    case CREATE_STAGE_PASSWORD:
         if (archive_job_cancelled(worker))
             create_job_terminal(worker, job, 0, 1, "CANCELLED",
                                 OP_CAUSE_USER, OP_STAGE_COMMAND);
         break;
     case CREATE_STAGE_TARGET_ANSWER:
         create_job_apply_target(worker, job);
-        break;
-    case CREATE_STAGE_PASSWORD_ANSWER:
-        create_job_apply_password(worker, job);
         break;
     case CREATE_STAGE_PREFLIGHT:
         create_job_preflight(worker, job);
@@ -8182,7 +8398,6 @@ int worker_archive_compress_begin(Worker *worker,
     job->pane = pane;
     job->start_ms = now_ms(worker);
     job->target_choice = -1;
-    job->password_choice = -1;
     job->bytes_known = 1;
     fmt_copy(job->folder, sizeof(job->folder), folder.text);
 
@@ -8415,10 +8630,8 @@ int worker_archive_compress_begin(Worker *worker,
 
     if (target_exists)
         create_job_prompt_target(worker, job);
-    else if (job->passphrase != NULL)
-        job->stage = CREATE_STAGE_PREFLIGHT;
     else
-        create_job_prompt_password(worker, job);
+        job->stage = CREATE_STAGE_PREFLIGHT;
     return 1;
 }
 
@@ -8474,6 +8687,7 @@ struct InstallJob {
     InstallStage stage;
     FsPort *fs;
     UiPane pane;
+    unsigned batch_id;
     int batch;
     int count;
     int index;
@@ -9134,6 +9348,7 @@ static void install_job_terminal(Worker *worker, InstallJob *job, int ok,
     done.stage = stage;
     done.item_index = job->index + 1;
     done.item_total = job->count;
+    done.batch_id = job->batch_id;
     done.bytes = job->bytes_done;
     done.total = job->bytes_total;
     done.total_known = job->bytes_known;
@@ -10229,6 +10444,17 @@ static void reset_remote_session(Worker *worker)
     worker->remote_perm_mask = 0;
     worker->remote_perm_pending = 0;
     worker->remote_perm_active = 0;
+    if (worker->probe_active) {
+        log_detail(worker, LOGEV_LOG, "probe left");
+        if (worker->probe_file_written)
+            (void)worker->ports.fs->remove(worker->ports.fs->ctx,
+                                           WORKER_PROBE_LOCAL);
+    }
+    worker->probe_active = 0;
+    worker->probe_pending = 0;
+    worker->probe_wait_step = 0;
+    worker->probe_file_written = 0;
+    worker->probe_stage = PROBE_STAGE_NONE;
     /* A new session starts unknown, so neither the dead session's mark nor a
      * reconnect to a same-looking root can dim the new folder (R18). */
     remote_perm_emit(worker);
@@ -10371,6 +10597,8 @@ static void handle_install(Worker *worker, const UiCommand *command)
     request.paths = paths;
     request.confirmed = worker->install_confirm;
     (void)worker_install_begin(worker, &request);
+    if (worker->install_job != NULL)
+        worker->install_job->batch_id = command->batch_id;
     worker->install_confirm_count = 0;
     worker->install_card_count = 0;
 }
@@ -10407,6 +10635,8 @@ static void handle_archive_compress(Worker *worker, const UiCommand *command)
     worker->compress_count = 0;
     worker->compress_batch_id = 0;
     (void)worker_archive_compress_begin(worker, &request);
+    if (worker->create_job != NULL)
+        worker->create_job->batch_id = command->batch_id;
 }
 
 static void handle_action(Worker *worker, const UiCommand *command)
@@ -10628,6 +10858,11 @@ static void handle_connect(Worker *worker, const UiCommand *command)
     worker->connecting_site = *site;
     worker->connecting_valid = 1;
     worker->last_site_index = command->index;
+
+    /* U2/R4: a reconnect carries the pane's last path; the first listing
+     * starts there instead of the login root. */
+    if (command->path[0] != '\0')
+        ftp_client_set_start_path(worker->client, command->path);
 
     FtpClientLogin login;
     memset(&login, 0, sizeof(login));
@@ -11477,6 +11712,13 @@ static void client_listing_end(Worker *worker, const FtpClientEvent *event)
 
 static void client_operation_done(Worker *worker, const FtpClientEvent *event)
 {
+    /* U10/R13: the probe owns its MKD/RMD/STOR/DELE replies, so a refused
+     * probe never enters the user's action or transfer path. */
+    if (worker->probe_active && probe_handles(event->operation)) {
+        probe_op_done(worker, event);
+        return;
+    }
+
     if (event->operation == FTP_CLIENT_OP_CWD) {
         if (event->ok) {
             fmt_copy(worker->remote_path, sizeof(worker->remote_path),
@@ -11522,10 +11764,27 @@ static void client_operation_done(Worker *worker, const FtpClientEvent *event)
         event->operation == FTP_CLIENT_OP_RENAME ||
         event->operation == FTP_CLIENT_OP_DELETE ||
         event->operation == FTP_CLIENT_OP_RMDIR) {
-        if (!event->ok)
+        if (!event->ok) {
             emit_error(worker, UI_PANE_REMOTE,
                        event->detail != NULL ? event->detail : "REMOTE FAILED",
                        event->cause, event->stage);
+            /* U10/R13: a permission-class refusal is the first evidence a
+             * folder that did not answer the probe gives; a 552/553 is not. */
+            if (probe_refusal(event)) {
+                int absent = 0;
+                if (event->operation == FTP_CLIENT_OP_MKDIR)
+                    absent = LISTING_PERM_MKDIR;
+                else if (event->operation == FTP_CLIENT_OP_RENAME)
+                    absent = LISTING_PERM_WRITE;
+                else
+                    absent = LISTING_PERM_DELETE;
+                remote_perm_stamp(worker, absent);
+            }
+        } else if (worker->remote_perm_known) {
+            /* A successful write clears the probed verdict; the next ACTIONS
+             * open probes the folder again. */
+            remote_perm_clear(worker, 1);
+        }
         if (worker->remote_action_count == 0)
             worker->refresh_remote = 1;
         pump_remote_actions(worker);
@@ -11562,6 +11821,7 @@ static void client_operation_done(Worker *worker, const FtpClientEvent *event)
         event_init(&cancelled_event, HANDOFF_EVT_TRANSFER_CANCELLED);
         cancelled_event.direction = finished.direction;
         cancelled_event.direction_known = 1;
+        cancelled_event.batch_id = worker->transfer_batch_id;
         emit(worker, &cancelled_event);
     } else if (ok) {
         emit_transfer_done(worker, finished.direction, finished.source.text, 1, 0,
@@ -11577,9 +11837,13 @@ static void client_operation_done(Worker *worker, const FtpClientEvent *event)
             refresh_local_after_download(worker, &finished);
             remote_install_prompt(worker, &finished);
         } else {
+            if (worker->remote_perm_known)
+                remote_perm_clear(worker, 1);
             worker->refresh_remote = 1;
         }
     } else {
+        if (finished.direction == XFER_DIR_UPLOAD && probe_refusal(event))
+            remote_perm_stamp(worker, LISTING_PERM_WRITE | LISTING_PERM_CREATE);
         emit_transfer_done(worker, finished.direction, finished.source.text, 0,
                            event->file_kept, event->bytes, event->total, event->total_known,
                            event->cause, event->stage,
@@ -14198,6 +14462,7 @@ static void cancel_network_transfer(Worker *worker)
         batch_finish(worker);
         HandoffEvent cancelled;
         event_init(&cancelled, HANDOFF_EVT_TRANSFER_CANCELLED);
+        cancelled.batch_id = worker->transfer_batch_id;
         emit(worker, &cancelled);
         pump_queue(worker);
     }
@@ -14267,6 +14532,9 @@ struct TextEditorJob {
     UiTextEditorPrompt save_prompt;
     UiTextEditorSave save;
     int close_after_save;
+    /* U9/R12: the buffer has no path until its first successful save. A failed
+     * first save returns the job to this state. */
+    int new_file;
     int hold;
     uint32_t first_line;
     uint32_t horizontal;
@@ -14282,6 +14550,7 @@ struct TextEditorJob {
     Site site;
     EditPlanClaims claims;
     int remote_lost;
+    int remote_claimed;
     int open_size_ok;       /* the unknown-size OPEN acceptance */
     int save_overwrite_ok;  /* the save-side OVERWRITE/UNKNOWN acceptance */
     int stat_started;
@@ -14307,6 +14576,12 @@ struct TextEditorJob {
 static void te_message(TextEditorJob *job, const char *text)
 {
     fmt_copy(job->message, sizeof(job->message), text != NULL ? text : "");
+}
+
+static void te_untitle_new_file(TextEditorJob *job)
+{
+    if (job != NULL && job->new_file)
+        job->path[0] = '\0';
 }
 
 static UiTextEditorState te_state(const TextEditorJob *job)
@@ -14542,6 +14817,7 @@ static void te_save_failed(Worker *worker, TextEditorJob *job,
         ftp_temp_abort(worker->ports.fs, &job->temp);
         job->temp_open = 0;
     }
+    te_untitle_new_file(job);
     job->save = UI_TEXTEDITOR_SAVE_FAILED;
     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
     job->stage = TE_READY;
@@ -14592,12 +14868,93 @@ static void te_open_step(Worker *worker, TextEditorJob *job)
     }
 }
 
+/* R12: `notes` becomes `notes.txt`, while `notes.txt` keeps its one suffix.
+ * The comparison is folded because the exposed volumes are. */
+static int te_new_file_name(const char *typed, char *out, size_t cap)
+{
+    char name[PATH_NAME_MAX];
+    size_t len;
+
+    if (typed == NULL)
+        return 0;
+    len = strlen(typed);
+    if (len == 0 || len >= sizeof(name))
+        return 0;
+    memcpy(name, typed, len + 1u);
+    if (!path_ci_ends_with(name, ".txt")) {
+        if (len + 4u >= sizeof(name))
+            return 0;
+        memcpy(name + len, ".txt", 5u);
+    }
+    if (!path_name_is_safe(name) || strlen(name) >= cap)
+        return 0;
+    fmt_copy(out, cap, name);
+    return 1;
+}
+
+/*
+ * R12: build the first save's target from the typed name. The local side is a
+ * Vita path and passes path_check_write; the remote side joins the current
+ * remote folder and is checked against the server's own path rules.
+ */
+static int te_new_file_target(Worker *worker, TextEditorJob *job,
+                              const char *typed, char *why, size_t why_cap)
+{
+    char name[PATH_NAME_MAX];
+
+    if (why != NULL && why_cap > 0)
+        fmt_copy(why, why_cap, "INVALID NAME");
+    if (!te_new_file_name(typed, name, sizeof(name)))
+        return 0;
+
+    if (job->remote) {
+        const char *folder =
+            worker->remote_path[0] != '\0' ? worker->remote_path : "/";
+        if (!remote_join(folder, name, job->path, sizeof(job->path))) {
+            if (why != NULL && why_cap > 0)
+                fmt_copy(why, why_cap, "PATH TOO LONG");
+            job->path[0] = '\0';
+            return 0;
+        }
+        return 1;
+    }
+
+    {
+        Path target;
+        PathRisk risk = PATH_RISK_NORMAL;
+        PathResult check;
+
+        if (path_join(worker->local_path[local_index((UiPane)job->pane)],
+                      name, &target) != PATH_OK) {
+            if (why != NULL && why_cap > 0)
+                fmt_copy(why, why_cap, "INVALID PATH");
+            return 0;
+        }
+        check = path_check_write(target.text, 0, &risk);
+        if (check != PATH_OK) {
+            if (why != NULL && why_cap > 0)
+                fmt_copy(why, why_cap,
+                         path_result_reason(check, target.text));
+            return 0;
+        }
+        if (strlen(target.text) >= sizeof(job->path)) {
+            if (why != NULL && why_cap > 0)
+                fmt_copy(why, why_cap, "PATH TOO LONG");
+            return 0;
+        }
+        fmt_copy(job->path, sizeof(job->path), target.text);
+    }
+    return 1;
+}
+
 static void te_begin_save(Worker *worker, TextEditorJob *job, int overwrite)
 {
     job->save_overwrite = overwrite;
     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
     job->save = UI_TEXTEDITOR_SAVE_RUNNING;
-    job->stage = TE_SAVE_CHECK;
+    /* R12: a new file has no original to compare, so the staleness check is
+     * skipped; the atomic temp-plus-rename still creates it. */
+    job->stage = job->new_file ? TE_SAVE_BACKUP : TE_SAVE_CHECK;
     job->check_offset = 0;
     te_message(job, "SAVING");
     te_publish(worker, job, UI_TEXTEDITOR_SAVING);
@@ -14690,7 +15047,7 @@ static void te_step_backup(Worker *worker, TextEditorJob *job)
     TextBufResult tr;
     FsResult r;
 
-    if (!job->backup_written) {
+    if (!job->backup_written && !job->new_file) {
         const unsigned char *checkpoint;
         size_t checkpoint_len = 0;
         int skipped = 0;
@@ -14749,6 +15106,7 @@ static void te_step_saving(Worker *worker, TextEditorJob *job)
             return;
         }
         textbuf_mark_saved_at(job->buf, job->save_generation);
+        job->new_file = 0;
         job->save = UI_TEXTEDITOR_SAVE_SAVED;
         te_message(job, "SAVED");
         te_transfer_done(worker, job, 1, "SAVED");
@@ -14930,6 +15288,7 @@ static void te_remote_claim(Worker *worker, TextEditorJob *job)
         te_remote_temp_path(job->path, temp_leaf, temp_path,
                             sizeof(temp_path)))
         (void)editplan_remote_claim(&job->claims, &job->site, temp_path);
+    job->remote_claimed = 1;
 }
 
 static void te_remote_download_start(Worker *worker, TextEditorJob *job)
@@ -15080,6 +15439,7 @@ static void te_remote_save_begin(Worker *worker, TextEditorJob *job)
         const char *why = worker->connected ? "SITE CHANGED" : "SESSION LOST";
         job->remote_lost = 1;
         job->remote_stage = TE_REMOTE_NONE;
+        te_untitle_new_file(job);
         te_message(job, why);
         te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
         te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_RECONNECT, why);
@@ -15106,6 +15466,27 @@ static void te_remote_save_stat(Worker *worker, TextEditorJob *job,
     if (event->unsupported && !job->stat_retry_size) {
         job->stat_retry_size = 1;
         job->stat_started = 0;
+        return;
+    }
+
+    /* R12: a new file has no captured facts to compare. The stat only
+     * decides whether the name already exists; an existing name and an
+     * answer that cannot confirm the name both ask before the atomic
+     * temp-plus-rename. */
+    if (job->new_file) {
+        if (!job->save_overwrite_ok &&
+            (!event->ok || event->unsupported || event->exists)) {
+            const char *why = event->exists ? "REMOTE FILE EXISTS"
+                                            : "REMOTE STATUS UNKNOWN";
+            job->remote_stage = TE_REMOTE_SAVE_ASK;
+            job->save_prompt = UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED;
+            job->save = UI_TEXTEDITOR_SAVE_NONE;
+            te_message(job, why);
+            te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+            te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED, why);
+            return;
+        }
+        job->remote_stage = TE_REMOTE_SAVE_BACKUP;
         return;
     }
 
@@ -15174,6 +15555,10 @@ static int te_remote_backup_path(Worker *worker, TextEditorJob *job)
 
 static void te_remote_write_backup(Worker *worker, TextEditorJob *job)
 {
+    if (job->new_file) {
+        job->remote_stage = TE_REMOTE_SAVE_SPOOL;
+        return;
+    }
     const unsigned char *checkpoint;
     size_t checkpoint_len = 0;
     FsResult r;
@@ -15181,6 +15566,7 @@ static void te_remote_write_backup(Worker *worker, TextEditorJob *job)
     if (!job->remote_backup_written) {
         if (!te_remote_backup_path(worker, job)) {
             job->remote_stage = TE_REMOTE_SAVE_ASK;
+            te_untitle_new_file(job);
             te_publish(worker, job, UI_TEXTEDITOR_OPEN);
             te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
                       job->message);
@@ -15192,6 +15578,7 @@ static void te_remote_write_backup(Worker *worker, TextEditorJob *job)
         if (r != FS_OK) {
             job->remote_stage = TE_REMOTE_SAVE_ASK;
             job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_untitle_new_file(job);
             te_message(job, "BACKUP FAILED");
             te_publish(worker, job, UI_TEXTEDITOR_OPEN);
             te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
@@ -15215,6 +15602,7 @@ static void te_remote_write_spool(Worker *worker, TextEditorJob *job)
     if (textbuf_prepare_save(job->buf) != TEXTBUF_OK) {
         job->remote_stage = TE_REMOTE_SAVE_ASK;
         job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_untitle_new_file(job);
         te_message(job, "FILE TOO LARGE");
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return;
@@ -15229,6 +15617,7 @@ static void te_remote_write_spool(Worker *worker, TextEditorJob *job)
         worker->ports.fs->remove(worker->ports.fs->ctx, save_path);
         job->remote_stage = TE_REMOTE_SAVE_ASK;
         job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_untitle_new_file(job);
         te_message(job, "SAVE FAILED");
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return;
@@ -15240,12 +15629,18 @@ static void te_remote_write_spool(Worker *worker, TextEditorJob *job)
                              sizeof(job->spool))) {
         job->remote_stage = TE_REMOTE_SAVE_ASK;
         job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_untitle_new_file(job);
         te_message(job, "NAME TOO LONG");
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return;
     }
     fmt_copy(job->remote_temp, sizeof(job->remote_temp), job->spool);
     job->remote_temp_valid = 1;
+    if (!job->remote_claimed) {
+        te_remote_claim(worker, job);
+        if (worker->texteditor != job)
+            return;
+    }
     job->remote_stage = TE_REMOTE_SAVE_PROBE;
     job->stat_started = 0;
     job->stat_retry_size = 0;
@@ -15269,6 +15664,7 @@ static void te_remote_probe(Worker *worker, TextEditorJob *job,
                                  sizeof(job->spool))) {
             job->remote_stage = TE_REMOTE_SAVE_ASK;
             job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_untitle_new_file(job);
             te_message(job, "NAME TOO LONG");
             te_publish(worker, job, UI_TEXTEDITOR_OPEN);
             return;
@@ -15292,6 +15688,7 @@ static void te_remote_upload_done(Worker *worker, TextEditorJob *job,
     if (event->total_known && event->total > 0 && event->bytes == event->total) {
         job->remote_stage = TE_REMOTE_NONE;
         job->save = UI_TEXTEDITOR_SAVE_UNCONFIRMED;
+        te_untitle_new_file(job);
         te_message(job, "SAVE UNCONFIRMED");
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_SAVE_UNCONFIRMED,
@@ -15318,12 +15715,14 @@ static void te_remote_rename_done(Worker *worker, TextEditorJob *job,
 
     if (textbuf_checkpoint_commit(job->buf) != TEXTBUF_OK) {
         job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_untitle_new_file(job);
         te_message(job, "SAVE FAILED");
         job->remote_stage = TE_REMOTE_NONE;
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return;
     }
     textbuf_mark_saved_at(job->buf, job->save_generation);
+    job->new_file = 0;
     job->save_overwrite_ok = 0;
     job->remote_temp_valid = 0;
     job->remote_size = textbuf_serialized_size(job->buf);
@@ -15356,6 +15755,7 @@ static void te_remote_cleanup_done(Worker *worker, TextEditorJob *job,
     job->save_overwrite_ok = 0;
     if (event != NULL && event->ok)
         job->remote_temp_valid = 0;
+    te_untitle_new_file(job);
     job->save = UI_TEXTEDITOR_SAVE_FAILED;
     te_message(job, job->remote_cleanup_fail ? "SERVER CANNOT REPLACE"
                                              : "SAVE FAILED");
@@ -15391,8 +15791,13 @@ static void te_remote_upload_start(Worker *worker, TextEditorJob *job)
 
 static void te_remote_rename_start(Worker *worker, TextEditorJob *job)
 {
+    /* U8/R11: record the exact pair so only this commit is exempt from the
+     * server's target hold. */
+    ftp_server_set_editor_commit(worker->server, job->spool, job->path);
     if (ftp_client_rename(worker->client, job->spool, job->path) !=
         FTP_CLIENT_OK) {
+        /* The command never left; do not leave a usable exemption behind. */
+        ftp_server_set_editor_commit(worker->server, NULL, NULL);
         job->remote_cleanup_fail = 0;
         job->remote_stage = TE_REMOTE_START_CLEANUP;
         return;
@@ -15520,6 +15925,7 @@ static void __attribute__((noinline)) te_remote_pump(Worker *worker, TextEditorJ
             te_remote_send_stat(worker, job, job->path) < 0) {
             job->remote_stage = TE_REMOTE_SAVE_ASK;
             job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_untitle_new_file(job);
             te_message(job, "REMOTE STATUS FAILED");
             te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         }
@@ -15551,6 +15957,7 @@ static void __attribute__((noinline)) te_remote_pump(Worker *worker, TextEditorJ
             te_remote_send_stat(worker, job, job->spool) < 0) {
             job->remote_stage = TE_REMOTE_SAVE_ASK;
             job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_untitle_new_file(job);
             te_message(job, "REMOTE STATUS FAILED");
             te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         }
@@ -15920,6 +16327,72 @@ int worker_texteditor_open(Worker *worker, const char *path, UiPane pane)
     return 1;
 }
 
+/* U9/R12: the untitled buffer. It touches no filesystem: the job opens with
+ * an empty one-line document and a NULL path, and the first save creates the
+ * target through the atomic temp-plus-rename. */
+static int worker_texteditor_new(Worker *worker, UiPane pane)
+{
+    TextEditorJob *job;
+    TextBufLimits limits;
+    const Site *site = NULL;
+    int remote = !ui_pane_is_local(pane);
+
+    if (worker == NULL)
+        return 0;
+    if (worker->texteditor != NULL) {
+        emit_error(worker, pane, "EDITOR BUSY", OP_CAUSE_APP, OP_STAGE_COMMAND);
+        return 0;
+    }
+    if (remote) {
+        if (!worker->connected) {
+            emit_error(worker, pane, "NOT CONNECTED", OP_CAUSE_APP,
+                       OP_STAGE_COMMAND);
+            return 0;
+        }
+        if (worker->connecting_valid)
+            site = &worker->connecting_site;
+        else if (worker->last_site_index >= 0)
+            site = site_book_at(&worker->book,
+                                (unsigned)worker->last_site_index);
+        if (site == NULL) {
+            emit_error(worker, pane, "SITE NOT FOUND", OP_CAUSE_APP,
+                       OP_STAGE_COMMAND);
+            return 0;
+        }
+    }
+
+    job = calloc(1, sizeof(*job));
+    if (job == NULL) {
+        emit_error(worker, pane, "NO MEMORY", OP_CAUSE_APP, OP_STAGE_COMMAND);
+        return 0;
+    }
+    job->io = malloc(64u * 1024u);
+    textbuf_limits_default(&limits, remote);
+    job->buf = textbuf_open_begin(&limits);
+    if (job->io == NULL || job->buf == NULL ||
+        textbuf_open_finish(job->buf) != TEXTBUF_OK) {
+        free(job->io);
+        if (job->buf != NULL)
+            textbuf_free(job->buf);
+        free(job);
+        emit_error(worker, pane, "NO MEMORY", OP_CAUSE_APP, OP_STAGE_COMMAND);
+        return 0;
+    }
+    job->stage = TE_READY;
+    job->pane = pane;
+    job->save = UI_TEXTEDITOR_SAVE_NONE;
+    job->new_file = 1;
+    if (remote) {
+        job->remote = 1;
+        job->site = *site;
+        editplan_claims_init(&job->claims);
+    }
+    worker->texteditor = job;
+    te_message(job, "");
+    te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+    return 1;
+}
+
 /* U6/R13: L and R step the held find without searching from a new term. The
  * scan restarts at line 0 so a previous match is reachable; the cursor is put
  * back when nothing lies in that direction. */
@@ -15979,6 +16452,8 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
 
     if (worker == NULL || command == NULL)
         return 0;
+    if (command->type == UI_CMD_TEXTEDIT_NEW)
+        return worker_texteditor_new(worker, (UiPane)command->pane);
     if (command->type == UI_CMD_TEXTEDIT_OPEN) {
         TextEditorJob *current = worker->texteditor;
         if (current != NULL && current->remote &&
@@ -16095,6 +16570,60 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
         return 1;
     }
     case UI_CMD_TEXTEDIT_SAVE:
+        /* R12: the first save of an untitled buffer carries the typed name in
+         * `text` and the close-after flag in `value`. The worker normalizes
+         * the `.txt` suffix, checks the target, and only then starts the
+         * atomic save. */
+        if (job->new_file && command->text[0] != '\0' &&
+            job->path[0] == '\0') {
+            char why[128];
+            job->close_after_save = command->value ? 1 : 0;
+            if (!te_new_file_target(worker, job, command->text, why,
+                                    sizeof(why))) {
+                job->save = UI_TEXTEDITOR_SAVE_FAILED;
+                job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
+                te_message(job, why);
+                te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+                return 1;
+            }
+            if (job->remote) {
+                if (job->remote_lost) {
+                    te_untitle_new_file(job);
+                    te_message(job, "SESSION LOST");
+                    te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
+                    return 1;
+                }
+                job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
+                job->stat_started = 0;
+                job->stat_retry_size = 0;
+                job->save = UI_TEXTEDITOR_SAVE_QUEUED;
+                job->remote_stage = TE_REMOTE_SAVE_STAT;
+                te_message(job, "SAVING");
+                te_publish(worker, job, UI_TEXTEDITOR_SAVING);
+                return 1;
+            }
+            {
+                FsEntry entry;
+                FsResult fr = worker->ports.fs->stat(worker->ports.fs->ctx,
+                                                     job->path, &entry);
+                if (fr == FS_OK) {
+                    job->save_prompt = UI_TEXTEDITOR_PROMPT_FILE_CHANGED;
+                    job->save = UI_TEXTEDITOR_SAVE_NONE;
+                    job->stage = TE_READY;
+                    te_message(job, "FILE EXISTS");
+                    te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+                    te_prompt(worker, job,
+                              UI_TEXTEDITOR_PROMPT_FILE_CHANGED, "FILE EXISTS");
+                    return 1;
+                }
+                if (fr != FS_NOT_FOUND) {
+                    te_save_failed(worker, job, "SAVE FAILED");
+                    return 1;
+                }
+            }
+            te_begin_save(worker, job, 1);
+            return 1;
+        }
         if (job->remote) {
             if (job->remote_lost) {
                 te_message(job, "SESSION LOST");
@@ -16105,7 +16634,11 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                 if (command->value) {
                     job->save_overwrite_ok = 1;
                     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
-                    job->remote_stage = TE_REMOTE_START_REFRESH;
+                    /* R12: a new file skips the staleness walk; it has no
+                     * captured facts to compare. */
+                    job->remote_stage = job->new_file
+                                            ? TE_REMOTE_SAVE_BACKUP
+                                            : TE_REMOTE_START_REFRESH;
                     job->save = UI_TEXTEDITOR_SAVE_QUEUED;
                     te_message(job, "SAVING");
                     te_publish(worker, job, UI_TEXTEDITOR_SAVING);
@@ -16116,6 +16649,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
                     job->save = UI_TEXTEDITOR_SAVE_NONE;
                     job->close_after_save = 0;
+                    te_untitle_new_file(job);
                     te_message(job, "SAVE CANCELLED");
                     te_publish(worker, job, UI_TEXTEDITOR_OPEN);
                 }
@@ -16146,6 +16680,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                 } else {
                     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
                     job->close_after_save = 0;
+                    te_untitle_new_file(job);
                     te_message(job, "SAVE CANCELLED");
                     job->save = UI_TEXTEDITOR_SAVE_NONE;
                     te_publish(worker, job, UI_TEXTEDITOR_OPEN);
@@ -16244,6 +16779,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                 job->save_overwrite_ok = 0;
                 job->save = UI_TEXTEDITOR_SAVE_NONE;
                 job->close_after_save = 0;
+                te_untitle_new_file(job);
                 te_message(job, "SAVE CANCELLED");
                 te_publish(worker, job, UI_TEXTEDITOR_OPEN);
                 return 1;
@@ -16269,6 +16805,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
         job->close_after_save = 0;
         job->save = UI_TEXTEDITOR_SAVE_NONE;
         job->stage = TE_READY;
+        te_untitle_new_file(job);
         te_message(job, "SAVE CANCELLED");
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return 1;
@@ -16321,7 +16858,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
 
 static void handle_command(Worker *worker, const UiCommand *command)
 {
-    if (command->type >= UI_CMD_TEXTEDIT_OPEN &&
+    if (command->type >= UI_CMD_TEXTEDIT_NEW &&
         command->type <= UI_CMD_TEXTEDIT_RECONNECT) {
         (void)worker_texteditor_command(worker, command);
         return;
@@ -16382,6 +16919,11 @@ static void handle_command(Worker *worker, const UiCommand *command)
             }
         }
         break;
+    case UI_CMD_PROBE_WRITE:
+        /* The probe waits one step so an immediate ledger action wins. */
+        worker->probe_pending = 1;
+        worker->probe_wait_step = 1;
+        break;
     case UI_CMD_REFRESH:
         if (ui_pane_is_local(command->pane)) {
             UiPane pane = (UiPane)command->pane;
@@ -16396,7 +16938,8 @@ static void handle_command(Worker *worker, const UiCommand *command)
             worker->remote_perm_pending = 1;
             if (worker->transfer_active || xfer_busy(&worker->queue) ||
                 ftp_server_busy(worker->server) ||
-                worker->folder_job != NULL || worker_walk_active(worker))
+                worker->folder_job != NULL || worker_walk_active(worker) ||
+                worker->probe_active)
                 /* Latch it; worker_step re-issues once the lanes are idle. */
                 worker->refresh_remote = 1;
             else if (remote_list(worker, ui_pane_remote_view()) !=
@@ -16598,14 +17141,6 @@ static void handle_command(Worker *worker, const UiCommand *command)
                 }
                 break;
             }
-            case PENDING_CREATE_PASSWORD: {
-                CreateJob *job = worker->create_job;
-                if (job != NULL && job->stage == CREATE_STAGE_PASSWORD) {
-                    job->password_choice = (int)command->choice;
-                    job->stage = CREATE_STAGE_PASSWORD_ANSWER;
-                }
-                break;
-            }
             case PENDING_TRANSFER:
                 if (command->choice == UI_CHOICE_CANCEL) {
                     /* CANCEL ends the batch, not just the item in the prompt. */
@@ -16613,6 +17148,7 @@ static void handle_command(Worker *worker, const UiCommand *command)
                     batch_reset(worker);
                     HandoffEvent cancelled;
                     event_init(&cancelled, HANDOFF_EVT_TRANSFER_CANCELLED);
+                    cancelled.batch_id = worker->transfer_batch_id;
                     emit(worker, &cancelled);
                 } else if (command->choice == UI_CHOICE_OVERWRITE) {
                     worker->batch_conflict_decided = 1;
@@ -16686,6 +17222,7 @@ static void handle_command(Worker *worker, const UiCommand *command)
                     event_init(&cancelled, HANDOFF_EVT_TRANSFER_CANCELLED);
                     cancelled.direction = item.direction;
                     cancelled.direction_known = 1;
+                    cancelled.batch_id = worker->transfer_batch_id;
                     emit(worker, &cancelled);
                 }
                 }
@@ -16725,7 +17262,9 @@ static void handle_command(Worker *worker, const UiCommand *command)
             !link.up) {
             emit_error(worker, UI_PANE_REMOTE, "NO NETWORK - CONNECT TO WI-FI",
                        OP_CAUSE_NETWORK, OP_STAGE_CONNECT);
-            emit_server_state(worker, UI_SERVER_OFF, 0);
+            emit_server_state_full(worker, UI_SERVER_OFF, 0,
+                                   "NO NETWORK - CONNECT TO WI-FI",
+                                   UI_SERVER_FOCUS_START);
             break;
         }
         FtpServerResult result = ftp_server_start(
@@ -16733,7 +17272,9 @@ static void handle_command(Worker *worker, const UiCommand *command)
         if (result == FTP_SERVER_NO_NETWORK) {
             emit_error(worker, UI_PANE_REMOTE, "NO NETWORK - CONNECT TO WI-FI",
                        OP_CAUSE_NETWORK, OP_STAGE_CONNECT);
-            emit_server_state(worker, UI_SERVER_OFF, 0);
+            emit_server_state_full(worker, UI_SERVER_OFF, 0,
+                                   "NO NETWORK - CONNECT TO WI-FI",
+                                   UI_SERVER_FOCUS_START);
         } else if (result == FTP_SERVER_BIND_FAILED) {
             char text[96];
             snprintf(text, sizeof(text),
@@ -16741,7 +17282,8 @@ static void handle_command(Worker *worker, const UiCommand *command)
                      worker->settings.server_port);
             emit_error(worker, UI_PANE_REMOTE, text, OP_CAUSE_APP,
                        OP_STAGE_CONNECT);
-            emit_server_state(worker, UI_SERVER_OFF, 0);
+            emit_server_state_full(worker, UI_SERVER_OFF, 0, text,
+                                   UI_SERVER_FOCUS_PORT);
         } else if (result == FTP_SERVER_INVALID) {
             /* The editor and the settings loader refuse this range, so the
              * answer is a backstop: say why, and leave the server OFF. */
@@ -16751,7 +17293,8 @@ static void handle_command(Worker *worker, const UiCommand *command)
                      WORKER_SERVER_PORT_MIN, WORKER_SERVER_PORT_MAX);
             emit_error(worker, UI_PANE_REMOTE, text, OP_CAUSE_APP,
                        OP_STAGE_CONNECT);
-            emit_server_state(worker, UI_SERVER_OFF, 0);
+            emit_server_state_full(worker, UI_SERVER_OFF, 0, text,
+                                   UI_SERVER_FOCUS_PORT);
         } else {
             /* ftp_server_start already emitted BINDING and ON. Do not emit a
              * second STARTING here: it would arrive after ON and overwrite it,
@@ -17113,16 +17656,19 @@ void worker_step(Worker *worker)
         return;
 
     drain_ui_log(worker);
+    int user_command_seen = 0;
 
     for (int i = 0; i < WORKER_CMD_BUDGET; ++i) {
-        UiCommand command;
-        if (!handoff_command_pop(worker->handoff, &command))
+        UiCommand *command = &worker->step_command;
+        if (!handoff_command_pop(worker->handoff, command))
             break;
-        log_command_received(worker, &command);
-        handle_command(worker, &command);
-        /* U11/R25: the command's own stack copy is a passphrase copy too. */
-        if (command.type == UI_CMD_PASSWORD_SUBMIT)
-            worker_zero(&command, sizeof(command));
+        log_command_received(worker, command);
+        if (command->type != UI_CMD_PROBE_WRITE)
+            user_command_seen = 1;
+        handle_command(worker, command);
+        /* U11/R25: the command's own copy is a passphrase copy too. */
+        if (command->type == UI_CMD_PASSWORD_SUBMIT)
+            worker_zero(command, sizeof(*command));
     }
 
     if (__atomic_load_n(&worker->done, __ATOMIC_ACQUIRE))
@@ -17142,6 +17688,19 @@ void worker_step(Worker *worker)
     /* The folder probe goes first after a connect, a navigation, or a refresh,
      * so the pane learns the write facts before the new rows are acted on. */
     remote_perm_pump(worker);
+    if (worker->probe_pending && !worker->probe_active) {
+        if (user_command_seen) {
+            /* A ledger action is already queued: the probe would only delay
+             * it, and the folder stays unknown until the next ACTIONS open. */
+            worker->probe_pending = 0;
+            worker->probe_wait_step = 0;
+        } else if (worker->probe_wait_step) {
+            worker->probe_wait_step = 0;
+        } else {
+            probe_start(worker);
+        }
+    }
+    probe_pump(worker);
     /* U8: the card's job starts, queues, or advances before the queue pump can
      * claim the lane; a preview that already owns it makes that pump yield. */
     texteditor_pump(worker);

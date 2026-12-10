@@ -676,6 +676,65 @@ void font_fit_role(TextRole role, const char *s, float max_w, char *out,
     out[used + 2] = '\0';
 }
 
+void font_fit_role_start(TextRole role, const char *s, float max_w, char *out,
+                         size_t out_n, float track)
+{
+    const TypeSpec *spec = type_spec(role);
+    size_t len;
+    size_t limit;
+    size_t start;
+    size_t best_start = 0;
+    int any = 0;
+    char candidate[256];
+
+    if (spec == NULL || out == NULL || out_n == 0)
+        return;
+    out[0] = '\0';
+    if (s == NULL || max_w <= 0.0f || out_n < 3)
+        return;
+    if (font_width_role(role, s, track) <= max_w) {
+        strncpy(out, s, out_n - 1);
+        out[out_n - 1] = '\0';
+        return;
+    }
+
+    len = strlen(s);
+    limit = out_n - 3;
+    if (limit > sizeof(candidate) - 3)
+        limit = sizeof(candidate) - 3;
+
+    start = len;
+    for (;;) {
+        size_t used = len - start;
+
+        if (used > limit)
+            break;
+        memcpy(candidate, "..", 2);
+        memcpy(candidate + 2, s + start, used);
+        candidate[2 + used] = '\0';
+        if (font_width_role(role, candidate, track) > max_w)
+            break;
+        best_start = start;
+        any = 1;
+        if (start == 0)
+            break;
+        --start;
+        while (start > 0 && is_continuation((unsigned char)s[start]))
+            --start;
+    }
+
+    if (!any) {
+        out[0] = '.';
+        out[1] = '.';
+        out[2] = '\0';
+        return;
+    }
+
+    memcpy(out, "..", 2);
+    memcpy(out + 2, s + best_start, len - best_start);
+    out[2 + (len - best_start)] = '\0';
+}
+
 /* U6/R14: one whole-line run for the wrap. It writes the words that fit and
  * returns the start of the first word that did not; a single word wider than
  * the line is fitted so the caller can never loop forever. */
