@@ -300,8 +300,9 @@ and [verification matrix](docs/VERIFICATION.md) hold the deep material.
   rows pass, including the seven former PART rows; the UI regression fix row
   M88 passed the same day. M24's `imc0:` leg is N/A on
   a PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0 release is
-  a CI rebuild of the polished source, and v0.1.1 is a CI rebuild of the fix
-  source.
+  a CI rebuild of the polished source, v0.1.1 is a CI rebuild of the fix source,
+  and v0.2.0 is a CI rebuild of the UX and bug pass source with its console rows
+  PENDING.
 
 ## Safety note
 
@@ -393,8 +394,9 @@ EDIT PORT, a one-item confirm reads 1 ITEM, and the addresses match. The
 build number and artifact hash are in the evidence record. M24's `imc0:` leg is
 N/A on the PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0
 release is a CI rebuild of the polished source; the v0.1.1 release is a CI
-rebuild of the fix source. The handoff build is the next console pass; its
-rows are recorded before the next release. AES password creation
+rebuild of the fix source; the v0.2.0 release is a CI rebuild of the UX and bug pass
+source, with its console rows PENDING. The handoff build is the next console
+pass; its rows are recorded before the next release. AES password creation
 and AES decryption are refused on the current VitaSDK libarchive; ZipCrypto
 reading is the password path.
 

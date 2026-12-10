@@ -40,8 +40,9 @@ EDIT PORT, a one-item confirm reads 1 ITEM, and the addresses match. The
 build number and artifact hash are in the evidence record. M24's `imc0:` leg is
 N/A on the PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0
 release is a CI rebuild of the polished source; the v0.1.1 release is a CI
-rebuild of the fix source. The handoff build is the next console pass; its
-rows are recorded before the next release. AES password creation
+rebuild of the fix source; the v0.2.0 release is a CI rebuild of the UX and bug pass
+source, with its console rows PENDING. The handoff build is the next console
+pass; its rows are recorded before the next release. AES password creation
 and AES decryption are refused on the current VitaSDK libarchive; ZipCrypto
 reading is the password path.
 
@@ -123,6 +124,9 @@ rows that prove them on hardware.
 - A protected path is refused by name; the app never retries with force.
 - A crash is a defect, not a degraded mode. Keep the unstripped ELF and gather a
   console dump before changing behavior.
+- A known test-harness flake is re-run, not debugged as a product failure: the
+  threaded transfer STOR-capture timing race and its harness fix are recorded
+  in `FIXES.md` § Host test flake.
 
 ## Success
 

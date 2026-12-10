@@ -46,6 +46,13 @@ published release instead of overwriting it.
 A failed build or a missing VPK publishes nothing; a pre-existing release is
 untouched.
 
+A `test_app_thread_xfer` STOR-capture failure (`n == ...` or `memcmp(stored,
+...)`) in the host-tests job is the test-harness timing race recorded in
+`FIXES.md` § Host test flake, not a release-source failure. The capture mutex
+and the test wait are in `main`; a tag cut before that fix can still hit the
+race. Re-run the failed job; the publish job only runs after the host gate is
+green.
+
 1. Fix the cause on `main`, or re-run the failed job if the cause was
    infrastructure.
 2. Recover a failed publish by dispatching the workflow **on the tag** with

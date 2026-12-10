@@ -33,8 +33,9 @@ EDIT PORT, a one-item confirm reads 1 ITEM, and the addresses match. The
 build number and artifact hash are in the evidence record. M24's `imc0:` leg is
 N/A on the PCH-1000 (D154); the PCH-2000 row is future hardware. The v0.1.0
 release is a CI rebuild of the polished source; the v0.1.1 release is a CI
-rebuild of the fix source. The handoff build is the next console pass; its
-rows are recorded before the next release. AES password creation
+rebuild of the fix source; the v0.2.0 release is a CI rebuild of the UX and bug pass
+source, with its console rows PENDING. The handoff build is the next console
+pass; its rows are recorded before the next release. AES password creation
 and AES decryption are refused on the current VitaSDK libarchive; ZipCrypto
 reading is the password path.
 
@@ -289,6 +290,14 @@ run is the only evidence that promotes the project to `verified`.
   CI only, in the `999999 + GITHUB_RUN_NUMBER` range, and never write the result
   back (D139); `docs/RELEASING.md` is the procedure.
 - `build.sh` prunes superseded VPKs; `build/` keeps exactly one artifact.
+- **Known test flake:** `test_app_thread_xfer` can fail its STOR-capture
+  assertions (`n == ...` or `memcmp(stored, ...)`) when the test reads the fake
+  peer's capture before the peer thread appends the last bytes; it has appeared
+  in the TSan step and in a full-suite run. It is a test-harness timing race,
+  not a product failure. Re-run the failed job instead of debugging the
+  product. The test now waits for the capture and the fake peer guards it with
+  a mutex (`docs/FIXES.md` § Host test flake); re-run only if it still appears
+  on an older commit.
 - Keep the unstripped ELF for any build handed to hardware.
 - A fixed filename is an exception recorded in `docs/DECISIONS.md`, never the
   default.

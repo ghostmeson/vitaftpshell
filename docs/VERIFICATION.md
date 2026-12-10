@@ -12,7 +12,8 @@ b142 handoff (the review-hardened UX and bug pass plus U13's folder-scoped
 marks) is host-complete; its console rows are PENDING. The v0.1.0 release is a
 CI rebuild of the b135 application source; the
 v0.1.1
-release is the b136 fix release. AES password
+release is the b136 fix release; the v0.2.0 release is a CI rebuild of the
+b142 source, with its console rows PENDING. AES password
 creation and AES decryption are refused on the current VitaSDK libarchive;
 ZipCrypto reading is the password path.
 
@@ -50,6 +51,10 @@ The harness timing race is a follow-up, not a product failure.
 preview renders; the docs gate passes; `./build.sh` emits one b142 VPK.
 The mark tests assert a local and a remote navigation clear, a same-folder
 reload keep, the L/R keep, the right-pane switch keep, and the volume change.
+**Known test flake:** the threaded transfer STOR-capture assertions could fail
+when the test read the fake peer's capture before the peer thread appended the
+last bytes; the harness fix (capture mutex plus `wait_stor_bytes`) is in
+`FIXES.md` § Host test flake. It is not a product failure.
 **Stack gate:** handle_action 9,848 B, fixed chain 55,616 B, scan 1,188 B,
 UI 80 B, all inside budget.
 **Console:** PENDING. The operator's pass records that a marked set clears when
@@ -153,6 +158,26 @@ preview, built in the pinned VitaSDK image under the CI build-number namespace,
 and published exactly one VPK. The asset is a CI rebuild of the b136 fix
 source; the b136 console pass (M88) is the hardware evidence, and the b135
 87-row matrix remains the functional evidence. The app reports version 01.01.
+
+## Release v0.2.0 (CI, 2026-12-10)
+
+**Tag:** `v0.2.0` at `62e6414` (the merge commit; `src/` is the b142 source at
+`3f64183`).
+**Workflow:** release run `48602831305` (tag push) — host gate, build, and
+publish all succeeded on attempt 2; attempt 1 failed on the known
+`test_app_thread_xfer` STOR-capture harness race recorded in
+[`FIXES.md`](FIXES.md). The build-only dry run `48597972424` proved the path
+first.
+**Asset:** `vitaftpshell-v02.00-b1000009.vpk` (1,722,425 bytes; SHA-256
+`db6f5cbc27f90e73bccb4e509aa796cc08bcbbe242cac88afb1bbe7ed8fc21fe`)
+**URL:** https://github.com/ghostmeson/vitaftpshell/releases/tag/v0.2.0
+
+**Result:** the release workflow ran the host suites, the sanitizers, and the
+preview, built in the pinned VitaSDK image under the CI build-number namespace,
+and published exactly one VPK. The asset is a CI rebuild of the b142 source; the
+UX and bug pass console rows are PENDING, and the release notes say so. The last
+console-verified artifacts are b135 (the 87-row D95 matrix) and b136 (M88). The
+app reports version 02.00.
 
 ## Text editor (b133, host)
 

@@ -34,15 +34,17 @@ passes.
   `0fa52a3e813ef896173f502813e0c4855528a125b51f57595979f6acdda4dfb5`; the
   stack gate passes (fixed chain 55,616 B), the host suites, ASan, TSan, and
   the 94-state preview pass, and every console row is PENDING.
-- **Current product artifact:** `vitaftpshell-v01.01-b142.vpk`, 1,686,090
-  bytes, SHA-256
-  `0fa52a3e813ef896173f502813e0c4855528a125b51f57595979f6acdda4dfb5`.
-  It adds the UX and bug pass (D156-D166): the terminal clears, the lost-session
-  reconnect, absolute pane keys and cursor memory, the one-row stick, the
-  one-line preview band, the rail hint, direct ZIP creation, the server rename
-  and symlink fixes, the new-text-file flow, the lazy read-only probe, the
-  bind-failure line, and the folder-scoped marks (D166). The host gates and the
-  stack gate pass; the console rows are PENDING.
+- **Current product artifact:** `vitaftpshell-v02.00-b1000009.vpk`,
+  1,722,425 bytes, SHA-256
+  `db6f5cbc27f90e73bccb4e509aa796cc08bcbbe242cac88afb1bbe7ed8fc21fe`.
+  It is the v0.2.0 CI asset published from tag `v0.2.0` at `62e6414`, a rebuild
+  of the b142 source. It adds the UX and bug pass (D156-D166): the terminal
+  clears, the lost-session reconnect, absolute pane keys and cursor memory, the
+  one-row stick, the one-line preview band, the rail hint, direct ZIP creation,
+  the server rename and symlink fixes, the new-text-file flow, the lazy
+  read-only probe, the bind-failure line, and the folder-scoped marks (D166).
+  The host gates and the stack gate passed; the console rows are PENDING.
+  https://github.com/ghostmeson/vitaftpshell/releases/tag/v0.2.0
 - **Previous handoff:** `vitaftpshell-v01.01-b141.vpk`, 1,686,047 bytes,
   SHA-256
   `19c1e154e64e2e7372bff297dbd44cb0c8ac40bc8a648de3d8aaa7d4d631f917`;
@@ -222,6 +224,23 @@ which can be `READING` or `FETCHING_TEXT`, then asserted `TEXT` immediately.
 **Fix:** wait for `UI_PREVIEW_TEXT` through the existing `wait_preview_state`
 helper instead of the first non-queued state. Test-only; no app behavior
 change. Host suite, ASan, and TSan pass.
+
+## Host test flake (b142, host)
+
+**Symptom:** `test_app_thread_xfer` failed its STOR-capture assertions
+(`n == 5` / `memcmp(stored, "hello", 5)` in `test_remote_editor_new`, and the
+same shape in the editor-save case) under the TSan step on CI, while the host
+suites, ASan, the preview, and the TSan negative control passed.
+
+**Cause:** a test-harness timing race. The test reads the fake peer's
+`stor_capture` after `wait_editor_saved`, but the peer thread can still be
+between the data drain and the capture append, and the read had no lock to
+order it with the append. It is not a product failure.
+
+**Fix:** guard the fake peer's STOR capture with a mutex and add
+`wait_stor_bytes` to the two editor-save assertions, so the test waits for the
+expected capture length. Test-only; the host suite and TSan pass. Re-run the
+job only if the flake still appears on an older commit.
 
 ## Release pipeline (2026-12-10, host)
 
