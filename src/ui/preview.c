@@ -22,8 +22,6 @@
  * dock and legend survive without a compositing rule.
  */
 
-/* KTD4/R8: one label row. The label, path, and facts share its baseline; the
- * single rule closes the band below them. */
 #define CARD_BAND_BASELINE 24.0f
 #define CARD_BAND_RULE_Y 33.0f
 #define CARD_BAND_LABEL_GAP 8.0f
@@ -71,8 +69,6 @@ static int preview_has_entry_cursor(const UiPreview *preview)
            preview->state == UI_PREVIEW_ARCHIVE_ROOT;
 }
 
-/* R8: the right local view is a local view, so it reads LOCAL, not LOCAL
- * RIGHT. */
 static const char *pane_label(UiPane pane)
 {
     if (pane == UI_PANE_REMOTE)
@@ -176,8 +172,6 @@ static void crumb_text(const UiPreview *preview, char *out, size_t cap)
             snprintf(out, cap, "%s / %s", preview->name, prefix);
         else
             snprintf(out, cap, "%s", preview->name);
-        /* R8: the band no longer carries the subject row, so the current
-         * entry's name stays in the breadcrumb. */
         if (entry != NULL) {
             char leaf[PATH_NAME_MAX + 4];
             size_t used;
@@ -202,10 +196,6 @@ static const UiPreviewEntry *cursor_entry(const UiPreview *preview)
     return &preview->payload.entries[preview->entry_selected];
 }
 
-/* R8/KTD4: the band is one line, `LOCAL: <full path>` or `REMOTE: <full
- * path>`, with the size/type at the right edge. The path keeps its tail and
- * gets a leading `..`; an archive binding names the archive in the band and
- * the current entry's facts at the right, and the crumb carries the entry. */
 static void band_draw(const UiState *state, const Rect *b)
 {
     const UiPreview *preview = &state->preview;

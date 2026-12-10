@@ -805,8 +805,6 @@ typedef struct {
     /* The dock's item count, or a confirm request's true item count when its
      * visible list is capped. */
     int item_total;
-    /* U1/KTD1: the batch whose terminal this event is, echoed from the
-     * command. 0 when the event is not a batch terminal. */
     unsigned batch_id;
     uint64_t elapsed_ms;
     int elapsed_known;
@@ -871,6 +869,8 @@ int ui_state_texteditor_hold(UiState *state, UiCommand *out);
  * a text or empty file preview whose path check allows a write and whose
  * volume is writable. */
 int ui_preview_can_edit(const UiState *state);
+/* U10/R13: the remote band's badge predicate: every write bit is absent. */
+int ui_state_pane_read_only(const UiPaneState *pane);
 int ui_state_mark_count(const UiState *state, UiPane pane);
 int ui_state_is_marked(const UiState *state, UiPane pane, const char *path);
 /* D106: the armed set lives on the server, so its paste is a download and its

@@ -83,17 +83,15 @@ float ui_keycap_plate_width(const char *glyph);
  * a multi-character key. Returns the x after the label. */
 float ui_keycap(const char *glyph, const char *label, float x, float y);
 
-/* The keycap with an explicit label colour; `ui_keycap` delegates with C_DIM.
- * The preview uses this so only its CLOSE action is red (R8). */
-float ui_keycap_color(const char *glyph, const char *label, float x, float y,
-                      uint32_t label_color);
-
 /* A keycap and label right-aligned to `x_right` and kept at or right of
  * `min_x`. A label too wide for the run truncates; nothing is drawn when the
  * run cannot fit. Returns the x where the drawn run starts, or `x_right` when
  * nothing was drawn. */
 float ui_keycap_right(const char *glyph, const char *label, float x_right,
                       float y, float min_x);
+
+/* The bare keycap triangle at a keycap origin; no plate, no label. */
+void ui_triangle(float x, float y);
 
 /* The right-aligned keycap with an explicit label colour. */
 float ui_keycap_right_color(const char *glyph, const char *label,

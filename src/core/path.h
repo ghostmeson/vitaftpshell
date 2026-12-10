@@ -145,6 +145,7 @@ typedef enum {
     PATH_SIDECAR_NONE = 0,
     PATH_SIDECAR_PART,
     PATH_SIDECAR_OLD,
+    PATH_SIDECAR_EDITOR_OLD,
     PATH_SIDECAR_BKP
 } PathSidecarKind;
 

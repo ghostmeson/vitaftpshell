@@ -167,7 +167,9 @@ FileIcon file_icon_for(const char *name, UiRowType type, int debris)
         size_t suffix = sizeof(PATH_SIDECAR_ASIDE) - 1;
         size_t len = strlen(name);
 
-        if (len > suffix && path_sidecar_kind(name) == PATH_SIDECAR_OLD) {
+        if (len > suffix &&
+            (path_sidecar_kind(name) == PATH_SIDECAR_OLD ||
+             path_sidecar_kind(name) == PATH_SIDECAR_EDITOR_OLD)) {
             char base[PATH_NAME_MAX];
 
             if (len - suffix >= sizeof(base))

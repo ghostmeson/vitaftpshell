@@ -533,6 +533,8 @@ PathSidecarKind path_sidecar_kind(const char *path)
         return PATH_SIDECAR_PART;
     if (path_ci_ends_with(name, PATH_SIDECAR_ASIDE))
         return PATH_SIDECAR_OLD;
+    if (path_ci_ends_with(name, PATH_SUFFIX_EDITOR_ASIDE))
+        return PATH_SIDECAR_EDITOR_OLD;
     if (path_ci_ends_with(name, PATH_SUFFIX_BKP))
         return PATH_SIDECAR_BKP;
     return PATH_SIDECAR_NONE;
@@ -552,6 +554,10 @@ int path_is_sidecar_of(const char *candidate, const char *base)
         ci_equal(candidate, expected))
         return 1;
     if (path_sidecar_path(expected, sizeof(expected), base, PATH_SIDECAR_ASIDE) &&
+        ci_equal(candidate, expected))
+        return 1;
+    if (path_sidecar_path(expected, sizeof(expected), base,
+                          PATH_SUFFIX_EDITOR_ASIDE) &&
         ci_equal(candidate, expected))
         return 1;
     return path_sidecar_path(expected, sizeof(expected), base,

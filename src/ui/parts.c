@@ -197,9 +197,7 @@ static void keycap_shape(const char *glyph, float x, float y, float width)
         float cx = x + width * 0.5f;
         draw_rect(cx - 4.0f, y + 5.0f, 8.0f, 8.0f, C_WHITE);
     } else if (strcmp(glyph, "TRIANGLE") == 0) {
-        float cx = x + width * 0.5f;
-        draw_tri(cx, y + 4.0f, cx + 6.0f, y + 13.0f, cx - 6.0f, y + 13.0f,
-                 C_WHITE);
+        ui_triangle(x, y);
     } else {
         float gw = font_width_role(TEXT_SMALL, glyph, TEXT_TRACK_NONE);
         font_text_role(TEXT_SMALL, glyph, x + (width - gw) * 0.5f, y + 2.0f,
@@ -207,13 +205,23 @@ static void keycap_shape(const char *glyph, float x, float y, float width)
     }
 }
 
+static float ui_keycap_color(const char *glyph, const char *label, float x,
+                             float y, uint32_t label_color);
+
 float ui_keycap(const char *glyph, const char *label, float x, float y)
 {
     return ui_keycap_color(glyph, label, x, y, C_DIM);
 }
 
-float ui_keycap_color(const char *glyph, const char *label, float x, float y,
-                      uint32_t label_color)
+void ui_triangle(float x, float y)
+{
+    float cx = x + UI_KEYCAP_SIZE * 0.5f;
+    draw_tri(cx, y + 4.0f, cx + 6.0f, y + 13.0f, cx - 6.0f, y + 13.0f,
+             C_WHITE);
+}
+
+static float ui_keycap_color(const char *glyph, const char *label, float x,
+                             float y, uint32_t label_color)
 {
     float width = ui_keycap_plate_width(glyph);
     float label_x = x + width + UI_KEYCAP_LABEL_GAP;

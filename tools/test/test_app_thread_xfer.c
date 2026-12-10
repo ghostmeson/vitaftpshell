@@ -1423,15 +1423,21 @@ static void test_remote_symlink_preview(void)
     static const char *listing =
         "type=OS.unix=slink;size=12;modify=20240101000000; LINK.TXT\r\n"
         "type=file;size=100;modify=20240101000000; BIG.BIN\r\n";
+    static char payload[6001];
+    memset(payload, 'A', 6000);
+    memcpy(payload, "BRAVO\n", 6);
+    payload[6000] = '\0';
     PeerThread script;
     memset(&script, 0, sizeof(script));
     script.peer = fake_peer_create();
     CHECK(script.peer != NULL);
     fake_peer_set_listing(script.peer, listing);
-    fake_peer_set_payload(script.peer, "ALPHA\nBRAVO\n");
+    fake_peer_set_payload(script.peer, payload);
     fake_peer_set_size_supported(script.peer, 1);
     fake_peer_set_exists_path(script.peer, "/LINK.TXT");
-    fake_peer_set_exists_size(script.peer, 12);
+    /* The link length is 12; the target is 6,000 bytes. The pre-fix code
+     * confirms 12, downloads 6,000, and cancels as larger than confirmed. */
+    fake_peer_set_exists_size(script.peer, 6000);
     pthread_t thread;
     int peer_started = start_peer_thread(&script, &thread);
     CHECK(peer_started);

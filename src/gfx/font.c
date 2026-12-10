@@ -676,9 +676,6 @@ void font_fit_role(TextRole role, const char *s, float max_w, char *out,
     out[used + 2] = '\0';
 }
 
-/* KTD4: the mirror fit keeps the tail, so a path's leaf stays visible. The
- * scan walks backward over whole UTF-8 code points and stops at the longest
- * tail that, prefixed with `..`, still fits. */
 void font_fit_role_start(TextRole role, const char *s, float max_w, char *out,
                          size_t out_n, float track)
 {

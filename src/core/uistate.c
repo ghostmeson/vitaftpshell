@@ -75,8 +75,25 @@ UiPane ui_pane_remote_view(void)
     return UI_PANE_REMOTE;
 }
 
+/* U3/R5: L1 names the left slot and R1 the right slot's current view, so the
+ * two key handlers cannot drift. */
+static UiPane pane_slot_target(const UiState *state, UiKey key)
+{
+    if (key == UI_KEY_L1)
+        return UI_PANE_LOCAL;
+    return state != NULL ? state->right_view : UI_PANE_REMOTE;
+}
+
 /* Every command in one reducer emission carries the same batch id, so the
  * worker can report one terminal state for the whole set. */
+static unsigned begin_batch(UiState *state, int consumes_marks)
+{
+    state->batch_seq++;
+    if (consumes_marks)
+        state->marks_batch = state->batch_seq;
+    return state->batch_seq;
+}
+
 static void stamp_batch(UiState *state, UiCommand *command, int index,
                         int total)
 {
@@ -88,7 +105,8 @@ static void stamp_batch(UiState *state, UiCommand *command, int index,
     command->batch_last = index + 1 >= total;
 }
 
-static void begin_remote_connect(UiState *state, int from_sites);
+static void begin_remote_connect(UiState *state, int from_sites,
+                                 const char *start_path);
 static void begin_remote_reconnect(UiState *state, UiCommand *out, int max,
                                    int *count);
 
@@ -240,8 +258,6 @@ static void clear_action_error(UiPaneState *pane)
     if (pane != NULL && pane->row_count > 0 && !pane->session_lost)
         pane->error[0] = '\0';
 }
-
-static void begin_remote_connect(UiState *state, int from_sites);
 
 static void enter_screen(UiState *state, UiScreen screen)
 {
@@ -1073,12 +1089,6 @@ static int preview_row_is_package(const UiRow *row)
                FILE_ICON_PACKAGE;
 }
 
-/*
- * U6/R3/R31-R32: the one path gate for both EDIT entry points. The caller has
- * already settled the row-level absence rules (folder, `..`, volume, package,
- * archive); this names the refusal the ledger draws. A remote path is not a
- * Vita path, so only the session and the folder's write capability apply.
- */
 /* U10/R13: each write row checks the bit it needs. Unknown permissions never
  * deny; only an observed absence does. */
 static int perm_denied(const UiPaneState *pane, int mask)
@@ -1087,6 +1097,17 @@ static int perm_denied(const UiPaneState *pane, int mask)
            (pane->perm_mask & mask) == 0;
 }
 
+int ui_state_pane_read_only(const UiPaneState *pane)
+{
+    return perm_denied(pane, LISTING_PERM_WRITES);
+}
+
+/*
+ * U6/R3/R31-R32: the one path gate for both EDIT entry points. The caller has
+ * already settled the row-level absence rules (folder, `..`, volume, package,
+ * archive); this names the refusal the ledger draws. A remote path is not a
+ * Vita path, so only the session and the folder's write capability apply.
+ */
 static int textedit_path_allowed(const UiState *state, UiPane pane,
                                  const char *path, const char **reason)
 {
@@ -2845,8 +2866,7 @@ static int handle_preview_key(UiState *state, const UiStateEvent *event,
         /* U3/R5: the keys name a side here too. A repeat leaves the card
          * bound where it is; a real switch cancels the fetch and re-attaches
          * to the new view's cursor. */
-        UiPane target = event->key == UI_KEY_L1 ? UI_PANE_LOCAL
-                                                : state->right_view;
+        UiPane target = pane_slot_target(state, event->key);
         if (state->active_pane == target)
             return 1;
         preview_cancel(state, out, max, count);
@@ -3022,10 +3042,6 @@ static void go_parent(UiState *state, UiPaneState *pane, int local_pane,
         set_status(state, "AT ROOT");
         return;
     }
-    if (pane->rows != NULL && pane->selected >= 0 &&
-        pane->selected < pane->row_count)
-        cursor_mem_store(pane, local_pane, pane->path,
-                         pane->rows[pane->selected].name);
     if (local_pane && path_is_volume_root(pane->path)) {
         cursor_mem_store(pane, local_pane, "*", pane->path);
     } else {
@@ -3064,10 +3080,6 @@ static void open_row_folder(UiState *state, UiPaneState *pane, int local_pane,
         set_action_error(state, pane, "TRANSFER IN PROGRESS");
         return;
     }
-    if (pane->rows != NULL && pane->selected >= 0 &&
-        pane->selected < pane->row_count)
-        cursor_mem_store(pane, local_pane, pane->path,
-                         pane->rows[pane->selected].name);
     fmt_copy(pane->pending_path, sizeof(pane->pending_path), full);
     pane->loading = 1;
     UiCommand *c = emit(out, max, count, UI_CMD_OPEN_PATH);
@@ -3110,7 +3122,7 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
         /* U3/R5: the keys name a side, never a toggle: L1 is always the left
          * slot and R1 is always the right slot's current view. A repeat is a
          * no-op. */
-        UiPane target = key == UI_KEY_L1 ? UI_PANE_LOCAL : state->right_view;
+        UiPane target = pane_slot_target(state, key);
         if (state->active_pane == target)
             return;
         state->active_pane = target;
@@ -3401,12 +3413,16 @@ static void clear_remote_session(UiState *state)
         clip_clear(state);
 }
 
-static void begin_remote_connect(UiState *state, int from_sites)
+static void begin_remote_connect(UiState *state, int from_sites,
+                                 const char *start_path)
 {
     /* A connect attempt replaces the current session before it dials: the
      * pane drops its rows and identity now, so a failure cannot leave the old
      * session looking live (KTD4, R13). */
     clear_remote_session(state);
+    if (start_path != NULL && start_path[0] != '\0')
+        fmt_copy(state->panes[ui_pane_remote_view()].path,
+                 sizeof(state->panes[ui_pane_remote_view()].path), start_path);
     state->panes[ui_pane_remote_view()].loading = 1;
     state->sites.connecting = 1;
     state->sites.connect_from_sites = from_sites;
@@ -3420,8 +3436,7 @@ static void begin_remote_reconnect(UiState *state, UiCommand *out, int max,
     char last[PATH_MAX_LEN];
     UiPane view = ui_pane_remote_view();
     fmt_copy(last, sizeof(last), state->panes[view].path);
-    begin_remote_connect(state, 0);
-    fmt_copy(state->panes[view].path, sizeof(state->panes[view].path), last);
+    begin_remote_connect(state, 0, last);
     UiCommand *c = emit(out, max, count, UI_CMD_RECONNECT);
     if (c != NULL) {
         c->pane = state->active_pane;
@@ -3492,7 +3507,7 @@ static void handle_sites_key(UiState *state, const UiStateEvent *event,
             set_status(state, "TRANSFER IN PROGRESS");
             return;
         }
-        begin_remote_connect(state, 1);
+        begin_remote_connect(state, 1, NULL);
         UiCommand *c = emit(out, max, count, UI_CMD_CONNECT_SITE);
         if (c != NULL)
             c->index = state->sites.selected;
@@ -3940,8 +3955,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 set_status(state, "MAX 32 PER BATCH");
                 return;
             }
-            state->batch_seq++;
-            state->marks_batch = state->batch_seq;
+            begin_batch(state, 1);
             int index = 0;
             for (int i = 0; i < pane->mark_count && index < total; ++i) {
                 const char *name = pane->marks[i].path.text;
@@ -4093,9 +4107,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 source_count = 1;
             }
 
-            state->batch_seq++;
-            if (pane->mark_count > 0)
-                state->marks_batch = state->batch_seq;
+            begin_batch(state, pane->mark_count > 0);
             for (int i = 0; i < source_count; ++i) {
                 UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
                 if (c == NULL) {
@@ -4447,9 +4459,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
 
         if (action == UI_ACTION_UPLOAD || action == UI_ACTION_DOWNLOAD ||
             remote_move) {
-            state->batch_seq++;
-            if (use_marks)
-                state->marks_batch = state->batch_seq;
+            begin_batch(state, use_marks);
             for (int i = 0; i < source_count; ++i) {
                 UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
                 if (c == NULL) {
@@ -4630,8 +4640,7 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
                      state->pending_action == UI_ACTION_UPLOAD ||
                      state->pending_action == UI_ACTION_DOWNLOAD) &&
                     pending->mark_count > 0) {
-                    state->batch_seq++;
-                    state->marks_batch = state->batch_seq;
+                    begin_batch(state, 1);
                     for (int i = 0; i < pending->mark_count; ++i) {
                         UiCommand *run = emit(out, max, count,
                                               UI_CMD_RUN_ACTION);

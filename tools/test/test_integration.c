@@ -1822,7 +1822,7 @@ static void test_remote_mutations(void)
     CHECK(app_state(app)->actions.selected == UI_ACTION_NEW_FOLDER);
     press(app, INPUT_BIT(INPUT_CROSS));
     pump(app, peer, 80);
-    CHECK(fake_peer_mkd_count(peer) >= 1);
+    CHECK(fake_peer_mkd_count(peer) == 1);
     CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
 
     /* RENAME the directory (row 0 at the remote root). */
@@ -5106,6 +5106,7 @@ static void test_remote_clipboard_download(void)
 
     /* Cursor on TEST.BIN (row 1); COPY is the second remote row. */
     press(app, INPUT_BIT(INPUT_DOWN));
+    remote_perms_known(app);
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DOWNLOAD);
     press(app, INPUT_BIT(INPUT_DOWN));
@@ -5136,9 +5137,7 @@ static void test_remote_clipboard_download(void)
     CHECK(content_is("ux0:data/ONE/TEST.BIN", "HELLO"));
     /* The server copy is a copy, not a move. */
     CHECK(fake_peer_retr_count(peer) == 1);
-    /* The lazy probe may delete its own .vtps.probe; a move would delete the
-     * source as well, which would be a second DELE. */
-    CHECK(fake_peer_dele_count(peer) <= 1);
+    CHECK(fake_peer_dele_count(peer) == 0);
 
     /* D109: the set is still armed, so the second folder needs no re-arm. */
     CHECK(app_state(app)->clip_mode == UI_CLIP_COPY);

@@ -158,10 +158,12 @@ static void test_stick_acceleration(void)
     InputState s = state(0, 0, 127);
 
     CHECK(input_repeat_poll(&repeat, &s, 0, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 139, events, 4) == 0);
     CHECK(input_repeat_poll(&repeat, &s, 140, events, 4) == 1);
     CHECK(input_repeat_poll(&repeat, &s, 280, events, 4) == 1);
     CHECK(input_repeat_poll(&repeat, &s, 420, events, 4) == 1);
     CHECK(input_repeat_poll(&repeat, &s, 560, events, 4) == 1);
+    CHECK(input_repeat_poll(&repeat, &s, 659, events, 4) == 0);
     CHECK(input_repeat_poll(&repeat, &s, 700, events, 4) == 1);
     CHECK(input_repeat_poll(&repeat, &s, 750, events, 4) == 1);
     CHECK(input_repeat_poll(&repeat, &s, 800, events, 4) == 1);

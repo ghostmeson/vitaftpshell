@@ -86,7 +86,6 @@ static void header_draw(const UiState *state, const LayoutRect *r)
     const UiTextEditor *editor = &state->texteditor;
     const UiTextEditorView *view = &editor->view;
     const char *path = view->path[0] != '\0' ? view->path : editor->path;
-    /* R12: an untitled buffer has no path until its first save. */
     const char *shown = path[0] != '\0' ? path : "UNTITLED";
     char fitted[PATH_MAX_LEN + 4];
     char line[32];
@@ -271,10 +270,7 @@ static void rail_draw(const UiState *state, const LayoutRect *r)
     Rect body = ui_band(panel, &title_band);
     float left = (float)r->x + (float)LAYOUT_INSET;
 
-    /* R9/KTD5: the bare white triangle is the rail's Triangle target, drawn
-     * with the keycap glyph's geometry and no plate. */
-    draw_tri(left + 6.0f, (float)r->y + 4.0f, left + 12.0f,
-             (float)r->y + 13.0f, left, (float)r->y + 13.0f, C_WHITE);
+    ui_triangle(left, (float)r->y);
     font_text_role(TEXT_TITLE, "COMMANDS", left + EDITOR_RAIL_HINT_GAP,
                    (float)r->y + 4.0f, C_CYAN, TEXT_TRACK_TITLE);
 

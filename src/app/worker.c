@@ -56,11 +56,13 @@
 /* U10/R13: the lazy read-only probe's remote name and local empty source. */
 #define WORKER_PROBE_NAME ".vtps.probe"
 #define WORKER_PROBE_LOCAL PATH_EDITOR_SPOOL_DIR "/probe.bin"
-#define PROBE_STAGE_NONE 0
-#define PROBE_STAGE_MKD 1
-#define PROBE_STAGE_RMD 2
-#define PROBE_STAGE_STOR 3
-#define PROBE_STAGE_DELE 4
+typedef enum {
+    PROBE_STAGE_NONE = 0,
+    PROBE_STAGE_MKD,
+    PROBE_STAGE_RMD,
+    PROBE_STAGE_STOR,
+    PROBE_STAGE_DELE
+} ProbeStage;
 /* The editor and the start path share the server's own range, so a port the
  * user can enter is a port the server can bind. */
 #define WORKER_SERVER_PORT_MIN FTP_SERVER_PORT_MIN
@@ -466,10 +468,10 @@ struct Worker {
     int probe_active;
     int probe_pending;
     int probe_wait_step;
-    int user_command_seen;
-    int probe_stage;
+    ProbeStage probe_stage;
     int probe_mask;
     int probe_rmd_retry;
+    int probe_file_written;
     char probe_path[PATH_MAX_LEN];
 
     FsOpFact facts[WORKER_FACTS_MAX];
@@ -1969,7 +1971,9 @@ static void worker_list_local(Worker *worker, UiPane pane, const char *path)
         row->size = entry.size;
         row->size_known = entry.size_known;
         row->debris =
-            (uint8_t)(path_sidecar_kind(entry.name) == PATH_SIDECAR_OLD);
+            (uint8_t)(path_sidecar_kind(entry.name) == PATH_SIDECAR_OLD ||
+                      path_sidecar_kind(entry.name) ==
+                          PATH_SIDECAR_EDITOR_OLD);
         row->risk = (uint8_t)row_risk(canonical.text, entry.name);
     }
     worker->ports.fs->list_close(worker->ports.fs->ctx, dir);
@@ -2070,7 +2074,9 @@ static void remote_listing_row(Worker *worker, const ListingEntry *entry)
     row->size_known =
         entry->type == LISTING_OTHER ? 0 : entry->size_known;
     row->debris =
-        (uint8_t)(path_sidecar_kind(entry->name) == PATH_SIDECAR_OLD);
+        (uint8_t)(path_sidecar_kind(entry->name) == PATH_SIDECAR_OLD ||
+                  path_sidecar_kind(entry->name) ==
+                      PATH_SIDECAR_EDITOR_OLD);
     row->unsafe = (uint8_t)!path_name_is_safe(entry->name);
 }
 
@@ -4520,8 +4526,11 @@ static void remote_perm_clear(Worker *worker, int announce)
 
 static void remote_perm_set(Worker *worker, uint8_t mask)
 {
+    int masked = (int)(mask & LISTING_PERM_WRITES);
+    if (worker->remote_perm_known && worker->remote_perm_mask == masked)
+        return;
     worker->remote_perm_known = 1;
-    worker->remote_perm_mask = (int)(mask & LISTING_PERM_WRITES);
+    worker->remote_perm_mask = masked;
     remote_perm_emit(worker);
 }
 
@@ -4561,7 +4570,11 @@ static void probe_finish(Worker *worker, int known)
     worker->probe_active = 0;
     worker->probe_pending = 0;
     worker->probe_stage = PROBE_STAGE_NONE;
-    (void)worker->ports.fs->remove(worker->ports.fs->ctx, WORKER_PROBE_LOCAL);
+    if (worker->probe_file_written) {
+        (void)worker->ports.fs->remove(worker->ports.fs->ctx,
+                                       WORKER_PROBE_LOCAL);
+        worker->probe_file_written = 0;
+    }
     if (known)
         remote_perm_set(worker, (uint8_t)worker->probe_mask);
     else
@@ -4578,6 +4591,7 @@ static void probe_send_stor(Worker *worker)
         probe_finish(worker, 0);
         return;
     }
+    worker->probe_file_written = 1;
     worker->probe_stage = PROBE_STAGE_STOR;
     FtpClientTransfer transfer;
     memset(&transfer, 0, sizeof(transfer));
@@ -4586,11 +4600,8 @@ static void probe_send_stor(Worker *worker)
     FtpClientResult result = ftp_client_upload(worker->client, &transfer);
     if (result == FTP_CLIENT_BUSY)
         return;
-    if (result != FTP_CLIENT_OK) {
-        (void)worker->ports.fs->remove(worker->ports.fs->ctx,
-                                       WORKER_PROBE_LOCAL);
+    if (result != FTP_CLIENT_OK)
         probe_finish(worker, 0);
-    }
 }
 
 static void probe_start(Worker *worker)
@@ -4605,14 +4616,15 @@ static void probe_start(Worker *worker)
         return;
     }
     const char *cwd = ftp_client_cwd_text(worker->client);
-    size_t len = cwd != NULL ? strlen(cwd) : 0;
-    if (len == 0)
+    if (cwd == NULL || cwd[0] == '\0' ||
+        !remote_join(cwd, WORKER_PROBE_NAME, worker->probe_path,
+                     sizeof(worker->probe_path))) {
+        /* No buildable probe path: stay unknown until the next ACTIONS open
+         * instead of retrying the same no-op every step. */
+        worker->probe_pending = 0;
+        worker->probe_wait_step = 0;
         return;
-    int slash = cwd[len - 1] == '/';
-    int n = snprintf(worker->probe_path, sizeof(worker->probe_path), "%s%s%s",
-                     cwd, slash ? "" : "/", WORKER_PROBE_NAME);
-    if (n <= 0 || (size_t)n >= sizeof(worker->probe_path))
-        return;
+    }
     worker->probe_pending = 0;
     worker->probe_active = 1;
     worker->probe_stage = PROBE_STAGE_MKD;
@@ -4719,8 +4731,8 @@ static void remote_perm_stamp(Worker *worker, int absent)
     if (worker == NULL || absent == 0)
         return;
     if (worker->remote_perm_known) {
-        worker->remote_perm_mask &= ~absent;
-        remote_perm_emit(worker);
+        remote_perm_set(worker,
+                        (uint8_t)(worker->remote_perm_mask & ~absent));
     } else {
         remote_perm_clear(worker, 1);
     }
@@ -8648,7 +8660,6 @@ struct InstallJob {
     InstallStage stage;
     FsPort *fs;
     UiPane pane;
-    /* U1/KTD1: the command batch this job belongs to (see CreateJob). */
     unsigned batch_id;
     int batch;
     int count;
@@ -14505,6 +14516,7 @@ struct TextEditorJob {
     Site site;
     EditPlanClaims claims;
     int remote_lost;
+    int remote_claimed;
     int open_size_ok;       /* the unknown-size OPEN acceptance */
     int save_overwrite_ok;  /* the save-side OVERWRITE/UNKNOWN acceptance */
     int stat_started;
@@ -14532,8 +14544,6 @@ static void te_message(TextEditorJob *job, const char *text)
     fmt_copy(job->message, sizeof(job->message), text != NULL ? text : "");
 }
 
-/* R12: a failed first save returns to the untitled buffer so the next Save
- * asks for the name again. The reducer keeps the typed name. */
 static void te_untitle_new_file(TextEditorJob *job)
 {
     if (job != NULL && job->new_file)
@@ -14773,10 +14783,7 @@ static void te_save_failed(Worker *worker, TextEditorJob *job,
         ftp_temp_abort(worker->ports.fs, &job->temp);
         job->temp_open = 0;
     }
-    /* R12: a failed first save returns to the untitled buffer; the reducer
-     * keeps the name it prompted with. */
-    if (job->new_file)
-        job->path[0] = '\0';
+    te_untitle_new_file(job);
     job->save = UI_TEXTEDITOR_SAVE_FAILED;
     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
     job->stage = TE_READY;
@@ -14869,11 +14876,7 @@ static int te_new_file_target(Worker *worker, TextEditorJob *job,
     if (job->remote) {
         const char *folder =
             worker->remote_path[0] != '\0' ? worker->remote_path : "/";
-        size_t folder_len = strlen(folder);
-        int slash = folder_len > 0 && folder[folder_len - 1u] == '/';
-        int n = snprintf(job->path, sizeof(job->path), "%s%s%s", folder,
-                         slash ? "" : "/", name);
-        if (n <= 0 || (size_t)n >= sizeof(job->path)) {
+        if (!remote_join(folder, name, job->path, sizeof(job->path))) {
             if (why != NULL && why_cap > 0)
                 fmt_copy(why, why_cap, "PATH TOO LONG");
             job->path[0] = '\0';
@@ -15010,7 +15013,7 @@ static void te_step_backup(Worker *worker, TextEditorJob *job)
     TextBufResult tr;
     FsResult r;
 
-    if (!job->backup_written) {
+    if (!job->backup_written && !job->new_file) {
         const unsigned char *checkpoint;
         size_t checkpoint_len = 0;
         int skipped = 0;
@@ -15251,6 +15254,7 @@ static void te_remote_claim(Worker *worker, TextEditorJob *job)
         te_remote_temp_path(job->path, temp_leaf, temp_path,
                             sizeof(temp_path)))
         (void)editplan_remote_claim(&job->claims, &job->site, temp_path);
+    job->remote_claimed = 1;
 }
 
 static void te_remote_download_start(Worker *worker, TextEditorJob *job)
@@ -15514,6 +15518,10 @@ static int te_remote_backup_path(Worker *worker, TextEditorJob *job)
 
 static void te_remote_write_backup(Worker *worker, TextEditorJob *job)
 {
+    if (job->new_file) {
+        job->remote_stage = TE_REMOTE_SAVE_SPOOL;
+        return;
+    }
     const unsigned char *checkpoint;
     size_t checkpoint_len = 0;
     FsResult r;
@@ -15591,6 +15599,11 @@ static void te_remote_write_spool(Worker *worker, TextEditorJob *job)
     }
     fmt_copy(job->remote_temp, sizeof(job->remote_temp), job->spool);
     job->remote_temp_valid = 1;
+    if (!job->remote_claimed) {
+        te_remote_claim(worker, job);
+        if (worker->texteditor != job)
+            return;
+    }
     job->remote_stage = TE_REMOTE_SAVE_PROBE;
     job->stat_started = 0;
     job->stat_retry_size = 0;
@@ -15705,9 +15718,7 @@ static void te_remote_cleanup_done(Worker *worker, TextEditorJob *job,
     job->save_overwrite_ok = 0;
     if (event != NULL && event->ok)
         job->remote_temp_valid = 0;
-    /* R12: a failed first save returns to the untitled buffer. */
-    if (job->new_file)
-        job->path[0] = '\0';
+    te_untitle_new_file(job);
     job->save = UI_TEXTEDITOR_SAVE_FAILED;
     te_message(job, job->remote_cleanup_fail ? "SERVER CANNOT REPLACE"
                                              : "SAVE FAILED");
@@ -17599,7 +17610,7 @@ void worker_step(Worker *worker)
         return;
 
     drain_ui_log(worker);
-    worker->user_command_seen = 0;
+    int user_command_seen = 0;
 
     for (int i = 0; i < WORKER_CMD_BUDGET; ++i) {
         UiCommand *command = &worker->step_command;
@@ -17607,7 +17618,7 @@ void worker_step(Worker *worker)
             break;
         log_command_received(worker, command);
         if (command->type != UI_CMD_PROBE_WRITE)
-            worker->user_command_seen = 1;
+            user_command_seen = 1;
         handle_command(worker, command);
         /* U11/R25: the command's own copy is a passphrase copy too. */
         if (command->type == UI_CMD_PASSWORD_SUBMIT)
@@ -17632,7 +17643,7 @@ void worker_step(Worker *worker)
      * so the pane learns the write facts before the new rows are acted on. */
     remote_perm_pump(worker);
     if (worker->probe_pending && !worker->probe_active) {
-        if (worker->user_command_seen) {
+        if (user_command_seen) {
             /* A ledger action is already queued: the probe would only delay
              * it, and the folder stays unknown until the next ACTIONS open. */
             worker->probe_pending = 0;
