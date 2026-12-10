@@ -1365,6 +1365,38 @@ static void test_simple_commands(void)
     ftp_client_destroy(client);
 }
 
+/* U10: a command that dies before a reply reports no reply code, so a
+ * transport failure cannot be mistaken for the previous command's 55x. */
+static void test_failed_command_reply_code_reset(void)
+{
+    setup();
+    Capture cap;
+    memset(&cap, 0, sizeof(cap));
+    FtpClient *client = make_client(&cap);
+    FakeFtpd server;
+
+    connect_ok(client, &server, &cap, NULL);
+    capture_reset_rows(&cap);
+    int base = cap.done;
+
+    CHECK(ftp_client_mkdir(client, "/DENIED") == FTP_CLIENT_OK);
+    expect_cmd(&server, "MKD /DENIED");
+    reply(&server, 550, "Permission denied.");
+    tick(client);
+    CHECK(cap.done == base + 1 && cap.ok == 0 && cap.reply_code == 550);
+
+    CHECK(ftp_client_mkdir(client, "/LOST") == FTP_CLIENT_OK);
+    expect_cmd(&server, "MKD /LOST");
+    fake_net_reset_peer(server.control);
+    for (int i = 0; i < 8 && cap.done < base + 2; ++i)
+        tick(client);
+    CHECK(cap.done == base + 2 && cap.ok == 0);
+    CHECK(cap.done_cause == FTP_CAUSE_NETWORK);
+    CHECK(cap.reply_code == 0);
+
+    ftp_client_destroy(client);
+}
+
 static void test_nlst(void)
 {
     setup();
@@ -1928,6 +1960,7 @@ int main(void)
     test_450_disarms();
     test_high_risk();
     test_simple_commands();
+    test_failed_command_reply_code_reset();
     test_nlst();
     test_mlst_send_failure();
     test_mlst();

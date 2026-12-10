@@ -8,7 +8,7 @@ This file is an **index**, not the full evidence record:
 - [`VERIFICATION.md`](VERIFICATION.md) owns the hardware matrix, the logs, the
   core-dump analysis, and the host-test evidence.
 - [`DECISIONS.md`](DECISIONS.md) owns the numbered product and architecture
-  choices (D53–D164 for this period).
+  choices (D53–D165 for this period).
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) owns the layering and port rules.
 - [`DESIGN.md`](DESIGN.md) owns the settled layout, states, and input.
 
@@ -28,15 +28,15 @@ passes.
 ## Current state
 
 - **UX and bug pass:** the twelve implementation units of the 2026-12-10 UX and
-  bug plan are implemented and host-tested (D156-D164). The handoff build is
-  `vitaftpshell-v01.01-b138.vpk`, 1,684,832 bytes, SHA-256
-  `e5703fc83f874318777cdba9d2021c09ad785be5ffda87ef4050d982905dbe21`; the
-  stack gate passes (fixed chain 55,608 B), the host suites, ASan, TSan, and
+  bug plan are implemented and host-tested (D156-D165). The handoff build is
+  `vitaftpshell-v01.01-b141.vpk`, 1,686,047 bytes, SHA-256
+  `19c1e154e64e2e7372bff297dbd44cb0c8ac40bc8a648de3d8aaa7d4d631f917`; the
+  stack gate passes (fixed chain 55,616 B), the host suites, ASan, TSan, and
   the 94-state preview pass, and every console row is PENDING.
-- **Current product artifact:** `vitaftpshell-v01.01-b138.vpk`, 1,684,832
+- **Current product artifact:** `vitaftpshell-v01.01-b141.vpk`, 1,686,047
   bytes, SHA-256
-  `e5703fc83f874318777cdba9d2021c09ad785be5ffda87ef4050d982905dbe21`.
-  It adds the UX and bug pass (D156-D164): the terminal clears, the lost-session
+  `19c1e154e64e2e7372bff297dbd44cb0c8ac40bc8a648de3d8aaa7d4d631f917`.
+  It adds the UX and bug pass (D156-D165): the terminal clears, the lost-session
   reconnect, absolute pane keys and cursor memory, the one-row stick, the
   one-line preview band, the rail hint, direct ZIP creation, the server rename
   and symlink fixes, the new-text-file flow, the lazy read-only probe, and the
@@ -132,8 +132,8 @@ after a job, absolute pane keys and folder memory, the one-row stick, the
 one-line preview band, the rail hint, direct ZIP creation, the remote save and
 symlink fixes, the new-text-file flow, read-only detection, and the server bind
 failure. The rows are `HOST`; the handoff build is
-`vitaftpshell-v01.01-b138.vpk` (1,684,832 bytes; SHA-256
-`e5703fc83f874318777cdba9d2021c09ad785be5ffda87ef4050d982905dbe21`). Every
+`vitaftpshell-v01.01-b141.vpk` (1,686,047 bytes; SHA-256
+`19c1e154e64e2e7372bff297dbd44cb0c8ac40bc8a648de3d8aaa7d4d631f917`). Every
 console row is `PENDING`; the operator's pass records those rows in
 [`VERIFICATION.md`](VERIFICATION.md).
 
@@ -146,10 +146,11 @@ console row is `PENDING`; the operator's pass records those rows in
 | host | The preview named the pane and folder on two lines and spent a row on `ROW n OF m` → a two-line band with a counter and no size beside the path | One `LOCAL:`/`REMOTE:` line with a white label, dim leading-`..` path, size/type at the right, the archive path plus entry size/type, the entry name in the crumb, and red `CLOSE` only; the band height and the worker's text window follow (D159) | `test_render_screens` leading fit, colours, archive binding, red CLOSE, right local view, absent counter | `HOST` (console PENDING) |
 | host | The editor rail gave no cue that Triangle opens `COMMANDS` → the header drew the title alone | Draw a bare white `△` before `COMMANDS`, keeping the legend and the Triangle toggle unchanged | `test_render_screens` rail header and legend | `HOST` (console PENDING) |
 | host | COMPRESS opened a password card whose `SET PASSWORD` answer was always refused → the D123 creation stage stayed wired to the console | Delete the creation password stages, the prompt and apply helpers, the `SET PASSWORD` choice, and the card; go from the target answer to preflight; keep the host-only `passphrase` hook for tests (D164) | `test_integration` direct creation and existing target; `test_uistate` absent card | `HOST` (console PENDING) |
-| host | Editing a file on the app's own server failed at the commit with `450 Path busy`, and a symlink preview failed as `FILE LARGER THAN CONFIRMED` → the server saw the editor's own target hold, `RNTO` called the replace-unknown rename directly, and a symlink row used the link text length as its size | Exempt the editor's own commit from the target hold; give `server_handle_rnto` the `.vtps.old` aside fallback and report `SERVER CANNOT REPLACE` with no direct overwrite; keep the `.vftp.part` source denial; set `size_known = 0` for `LISTING_OTHER` so the preflight resolves the real size (D160) | `test_integration` remote save reaches `SAVED`; `test_server` aside swap; `test_path` part denial; `test_listing` symlink size | `HOST` (console PENDING) |
+| host | Editing a file on the app's own server failed at the commit with `450 Path busy`, and a symlink preview failed as `FILE LARGER THAN CONFIRMED` → the server saw the editor's own target hold, `RNTO` called the replace-unknown rename directly, and a symlink row used the link text length as its size | Exempt the editor's own commit from the target hold; give `server_handle_rnto` the `.vtps.old` aside fallback and report `SERVER CANNOT REPLACE` with no direct overwrite; keep the `.vftp.part` source denial; set `size_known = 0` for `LISTING_OTHER` so the preflight resolves the real size (D160) | `test_integration` remote save reaches `SAVED`; `test_server` aside swap; `test_path` part denial; `test_app_thread_xfer` symlink size | `HOST` (console PENDING) |
 | host | There was no way to start a text file on the console → no `NEW TEXT FILE` row and no untitled editor state | Add the row after `NEW FOLDER` with its gating; open an `UNTITLED` buffer; ask the name on save, append `.txt`, and confirm an existing name; create the file only through the atomic save, keeping the buffer and name on failure and creating nothing from an untouched Back (D161) | `test_uistate` row order and gating; `test_integration` name normalization, overwrite confirm, failed save, Back close | `HOST` (console PENDING) |
 | host | A read-only remote was discovered only when a write failed, and one blanket `READ ONLY` dimmed six rows → no per-folder permissions and no badge | Probe lazily on ACTIONS open (`MKD`/`RMD` plus `STOR`/`DELE` on `.vtps.probe`), stamp only a 550-class first refusal, gate each row by its own bit, show no badge when unknown, and draw `READ ONLY` in red in the band's value slot without hiding the name (D162) | `test_uistate` observed, unknown, and leftover bits plus re-prepare; `test_render_screens` badge and disabled rows; `test_integration` probe and early editor refusal | `HOST` (console PENDING) |
 | host | A busy port reported a transient dock status and left START focused → the bind failure carried no screen error or port focus | Carry the error and a port-focus flag on the server-state event; draw the red error line, focus the port row, keep START available, and clear the line on a successful start or a port change (D163) | `test_uistate` bind and no-network focus plus clear; `test_integration` failed listener and retry | `HOST` (console PENDING) |
+| host | Copy-then-paste left the copied marks armed, and the review found the commit exemption keyed on a client-supplied filename, an aside that could displace a directory, a probe that could adopt a pre-existing `.vtps.probe`, a carried 55x on a transport failure, a new remote file replacing an unconfirmed name, and a permission refresh resetting the ledger cursor | Make the paste terminal consume the marks its set came from; record the editor's exact commit pair and consume it one-shot; scope the aside to that commit and refuse a directory target; stat the probe path first and report/retry every leftover; report a reply code only for a server cause; prompt on an unknown new-file existence answer; preserve the selected ledger row across a re-prepare; split the server focus into KEEP/START/PORT (D165) | `test_uistate` paste terminal, ledger keep, bind focus; `test_server` exact-pair, plain-rename, directory-target, rollback; `test_client` reply-code reset; `test_integration` existing probe, refused DELE, unknown-STAT save; `test_fileicon` `.vtps.old` debris | `HOST` (console PENDING) |
 
 ## UI regression fix (b136, host)
 

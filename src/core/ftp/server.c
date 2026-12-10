@@ -2,8 +2,6 @@
 
 #include "core/ftp/server.h"
 
-#include "core/editplan.h"
-
 #include "core/ftp/limits.h"
 
 #include "core/fmt.h"
@@ -77,6 +75,11 @@ struct FtpServer {
 
     FtpServerState state;
     uint16_t control_port;
+    /* U8/R11: the editor's one pending commit pair, set by the worker just
+     * before its RNTO and consumed by the handler. */
+    char editor_commit_from[PATH_MAX_LEN];
+    char editor_commit_to[PATH_MAX_LEN];
+    int editor_commit_valid;
     /* One data port per session slot: control+1+slot. A slot binds its port on
      * the first PASV and holds it until the server stops, so the port a data
      * connection arrives on names its owner even when two sessions share an
@@ -1700,33 +1703,56 @@ static void server_handle_rnfr(ServerSession *session, const char *arg)
 }
 
 /* U8/R11: the editor saves through `<leaf>.vtps.part`; its commit is the one
- * rename whose own target hold must not refuse it. The source must sit beside
- * the target so a crafted pair cannot borrow the exemption across folders. */
-static int server_editor_commit(const char *from, const char *to)
+ * rename whose own target hold must not refuse it. The worker records the
+ * exact canonical pair, so a second client cannot borrow the exemption with
+ * names of its choosing. */
+void ftp_server_set_editor_commit(FtpServer *server, const char *from,
+                                  const char *to)
 {
-    const char *from_leaf = path_leaf(from);
-    const char *to_leaf = path_leaf(to);
-    if (!editplan_remote_temp_is(from_leaf))
-        return 0;
-    size_t n = strlen(to_leaf);
-    if (n == 0 || strncmp(from_leaf, to_leaf, n) != 0 || from_leaf[n] != '.')
-        return 0;
-    Path from_parent;
-    Path to_parent;
-    if (path_parent(from, &from_parent) != PATH_OK ||
-        path_parent(to, &to_parent) != PATH_OK)
-        return 0;
-    return path_ci_equal(from_parent.text, to_parent.text);
+    if (server == NULL)
+        return;
+    Path from_path;
+    Path to_path;
+    if (from == NULL || to == NULL ||
+        path_canonicalize(from, &from_path) != PATH_OK ||
+        path_canonicalize(to, &to_path) != PATH_OK) {
+        server->editor_commit_valid = 0;
+        return;
+    }
+    fmt_copy(server->editor_commit_from, sizeof(server->editor_commit_from),
+             from_path.text);
+    fmt_copy(server->editor_commit_to, sizeof(server->editor_commit_to),
+             to_path.text);
+    server->editor_commit_valid = 1;
 }
 
-/* U8/R11: an unknown replace-on-exists commits through the .vtps.old aside,
- * so an existing target is replaced only after the new file is in place. */
-static int server_rename_commit(FtpServer *server, const char *from,
+static int server_editor_commit(FtpServer *server, const char *from,
                                 const char *to)
+{
+    if (server == NULL || !server->editor_commit_valid)
+        return 0;
+    Path from_path;
+    Path to_path;
+    if (path_canonicalize(from, &from_path) != PATH_OK ||
+        path_canonicalize(to, &to_path) != PATH_OK)
+        return 0;
+    return path_ci_equal(from_path.text, server->editor_commit_from) &&
+           path_ci_equal(to_path.text, server->editor_commit_to);
+}
+
+/* U8/R11: the editor's unknown replace-on-exists commits through the
+ * .vtps.old aside, so an existing target is replaced only after the new file
+ * is in place. Every other rename keeps the plain answer. */
+static int server_rename_commit(FtpServer *server, const char *from,
+                                const char *to, int allow_aside)
 {
     if (server->fs->rename(server->fs->ctx, from, to) == FS_OK)
         return 1;
-    if (server->fs->rename_replaces(server->fs->ctx))
+    if (!allow_aside || server->fs->rename_replaces(server->fs->ctx))
+        return 0;
+    FsEntry target;
+    if (server->fs->stat(server->fs->ctx, to, &target) == FS_OK &&
+        target.type == FS_ENTRY_DIR)
         return 0;
 
     char aside[PATH_MAX_LEN];
@@ -1760,10 +1786,13 @@ static void server_handle_rnto(ServerSession *session, const char *arg)
                        &is_root) &&
         !is_root) {
         PathRisk risk = PATH_RISK_NORMAL;
+        /* The record is one-shot: consume it on this RNTO whether or not the
+         * path rule lets the rename through. */
+        int editor_commit =
+            server_editor_commit(server, session->rnfr_local, local.text);
+        server->editor_commit_valid = 0;
         if (path_check_rename(session->rnfr_local, local.text, 1, &risk) ==
             PATH_OK) {
-            int editor_commit =
-                server_editor_commit(session->rnfr_local, local.text);
             if (!editor_commit &&
                 (server_path_held(session, session->rnfr_local,
                                   SERVER_PATH_TREE_WRITE) ||
@@ -1774,7 +1803,8 @@ static void server_handle_rnto(ServerSession *session, const char *arg)
                 session->rnfr_valid = 0;
                 return;
             }
-            ok = server_rename_commit(server, session->rnfr_local, local.text);
+            ok = server_rename_commit(server, session->rnfr_local, local.text,
+                                      editor_commit);
         }
     }
 

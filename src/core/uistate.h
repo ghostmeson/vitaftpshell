@@ -271,6 +271,16 @@ typedef enum {
     UI_SERVER_ON
 } UiServerRun;
 
+/* U11/R14: where a server-state answer moves the focus. KEEP leaves it alone
+ * (a status tick, a stop, a saved port edit); START returns it to the START
+ * row (a no-network refusal); PORT moves it to the port row (a bind or range
+ * refusal) so the value can be corrected. */
+typedef enum {
+    UI_SERVER_FOCUS_KEEP = 0,
+    UI_SERVER_FOCUS_START,
+    UI_SERVER_FOCUS_PORT
+} UiServerFocus;
+
 typedef struct {
     /* U6: the confirmed snapshot the card draws. A batch keeps every item in
      * submission order; the worker reorders a self-update in the job. */
@@ -694,6 +704,9 @@ typedef struct {
      * D108). */
     UiClipMode clip_mode;
     UiClipOrigin clip_origin;
+    /* The set was armed from marks, so the paste terminal that consumes the
+     * clipboard also clears those marks (AE1). */
+    int clip_from_marks;
     int clip_count;
     Path clip_paths[UI_CLIP_MAX];
     uint8_t clip_types[UI_CLIP_MAX];
@@ -771,6 +784,7 @@ typedef struct {
     int stick_x; /* signed column step, -5..5 */
     int stick_y; /* signed row step, -5..5 */
     int ok;
+    UiServerFocus focus;
     char path[PATH_MAX_LEN];
     char text[256];
     /* KTD5: the IME result is a transient pointer valid only during feed. */

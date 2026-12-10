@@ -58,6 +58,7 @@
 #define WORKER_PROBE_LOCAL PATH_EDITOR_SPOOL_DIR "/probe.bin"
 typedef enum {
     PROBE_STAGE_NONE = 0,
+    PROBE_STAGE_CHECK,
     PROBE_STAGE_MKD,
     PROBE_STAGE_RMD,
     PROBE_STAGE_STOR,
@@ -470,7 +471,7 @@ struct Worker {
     int probe_wait_step;
     ProbeStage probe_stage;
     int probe_mask;
-    int probe_rmd_retry;
+    int probe_retry; /* one bounded retry for a failed RMD or DELE */
     int probe_file_written;
     char probe_path[PATH_MAX_LEN];
 
@@ -1485,14 +1486,14 @@ static void format_ip(uint32_t addr, char *out, size_t cap)
 
 static void emit_server_state_full(Worker *worker, UiServerRun run,
                                    int clients, const char *error,
-                                   int port_focus)
+                                   UiServerFocus focus)
 {
     HandoffEvent event;
     event_init(&event, HANDOFF_EVT_SERVER_STATE);
     event.server_run = run;
     event.clients = clients;
     event.value = (int)run;
-    event.ok = port_focus;
+    event.focus = focus;
     event.port = worker->settings.server_port;
     if (error != NULL)
         fmt_copy(event.detail, sizeof(event.detail), error);
@@ -1512,7 +1513,7 @@ static void emit_server_state_full(Worker *worker, UiServerRun run,
 
 static void emit_server_state(Worker *worker, UiServerRun run, int clients)
 {
-    emit_server_state_full(worker, run, clients, NULL, 0);
+    emit_server_state_full(worker, run, clients, NULL, UI_SERVER_FOCUS_KEEP);
 }
 
 static void emit_listing_begin(Worker *worker, UiPane pane, const char *path)
@@ -4571,8 +4572,9 @@ static void probe_finish(Worker *worker, int known)
     worker->probe_pending = 0;
     worker->probe_stage = PROBE_STAGE_NONE;
     if (worker->probe_file_written) {
-        (void)worker->ports.fs->remove(worker->ports.fs->ctx,
-                                       WORKER_PROBE_LOCAL);
+        if (worker->ports.fs->remove(worker->ports.fs->ctx,
+                                     WORKER_PROBE_LOCAL) != FS_OK)
+            log_detail(worker, LOGEV_LOG, "probe source left");
         worker->probe_file_written = 0;
     }
     if (known)
@@ -4627,9 +4629,10 @@ static void probe_start(Worker *worker)
     }
     worker->probe_pending = 0;
     worker->probe_active = 1;
-    worker->probe_stage = PROBE_STAGE_MKD;
+    worker->probe_stage = PROBE_STAGE_CHECK;
     worker->probe_mask = 0;
-    worker->probe_rmd_retry = 0;
+    worker->probe_retry = 0;
+    worker->probe_file_written = 0;
 }
 
 /* One probe operation per worker step: the client's op-done is still inside
@@ -4640,6 +4643,11 @@ static void probe_pump(Worker *worker)
         ftp_client_busy(worker->client))
         return;
     switch (worker->probe_stage) {
+    case PROBE_STAGE_CHECK:
+        if (ftp_client_mlst(worker->client, worker->probe_path) !=
+            FTP_CLIENT_OK)
+            probe_finish(worker, 0);
+        break;
     case PROBE_STAGE_MKD:
         if (ftp_client_mkdir(worker->client, worker->probe_path) !=
             FTP_CLIENT_OK)
@@ -4666,6 +4674,20 @@ static void probe_pump(Worker *worker)
 static void probe_op_done(Worker *worker, const FtpClientEvent *event)
 {
     switch (worker->probe_stage) {
+    case PROBE_STAGE_CHECK:
+        if (event->unsupported) {
+            /* No stat support: go on; the MKD answer is the only fact. */
+            worker->probe_stage = PROBE_STAGE_MKD;
+        } else if (event->ok && event->exists) {
+            emit_error(worker, UI_PANE_REMOTE, "PROBE FILE EXISTS",
+                       OP_CAUSE_APP, OP_STAGE_COMMAND);
+            probe_finish(worker, 0);
+        } else if (event->ok) {
+            worker->probe_stage = PROBE_STAGE_MKD;
+        } else {
+            probe_finish(worker, 0);
+        }
+        break;
     case PROBE_STAGE_MKD:
         if (event->ok) {
             worker->probe_mask |= LISTING_PERM_MKDIR;
@@ -4681,8 +4703,8 @@ static void probe_op_done(Worker *worker, const FtpClientEvent *event)
         if (event->ok) {
             worker->probe_mask |= LISTING_PERM_DELETE;
             worker->probe_stage = PROBE_STAGE_STOR;
-        } else if (worker->probe_rmd_retry == 0) {
-            worker->probe_rmd_retry = 1;
+        } else if (worker->probe_retry == 0) {
+            worker->probe_retry = 1;
         } else {
             emit_error(worker, UI_PANE_REMOTE, "PROBE NOT REMOVED",
                        OP_CAUSE_APP, OP_STAGE_COMMAND);
@@ -4694,22 +4716,26 @@ static void probe_op_done(Worker *worker, const FtpClientEvent *event)
             worker->probe_mask |= LISTING_PERM_WRITE | LISTING_PERM_CREATE;
             worker->probe_stage = PROBE_STAGE_DELE;
         } else if (probe_refusal(event)) {
+            /* The server refused the STOR before writing; nothing to remove. */
             probe_finish(worker, 1);
         } else {
-            probe_finish(worker, 0);
+            /* The upload died in flight; the empty file may exist. Try the
+             * removal path so a leftover is reported rather than hidden. */
+            worker->probe_stage = PROBE_STAGE_DELE;
+            worker->probe_retry = 0;
         }
         break;
     case PROBE_STAGE_DELE:
         if (event->ok) {
             worker->probe_mask |= LISTING_PERM_DELETE;
             probe_finish(worker, 1);
-        } else if (probe_refusal(event)) {
-            /* The probe file stayed; the plan leaves the folder unknown and
-             * names the leftover rather than hiding it. */
+        } else if (worker->probe_retry == 0) {
+            /* One bounded retry; the file was written, so a failure is a
+             * leftover either way. */
+            worker->probe_retry = 1;
+        } else {
             emit_error(worker, UI_PANE_REMOTE, "PROBE NOT REMOVED",
                        OP_CAUSE_APP, OP_STAGE_COMMAND);
-            probe_finish(worker, 0);
-        } else {
             probe_finish(worker, 0);
         }
         break;
@@ -4720,8 +4746,9 @@ static void probe_op_done(Worker *worker, const FtpClientEvent *event)
 
 static int probe_handles(FtpClientOperation op)
 {
-    return op == FTP_CLIENT_OP_MKDIR || op == FTP_CLIENT_OP_RMDIR ||
-           op == FTP_CLIENT_OP_DELETE || op == FTP_CLIENT_OP_UPLOAD;
+    return op == FTP_CLIENT_OP_STAT || op == FTP_CLIENT_OP_MKDIR ||
+           op == FTP_CLIENT_OP_RMDIR || op == FTP_CLIENT_OP_DELETE ||
+           op == FTP_CLIENT_OP_UPLOAD;
 }
 
 /* A refused real write stamps its own bit on a folder that already has facts;
@@ -10417,9 +10444,16 @@ static void reset_remote_session(Worker *worker)
     worker->remote_perm_mask = 0;
     worker->remote_perm_pending = 0;
     worker->remote_perm_active = 0;
+    if (worker->probe_active) {
+        log_detail(worker, LOGEV_LOG, "probe left");
+        if (worker->probe_file_written)
+            (void)worker->ports.fs->remove(worker->ports.fs->ctx,
+                                           WORKER_PROBE_LOCAL);
+    }
     worker->probe_active = 0;
     worker->probe_pending = 0;
     worker->probe_wait_step = 0;
+    worker->probe_file_written = 0;
     worker->probe_stage = PROBE_STAGE_NONE;
     /* A new session starts unknown, so neither the dead session's mark nor a
      * reconnect to a same-looking root can dim the new folder (R18). */
@@ -15436,17 +15470,20 @@ static void te_remote_save_stat(Worker *worker, TextEditorJob *job,
     }
 
     /* R12: a new file has no captured facts to compare. The stat only
-     * decides whether the name already exists; an unsupported answer cannot
-     * confirm it, so the atomic temp-plus-rename proceeds. */
+     * decides whether the name already exists; an existing name and an
+     * answer that cannot confirm the name both ask before the atomic
+     * temp-plus-rename. */
     if (job->new_file) {
-        if (!event->unsupported && event->exists && !job->save_overwrite_ok) {
+        if (!job->save_overwrite_ok &&
+            (!event->ok || event->unsupported || event->exists)) {
+            const char *why = event->exists ? "REMOTE FILE EXISTS"
+                                            : "REMOTE STATUS UNKNOWN";
             job->remote_stage = TE_REMOTE_SAVE_ASK;
             job->save_prompt = UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED;
             job->save = UI_TEXTEDITOR_SAVE_NONE;
-            te_message(job, "REMOTE FILE EXISTS");
+            te_message(job, why);
             te_publish(worker, job, UI_TEXTEDITOR_OPEN);
-            te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED,
-                      "REMOTE FILE EXISTS");
+            te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED, why);
             return;
         }
         job->remote_stage = TE_REMOTE_SAVE_BACKUP;
@@ -15754,8 +15791,13 @@ static void te_remote_upload_start(Worker *worker, TextEditorJob *job)
 
 static void te_remote_rename_start(Worker *worker, TextEditorJob *job)
 {
+    /* U8/R11: record the exact pair so only this commit is exempt from the
+     * server's target hold. */
+    ftp_server_set_editor_commit(worker->server, job->spool, job->path);
     if (ftp_client_rename(worker->client, job->spool, job->path) !=
         FTP_CLIENT_OK) {
+        /* The command never left; do not leave a usable exemption behind. */
+        ftp_server_set_editor_commit(worker->server, NULL, NULL);
         job->remote_cleanup_fail = 0;
         job->remote_stage = TE_REMOTE_START_CLEANUP;
         return;
@@ -17221,7 +17263,8 @@ static void handle_command(Worker *worker, const UiCommand *command)
             emit_error(worker, UI_PANE_REMOTE, "NO NETWORK - CONNECT TO WI-FI",
                        OP_CAUSE_NETWORK, OP_STAGE_CONNECT);
             emit_server_state_full(worker, UI_SERVER_OFF, 0,
-                                   "NO NETWORK - CONNECT TO WI-FI", 0);
+                                   "NO NETWORK - CONNECT TO WI-FI",
+                                   UI_SERVER_FOCUS_START);
             break;
         }
         FtpServerResult result = ftp_server_start(
@@ -17230,7 +17273,8 @@ static void handle_command(Worker *worker, const UiCommand *command)
             emit_error(worker, UI_PANE_REMOTE, "NO NETWORK - CONNECT TO WI-FI",
                        OP_CAUSE_NETWORK, OP_STAGE_CONNECT);
             emit_server_state_full(worker, UI_SERVER_OFF, 0,
-                                   "NO NETWORK - CONNECT TO WI-FI", 0);
+                                   "NO NETWORK - CONNECT TO WI-FI",
+                                   UI_SERVER_FOCUS_START);
         } else if (result == FTP_SERVER_BIND_FAILED) {
             char text[96];
             snprintf(text, sizeof(text),
@@ -17238,7 +17282,8 @@ static void handle_command(Worker *worker, const UiCommand *command)
                      worker->settings.server_port);
             emit_error(worker, UI_PANE_REMOTE, text, OP_CAUSE_APP,
                        OP_STAGE_CONNECT);
-            emit_server_state_full(worker, UI_SERVER_OFF, 0, text, 1);
+            emit_server_state_full(worker, UI_SERVER_OFF, 0, text,
+                                   UI_SERVER_FOCUS_PORT);
         } else if (result == FTP_SERVER_INVALID) {
             /* The editor and the settings loader refuse this range, so the
              * answer is a backstop: say why, and leave the server OFF. */
@@ -17248,7 +17293,8 @@ static void handle_command(Worker *worker, const UiCommand *command)
                      WORKER_SERVER_PORT_MIN, WORKER_SERVER_PORT_MAX);
             emit_error(worker, UI_PANE_REMOTE, text, OP_CAUSE_APP,
                        OP_STAGE_CONNECT);
-            emit_server_state_full(worker, UI_SERVER_OFF, 0, text, 1);
+            emit_server_state_full(worker, UI_SERVER_OFF, 0, text,
+                                   UI_SERVER_FOCUS_PORT);
         } else {
             /* ftp_server_start already emitted BINDING and ON. Do not emit a
              * second STARTING here: it would arrive after ON and overwrite it,

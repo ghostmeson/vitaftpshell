@@ -455,6 +455,35 @@ stateDiagram-v2
 
 ---
 
+## Review hardening (2026-12-10)
+
+The full-spine code review of the branch confirmed 16 findings. The applied
+set, folded into U1 and U8-U11:
+
+- U1: a paste of a marked set consumes those marks at its terminal (the
+  copy-then-paste leak).
+- U8: the editor commit is the worker's exact canonical pair, consumed
+  one-shot; the `.vtps.old` aside is editor-commit-only and refuses a
+  directory target; a failed second rename restores the original.
+- U9: an unanswerable first-save existence check prompts `REMOTE STATUS
+  UNKNOWN` instead of replacing the name.
+- U10: the probe stats `.vtps.probe` before writing, reports an existing name,
+  retries a failed `RMD`/`DELE` once, reports every leftover, cleans up on
+  session reset, and a reply code is reported only for a server cause.
+- U11: the server-state focus is three-state (`KEEP`/`START`/`PORT`), and a
+  permission refresh preserves the open ledger's selected row.
+- The archive-commit error tail refactor (maintainability finding #10) and the
+  550-class real-write stamp narrowing (finding #11) are deferred: the first is
+  non-behavioral, the second needs a product decision on server reply texts.
+  D165 records both.
+
+Tests added: paste-terminal marks, ledger keep, three focus states, exact-pair
+negatives, plain-rename 550, directory target, aside rollback, reply-code
+reset, existing probe, refused DELE, unknown-STAT save, and `.vtps.old`
+debris.
+
+---
+
 ## Verification Contract
 
 | Command | Proves |

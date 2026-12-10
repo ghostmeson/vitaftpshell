@@ -4653,3 +4653,64 @@ dead terminal. D122's all-or-nothing creation rule, the existing-target
 CANCEL/REPLACE/KEEP BOTH question, and the aside commit carry forward. The
 integration and reducer tests cover a direct creation, the existing-target
 question, and the absent SET choice; the console rows are PENDING.
+
+## D165. The editor commit is an exact recorded pair, and the probe pre-checks its name
+
+**Date:** 2026-12-10
+**Status:** accepted; supersedes D160 points 1 and 3, refines D162 point 2, and
+replaces D163's boolean port-focus field. Implemented and host-tested; the
+console rows are PENDING for the handoff build.
+
+**Context:** The code review found that D160's commit exemption was inferred
+from the two filenames, so any second client could borrow it with a crafted
+`.vtps.part` source, and the aside fallback applied to every `RNTO`, so an
+ordinary rename onto a directory could displace that directory and answer
+`250`. The probe joined `.vtps.probe` and wrote immediately, so a leftover name
+was adopted, overwritten, and deleted. The client's `reply_code` carried the
+last 55x into a later transport failure, the new-file save treated an
+unanswerable existence check as "free", and a permission refresh rebuilt the
+open ledger and reset the cursor. The bind state also reused `ok` for port
+focus, so a no-network retry could not move focus back to START.
+
+**Decision:**
+
+1. **The commit exemption is the worker's exact canonical pair.** The worker
+   calls `ftp_server_set_editor_commit(from, to)` immediately before its
+   `RNTO`; the server consumes the record one-shot and exempts only that pair.
+   A missing or different record keeps the 450 hold. The `.vftp.part` source
+   denial stays.
+2. **The `.vtps.old` aside is editor-commit-only.** A plain `RNTO` keeps the
+   plain answer. The aside refuses a directory target, restores the original
+   when the second rename fails, and never reports `250` for a displaced
+   directory.
+3. **The probe checks its name before it writes.** `MLST` (with the `SIZE`
+   fallback) runs first; an existing probe path reports `PROBE FILE EXISTS`
+   and leaves the folder unknown. An unsupported existence answer proceeds to
+   the write half. Every failed cleanup reports `PROBE NOT REMOVED`, retries a
+   failed `RMD` or `DELE` once, and a session reset names an abandoned probe
+   and removes its local spool.
+4. **A reply code belongs to the command that received it.** The client
+   reports `reply_code` only for a server-cause failure, so a transport failure
+   cannot inherit the previous 55x and stamp a false `READ ONLY`.
+5. **An unanswerable new-file existence check asks.** The first save of an
+   untitled remote buffer prompts `REMOTE STATUS UNKNOWN` instead of taking the
+   atomic replace path; an existing name keeps `REMOTE FILE EXISTS`.
+6. **A permission refresh preserves the ledger cursor.** The reducer captures
+   the selected row before the re-prepare and restores it when the row is still
+   enabled; a disabled row falls back to the first visible row.
+7. **Server-state focus is three-state.** `UI_SERVER_FOCUS_KEEP` leaves the
+   focus alone (a status tick, a stop, a saved edit), `START` returns it to the
+   START row (a no-network refusal), and `PORT` moves it to the port row (a
+   bind or range refusal).
+
+**Consequences:** A second client can no longer bypass the in-flight hold or
+turn a rename onto a directory into a silent displacement. A leftover probe
+name is reported instead of destroyed, a transport failure no longer reads as
+a permission refusal, and a new remote file cannot replace an unconfirmed name
+without a question. The marks pasted from a set now clear with it. The server,
+client, reducer, and integration suites cover the exact pair, the plain rename,
+the directory target, the rollback, the probe pre-check and leftover, the
+reply-code reset, the unknown-STAT prompt, the cursor keep, and the three focus
+states; the console rows are PENDING. The 550-class real-write stamp still
+treats any 55x other than 552/553 as permission-class per D162; narrowing it
+needs a product answer on server reply texts and remains open.

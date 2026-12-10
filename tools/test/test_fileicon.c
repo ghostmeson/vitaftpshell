@@ -94,6 +94,8 @@ static void test_debris(void)
     expect("K.BIN.VFTP.OLD", UI_ROW_FILE, 1, FILE_ICON_BINARY);
     expect("K.BIN.VFTP.OLD", UI_ROW_FILE, 0, FILE_ICON_UNKNOWN);
     expect("notes.txt.vftp.old", UI_ROW_FILE, 1, FILE_ICON_TEXT);
+    expect("notes.txt.vtps.old", UI_ROW_FILE, 1, FILE_ICON_TEXT);
+    expect("K.BIN.VTPS.OLD", UI_ROW_FILE, 1, FILE_ICON_BINARY);
     expect("README.VFTP.OLD", UI_ROW_FILE, 1, FILE_ICON_GENERIC);
     expect("x.unk.vftp.old", UI_ROW_FILE, 1, FILE_ICON_UNKNOWN);
     expect("x.vftp.old", UI_ROW_FILE, 1, FILE_ICON_GENERIC);

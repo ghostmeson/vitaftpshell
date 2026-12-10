@@ -1319,6 +1319,8 @@ static void test_editor_commit_rename(void)
     fake_fs_seed_file("ux0:data/held.bin", "OLD", 3);
     fake_fs_seed_file("ux0:data/held.bin.vtps.part", "NEW", 3);
     fake_fs_set_rename_replaces(0);
+    ftp_server_set_editor_commit(server, "/ux0:/data/held.bin.vtps.part",
+                                 "/ux0:/data/held.bin");
 
     command(server, &client, "RNFR ux0:data/held.bin.vtps.part", 350);
     command(server, &client, "RNTO ux0:data/held.bin", 250);
@@ -1328,6 +1330,128 @@ static void test_editor_commit_rename(void)
     CHECK(n == 3 && memcmp(buf, "NEW", 3) == 0);
     CHECK(!fake_fs_exists("ux0:data/held.bin.vtps.old"));
     CHECK(!fake_fs_exists("ux0:data/held.bin.vtps.part"));
+
+    ftp_server_destroy(server);
+}
+
+/* U8/R11: only the editor's recorded commit may use the aside fallback; a
+ * plain client rename onto an existing target keeps the 550. */
+static void test_rename_aside_requires_editor_commit(void)
+{
+    setup();
+    SCapture cap;
+    memset(&cap, 0, sizeof(cap));
+    FtpServer *server = start_server(&cap);
+    ftp_server_set_guard(server, test_guard, NULL);
+    FakeFtpClient client;
+    connect_session(server, &client);
+    fake_fs_seed_file("ux0:data/taken.bin", "OLD", 3);
+    fake_fs_seed_file("ux0:data/other.bin", "NEW", 3);
+    fake_fs_set_rename_replaces(0);
+
+    command(server, &client, "RNFR ux0:data/other.bin", 350);
+    command(server, &client, "RNTO ux0:data/taken.bin", 550);
+
+    char buf[8];
+    size_t n = fake_fs_read_file("ux0:data/taken.bin", buf, sizeof(buf));
+    CHECK(n == 3 && memcmp(buf, "OLD", 3) == 0);
+    CHECK(fake_fs_exists("ux0:data/other.bin"));
+    CHECK(!fake_fs_exists("ux0:data/taken.bin.vtps.old"));
+
+    ftp_server_destroy(server);
+}
+
+/* U8/R11: the aside never displaces a directory, even for the editor. */
+static void test_editor_commit_directory_target(void)
+{
+    setup();
+    SCapture cap;
+    memset(&cap, 0, sizeof(cap));
+    FtpServer *server = start_server(&cap);
+    ftp_server_set_guard(server, test_guard, NULL);
+    FakeFtpClient client;
+    connect_session(server, &client);
+    fake_fs_add_dir("ux0:data/held.bin");
+    fake_fs_seed_file("ux0:data/held.bin.vtps.part", "NEW", 3);
+    fake_fs_set_rename_replaces(0);
+    ftp_server_set_editor_commit(server, "/ux0:/data/held.bin.vtps.part",
+                                 "/ux0:/data/held.bin");
+
+    command(server, &client, "RNFR ux0:data/held.bin.vtps.part", 350);
+    command(server, &client, "RNTO ux0:data/held.bin", 550);
+
+    FsEntry target;
+    CHECK(fake_fs_port()->stat(fake_fs_port()->ctx, "ux0:data/held.bin",
+                               &target) == FS_OK);
+    CHECK(target.type == FS_ENTRY_DIR);
+    CHECK(fake_fs_exists("ux0:data/held.bin.vtps.part"));
+    CHECK(!fake_fs_exists("ux0:data/held.bin.vtps.old"));
+
+    ftp_server_destroy(server);
+}
+
+/* U8/R11: the exemption is the worker's recorded pair, not the filename.
+ * A crafted pair with no record, or a record for another target, still hits
+ * the target hold and answers 450. */
+static void test_editor_commit_requires_pair(void)
+{
+    setup();
+    SCapture cap;
+    memset(&cap, 0, sizeof(cap));
+    FtpServer *server = start_server(&cap);
+    ftp_server_set_guard(server, test_guard, NULL);
+    FakeFtpClient client;
+    connect_session(server, &client);
+    fake_fs_seed_file("ux0:data/held.bin", "OLD", 3);
+    fake_fs_seed_file("ux0:data/held.bin.vtps.part", "NEW", 3);
+    fake_fs_set_rename_replaces(0);
+
+    /* A crafted pair with no recorded commit is still held. */
+    command(server, &client, "RNFR ux0:data/held.bin.vtps.part", 350);
+    command(server, &client, "RNTO ux0:data/held.bin", 450);
+    char buf[8];
+    size_t n = fake_fs_read_file("ux0:data/held.bin", buf, sizeof(buf));
+    CHECK(n == 3 && memcmp(buf, "OLD", 3) == 0);
+    CHECK(fake_fs_exists("ux0:data/held.bin.vtps.part"));
+
+    /* A record for another target does not exempt this one. */
+    ftp_server_set_editor_commit(server, "/ux0:/data/held.bin.vtps.part",
+                                 "/ux0:/data/other.bin");
+    command(server, &client, "RNFR ux0:data/held.bin.vtps.part", 350);
+    command(server, &client, "RNTO ux0:data/held.bin", 450);
+    CHECK(fake_fs_exists("ux0:data/held.bin"));
+
+    ftp_server_destroy(server);
+}
+
+/* U8/R11: the aside commit restores the original when the second rename
+ * fails, and leaves no .vtps.old behind. */
+static void test_editor_commit_rollback(void)
+{
+    setup();
+    SCapture cap;
+    memset(&cap, 0, sizeof(cap));
+    FtpServer *server = start_server(&cap);
+    ftp_server_set_guard(server, test_guard, NULL);
+    FakeFtpClient client;
+    connect_session(server, &client);
+    fake_fs_seed_file("ux0:data/held.bin", "OLD", 3);
+    fake_fs_seed_file("ux0:data/held.bin.vtps.part", "NEW", 3);
+    fake_fs_set_rename_replaces(0);
+    ftp_server_set_editor_commit(server, "/ux0:/data/held.bin.vtps.part",
+                                 "/ux0:/data/held.bin");
+    /* Call 0 is the refused first rename, 1 the aside move, 2 the temp move
+     * that fails, 3 the restore. */
+    fake_fs_fail_rename_at(2);
+
+    command(server, &client, "RNFR ux0:data/held.bin.vtps.part", 350);
+    command(server, &client, "RNTO ux0:data/held.bin", 550);
+
+    char buf[8];
+    size_t n = fake_fs_read_file("ux0:data/held.bin", buf, sizeof(buf));
+    CHECK(n == 3 && memcmp(buf, "OLD", 3) == 0);
+    CHECK(!fake_fs_exists("ux0:data/held.bin.vtps.old"));
+    CHECK(fake_fs_exists("ux0:data/held.bin.vtps.part"));
 
     ftp_server_destroy(server);
 }
@@ -2192,6 +2316,10 @@ int main(void)
     test_held_path();
     test_held_rename();
     test_editor_commit_rename();
+    test_editor_commit_requires_pair();
+    test_rename_aside_requires_editor_commit();
+    test_editor_commit_directory_target();
+    test_editor_commit_rollback();
     test_denials();
     test_install_staging_denied();
     test_cwd();

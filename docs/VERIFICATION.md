@@ -1,29 +1,35 @@
 # Verification
 
-**Build:** vitaftpshell-v01.01-b138.vpk (packaged 2026-12-10)
-**SHA-256:** e5703fc83f874318777cdba9d2021c09ad785be5ffda87ef4050d982905dbe21
-**ELF:** build/vitaftpshell, 3,239,732 bytes
-**Commit:** the U12 source tree on `fix/ux-bugs-followup` (the handoff commit)
+**Build:** vitaftpshell-v01.01-b141.vpk (packaged 2026-12-10)
+**SHA-256:** 19c1e154e64e2e7372bff297dbd44cb0c8ac40bc8a648de3d8aaa7d4d631f917
+**ELF:** build/vitaftpshell, 3,240,160 bytes
+**Commit:** the review-hardened U12 tree on `fix/ux-bugs-followup` (the
+handoff commit)
 **Console:** PS Vita 3.65 Enso (PCH-1000); the system version string may read 3.74 (spoofed)
 **Date:** 2026-12-10
 **Status:** `verified` for the 87-row functional matrix (D95, D154) and for the
 b136 UI regression fix row M88 (operator report, 2026-12-10, PCH-1000). The
-b138 UX and bug pass is host-complete; its console rows are PENDING. The
-v0.1.0 release is a CI rebuild of the b135 application source; the v0.1.1
+b141 UX and bug pass (review-hardened) is host-complete; its console rows are
+PENDING. The v0.1.0 release is a CI rebuild of the b135 application source; the
+v0.1.1
 release is the b136 fix release. AES password
 creation and AES decryption are refused on the current VitaSDK libarchive;
 ZipCrypto reading is the password path.
 
-## UX and bug pass (b138, host)
+## UX and bug pass (b141, host)
 
-**Build:** `vitaftpshell-v01.01-b138.vpk` (1,684,832 bytes; SHA-256
-`e5703fc83f874318777cdba9d2021c09ad785be5ffda87ef4050d982905dbe21`)
-**ELF:** `build/vitaftpshell`, 3,239,732 bytes
-**Source:** the U12 tree on `fix/ux-bugs-followup` (the stack-budget fix and
-this record are the U12 commit)
+**Build:** `vitaftpshell-v01.01-b141.vpk` (1,686,047 bytes; SHA-256
+`19c1e154e64e2e7372bff297dbd44cb0c8ac40bc8a648de3d8aaa7d4d631f917`)
+**ELF:** `build/vitaftpshell`, 3,240,160 bytes
+**Source:** the review-hardened U12 tree on `fix/ux-bugs-followup`
+(D165)
 **Host:** `./tools/test/run.sh` passes; ASan and TSan pass; the 94-state
-preview renders; the docs gate passes; `./build.sh` emits one b138 VPK.
-**Stack gate:** handle_action 9,848 B, fixed chain 55,608 B, scan 1,188 B,
+preview renders; the docs gate passes; `./build.sh` emits one b141 VPK.
+The review-hardened suites add the paste-terminal marks, ledger keep, three
+focus states, exact-pair negatives, plain-rename 550, directory target, aside
+rollback, reply-code reset, existing probe, refused DELE, unknown-STAT save,
+and `.vtps.old` debris cases.
+**Stack gate:** handle_action 9,848 B, fixed chain 55,616 B, scan 1,188 B,
 UI 80 B, all inside budget.
 **Console:** PENDING. The operator's pass records the cleared marks and
 clipboard, the restored cursor, the one-line preview, the `△ COMMANDS` hint,

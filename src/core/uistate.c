@@ -3340,6 +3340,7 @@ static void clip_clear(UiState *state)
     state->clip_mode = UI_CLIP_NONE;
     state->clip_origin = UI_CLIP_ORIGIN_LOCAL;
     state->clip_count = 0;
+    state->clip_from_marks = 0;
     /* U1/KTD1: a newer clipboard invalidates a running paste's right to clear
      * it at its terminal. */
     state->clip_gen++;
@@ -4156,6 +4157,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 state->clip_sizes[0] = state->actions.source_size;
                 state->clip_size_known[0] =
                     (uint8_t)state->actions.source_size_known;
+                state->clip_from_marks = 0;
                 state->clip_gen++;
                 leave_screen(state);
                 return;
@@ -4174,6 +4176,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 state->clip_sizes[i] = pane->marks[i].size;
                 state->clip_size_known[i] = (uint8_t)pane->marks[i].size_known;
             }
+            state->clip_from_marks = 1;
             state->clip_gen++;
             leave_screen(state);
             return;
@@ -4267,10 +4270,9 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                      destination);
             state->confirm_from_worker = 0;
 
-            state->batch_seq++;
-            /* U1/KTD1: the paste consumes the clipboard set it captured; the
-             * terminal clears it only while that generation is current. */
-            state->clip_batch = state->batch_seq;
+            /* U1/KTD1/AE1: a paste of a marked set consumes those marks too;
+             * the terminal clears them with the clipboard. */
+            state->clip_batch = begin_batch(state, state->clip_from_marks);
             state->clip_paste_gen = state->clip_gen;
             int index = 0;
             for (int i = 0; i < state->clip_count; ++i) {
@@ -5704,7 +5706,6 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         if (event->text[0] != '\0')
             fmt_copy(lane->message, sizeof(lane->message), event->text);
         lane_terminal(state, lane);
-        /* D18: a completed batch does not clear marks. */
         break;
     }
     case UI_EVT_SERVER_STATE:
@@ -5720,8 +5721,10 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         if (event->text[0] != '\0')
             fmt_copy(state->server.error, sizeof(state->server.error),
                      event->text);
-        if (event->ok)
+        if (event->focus == UI_SERVER_FOCUS_PORT)
             state->server.focus_start = 0;
+        else if (event->focus == UI_SERVER_FOCUS_START)
+            state->server.focus_start = 1;
         if (state->server.run == UI_SERVER_ON)
             state->server.error[0] = '\0';
         if (event->address_known) {
@@ -6109,8 +6112,18 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             pane->perm_known = event->perm_known;
             pane->perm_mask = event->perm_mask;
             if (state->screen == UI_SCREEN_ACTIONS &&
-                state->active_pane == (UiPane)event->pane)
+                state->active_pane == (UiPane)event->pane) {
+                /* U10/R13: the answer re-gates the open ledger but must not
+                 * move the user's cursor off the row they chose. */
+                UiAction keep = (UiAction)state->actions.selected;
+                int had = state->actions.visible_count > 0;
                 ui_actions_prepare(state);
+                if (had && keep < UI_ACTION_COUNT &&
+                    state->actions.enabled[keep]) {
+                    state->actions.selected = (int)keep;
+                    actions_reveal(&state->actions);
+                }
+            }
         }
         break;
     case UI_EVT_EDIT_SITE:

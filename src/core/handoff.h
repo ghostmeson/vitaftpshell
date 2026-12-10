@@ -86,6 +86,9 @@ typedef struct {
     uint64_t total;
     int total_known;
     int ok;
+    /* U11/R14: where a server-state answer moves the focus; KEEP is a status
+     * tick or a saved edit. */
+    UiServerFocus focus;
     UiServerRun server_run;
     int clients;
     OpCause cause;

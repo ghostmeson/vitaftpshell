@@ -1794,6 +1794,48 @@ static void test_remote_probe(void)
     CHECK(app_state(app)->actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
     CHECK(app_state(app)->actions.enabled[UI_ACTION_UPLOAD] == 0);
 
+    /* A pre-existing .vtps.probe is never adopted: the folder stays unknown
+     * and the leftover is named. */
+    fake_peer_destroy(peer);
+    app_destroy(app);
+    app = make_app();
+    if (app == NULL)
+        return;
+    peer = peer_new();
+    fake_peer_set_exists_path(peer, "/.vtps.probe");
+    connect_site(app, peer);
+    select_remote(app);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0; i < 160; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (app_state(app)->panes[UI_PANE_REMOTE].perm_known ||
+            strstr(app_state(app)->status, "PROBE FILE EXISTS") != NULL)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 0);
+    CHECK(strstr(app_state(app)->status, "PROBE FILE EXISTS") != NULL);
+
+    /* A refused removal leaves the folder unknown and reports the leftover. */
+    fake_peer_destroy(peer);
+    app_destroy(app);
+    app = make_app();
+    if (app == NULL)
+        return;
+    peer = peer_new();
+    fake_peer_set_delete_fail(peer, "/.vtps.probe");
+    connect_site(app, peer);
+    select_remote(app);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    for (int i = 0; i < 200; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        if (strstr(app_state(app)->status, "PROBE NOT REMOVED") != NULL)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].perm_known == 0);
+    CHECK(strstr(app_state(app)->status, "PROBE NOT REMOVED") != NULL);
+
     fake_peer_destroy(peer);
     app_destroy(app);
 }
@@ -9992,6 +10034,51 @@ static void test_texteditor_new_app(void)
     app_destroy(app);
 }
 
+/* U9/R12: a new remote file whose existence cannot be answered asks before
+ * the atomic replace instead of overwriting the name (D161). */
+static void test_texteditor_new_remote_unknown_stat(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+    FakePeer *peer = peer_new();
+    connect_site(app, peer);
+    select_remote(app);
+    fake_peer_set_mlst(peer, FAKE_PEER_MLST_UNSUPPORTED);
+    fake_peer_set_size_supported(peer, 0);
+
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    pump(app, peer, 80);
+    for (int i = 0; i < 4; ++i)
+        press(app, INPUT_BIT(INPUT_DOWN));
+    CHECK(app_state(app)->actions.selected == UI_ACTION_NEW_TEXT);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, peer, 40);
+    CHECK(app_state(app)->screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(app_state(app)->texteditor.view.path[0] == '\0');
+
+    fake_ime_queue_text("ghost");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, peer, 20);
+    CHECK(app_state(app)->texteditor.dirty == 1);
+
+    unsigned stor_before = fake_peer_stor_count(peer);
+    unsigned rename_before = fake_peer_rename_count(peer);
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_DOWN));
+    fake_ime_queue_text("ghost");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, peer, 160);
+    CHECK(strstr(app_state(app)->texteditor.message,
+                 "REMOTE STATUS UNKNOWN") != NULL);
+    CHECK(fake_peer_stor_count(peer) == stor_before);
+    CHECK(fake_peer_rename_count(peer) == rename_before);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
 /* U7: the app's editor lane, IME routing, and power hold through app_tick. */
 static void test_texteditor_app(void)
 {
@@ -10095,6 +10182,7 @@ int main(void)
     test_texteditor_new_local();
     test_texteditor_app();
     test_texteditor_new_app();
+    test_texteditor_new_remote_unknown_stat();
     test_pch1000_drive_list();
     test_right_local_listing_keeps_left();
     test_right_local_error_on_right();

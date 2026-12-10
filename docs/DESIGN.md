@@ -174,9 +174,9 @@ Margin 18; pane gutter 12; dock gap 12; legend gap 8. Panes are satellites: a
 - **Row:** 32 px pitch; nine visible. A 16×16 icon at `x+14`, `y+7` (D105). Name
   at `x+42` in PVF 18, top `y+10` on the 22 px baseline. Type, size, or the
   read-only value right-aligned at `x+w-14` (PVF 18): `DIR`, `UP`, `ASIDE`,
-  `DRIVE RO`, a size, or `--`. A kept `.vftp.old` copy draws `ASIDE` in yellow
-  instead of a size, so the debris is reachable and never mistaken for the
-  user's file (D81). The batch square is 6×6 at `x+31`, `y+18`; the red risk
+  `DRIVE RO`, a size, or `--`. A kept `.vftp.old` or `.vtps.old` copy draws `ASIDE`
+  in yellow instead of a size, so the debris is reachable and never mistaken
+  for the user's file (D81, D165). The batch square is 6×6 at `x+31`, `y+18`; the red risk
   diamond is 8×8 at `x+31`, `y+4`; the scrollbar is 2 px at `x+w-6`. The name
   column starts at `x+42` on every row so names stay aligned when a risk mark
   appears. The active cursor row is a cyan slab from `x+1` to `x+w-1`, with

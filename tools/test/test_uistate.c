@@ -697,6 +697,36 @@ static void test_clear_at_terminal(void)
     send_event(&event);
     CHECK(s_state.clip_mode == UI_CLIP_NONE);
 
+    /* AE1: a paste of a marked set clears those marks at its terminal. */
+    reset();
+    send_key(UI_KEY_DOWN); /* folder */
+    send_key(UI_KEY_SQUARE);
+    send_key(UI_KEY_DOWN); /* A.TXT */
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_LOCAL) == 2);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_COPY;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.clip_mode == UI_CLIP_COPY);
+    send_key(UI_KEY_R1);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PASTE;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 2);
+    unsigned marked_paste = s_commands[0].batch_id;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = marked_paste;
+    event.item_index = 1;
+    event.item_total = 2;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 2);
+    event.item_index = 2;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
+    CHECK(s_state.clip_mode == UI_CLIP_NONE);
+
     /* A COPY armed while the paste runs is a newer generation and stays. */
     reset();
     s_state.clip_mode = UI_CLIP_COPY;
@@ -941,6 +971,23 @@ static void test_probe_on_actions(void)
     CHECK(s_state.actions.enabled[UI_ACTION_NEW_FOLDER] == 1);
     CHECK(s_state.actions.enabled[UI_ACTION_UPLOAD] == 0);
     CHECK(strcmp(s_state.actions.reason[UI_ACTION_UPLOAD], "READ ONLY") == 0);
+
+    /* The answer must not move the cursor off the row the user chose. */
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].perm_known = 0;
+    send_key(UI_KEY_TRIANGLE);
+    for (int i = 0;
+         i < 12 && s_state.actions.selected != UI_ACTION_NEW_FOLDER; ++i)
+        send_key(UI_KEY_DOWN);
+    CHECK(s_state.actions.selected == UI_ACTION_NEW_FOLDER);
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_REMOTE_PERM;
+    event.pane = UI_PANE_REMOTE;
+    event.perm_known = 1;
+    event.perm_mask = LISTING_PERM_MKDIR;
+    send_event(&event);
+    CHECK(s_state.actions.selected == UI_ACTION_NEW_FOLDER);
 }
 
 /* U11/R14: a bind failure keeps its reason and focuses the port; a
@@ -954,7 +1001,7 @@ static void test_server_bind_failure(void)
     event.kind = UI_EVT_SERVER_STATE;
     event.value = UI_SERVER_OFF;
     event.port = 1337;
-    event.ok = 1;
+    event.focus = UI_SERVER_FOCUS_PORT;
     snprintf(event.text, sizeof(event.text),
              "PORT 1337 BUSY - ANOTHER SERVER MAY USE IT");
     send_event(&event);
@@ -970,13 +1017,22 @@ static void test_server_bind_failure(void)
     CHECK(s_state.server.run == UI_SERVER_ON);
     CHECK(s_state.server.error[0] == '\0');
 
-    /* A no-network failure keeps START focused. */
-    s_state.server.focus_start = 1;
+    /* A no-network failure moves START back into focus, even after a bind
+     * failure left the port focused. */
     memset(&event, 0, sizeof(event));
     event.kind = UI_EVT_SERVER_STATE;
     event.value = UI_SERVER_OFF;
     event.port = 1337;
-    event.ok = 0;
+    event.focus = UI_SERVER_FOCUS_PORT;
+    snprintf(event.text, sizeof(event.text),
+             "PORT 1337 BUSY - ANOTHER SERVER MAY USE IT");
+    send_event(&event);
+    CHECK(s_state.server.focus_start == 0);
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SERVER_STATE;
+    event.value = UI_SERVER_OFF;
+    event.port = 1337;
+    event.focus = UI_SERVER_FOCUS_START;
     snprintf(event.text, sizeof(event.text),
              "NO NETWORK - CONNECT TO WI-FI");
     send_event(&event);

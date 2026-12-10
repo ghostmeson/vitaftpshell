@@ -319,7 +319,9 @@ static void client_emit_op_done(FtpClient *client, int ok, FtpCause cause,
     event.cause = cause;
     event.operation = client->op;
     event.ok = ok;
-    event.reply_code = client->reply.code;
+    /* U10: only a server-cause failure carries a reply code; a network
+     * failure must not inherit the previous command's 55x. */
+    event.reply_code = cause == FTP_CAUSE_SERVER ? client->reply.code : 0;
     event.detail = detail;
     event.file_kept = client->file_kept;
     if (client->op == FTP_CLIENT_OP_DOWNLOAD ||

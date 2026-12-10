@@ -95,6 +95,10 @@ typedef int (*FtpServerGuardFn)(void *ctx, FtpGuardAction action,
 
 void ftp_server_set_guard(FtpServer *server, FtpServerGuardFn guard,
                           void *ctx);
+/* U8/R11: the worker records its editor's pending commit pair; the server
+ * exempts only that exact RNFR/RNTO pair from the target hold. */
+void ftp_server_set_editor_commit(FtpServer *server, const char *from,
+                                  const char *to);
 void ftp_server_set_trace(FtpServer *server, FtpServerTraceFn trace,
                           void *ctx);
 /* `wait_ms` bounds the socket wait; pass 0 while a local job needs the slice. */
