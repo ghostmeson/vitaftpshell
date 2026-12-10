@@ -125,10 +125,10 @@ static const char *action_consequence(const UiState *state, UiAction action,
     int remote_clip = ui_state_clip_is_remote(state);
     switch (action) {
     case UI_ACTION_COPY:
-        return local ? "MARKS OR THIS ITEM TO CLIPBOARD. THEN PASTE."
+        return local ? "COPIES THE MARKS OR THIS ITEM TO THE CLIPBOARD. THEN PASTE."
                      : "ARMS THE SET. PASTE IN A LOCAL PANE.";
     case UI_ACTION_MOVE:
-        return local ? "MARKS OR THIS ITEM TO CLIPBOARD. THEN PASTE."
+        return local ? "MOVES THE MARKS OR THIS ITEM TO THE CLIPBOARD. THEN PASTE."
                      : "DELETES THE SOURCE AFTER THE COPY VERIFIES.";
     case UI_ACTION_PASTE:
         if (remote_clip)

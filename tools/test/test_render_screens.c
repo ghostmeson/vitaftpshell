@@ -508,10 +508,30 @@ static void test_actions(void)
     CHECK(trace_text_at("FILE.BIN", 596.0f, 148.0f));
     CHECK(trace_text_at("COPY", 596.0f, 300.0f));
 
-    /* R14: the consequence wraps at a space, never mid-word. */
-    CHECK(trace_text_at("MARKS OR THIS ITEM TO CLIPBOARD. THEN", 596.0f,
+    /* R9/R14: the consequence wraps at a space, never mid-word, and the
+     * final line is a phrase rather than an orphan. */
+    CHECK(trace_text_at("COPIES THE MARKS OR THIS ITEM TO THE", 596.0f,
                         318.0f));
-    CHECK(trace_text_at("PASTE.", 596.0f, 336.0f));
+    CHECK(trace_text_at("CLIPBOARD. THEN PASTE.", 596.0f, 336.0f));
+    CHECK(!trace_has_text("PASTE."));
+
+    /* The MOVE consequence uses the same grammatical form; Down is the
+     * reducer path from COPY to MOVE. */
+    {
+        UiStateEvent ev;
+        UiCommand cmd;
+
+        memset(&ev, 0, sizeof(ev));
+        ev.kind = UI_EVT_KEY;
+        ev.key = UI_KEY_DOWN;
+        CHECK(ui_state_handle(&s_state, &ev, &cmd, 1) == 0);
+        CHECK(s_state.actions.selected == UI_ACTION_MOVE);
+    }
+    render();
+    CHECK(trace_text_at("MOVES THE MARKS OR THIS ITEM TO THE", 596.0f,
+                        318.0f));
+    CHECK(trace_text_at("CLIPBOARD. THEN PASTE.", 596.0f, 336.0f));
+    CHECK(!trace_has_text("PASTE."));
 
     s_state.panes[UI_PANE_LOCAL].mark_count = 2;
     snprintf(s_local_marks[0].path.text, sizeof(s_local_marks[0].path.text),
@@ -535,6 +555,7 @@ static void test_actions(void)
     CHECK(trace_text_at("MARKED", 635.0f, 169.0f));
     CHECK(trace_text_right("1.0 KB", 928.0f, 169.0f, TEXT_LABEL, C_WHITE));
     /* The note follows the wrapped consequence on the same 18 px stride. */
+    CHECK(trace_text_at("CLIPBOARD. THEN PASTE.", 596.0f, 336.0f));
     CHECK(trace_text_at("MARKS STAY AFTER THE OPERATION", 596.0f, 354.0f));
 
     setup();
@@ -613,6 +634,12 @@ static void test_actions(void)
     CHECK(trace_text_at("DELETES THE SOURCE AFTER THE COPY", 596.0f,
                         318.0f));
     CHECK(trace_text_at("VERIFIES.", 596.0f, 336.0f));
+
+    /* The remote COPY string is unchanged. */
+    s_state.actions.selected = UI_ACTION_COPY;
+    render();
+    CHECK(trace_text_at("ARMS THE SET. PASTE IN A LOCAL PANE.", 596.0f,
+                        318.0f));
 
     /* Scrolled one row, the window starts at COPY and the switch is the last
      * visible row. */
