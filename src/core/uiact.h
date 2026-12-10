@@ -75,6 +75,9 @@ typedef enum {
     /* U6/R1-R2: install the cursor VPK, or the marked VPKs. */
     UI_ACTION_INSTALL,
     UI_ACTION_INSTALL_ALL,
+    /* U2/R4: the lost remote session's only recovery row; the workspace's
+     * Cross does the same. */
+    UI_ACTION_RECONNECT,
     UI_ACTION_COUNT
 } UiAction;
 

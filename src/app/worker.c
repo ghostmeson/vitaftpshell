@@ -10644,6 +10644,11 @@ static void handle_connect(Worker *worker, const UiCommand *command)
     worker->connecting_valid = 1;
     worker->last_site_index = command->index;
 
+    /* U2/R4: a reconnect carries the pane's last path; the first listing
+     * starts there instead of the login root. */
+    if (command->path[0] != '\0')
+        ftp_client_set_start_path(worker->client, command->path);
+
     FtpClientLogin login;
     memset(&login, 0, sizeof(login));
     login.host = worker->connecting_site.host;

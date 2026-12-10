@@ -88,6 +88,10 @@ static void stamp_batch(UiState *state, UiCommand *command, int index,
     command->batch_last = index + 1 >= total;
 }
 
+static void begin_remote_connect(UiState *state, int from_sites);
+static void begin_remote_reconnect(UiState *state, UiCommand *out, int max,
+                                   int *count);
+
 static UiFocus focus_for_screen(UiScreen screen)
 {
     switch (screen) {
@@ -1225,6 +1229,8 @@ static int action_for_pane(UiPane pane, UiAction action, UiClipMode clip)
         return pane == UI_PANE_REMOTE;
     if (action == UI_ACTION_SWITCH_REMOTE)
         return pane == UI_PANE_LOCAL_RIGHT;
+    if (action == UI_ACTION_RECONNECT)
+        return pane == UI_PANE_REMOTE;
 
     if (action == UI_ACTION_PASTE ||
         action == UI_ACTION_CLEAR_CLIPBOARD)
@@ -1282,11 +1288,20 @@ static void remove_visible(UiActions *actions, UiAction action)
 }
 
 static void prepare_visible(UiActions *actions, UiPane pane, UiClipMode clip,
-                            int install_all)
+                            int install_all, int lost)
 {
     actions->pane = (int)pane;
     actions->visible_count = 0;
     actions->first = 0;
+    if (lost) {
+        /* U2/R4: the dead session offers recovery and the other view, and no
+         * row that would read its old listing. */
+        append_action(actions, UI_ACTION_RECONNECT, pane, clip);
+        append_action(actions, UI_ACTION_SWITCH_LOCAL, pane, clip);
+        if (actions->visible_count > 0)
+            actions->selected = actions->visible[0];
+        return;
+    }
     int armed = clip != UI_CLIP_NONE;
     if (armed) {
         for (size_t i = 0; i < sizeof(ARMED_ORDER) / sizeof(ARMED_ORDER[0]);
@@ -1406,7 +1421,8 @@ void ui_actions_prepare(UiState *state)
     }
     actions->protected_root = 0;
     prepare_visible(actions, pane_index, state->clip_mode,
-                    local_pane && install_mark_count(pane) > 1);
+                    local_pane && install_mark_count(pane) > 1,
+                    pane->session_lost);
 
     /*
      * A selection is a row that is not "..", or any mark. The cursor sitting
@@ -2909,10 +2925,7 @@ static void handle_workspace_key(UiState *state, const UiStateEvent *event,
 
     if (pane->session_lost) {
         if (key == UI_KEY_CROSS) {
-            begin_remote_connect(state, 0);
-            UiCommand *c = emit(out, max, count, UI_CMD_RECONNECT);
-            if (c != NULL)
-                c->pane = state->active_pane;
+            begin_remote_reconnect(state, out, max, count);
         } else if (key == UI_KEY_CIRCLE) {
             pane->session_lost = 0;
             set_status(state, "");
@@ -3206,6 +3219,23 @@ static void begin_remote_connect(UiState *state, int from_sites)
     state->panes[ui_pane_remote_view()].loading = 1;
     state->sites.connecting = 1;
     state->sites.connect_from_sites = from_sites;
+}
+
+/* U2/R4: a reconnect keeps the dead session's last path so the worker can
+ * return to it; a fresh connect still starts at the root. */
+static void begin_remote_reconnect(UiState *state, UiCommand *out, int max,
+                                   int *count)
+{
+    char last[PATH_MAX_LEN];
+    UiPane view = ui_pane_remote_view();
+    fmt_copy(last, sizeof(last), state->panes[view].path);
+    begin_remote_connect(state, 0);
+    fmt_copy(state->panes[view].path, sizeof(state->panes[view].path), last);
+    UiCommand *c = emit(out, max, count, UI_CMD_RECONNECT);
+    if (c != NULL) {
+        c->pane = state->active_pane;
+        fmt_copy(c->path, sizeof(c->path), last);
+    }
 }
 
 /* One connect failure, recorded where the site card reads it. The card keeps
@@ -3628,6 +3658,16 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
          * it. Flipping the view preserves the session and both views' state
          * (R8, KTD3). It stays reachable when the remote view is lost or
          * disconnected because nothing here reads the session. */
+        if (action == UI_ACTION_RECONNECT) {
+            if (state->panes[ui_pane_remote_view()].session_lost) {
+                begin_remote_reconnect(state, out, max, count);
+                leave_screen(state);
+            } else {
+                set_status(state, "NOT CONNECTED");
+            }
+            return;
+        }
+
         if (action == UI_ACTION_SWITCH_LOCAL ||
             action == UI_ACTION_SWITCH_REMOTE) {
             UiPane view = action == UI_ACTION_SWITCH_LOCAL
@@ -5137,7 +5177,14 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
             pane->session_lost = 1;
             pane->loading = 0;
             pane->pending_path[0] = '\0';
-            pane->empty = pane->row_count == 0;
+            /* U2/R4: no stale file survives the session; the dim band keeps
+             * the last path for the reconnect. */
+            pane->rows = NULL;
+            pane->row_count = 0;
+            pane->selected = 0;
+            pane->scroll = 0;
+            pane->cursor_valid = 0;
+            pane->empty = 1;
             pane->perm_known = 0;
             pane->perm_mask = 0;
             /* Do not keep showing the dead site as if it were still current. */

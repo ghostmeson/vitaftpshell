@@ -53,6 +53,8 @@ static const char *action_label(UiAction action)
         return "INSTALL";
     case UI_ACTION_INSTALL_ALL:
         return "INSTALL ALL";
+    case UI_ACTION_RECONNECT:
+        return "RECONNECT";
     default:
         return "";
     }
@@ -113,6 +115,8 @@ static const char *action_desc(const UiState *state, UiAction action,
         return "THIS PACKAGE";
     case UI_ACTION_INSTALL_ALL:
         return "THE MARKED PACKAGES";
+    case UI_ACTION_RECONNECT:
+        return "TO THE LAST FOLDER";
     default:
         return "";
     }

@@ -729,6 +729,60 @@ static void test_clear_at_terminal(void)
     CHECK(strcmp(s_state.clip_paths[0].text, "ux0:data/folder") == 0);
 }
 
+/* U2/R4: a lost session leaves no stale row or selection, keeps the dim last
+ * path, and offers RECONNECT plus the switch; both reconnect entries carry
+ * the path back to the worker. */
+static void test_session_lost_reconnect(void)
+{
+    UiStateEvent event;
+    reset();
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2;
+    s_state.panes[UI_PANE_REMOTE].scroll = 1;
+    snprintf(s_state.panes[UI_PANE_REMOTE].path,
+             sizeof(s_state.panes[UI_PANE_REMOTE].path), "/DOCS");
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SESSION_LOST;
+    event.pane = UI_PANE_REMOTE;
+    snprintf(event.text, sizeof(event.text), "CONTROL LOST");
+    send_event(&event);
+    CHECK(s_state.panes[UI_PANE_REMOTE].row_count == 0);
+    CHECK(s_state.panes[UI_PANE_REMOTE].selected == 0);
+    CHECK(s_state.panes[UI_PANE_REMOTE].scroll == 0);
+    CHECK(s_state.panes[UI_PANE_REMOTE].session_lost == 1);
+    CHECK(strcmp(s_state.panes[UI_PANE_REMOTE].path, "/DOCS") == 0);
+
+    /* The ledger is exactly the recovery pair. */
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(s_state.actions.visible_count == 2);
+    CHECK(s_state.actions.visible[0] == UI_ACTION_RECONNECT);
+    CHECK(s_state.actions.visible[1] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.selected == UI_ACTION_RECONNECT);
+    send_key(UI_KEY_CROSS);
+    UiCommand *reconnect = command(UI_CMD_RECONNECT);
+    CHECK(reconnect != NULL);
+    CHECK(reconnect != NULL && strcmp(reconnect->path, "/DOCS") == 0);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.panes[UI_PANE_REMOTE].session_lost == 0);
+    CHECK(strcmp(s_state.panes[UI_PANE_REMOTE].path, "/DOCS") == 0);
+
+    /* The workspace's own Cross on the lost prompt is the same recovery. */
+    reset();
+    send_key(UI_KEY_L1);
+    snprintf(s_state.panes[UI_PANE_REMOTE].path,
+             sizeof(s_state.panes[UI_PANE_REMOTE].path), "/MEDIA");
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_SESSION_LOST;
+    event.pane = UI_PANE_REMOTE;
+    snprintf(event.text, sizeof(event.text), "CONTROL LOST");
+    send_event(&event);
+    send_key(UI_KEY_CROSS);
+    reconnect = command(UI_CMD_RECONNECT);
+    CHECK(reconnect != NULL);
+    CHECK(reconnect != NULL && strcmp(reconnect->path, "/MEDIA") == 0);
+}
+
 static void test_open_and_parent(void)
 {
     reset();
@@ -3727,7 +3781,8 @@ static void test_action_switch(void)
     CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
 
-    /* A lost remote view keeps the prepared switch row reachable. */
+    /* U2/R4: a lost remote view offers recovery and the switch, nothing
+     * that would read its dead listing. */
     reset();
     send_key(UI_KEY_L1);
     send_key(UI_KEY_TRIANGLE);
@@ -3735,8 +3790,9 @@ static void test_action_switch(void)
     s_state.panes[UI_PANE_REMOTE].session_lost = 1;
     ui_actions_prepare(&s_state);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 2);
+    CHECK(s_state.actions.visible[0] == UI_ACTION_RECONNECT);
+    CHECK(s_state.actions.visible[1] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     send_key(UI_KEY_CROSS);
@@ -3852,7 +3908,11 @@ static void test_session_lost_clears_identity(void)
     CHECK(s_state.panes[UI_PANE_REMOTE].site[0] == '\0');
     CHECK(s_state.site_known == 0);
     CHECK(s_state.site_host[0] == '\0');
-    CHECK(s_state.panes[UI_PANE_REMOTE].row_count == 3); /* R3 keeps rows */
+    /* U2/R4: the dead listing and its selection are gone; the path stays
+     * for the dim band and the reconnect. */
+    CHECK(s_state.panes[UI_PANE_REMOTE].row_count == 0);
+    CHECK(s_state.panes[UI_PANE_REMOTE].selected == 0);
+    CHECK(strcmp(s_state.panes[UI_PANE_REMOTE].path, "/") == 0);
     CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
 }
 
@@ -4088,8 +4148,9 @@ static void test_screen_keys_on_lost_view(void)
 
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_REMOTE);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 2);
+    CHECK(s_state.actions.visible[0] == UI_ACTION_RECONNECT);
+    CHECK(s_state.actions.visible[1] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_LOCAL;
     send_key(UI_KEY_CROSS);
@@ -6866,6 +6927,7 @@ int main(void)
     test_dock_entry();
     test_marks();
     test_clear_at_terminal();
+    test_session_lost_reconnect();
     test_open_and_parent();
     test_preview_open_and_close();
     test_preview_size_confirm();

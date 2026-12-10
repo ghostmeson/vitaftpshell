@@ -321,6 +321,7 @@ static void test_download_destination_failure(void)
 }
 
 static void select_local_named(App *app, const char *name);
+static void select_view_named(App *app, UiPane view, const char *name);
 static void enter_ux0_data(App *app);
 static void start_upload(App *app, FakePeer *peer);
 static void enter_local_named(App *app, const char *name, const char *path);
@@ -742,6 +743,68 @@ static void test_connect_from_sites_returns(void)
     CHECK(app_state(app)->focus == UI_FOCUS_LIST);
     CHECK(app_state(app)->sites.connecting == 0);
     CHECK(remote_row_named(app, "TEST.BIN") != NULL);
+
+    fake_peer_destroy(peer);
+    app_destroy(app);
+}
+
+/* U2/R4: a dropped session clears the dead listing but keeps the last path,
+ * and RECONNECT's first listing asks for that path instead of the root. */
+static void test_reconnect_last_path(void)
+{
+    App *app = make_app();
+    if (app == NULL)
+        return;
+
+    FakePeer *peer = peer_new();
+    static const char *listing =
+        "type=dir;modify=20240101000000; SUB\r\n"
+        "type=file;size=5;modify=20240101000000; TEST.BIN\r\n";
+    static const char *sub =
+        "type=file;size=3;modify=20240101000000; INNER.TXT\r\n";
+    connect_site_listing(app, peer, listing, "HELLO");
+    fake_peer_set_sub_listing(peer, sub);
+    select_view_named(app, UI_PANE_REMOTE, "SUB");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    for (int i = 0; i < 120; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        UiPaneState *pane = &app_state(app)->panes[UI_PANE_REMOTE];
+        if (strcmp(pane->path, "/SUB") == 0 && !pane->loading)
+            break;
+    }
+    CHECK(strcmp(app_state(app)->panes[UI_PANE_REMOTE].path, "/SUB") == 0);
+    CHECK(remote_row_named(app, "INNER.TXT") != NULL);
+
+    /* Drop the control channel; the client reports the lost session. */
+    fake_net_reset_peer(fake_peer_control(peer));
+    for (int i = 0; i < 200; ++i) {
+        (void)app_tick(app);
+        if (app_state(app)->panes[UI_PANE_REMOTE].session_lost)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].session_lost == 1);
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].row_count == 0);
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].selected == 0);
+    CHECK(strcmp(app_state(app)->panes[UI_PANE_REMOTE].path, "/SUB") == 0);
+
+    /* The lost ledger offers RECONNECT first; its first listing is /SUB. */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    CHECK(app_state(app)->actions.visible_count == 2);
+    CHECK(app_state(app)->actions.visible[0] == (int)UI_ACTION_RECONNECT);
+    CHECK(app_state(app)->actions.selected == (int)UI_ACTION_RECONNECT);
+    press(app, INPUT_BIT(INPUT_CROSS));
+    (void)app_tick(app);
+    fake_peer_open(peer);
+    for (int i = 0; i < 200; ++i) {
+        (void)app_tick(app);
+        fake_peer_serve(peer);
+        UiPaneState *pane = &app_state(app)->panes[UI_PANE_REMOTE];
+        if (pane->connected && !pane->loading)
+            break;
+    }
+    CHECK(app_state(app)->panes[UI_PANE_REMOTE].connected == 1);
+    CHECK(strcmp(fake_peer_last_list_path(peer), "/SUB") == 0);
 
     fake_peer_destroy(peer);
     app_destroy(app);
@@ -9649,6 +9712,7 @@ int main(void)
     test_wait_resume_rechecks();
     test_connect_list_download();
     test_connect_from_sites_returns();
+    test_reconnect_last_path();
     test_connect_success_after_leaving_sites();
     test_connect_failure_reasons();
     test_failed_connect_replaces_session();

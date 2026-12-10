@@ -156,6 +156,9 @@ const char *ftp_client_last_detail(const FtpClient *client);
 
 FtpClientResult ftp_client_connect(FtpClient *client,
                                    const FtpClientLogin *login);
+/* U2/R4: the first listing after the next connect starts at this path. An
+ * empty path keeps the login folder. The value is consumed by the connect. */
+void ftp_client_set_start_path(FtpClient *client, const char *path);
 FtpClientResult ftp_client_list(FtpClient *client, const char *path);
 FtpClientResult ftp_client_nlst(FtpClient *client, const char *path);
 FtpClientResult ftp_client_cwd(FtpClient *client, const char *path);
