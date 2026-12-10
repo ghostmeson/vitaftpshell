@@ -162,11 +162,11 @@ Margin 18; pane gutter 12; dock gap 12; legend gap 8. Panes are satellites: a
   write, create, paste, rename, move, delete, upload destination, extract
   destination, or download destination there is refused with `READ-ONLY
   MOUNT`; COPY, INSTALL, and reads stay live. A read-only volume refuses
-  `NEW FOLDER`, `PASTE`, `RENAME`, `MOVE`, `DELETE`, `EXTRACT`, and `COMPRESS
-  TO ZIP` with the same words. Each volume row carries its storage class icon:
-  a card for `ux0:`, `imc0:`, and `xmc0:`, a drive for `ur0:`, `uma0:`,
-  `app0:`, and the system/dev mounts, and a game card for `gro0:` and `grw0:`
-  (D105).
+  `NEW FOLDER`, `NEW TEXT FILE`, `PASTE`, `RENAME`, `MOVE`, `DELETE`,
+  `EXTRACT`, and `COMPRESS TO ZIP` with the same words. Each volume row carries
+  its storage class icon: a card for `ux0:`, `imc0:`, and `xmc0:`, a drive for
+  `ur0:`, `uma0:`, `app0:`, and the system/dev mounts, and a game card for
+  `gro0:` and `grw0:` (D105).
 - **Band:** the full 52 px band. The title draws at `y+4` in `TEXT_TITLE`,
   tracked 2; the reading path draws at `y+23` (PVF 18, draw origin 23.0,
   baseline 36.5); the error line, `FIRST 2000`, and the mark counts are PVF 18;
@@ -200,9 +200,13 @@ Margin 18; pane gutter 12; dock gap 12; legend gap 8. Panes are satellites: a
   `C_CYAN_DIM` path, a `C_HAIR` cursor bar, and a 2.5 % wash.
 - **Marks:** view-scoped. Each of the three views keeps its own marks; the band
   shows the count in yellow and the total known size in white. Marks survive
-  directory changes, L/R, a right-pane switch, and a completed batch (D18);
-  they clear when the view's connection or volume root changes, or when the
-  user unmarks each row.
+  directory changes, L/R, and a right-pane switch. They clear at the terminal
+  of a batch that used them, on done, partial, cancelled, or failed, in both
+  panes; a single-row operation leaves them untouched (D156). They also clear
+  when the view's connection or volume root changes, or when the user unmarks
+  each row. The clipboard is consumed by its paste: the set the paste started
+  with is gone at its terminal, and a COPY set does not survive its paste
+  (D156).
 - **Identity:** the remote band shows the site and path; a local band shows the
   path and free space and is titled `LOCAL` (both local views carry the same
   title; position and the active outline tell them apart). The site identity
@@ -358,23 +362,32 @@ server line are fixed chrome; the host is a user-typed name on PVF 18.
 - **Empty:** `EMPTY FOLDER` dim PVF 18, centred.
 - **Session lost:** `SESSION LOST` yellow PVF 18; the mapped reason in PVF 18
   dim; `X RECONNECT  O DISMISS` in PVF 18 with the keys white and the words
-  dim. The block is centred; the band keeps the last path dim, the site
-  identity clears, the remote view's marks clear, the header reads `NOT
-  CONNECTED`, and the dock keeps the failed transfer.
+  dim. The block is centred; the band keeps the last path dim, the remote view's
+  listing, selection, marks, and cursor memory clear, the site identity clears,
+  the header reads `NOT CONNECTED`, and the dock keeps the failed transfer.
+  ACTIONS offers only reconnect and switch-to-local, and a reconnect returns to
+  the last path at the top of its listing.
 - **Data-channel failure with a healthy control channel:** the rows stay; the
   dock shows FAILED and says the item is retried by running it again; the
   session stays connected.
 
 ### Input
 
-- L/R switches the active pane between the left slot and the view the right slot
-  shows, and preserves each view's path and selection.
-- Up and Down move the active pane's selection one row. The list wraps: Up on
+- L1 selects the left local pane and R1 selects the right slot's current view,
+  absolutely, in every handler; a repeated key is a no-op (D157).
+- Up and Down move the active pane's selection one row. The d-pad wraps: Up on
   the first row selects the last, and Down on the last selects the first.
-- The left stick is a second list control: it moves the selection by its
-  deflection, one row at the deadzone edge up to five at full deflection, and
-  repeats every 100 ms. The view scrolls to keep the selection visible, and
-  the stick wraps with the list.
+- D-pad Left goes to the parent and Right enters the selected folder; Right on
+  a file does nothing (D157).
+- The left stick is a second list control: one row per tilt, repeating every
+  140 ms and accelerating to 50 ms after 600 ms held. It clamps at the first and
+  last row and never wraps; the view scrolls to keep the selection visible
+  (D158).
+- Each folder remembers its cursor by row name. Entering by Cross or the d-pad
+  restores the row, leaving puts the parent cursor on the folder row, and each
+  pane holds eight folders with the least recently used evicted. The memory is
+  session-scoped and clears on session loss, a volume-root change, and a view
+  switch (D157).
 - Down from the last row enters the dock instead of wrapping only when either
   lane has an active transfer or a queued item.
 - Cross opens a directory, or opens the selected file's preview card. A package row reports the install refusal; transfers are the ACTIONS DOWNLOAD and UPLOAD rows (D116).
@@ -778,10 +791,12 @@ in stencil 1.5.
   says `SERVER STARTING`.
 - **ON, no client / browsing / transferring:** the stop slab is focused; the
   address is live; the client panel fills as the client acts.
-- **Bind failure:** the error names the port; the port row takes focus; the
-  start slab stays available; the header says `SERVER OFF`.
+- **Bind failure:** the error line draws red and names the port; the port row
+  takes focus; the start slab stays available; the header says `SERVER OFF`. A
+  successful start or a port change clears the line (D163).
 - **No network:** `NO NETWORK - CONNECT TO WI-FI` uses the same line; the
-  address reads `--`; the start slab keeps focus.
+  address reads `--`; the start slab keeps focus. A successful start clears the
+  line.
 - **Client limit:** the first four clients connect; a fifth receives a busy
   reply. The panel names the most recent peer.
 - **Stop during a write:** CONFIRM names the in-flight write before the session
@@ -798,10 +813,10 @@ Direction A: the action ledger with the target panel (D26). COPY/MOVE on
 either pane freeze the marks on one origin-tagged clipboard (D106, D107);
 PASTE runs them into the folder the user navigated to (D60), and a same-folder
 paste asks CANCEL or SAVE DUPLICATES (D98). A remote set pastes as a download
-into a local view and is refused on the remote pane (D108); a COPY set survives
-its paste and a MOVE set clears (D109); a remote set dies with its session
-(D110). Remote row actions run over the FTP session; the remote ledger adds
-REFRESH and DISCONNECT (D64/D65). The four early states are in
+into a local view and is refused on the remote pane (D108); a paste consumes the
+set it started with, COPY or MOVE, at its terminal (D156); a remote set dies
+with its session (D110). Remote row actions run over the FTP session; the
+remote ledger adds REFRESH and DISCONNECT (D64/D65). The four early states are in
 [`design/2026-11-08-actions-a-states.html`](design/2026-11-08-actions-a-states.html);
 the both-local state and the local ledger counts are in
 [`design/2026-11-17-local-workspace-states.html`](design/2026-11-17-local-workspace-states.html);
@@ -826,21 +841,21 @@ the rhythm and the re-sorted ledger are in the 2026-12-10 UI-polish sheet.
 - Rows are one line at the shared 30 px pitch from 128; ten fit inside the
   panel and the last bottom clears the floor by 8 px. Rows are ordered by
   operation class (R22, D145): transfer out (COPY, MOVE, UPLOAD or DOWNLOAD),
-  create (NEW FOLDER, RENAME, COMPRESS TO ZIP), package (INSTALL, INSTALL ALL),
-  inspect (PREVIEW, EDIT, EXTRACT), destructive (DELETE), session (REFRESH,
-  DISCONNECT), and view (SWITCH TO LOCAL or SWITCH TO REMOTE). An armed
-  clipboard puts PASTE, COPY, MOVE, CLEAR at the head, ahead of that tail.
-- At rest a text-file selection is eleven rows at left-local (COPY, MOVE,
-  UPLOAD, NEW FOLDER, RENAME, COMPRESS TO ZIP, INSTALL, PREVIEW, EDIT, EXTRACT,
-  DELETE), twelve at right-local (SWITCH TO REMOTE last), and twelve on the
-  remote pane (DOWNLOAD first; DELETE, REFRESH, DISCONNECT, SWITCH TO LOCAL
-  after PREVIEW and EDIT). A folder selection drops EDIT, so the counts are
-  ten, eleven, and eleven. A local view with more than one marked VPK adds
-  INSTALL ALL between INSTALL and PREVIEW, making the left-local twelve at rest
-  and fourteen armed, and the right-local thirteen at rest and fifteen armed.
-  A text-file selection therefore reads eleven/twelve/twelve at rest and
-  thirteen/fourteen/thirteen armed; each count drops by one on a folder
-  selection. Every ledger scrolls in place by
+  create (NEW FOLDER, NEW TEXT FILE, RENAME, COMPRESS TO ZIP), package (INSTALL,
+  INSTALL ALL), inspect (PREVIEW, EDIT, EXTRACT), destructive (DELETE), session
+  (REFRESH, DISCONNECT), and view (SWITCH TO LOCAL or SWITCH TO REMOTE). An
+  armed clipboard puts PASTE, COPY, MOVE, CLEAR at the head, ahead of that tail.
+- At rest a text-file selection is twelve rows at left-local (COPY, MOVE,
+  UPLOAD, NEW FOLDER, NEW TEXT FILE, RENAME, COMPRESS TO ZIP, INSTALL, PREVIEW,
+  EDIT, EXTRACT, DELETE), thirteen at right-local (SWITCH TO REMOTE last), and
+  thirteen on the remote pane (DOWNLOAD first; DELETE, REFRESH, DISCONNECT,
+  SWITCH TO LOCAL after PREVIEW and EDIT). A folder selection drops EDIT, so the
+  counts are eleven, twelve, and twelve. A local view with more than one marked
+  VPK adds INSTALL ALL between INSTALL and PREVIEW, making the left-local
+  thirteen at rest and fifteen armed, and the right-local fourteen at rest and
+  sixteen armed. A text-file selection therefore reads twelve/thirteen/thirteen
+  at rest and fourteen/fifteen/fourteen armed; each count drops by one on a
+  folder selection. Every ledger scrolls in place by
   whole rows; the window starts at the top and follows the selection, and a
   2 px scroll indicator at the panel's right edge appears when the set
   overflows.
@@ -858,6 +873,9 @@ the rhythm and the re-sorted ledger are in the 2026-12-10 UI-polish sheet.
   the ALL DRIVES root, a package, and an archive. It dims with `BOOT CONFIG
   DENIED`, `PROTECTED PATH`, `READ-ONLY MOUNT`, or `RECOVERY COPY` on local,
   and `READ ONLY` on remote (D135).
+  `NEW TEXT FILE` sits after `NEW FOLDER` and follows its gating: it is absent
+  at the ALL DRIVES root and dim with the pane's reason (`READING`,
+  `READ-ONLY MOUNT`, `NOT CONNECTED`, `READ ONLY`) (D161).
   A destructive row’s description is yellow (`CANNOT BE UNDONE`). The selected
   row is a cyan slab from `x+1` to `x+w-1`; its label, description, and disabled
   reason are near-black.
@@ -901,15 +919,15 @@ the rhythm and the re-sorted ledger are in the 2026-12-10 UI-polish sheet.
 
 - **No selection:** the cursor is on `..` or the folder has no rows. Copy, move,
   upload, rename, and delete are dim with `NO SELECTION`, and so is a remote
-  COPY; the target panel says `NO SELECTION`. New folder is the only live
-  action and creates in the current folder. Marks count as a selection for
-  copy, move, and delete.
+  COPY; the target panel says `NO SELECTION`. New folder and new text file are
+  the live actions and create in the current folder. Marks count as a selection
+  for copy, move, and delete.
 - **Local single, no marks:** copy and move use the cursor row; upload, new
   folder, rename, and delete use the cursor; the upload destination is the
   remote pane.
 - **Local multi:** copy and move put the marks on the clipboard (`TO
   CLIPBOARD`); rename is dim (`ONE ITEM ONLY`); delete is flagged; the marks
-  stay after the operation (D18).
+  clear at the operation's terminal (D156).
 - **Local archive:** EXTRACT reads the cursor file, never the marks, and
   unpacks the whole archive into the wrapper beside it. Its row is dim with
   `NOT AN ARCHIVE` on another file, `FOLDER` on a directory, `NO SELECTION` on
@@ -921,7 +939,9 @@ the rhythm and the re-sorted ledger are in the 2026-12-10 UI-polish sheet.
   with `SAME FOLDER ONLY`; the volume row, the ALL DRIVES root, `..`, a
   `READING` pane, and a read-only volume refuse it. A pane folder at a volume
   root stays allowed with marks and derives `ARCHIVE.zip`. The row is never
-  offered on the remote pane.
+  offered on the remote pane. The job asks only the target/overwrite question
+  and writes an unprotected archive; there is no password card or `SET
+  PASSWORD` choice (D164).
 - **Clipboard armed:** the order is PASTE, COPY, MOVE, CLEAR, then the pane's
   remaining rows, on both panes (D111). COPY and MOVE stay live and replace the
   set silently (D112). The target reads `n CLIPBOARD`; the destination is the
@@ -932,8 +952,8 @@ the rhythm and the re-sorted ledger are in the 2026-12-10 UI-polish sheet.
     DUPLICATES uses the free copy name (`A copy.TXT`, then `A copy 2.TXT`) and
     never touches the original. On the remote pane PASTE uploads the set into
     the current remote folder and holds DOWNLOAD's slot, so DOWNLOAD is absent
-    while a set is armed. A COPY paste leaves the set armed; a MOVE paste
-    clears it (D109).
+    while a set is armed. A paste consumes the set it started with, so both a
+    COPY and a MOVE paste leave the clipboard empty at the terminal (D156).
   - **Remote origin:** PASTE downloads every frozen entry into the current local
     folder, recursing a folder and merging an existing destination (D108). On
     the remote pane PASTE is dim with `SAME SERVER`; that reason is applied last,
@@ -943,7 +963,8 @@ the rhythm and the re-sorted ledger are in the 2026-12-10 UI-polish sheet.
 - **Remote single:** DOWNLOAD copies to the left local view; MOVE downloads,
   verifies the copy, and then deletes the source (R12). COPY freezes the row on
   the clipboard as a remote set, and a later PASTE in a local pane downloads it
-  (D106-D108). RENAME, DELETE, NEW FOLDER, REFRESH, and DISCONNECT follow. The
+  (D106-D108). RENAME, DELETE, NEW FOLDER, NEW TEXT FILE, REFRESH, and
+  DISCONNECT follow. The
   MOVE row reads `TO LOCAL PANE`, names the left local view as its destination
   (`actions->other`), and its consequence is `DELETES THE SOURCE AFTER THE COPY
   VERIFIES.` Row actions are dim while the pane is disconnected or reading.
@@ -957,13 +978,18 @@ the rhythm and the re-sorted ledger are in the 2026-12-10 UI-polish sheet.
   folders and becomes one plan, so one job and one conflict question cover it.
   The one folder job owns the network lane from SCANNING to its terminal, and a
   second folder transfer is dim (`TRANSFER IN PROGRESS`).
-- **Remote read-only folder:** when the current folder's `perm` facts grant no
-  write, UPLOAD, PASTE, MOVE, NEW FOLDER, RENAME, and DELETE are dim with
-  `READ ONLY`; DOWNLOAD, COPY, and REFRESH stay live while the clipboard is
-  empty, because arming writes nothing and the paste's destination is chosen
-  later. With a local clipboard armed, PASTE holds DOWNLOAD's row and reads
-  `READ ONLY`, and CLEAR restores DOWNLOAD (R19). With a remote clipboard armed,
-  PASTE reads `SAME SERVER`, applied after the `READ ONLY` block so it wins.
+- **Remote read-only folder:** read-only is per folder and per permission bit
+  (D162). The remote band's value slot shows `READ ONLY` in red only when the
+  folder's known permissions grant none of write, create, delete, or mkdir;
+  unknown permissions show no badge. Upload, paste, EDIT, and NEW TEXT FILE need
+  write/create; new folder needs mkdir; rename needs write; delete needs delete,
+  and MOVE follows the delete bit its source deletion needs. A withheld bit
+  dims only the rows that need it, with `READ ONLY`; DOWNLOAD, COPY, and REFRESH
+  stay live while the clipboard is empty, because arming writes nothing and the
+  paste's destination is chosen later. With a local clipboard armed, PASTE holds
+  DOWNLOAD's row and reads `READ ONLY`, and CLEAR restores DOWNLOAD (R19). With
+  a remote clipboard armed, PASTE reads `SAME SERVER`, applied after the
+  `READ ONLY` block so it wins.
 - **Folder job running:** while the dock carries a folder phase, a remote folder
   open, NEW FOLDER, RENAME, DELETE, REFRESH, MOVE, PASTE, and a folder DOWNLOAD
   are dim with `TRANSFER IN PROGRESS`. The cursor, the marks, the view switch,
@@ -978,7 +1004,8 @@ the rhythm and the re-sorted ledger are in the 2026-12-10 UI-polish sheet.
   refusal is load-bearing: splitting a frozen name such as `UX0:` for the local
   destination would canonicalize the paste onto that Vita volume root.
 - **Protected root:** copy, move, rename, and delete are dim with their reasons;
-  new folder is the only action. The remote root dims COPY with `REMOTE ROOT`.
+  new folder and new text file are the only actions. The remote root dims COPY
+  with `REMOTE ROOT`.
 - **Both panes local:** the right pane is a second local browser with the same
   actions and marks as the left. UPLOAD is dim on both with `NO REMOTE VIEW`,
   and that reason wins over `NO SELECTION`; the switch row stays live. The idle
@@ -1114,10 +1141,6 @@ archive kinds) are described below.
   The lane holds 32 packages; a larger marked set is refused with `MAX 32 PER
   BATCH` before the card opens. A batch containing VFTPSHELL runs it last and
   shows `RESTART THE APP` after the batch (R37-R43).
-- **Archive password:** `PASSWORD`; the archive path in the context line;
-  `NO PASSWORD WRITES AN UNPROTECTED ZIP.` and `SET PASSWORD NEEDS AES-256.` in
-  the body; NO PASSWORD (first), SET PASSWORD. SET is answered by the worker
-  with `ENCRYPTION UNAVAILABLE`; no creation password card is built (R22, R23).
 - **Stop the server during a write:** the client’s write and the partial removed;
   KEEP RUNNING / STOP SERVER.
 - **Discard editor changes:** the site, the lost changes; KEEP EDITING / DISCARD.
@@ -1142,7 +1165,6 @@ keyboard. The three states are in
 | Port | `PORT` | No | 5 |
 | Username | `USERNAME` | No | 64 |
 | Password | `PASSWORD` | Yes | 128 |
-| Archive password | `ARCHIVE PASSWORD` | Yes | 128 |
 | New folder | `NEW FOLDER NAME` | No | 255 |
 | Rename | `RENAME` | No | 255 |
 
@@ -1210,10 +1232,11 @@ expands to four display columns. The rail takes the compact band and has six
 
 ### Command rail
 
-- `COMMANDS` at 744, 80 in stencil 2.0, cyan; the compact band closes with the
-  `C_RULE` at 104. Six rows start at 105 at 30 px and share the 744 left edge:
-  FIND, REPLACE, SAVE, REVERT, INSERT, DELETE. The focused row is a cyan slab;
-  its label is near black.
+- `COMMANDS` at 744, 80 in stencil 2.0, cyan; a bare white `△` draws at its
+  left as the Triangle target, without a keycap plate. The compact band closes
+  with the `C_RULE` at 104. Six rows start at 105 at 30 px and share the 744
+  left edge: FIND, REPLACE, SAVE, REVERT, INSERT, DELETE. The focused row is a
+  cyan slab; its label is near black.
 - The rail never changes while a save is running. A clean SAVE reports
   `NO CHANGES`; a dirty REVERT opens the revert confirm.
 
@@ -1272,7 +1295,7 @@ look and how focus moves.
 | SITE EDITOR | Name, host, port, user, password, anonymous | new, edit, invalid field, password warning |
 | SERVER | Start/stop, port, IP, client count, access | OFF, starting, ON, client connected, stop, error |
 | ACTIONS | Context actions for the active pane | local, remote, multi-select, read-only, archive extract, ZIP creation |
-| CONFIRM | Destructive confirmation or batch conflict | delete, overwrite all, skip existing, items already here, cancel, archive conflict/target/password |
+| CONFIRM | Destructive confirmation or batch conflict | delete, overwrite all, skip existing, items already here, cancel, archive conflict/target |
 | TEXT INPUT | System IME for paths, names, and fields | open, cancelled, unavailable |
 | TEXT EDITOR | Full-screen line editor over one local or remote UTF-8 file | opening, queued, open, saving, session lost, refused, dirty close, find/replace |
 | PASSWORD | One-field archive read prompt | required, wrong, encryption unavailable, text entry unavailable |

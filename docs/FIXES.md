@@ -8,7 +8,7 @@ This file is an **index**, not the full evidence record:
 - [`VERIFICATION.md`](VERIFICATION.md) owns the hardware matrix, the logs, the
   core-dump analysis, and the host-test evidence.
 - [`DECISIONS.md`](DECISIONS.md) owns the numbered product and architecture
-  choices (D53–D155 for this period).
+  choices (D53–D164 for this period).
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) owns the layering and port rules.
 - [`DESIGN.md`](DESIGN.md) owns the settled layout, states, and input.
 
@@ -27,6 +27,10 @@ passes.
 
 ## Current state
 
+- **UX and bug pass:** the eleven implementation units of the 2026-12-10 UX and
+  bug plan are implemented and host-tested (D156-D164). The handoff build is
+  not built at the time of this record, so no build number, size, or hash is
+  claimed; every console row stays PENDING until the operator's pass.
 - **Current product artifact:** `vitaftpshell-v01.00-b136.vpk`, 1,675,920
   bytes, SHA-256
   `9222ce1d73ec08f43793bcc0fb2f9f5603ee689c123321a90d60090fc75f75aa`.
@@ -108,6 +112,30 @@ passes.
   M10, M13, M14, M25, M26, and M27 were partly observed. The b135 pass on
   2026-12-10 completed them and every other row: 87 PASS, 0 PENDING, 0 PART,
   with M24's `imc0:` leg N/A on the PCH-1000 (D154).
+
+## UX and bug pass (host)
+
+The 2026-12-10 UX and bug plan's eleven implementation units: the cleared state
+after a job, absolute pane keys and folder memory, the one-row stick, the
+one-line preview band, the rail hint, direct ZIP creation, the remote save and
+symlink fixes, the new-text-file flow, read-only detection, and the server bind
+failure. The rows are `HOST`; the handoff build is not built at the time of this
+record, so no build number is claimed and every console row is `PENDING`. The
+operator's pass records those rows in [`VERIFICATION.md`](VERIFICATION.md).
+
+| Build | Symptom → cause | Fix | Evidence | Status |
+|---|---|---|---|---|
+| host | Copy, delete, install, extract, and compress left both panes' marks armed, and a paste left its clipboard set armed → the batch terminals never cleared either (D18, D109) | Record the mark-consuming operation id and the paste's clipboard generation; clear marks at the local batch or last per-item terminal only on a match, consume the paste's set, and leave a single-row operation untouched (D156) | `test_uistate` batch and per-lane terminals, cancelled paste, newer COPY, single-row exception; `test_integration` copy-paste and remote download-paste | `HOST` (console PENDING) |
+| host | A lost remote kept its listing and a stale file selected, and ACTIONS offered no reconnect → `UI_EVT_SESSION_LOST` left the rows and selection and the remote order had no reconnect row | Clear `rows`, `row_count`, `selected`, `scroll`, and the cursor memory; keep the dim last path and `NOT CONNECTED`; add `RECONNECT` and switch-to-local to the lost ACTIONS | `test_uistate` lost event, reconnect command, path restore; `test_render_screens` lost view | `HOST` (console PENDING) |
+| host | L/R toggled slots rather than naming a pane, the d-pad could not enter or leave folders, and a folder forgot its row → toggle semantics and one remembered cursor name | Absolute L1/R1 with a repeated-key no-op in every handler including the preview card; Left/Right parent/enter; an eight-entry per-pane LRU `{path, name}` table cleared on session loss, volume-root change, and view switch (D157) | `test_uistate` absolute keys, preview no-op, file-row no-op, eight-folder eviction; `test_render_workspace` round trip | `HOST` (console PENDING) |
+| host | A full stick tilt jumped up to five rows and the list wrapped past the user's place → the step scaled with deflection and wrapped | One row per tilt with a 140 ms repeat falling to 50 ms after 600 ms held; clamp the workspace and site-book selection (`wrap = 0`) while the d-pad keeps wrapping; leave the preview scroll and editor pan on their magnitude (D158) | `test_input` one-row step and acceleration; `test_uistate` clamp, d-pad wrap, site book, editor pan, card scroll | `HOST` (console PENDING) |
+| host | The preview named the pane and folder on two lines and spent a row on `ROW n OF m` → a two-line band with a counter and no size beside the path | One `LOCAL:`/`REMOTE:` line with a white label, dim leading-`..` path, size/type at the right, the archive path plus entry size/type, the entry name in the crumb, and red `CLOSE` only; the band height and the worker's text window follow (D159) | `test_render_screens` leading fit, colours, archive binding, red CLOSE, right local view, absent counter | `HOST` (console PENDING) |
+| host | The editor rail gave no cue that Triangle opens `COMMANDS` → the header drew the title alone | Draw a bare white `△` before `COMMANDS`, keeping the legend and the Triangle toggle unchanged | `test_render_screens` rail header and legend | `HOST` (console PENDING) |
+| host | COMPRESS opened a password card whose `SET PASSWORD` answer was always refused → the D123 creation stage stayed wired to the console | Delete the creation password stages, the prompt and apply helpers, the `SET PASSWORD` choice, and the card; go from the target answer to preflight; keep the host-only `passphrase` hook for tests (D164) | `test_integration` direct creation and existing target; `test_uistate` absent card | `HOST` (console PENDING) |
+| host | Editing a file on the app's own server failed at the commit with `450 Path busy`, and a symlink preview failed as `FILE LARGER THAN CONFIRMED` → the server saw the editor's own target hold, `RNTO` called the replace-unknown rename directly, and a symlink row used the link text length as its size | Exempt the editor's own commit from the target hold; give `server_handle_rnto` the `.vtps.old` aside fallback and report `SERVER CANNOT REPLACE` with no direct overwrite; keep the `.vftp.part` source denial; set `size_known = 0` for `LISTING_OTHER` so the preflight resolves the real size (D160) | `test_integration` remote save reaches `SAVED`; `test_server` aside swap; `test_path` part denial; `test_listing` symlink size | `HOST` (console PENDING) |
+| host | There was no way to start a text file on the console → no `NEW TEXT FILE` row and no untitled editor state | Add the row after `NEW FOLDER` with its gating; open an `UNTITLED` buffer; ask the name on save, append `.txt`, and confirm an existing name; create the file only through the atomic save, keeping the buffer and name on failure and creating nothing from an untouched Back (D161) | `test_uistate` row order and gating; `test_integration` name normalization, overwrite confirm, failed save, Back close | `HOST` (console PENDING) |
+| host | A read-only remote was discovered only when a write failed, and one blanket `READ ONLY` dimmed six rows → no per-folder permissions and no badge | Probe lazily on ACTIONS open (`MKD`/`RMD` plus `STOR`/`DELE` on `.vtps.probe`), stamp only a 550-class first refusal, gate each row by its own bit, show no badge when unknown, and draw `READ ONLY` in red in the band's value slot without hiding the name (D162) | `test_uistate` observed, unknown, and leftover bits plus re-prepare; `test_render_screens` badge and disabled rows; `test_integration` probe and early editor refusal | `HOST` (console PENDING) |
+| host | A busy port reported a transient dock status and left START focused → the bind failure carried no screen error or port focus | Carry the error and a port-focus flag on the server-state event; draw the red error line, focus the port row, keep START available, and clear the line on a successful start or a port change (D163) | `test_uistate` bind and no-network focus plus clear; `test_integration` failed listener and retry | `HOST` (console PENDING) |
 
 ## UI regression fix (b136, host)
 
