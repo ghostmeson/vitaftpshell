@@ -4250,3 +4250,39 @@ rule is exactly what the row exists to prove.
 PASS with M24's `imc0:` leg N/A. A PCH-2000 run can add the `imc0:` observation
 later without changing the v1 status. The status blocks and `docs/RELEASING.md`
 carry the scoped claim.
+
+## D155. The console's additive blend ignores mask alpha; the fix uses alpha-blended masks
+
+**Date:** 2026-12-10
+**Status:** accepted; the fix is planned in the 2026-12-10 UI regression plan (U1).
+
+**Context:** The UI polish emission (D149-D153) draws the wordmark glow, pane
+bloom, and band strips with `draw_glow`/`draw_fade` over alpha masks. On the
+console the strips are solid white bars, the wordmark a yellow rectangle, and
+the blooms solid bars, while the host previews show the intended falloff. The
+upstream `libvita2d` `blend_info_add` sets every source and destination factor
+to `ONE`, so the tint's full RGB is added and both the tint alpha and the
+texture alpha are discarded. The host shim multiplies additive by source alpha,
+so the preview and the host tests agreed with each other and not with the
+hardware. The evidence class is vendor source plus the seven b135 console
+photos in `logs/ui-bugs/`, not console instrumentation.
+
+**Decision:**
+
+1. **The emission uses normal alpha blending with the mask's alpha, not the
+   additive path.** The wordmark glow, pane bloom, band strips, and editor focus
+   draw through the alpha-blended mask quads; the additive mechanism is retired.
+2. **The host shim models the console's blend exactly.** Its additive path is
+   `ONE/ONE` for textures and rectangles, and the trace records the blend so a
+   host test cannot pass a mechanism the console cannot draw.
+3. **A tint-alpha fallback is allowed if the fix-build probe shows the console
+   discards the texture alpha.** The fallback needs a second build and flash and
+   is recorded with the first.
+4. **The b135 M9 PASS covers the old pixels.** The fix-build console photos and
+   the blend trace are the evidence for the corrected emission; the functional
+   matrix stays verified.
+
+**Consequences:** the plan's U1 through U8 restore the design the host renders
+show; the fix build is the next source-changing build (b136 at writing), and the
+release session's v0.1.0 tag is unaffected. D149 points 2 and 5 are superseded
+as the mechanism and host-parity claim; the rest of D140-D153 stands.
