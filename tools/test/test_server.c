@@ -1305,6 +1305,33 @@ static void test_held_rename(void)
     ftp_server_destroy(server);
 }
 
+/* U8/R11: the editor's own commit is not refused by the target hold, and an
+ * unknown replace-on-exists commits through the .vtps.old aside. */
+static void test_editor_commit_rename(void)
+{
+    setup();
+    SCapture cap;
+    memset(&cap, 0, sizeof(cap));
+    FtpServer *server = start_server(&cap);
+    ftp_server_set_guard(server, test_guard, NULL);
+    FakeFtpClient client;
+    connect_session(server, &client);
+    fake_fs_seed_file("ux0:data/held.bin", "OLD", 3);
+    fake_fs_seed_file("ux0:data/held.bin.vtps.part", "NEW", 3);
+    fake_fs_set_rename_replaces(0);
+
+    command(server, &client, "RNFR ux0:data/held.bin.vtps.part", 350);
+    command(server, &client, "RNTO ux0:data/held.bin", 250);
+
+    char buf[8];
+    size_t n = fake_fs_read_file("ux0:data/held.bin", buf, sizeof(buf));
+    CHECK(n == 3 && memcmp(buf, "NEW", 3) == 0);
+    CHECK(!fake_fs_exists("ux0:data/held.bin.vtps.old"));
+    CHECK(!fake_fs_exists("ux0:data/held.bin.vtps.part"));
+
+    ftp_server_destroy(server);
+}
+
 static void test_denials(void)
 {
     setup();
@@ -2164,6 +2191,7 @@ int main(void)
     test_owner_size_while_upload();
     test_held_path();
     test_held_rename();
+    test_editor_commit_rename();
     test_denials();
     test_install_staging_denied();
     test_cwd();

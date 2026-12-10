@@ -2,6 +2,8 @@
 
 #include "core/ftp/server.h"
 
+#include "core/editplan.h"
+
 #include "core/ftp/limits.h"
 
 #include "core/fmt.h"
@@ -1697,6 +1699,50 @@ static void server_handle_rnfr(ServerSession *session, const char *arg)
     server_reply(session, 350, "Ready for destination name.");
 }
 
+/* U8/R11: the editor saves through `<leaf>.vtps.part`; its commit is the one
+ * rename whose own target hold must not refuse it. The source must sit beside
+ * the target so a crafted pair cannot borrow the exemption across folders. */
+static int server_editor_commit(const char *from, const char *to)
+{
+    const char *from_leaf = path_leaf(from);
+    const char *to_leaf = path_leaf(to);
+    if (!editplan_remote_temp_is(from_leaf))
+        return 0;
+    size_t n = strlen(to_leaf);
+    if (n == 0 || strncmp(from_leaf, to_leaf, n) != 0 || from_leaf[n] != '.')
+        return 0;
+    Path from_parent;
+    Path to_parent;
+    if (path_parent(from, &from_parent) != PATH_OK ||
+        path_parent(to, &to_parent) != PATH_OK)
+        return 0;
+    return path_ci_equal(from_parent.text, to_parent.text);
+}
+
+/* U8/R11: an unknown replace-on-exists commits through the .vtps.old aside,
+ * so an existing target is replaced only after the new file is in place. */
+static int server_rename_commit(FtpServer *server, const char *from,
+                                const char *to)
+{
+    if (server->fs->rename(server->fs->ctx, from, to) == FS_OK)
+        return 1;
+    if (server->fs->rename_replaces(server->fs->ctx))
+        return 0;
+
+    char aside[PATH_MAX_LEN];
+    if (!path_sidecar_path(aside, sizeof(aside), to,
+                           PATH_SUFFIX_EDITOR_ASIDE))
+        return 0;
+    if (server->fs->rename(server->fs->ctx, to, aside) != FS_OK)
+        return 0;
+    if (server->fs->rename(server->fs->ctx, from, to) != FS_OK) {
+        (void)server->fs->rename(server->fs->ctx, aside, to);
+        return 0;
+    }
+    (void)server->fs->remove(server->fs->ctx, aside);
+    return 1;
+}
+
 static void server_handle_rnto(ServerSession *session, const char *arg)
 {
     FtpServer *server = session->server;
@@ -1716,17 +1762,19 @@ static void server_handle_rnto(ServerSession *session, const char *arg)
         PathRisk risk = PATH_RISK_NORMAL;
         if (path_check_rename(session->rnfr_local, local.text, 1, &risk) ==
             PATH_OK) {
-            if (server_path_held(session, session->rnfr_local,
-                                 SERVER_PATH_TREE_WRITE) ||
-                server_path_held(session, local.text,
-                                 SERVER_PATH_TREE_WRITE)) {
+            int editor_commit =
+                server_editor_commit(session->rnfr_local, local.text);
+            if (!editor_commit &&
+                (server_path_held(session, session->rnfr_local,
+                                  SERVER_PATH_TREE_WRITE) ||
+                 server_path_held(session, local.text,
+                                  SERVER_PATH_TREE_WRITE))) {
                 /* The 450 is already on the wire; a second reply would desync
                  * the client's command/reply pairing. */
                 session->rnfr_valid = 0;
                 return;
             }
-            ok = server->fs->rename(server->fs->ctx, session->rnfr_local,
-                                    local.text) == FS_OK;
+            ok = server_rename_commit(server, session->rnfr_local, local.text);
         }
     }
 

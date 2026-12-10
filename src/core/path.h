@@ -137,6 +137,9 @@ void path_set_install_alias(const char *target);
  * write is the only creator, the server never sees it, and a local rename from
  * it restores the original (KTD4). */
 #define PATH_SUFFIX_BKP ".vtps.bkp"
+/* U8/R11: the server's aside for a commit whose replace-on-exists answer is
+ * unknown; it never collides with the transfer sidecar. */
+#define PATH_SUFFIX_EDITOR_ASIDE ".vtps.old"
 
 typedef enum {
     PATH_SIDECAR_NONE = 0,
