@@ -22,6 +22,34 @@ void ui_panel_frame(Rect r, int hero, uint32_t accent);
 /* A 1 px rule inside a panel. */
 void ui_hair(float x, float y, float w);
 
+/* Repaint a hero card's top-right chamfer after its band, so the strip
+ * cannot paint into the cut. */
+void ui_chamfer_cut(Rect r, float chamfer, uint32_t accent);
+
+/* The hero card's name, host, and footer rows inside the band body. */
+void ui_card_rows(Rect body, float *name_y, float *host_y, float *footer_y);
+
+/* One panel band: a 22 px tinted strip carrying the title and its optional
+ * metric, an optional subject line with its value, and a closing rule.
+ * Returns the body rect below the band. */
+typedef struct {
+    const char *title;
+    uint32_t title_color;
+    const char *metric;
+    uint32_t metric_color;
+    const char *subject;
+    uint32_t subject_color;
+    const char *value;
+    uint32_t value_color;
+    int full;
+} UiBand;
+
+Rect ui_band(Rect r, const UiBand *band);
+
+/* The 12 px focus light above a pane or the editor's focused panel: zero at
+ * the gap, UI_FOCUS_GLOW_ALPHA at the panel's top edge. */
+void ui_focus_bloom(float x, float y, float w, uint32_t color);
+
 /* A 40 px slab button. `primary` is the yellow commit; `focused` adds the
  * 2 px white outline offset 4. */
 void ui_slab(TextRole role, float x, float y, float w, float h,
@@ -37,13 +65,18 @@ void ui_row_select(float x, float y, float w, float h);
 void ui_center(TextRole role, const char *s, float x, float w, float y,
                uint32_t color);
 
-/* The keycap's settled shape: an 18 px frame with its label 4 px after it. */
+/* The keycap's settled shape: an 18 px minimum frame with its label 4 px after
+ * it. A multi-character glyph widens the plate to hold it. */
 #define UI_KEYCAP_SIZE 18.0f
 #define UI_KEYCAP_LABEL_GAP 4.0f
 #define UI_KEYCAP_LABEL_X (UI_KEYCAP_SIZE + UI_KEYCAP_LABEL_GAP)
 
-/* An 18 px keycap and its label. `glyph` is "X", "O", "SQUARE", or "TRIANGLE".
- * Returns the x after the label. */
+/* The plate width a glyph needs: 18 px for the two shape glyphs and single
+ * characters, wider for a multi-character key such as `L/R` or `START`. */
+float ui_keycap_plate_width(const char *glyph);
+
+/* An 18 px keycap and its label. `glyph` is "X", "O", "SQUARE", "TRIANGLE", or
+ * a multi-character key. Returns the x after the label. */
 float ui_keycap(const char *glyph, const char *label, float x, float y);
 
 /* A keycap and label right-aligned to `x_right` and kept at or right of
@@ -62,11 +95,10 @@ void ui_lines(TextRole role, const char *const *lines, int count, float x,
               float y, float stride, uint32_t color);
 
 /* The header identity line, shared by every screen. */
-void ui_header_identity(const char *host, int port, const char *state,
-                        int connected);
+void ui_header_identity(const char *host, int port);
 
 /* The SITES and SITE EDITOR login value: ANONYMOUS or -- on TITLE, a username
- * on READING, right-aligned at 928 on the LOGIN row. */
-void ui_login_value(const char *username, int anonymous);
+ * on READING, right-aligned at 928 on the `y` row. */
+void ui_login_value(const char *username, int anonymous, float y);
 
 #endif

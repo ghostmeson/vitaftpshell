@@ -17,6 +17,11 @@
  * list and a 212 px rail with the shared dock and legend. A line never wraps:
  * the window carries a byte slice, a tab is four display columns, and the
  * renderer measures the prefix before it draws so no glyph leaves the body.
+ *
+ * U8/R34: the screen header is the line list's heading, so the list draws no
+ * band and starts at the region top with fifteen rows at the 22 px pitch. The
+ * rail takes the shared compact band, its rows start at the returned body top,
+ * and the header sits on the two-line grid at the 928 right edge.
  */
 
 #define EDITOR_PITCH 22.0f
@@ -28,13 +33,9 @@
 #define EDITOR_OVERLONG_X 700.0f
 #define EDITOR_NUMBER_RIGHT 60.0f
 #define EDITOR_ROW_BASELINE 18.0f
-#define EDITOR_RAIL_TOP 112.0f
 #define EDITOR_RAIL_PITCH 30.0f
-#define EDITOR_RAIL_LABEL_X 742.0f
-#define EDITOR_HEADER_PATH_Y 30.0f
-#define EDITOR_HEADER_LINE_Y 52.0f
-#define EDITOR_HEADER_RIGHT 942.0f
-#define EDITOR_HEADER_PATH_MAX 790.0f
+#define EDITOR_HEADER_PATH_Y 22.0f
+#define EDITOR_HEADER_LINE_Y 46.0f
 
 static const char *const rail_labels[UI_TEXTEDITOR_ROW_COUNT] = {
     "FIND", "REPLACE", "SAVE", "REVERT", "INSERT", "DELETE",
@@ -87,8 +88,11 @@ static void header_draw(const UiState *state, const LayoutRect *r)
     char fitted[PATH_MAX_LEN + 4];
     char line[32];
 
-    font_fit_role(TEXT_READING, path, EDITOR_HEADER_PATH_MAX, fitted,
-                  sizeof(fitted), TEXT_TRACK_NONE);
+    float path_max =
+        (float)LAYOUT_RIGHT - ((float)r->x + (float)LAYOUT_MARGIN) -
+        font_width_role(TEXT_TITLE, "UNSAVED", TEXT_TRACK_TITLE) - 12.0f;
+    font_fit_role(TEXT_READING, path, path_max, fitted, sizeof(fitted),
+                  TEXT_TRACK_NONE);
     font_text_role(TEXT_READING, fitted, (float)r->x + (float)LAYOUT_MARGIN,
                    EDITOR_HEADER_PATH_Y, C_CYAN, TEXT_TRACK_NONE);
 
@@ -98,12 +102,12 @@ static void header_draw(const UiState *state, const LayoutRect *r)
     font_text_role(TEXT_LABEL, line, (float)r->x + (float)LAYOUT_MARGIN,
                    EDITOR_HEADER_LINE_Y, C_DIM, TEXT_TRACK_NONE);
 
-    font_text_role_right(TEXT_TITLE, "UNSAVED", EDITOR_HEADER_RIGHT,
+    font_text_role_right(TEXT_TITLE, "UNSAVED", (float)LAYOUT_RIGHT,
                          EDITOR_HEADER_PATH_Y,
                          view->dirty ? C_WHITE : C_DIM, TEXT_TRACK_NONE);
 
     if (view->state == UI_TEXTEDITOR_SESSION_LOST)
-        font_text_role_right(TEXT_TITLE, "SESSION LOST", EDITOR_HEADER_RIGHT,
+        font_text_role_right(TEXT_TITLE, "SESSION LOST", (float)LAYOUT_RIGHT,
                              EDITOR_HEADER_LINE_Y, C_RED, TEXT_TRACK_NONE);
 }
 
@@ -182,6 +186,8 @@ static void rows_draw(const UiState *state, const LayoutRect *r)
     int focused = !editor->rail_focus;
     uint32_t first = view->first_line;
 
+    /* R1/R34: no band here; the screen header above is the heading, so row
+     * one starts at the region top. */
     for (int i = 0; i < EDITOR_ROWS; ++i) {
         uint32_t index = first + (uint32_t)i;
         const UiTextEditorLine *line;
@@ -255,20 +261,22 @@ static void rows_draw(const UiState *state, const LayoutRect *r)
 static void rail_draw(const UiState *state, const LayoutRect *r)
 {
     const UiTextEditor *editor = &state->texteditor;
-
-    font_text_role(TEXT_TITLE, "COMMANDS", (float)r->x + 12.0f,
-                   (float)r->y + 8.0f, C_CYAN, TEXT_TRACK_NONE);
+    Rect panel = {(float)r->x, (float)r->y, (float)r->w, (float)r->h};
+    /* R1/R34: the rail takes the shared compact band, so its title and rows
+     * share the 14 px inset and the rows start at the returned body top. */
+    UiBand title_band = {"COMMANDS", C_CYAN, NULL, 0, NULL, 0, NULL, 0, 0};
+    Rect body = ui_band(panel, &title_band);
 
     for (int i = 0; i < UI_TEXTEDITOR_ROW_COUNT; ++i) {
-        float y = (float)EDITOR_RAIL_TOP + (float)i * EDITOR_RAIL_PITCH;
+        float y = body.y + (float)i * EDITOR_RAIL_PITCH;
         int focused = editor->rail_focus && editor->rail_index == i;
 
         if (focused)
             ui_row_select((float)r->x + 1.0f, y, (float)r->w - 2.0f,
                           EDITOR_RAIL_PITCH);
-        font_text_role(TEXT_TITLE, rail_labels[i], EDITOR_RAIL_LABEL_X,
-                       y + 6.0f, focused ? C_FIELD : C_WHITE,
-                       TEXT_TRACK_NONE);
+        font_text_role(TEXT_TITLE, rail_labels[i],
+                       (float)r->x + (float)LAYOUT_INSET, y + 6.0f,
+                       focused ? C_FIELD : C_WHITE, TEXT_TRACK_NONE);
     }
 }
 
@@ -375,16 +383,6 @@ static void editor_dock_draw(const UiState *state)
         dock_badge_draw(state);
 }
 
-static float legend_word(const char *text, float x, const char *value)
-{
-    font_text_role(TEXT_SMALL, text, x, (float)LAYOUT_LEGEND_Y + 2.0f, C_DIM,
-                   TEXT_TRACK_NONE);
-    x += font_width_role(TEXT_SMALL, text, TEXT_TRACK_NONE) + 6.0f;
-    font_text_role(TEXT_SMALL, value, x, (float)LAYOUT_LEGEND_Y + 2.0f, C_DIM,
-                   TEXT_TRACK_NONE);
-    return x + font_width_role(TEXT_SMALL, value, TEXT_TRACK_NONE) + 20.0f;
-}
-
 static void legend_draw(const UiState *state)
 {
     const UiTextEditor *editor = &state->texteditor;
@@ -400,28 +398,37 @@ static void legend_draw(const UiState *state)
     x = ui_keycap("X", "EDIT", x, (float)LAYOUT_LEGEND_Y);
     x = ui_keycap("TRIANGLE", "RAIL", x, (float)LAYOUT_LEGEND_Y);
     x = ui_keycap("O", "CLOSE", x, (float)LAYOUT_LEGEND_Y);
-    if (editor->find_active) {
-        x = legend_word("L/R", x, "MATCH");
-    } else {
-        x = legend_word("L/R", x, "PAGE");
-    }
-    font_text_role(TEXT_SMALL, "STICK PAN", x, (float)LAYOUT_LEGEND_Y + 2.0f,
-                   C_DIM, TEXT_TRACK_NONE);
+    /* R20/R34: every key is a keycap plate, so the shoulders and the stick
+     * read in the same language as X, Triangle, and Circle. */
+    x = ui_keycap("L/R", editor->find_active ? "MATCH" : "PAGE", x,
+                  (float)LAYOUT_LEGEND_Y);
+    (void)ui_keycap("STICK", "PAN", x, (float)LAYOUT_LEGEND_Y);
 }
 
 void texteditor_draw(const UiState *state)
 {
+    const UiTextEditor *editor;
     unsigned count = 0;
     const LayoutRect *r;
 
     if (state == NULL)
         return;
 
+    editor = &state->texteditor;
     r = layout_regions(LAYOUT_TEXT_EDITOR, &count);
     if (r == NULL || count < 5)
         return;
 
     header_draw(state, &r[0]);
+
+    /* R36/KTD12: the active-pane fade is reused above the focused panel only,
+     * so focus reads as lit on the line list and on the command rail alike. */
+    {
+        const LayoutRect *focused = editor->rail_focus ? &r[2] : &r[1];
+
+        ui_focus_bloom((float)focused->x, (float)focused->y,
+                       (float)focused->w, C_CYAN);
+    }
 
     {
         Rect panel = {(float)r[1].x, (float)r[1].y, (float)r[1].w,

@@ -24,13 +24,13 @@
  * without copying every row through the UI.
  */
 
-#define UI_ROWS_VISIBLE 10
-/* KTD6: the action panel's whole-row fit at its 44 px pitch. At rest a file
- * row's left local ledger shows eleven rows (seven visible), the right local
- * view twelve, and the remote ledger twelve; while a set is armed all three
- * scroll (thirteen on the left local pane, fourteen on the right local view,
- * thirteen remote). The multi-VPK INSTALL ALL variant adds one more row. */
-#define UI_ACTIONS_VISIBLE 7
+/* R3/R4: the pane's drawn window and the reducer's scroll step are one value.
+ * Nine 32 px rows clear the 352 px pane's floor by 12 px after the 52 px band;
+ * the tenth row scrolls. */
+#define UI_ROWS_VISIBLE 9
+/* KTD5: ten single-line rows; the drawn window and the scroll step are one
+ * value. */
+#define UI_ACTIONS_VISIBLE 10
 #define UI_SITES_VISIBLE 6
 #define UI_CONFIRM_VIEW 5
 #define UI_CONFIRM_MAX 64
@@ -474,11 +474,13 @@ typedef enum {
 } UiTextEditorRow;
 
 /*
- * U6/KTD1: the bounded window the worker publishes and the app copies at the
- * frame boundary. These bounds match the handoff record; the handoff header
- * derives its macros from them so the two cannot drift.
+ * U6/KTD1, U8/R34: the bounded window the worker publishes and the app copies
+ * at the frame boundary. These bounds match the handoff record; the handoff
+ * header derives its macros from them so the two cannot drift. The viewport is
+ * fifteen rows: at the 22 px pitch the last row's bottom clears the 428 floor
+ * by 22 px.
  */
-#define UI_TEXTEDITOR_LINES 16
+#define UI_TEXTEDITOR_LINES 15
 #define UI_TEXTEDITOR_LINE_MAX 192
 #define UI_TEXTEDITOR_MATCHES 8
 
@@ -639,6 +641,14 @@ typedef struct {
     UiFocus focus;
 
     UiPaneState panes[UI_PANE_COUNT];
+
+    /* R13: the live mount set, captured from the last local root listing so
+     * the SERVER idle panel can name only volumes the console actually has
+     * (a bit per Volume). `mounts_known` separates "no listing yet" from "the
+     * root listed and this is the set". */
+    uint32_t mounts;
+    int mounts_known;
+
     UiDock dock;
     /* The local lane is background: it takes the full dock when it is alone and
      * collapses to a badge while the network lane runs (D72, KTD22). */
@@ -688,6 +698,8 @@ typedef struct {
     Path pending_path;
     Path pending_dest;
 } UiState;
+
+_Static_assert(VOLUME_COUNT <= 32, "mounts is a 32-bit set");
 
 typedef enum {
     UI_EVT_KEY = 0,

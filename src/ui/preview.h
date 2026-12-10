@@ -17,7 +17,7 @@
  * renderer draws, so the scroll flag and the drawn window cannot disagree.
  */
 #define PREVIEW_BAND_H 82.0f
-#define PREVIEW_LINE_H 22.0f
+#define PREVIEW_LINE_H 26.0f
 
 void preview_draw(const UiState *state);
 void preview_legend_draw(const UiState *state);

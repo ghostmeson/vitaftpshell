@@ -3802,3 +3802,423 @@ commit indistinguishable; commit count was rejected because it is not monotonic
 across merges and restarts on a history rewrite. `docs/RELEASING.md` carries the
 procedure, and `send.sh` still refuses a release asset for upload, so a hardware
 session copies it by hand.
+
+## D140. The shared vertical rhythm is one token set and a two-height band
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** Each screen was settled on its own, so the same band carried 43,
+44, or 48 px, the list pitch was 30 px on the panes, SITES, and SITE EDITOR, and
+the ACTIONS ledger still drew a 44 px two-line row. The design authority kept
+the result as per-screen tables, so a new screen inherited a precedent instead
+of a system. The audit behind the UI-polish plan measured every screen and the
+settled emission work needs one luminance budget, not nine.
+
+**Decision:**
+
+1. **`src/gfx/layout.h` owns the rhythm.** `LAYOUT_BAND_STRIP_H` is 22,
+   `LAYOUT_BAND_H` is 52, `LAYOUT_BAND_COMPACT_H` is 29, `LAYOUT_ROW_H` is 32,
+   `LAYOUT_ACTIONS_ROW_H` is 30, `LAYOUT_INSET` is 14,
+   `LAYOUT_FLOOR_CLEARANCE` is 8, and `LAYOUT_RIGHT` is 928 in a full-width
+   panel.
+2. **The band has two heights.** The full band is the 22 px strip, a subject or
+   path line on the 36.5 baseline, and a 1 px rule; the compact band is the
+   strip and the rule. The title draws at `+4`, the metric right-aligns at `+4`,
+   and a null metric or subject simply omits that run.
+3. **`C_RULE` (`0x30333F`) is the one rule colour.** It is visibly distinct from
+   the panel fill and replaces `C_HAIR` for every rule; scrollbars, bars, and
+   keycap plates keep `C_HAIR`.
+4. **Every list clears its panel floor by at least 8 px.** Panes show nine
+   32 px rows, SITES and SITE EDITOR six, ACTIONS ten at 30 px, and the
+   TEXT EDITOR fifteen at 22 px.
+5. **A value outside the 4 px scale is a named exception in `docs/DESIGN.md`.**
+   The editor's 22 px pitch, the preview's 26 px pitch, the confirm's 28 px
+   item pitch, and the 34 px card bar are the settled exceptions.
+
+**Consequences:** No screen carries a literal band height, right edge, or rule
+colour. The host preview and the exact-position suites read the same tokens, so
+a future screen cannot quietly reintroduce a per-screen 43/48/52. The
+emission pass in U11-U12 tunes against one luminance budget.
+
+## D141. One heading role replaces the per-screen heading mapping
+
+**Date:** 2026-12-10
+**Status:** accepted; supersedes D121's per-screen heading mapping.
+
+**Context:** D121 split the UI into two zones but left the same semantic
+heading in three treatments: pane titles on PVF 18, panel titles on the stencil
+at 2.0, and card headings on the stencil at 1.5. The user identified the
+inconsistent headings as the main reason the surfaces read as unfinished.
+
+**Decision:**
+
+1. **Every pane, panel, and card-bar heading draws `TEXT_TITLE`.** That is the
+   5x7 stencil at 2.0 with its settled tracking; the pane title moves off the
+   reading face. The confirm title keeps `TEXT_EMPHASIS` 3.0 because it is the
+   interrupt's own title, not a panel heading.
+2. **The reading face keeps names, paths, values, body text, and user-typed
+   names.** D121's user-typed name exception and D114's CJK box and kept-name
+   gates are unchanged.
+3. **A metric stays on the strip and is not repeated in the body.** The card
+   bar's keycap and title keep their shell roles.
+
+**Consequences:** A reader can name one heading language across all nine
+screens. The hierarchy inside a heading now comes from colour, case, tracking,
+and placement rather than a second face, and D121 remains the authority for the
+two zones and the reading-face exception.
+
+## D142. The header is a fixed two-line grid ending at the shared right edge
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** The header drew three elements on three baselines: the host at
+22, its port at 25.5, the connection state at 25.5, and the server block at 45.5,
+all right-aligned at 942. A long host, the port, and the state could crowd one
+another, and the right edge did not match any panel.
+
+**Decision:**
+
+1. **Line one is one address.** The host draws on PVF 18 and its `:port` on the
+   stencil at 1.5 sharing the 25.5 baseline; the address ends at
+   `LAYOUT_RIGHT` (928).
+2. **Line two is the state and the server block.** `CONNECTED` or
+   `NOT CONNECTED` draws beside `SERVER`, the server word, and the client count
+   on the 46 baseline, all stencil 1.5 and all laid out inward from 928.
+3. **Both lines are measured inward and never overlap.** A fitted host ends in
+   `..` before the port. With no site selected, line one is empty and line two
+   carries the state alone.
+4. **The TEXT EDITOR uses the same grid without the site address.** Its path
+   takes line one and `LINE n OF m` takes line two; `UNSAVED` and
+   `SESSION LOST` end on 928.
+
+**Consequences:** The header reads as two lines at every host length and shares
+the panels' right edge. The screen name and wordmark stay fixed chrome.
+
+## D143. The floating card bar is a filled strip with a leading accent edge
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** The floating shell drew a 32 px plain `C_HAIR` title bar. The card
+title was legible but the bar did not read as a heading block, and the shell's
+body started one pixel below a hairline that did not share the shared rule
+colour.
+
+**Decision:**
+
+1. **The title bar grows to `LAYOUT_CARD_TITLE_H` 34 px.** The bar fills inside
+   the outline with `C_HAIR`, stops at the 14 px chamfer, and carries a 4 px
+   `C_YELLOW` leading accent edge.
+2. **The title keeps its baseline at frame `y+24`.** `PREVIEW` and `PASSWORD`
+   draw `TEXT_TITLE` 2.0; a confirm draws `TEXT_EMPHASIS` 3.0; all are yellow.
+3. **The hairline becomes `C_RULE` at frame `y+34`.** The body starts at frame
+   `y+35`, one pixel below it, and the right keycap stays at `y+7`.
+4. **The shell keeps its hard 6 px shadow.** The bar change does not soften or
+   move it.
+
+**Consequences:** The card bar reads as one heading block and the card's body
+height moves with the same constant (`LAYOUT_CARD_BODY_TOP`). The preview and
+password cards shrink by two body pixels; the confirm's growth is D144.
+
+## D144. The CONFIRM card grows to 320 px and keeps its option row inside the body
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** The confirm's 300 px card put the 40 px option row and its 4 px
+focus ring 6 px outside the body after the title bar and insets were applied;
+the 3.0 warning also crowded the options. The render audit caught it as a
+visible defect, not a theoretical one.
+
+**Decision:**
+
+1. **The safe area is `{180, 112, 600, 320}`.** The frame is
+   `{188, 120, 584, 304}` and the body is `{202, 155, 556, 255}`.
+2. **The item viewport keeps five rows at a 28 px pitch.** The first row is at
+   body `+24`; the count is at `+166` and the warning at `+178`.
+3. **The option row sits at body `+209`, 40 px high.** Its 4 px focus ring stays
+   inside the body, and the warning's last glyph row clears the option row by at
+   least 12 px.
+4. **The context occupies at most two lines** and the item list still scrolls
+   without moving the count, warning, or options.
+
+**Consequences:** Every confirm, including the text editor's find, replace, and
+close cards, keeps its options and focus ring inside the card. The host
+body-containment assertion fails on the pre-change row and passes here.
+
+## D145. The ACTIONS ledger is sorted by operation class and drawn as one-line rows
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** The ledger was a 44 px two-line row with seven visible, and its
+order had grown by appending rows. A folder selection and a text-file selection
+no longer read as the same operation language.
+
+**Decision:**
+
+1. **Rows follow R22:** transfer out (COPY, MOVE, UPLOAD or DOWNLOAD), create
+   (NEW FOLDER, RENAME, COMPRESS TO ZIP), package (INSTALL, INSTALL ALL),
+   inspect (PREVIEW, EDIT, EXTRACT), destructive (DELETE), session (REFRESH,
+   DISCONNECT), and view (SWITCH TO LOCAL or SWITCH TO REMOTE). EDIT stays
+   immediately after PREVIEW.
+2. **An armed clipboard keeps its head:** PASTE, COPY, MOVE, CLEAR, then the
+   pane's remaining tail. Arming still replaces the set silently (D112).
+3. **One line per row at `LAYOUT_ACTIONS_ROW_H` 30 px.** The label is left at
+   50 on the `y+22` baseline and the description or disabled reason is
+   right-aligned at 556 on the same baseline, fitted with `..`.
+4. **Ten rows are visible.** The left-local text-file ledger is eleven rows at
+   rest (COPY, MOVE, UPLOAD, NEW FOLDER, RENAME, COMPRESS TO ZIP, INSTALL,
+   PREVIEW, EDIT, EXTRACT, DELETE), the right-local twelve, and the remote
+   twelve; armed, they are thirteen, fourteen, and thirteen. A folder selection
+   drops EDIT; a multi-VPK selection adds INSTALL ALL after INSTALL.
+5. **`UI_ACTIONS_VISIBLE` stays the one drawn-and-scrolled value.** The window
+   scrolls in place by whole rows and shows a 2 px indicator when the set
+   overflows.
+
+**Consequences:** Ten rows fit, a folder selection ends with DELETE visible, and
+a text-file selection puts EDIT after PREVIEW and DELETE one step below the
+fold. The target panel's consequence wraps at a space and its note follows on
+the same 18 px stride.
+
+## D146. The two hero cards join the panel band
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** The selected-site card and the site-editor preview carried their
+own headings and spacing, including a `SELECTED SITE` label above the site name.
+They read as a separate card language beside the panel bands.
+
+**Decision:**
+
+1. **Both hero cards draw the compact band and keep the 28 px chamfer as the
+   only hero marker.** The strip, the closing `C_RULE`, and the 14 px body inset
+   match every panel.
+2. **The redundant `SELECTED SITE` label is removed.** The site name is the
+   card's subject, and the `SITE PREVIEW` title stays on the editor card.
+3. **The content block is inset 8 px from the band body and balances against the
+   card's bottom inset.** The name and host read on PVF 18; the login and
+   password values keep their stencil roles.
+4. **The table and field panels below take the same compact band and the shared
+   32 px row pitch.** Six rows clear the floor by 9 px.
+
+**Consequences:** The two hero cards read as the first panels of their screens
+rather than as a second card system. The 28 px chamfer is the one deliberate
+distinction.
+
+## D147. The dock's local badge drops its filename when both lanes run
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** R21 said the third line should never carry more than three runs,
+assuming the byte count and percentage merge into one run. The shipped two-lane
+badge actually drew five runs: bytes, percentage, rate, `LOCAL n/m`, and the
+local filename. The network lane already owns the subject and its filename, so
+the local filename was the redundant run.
+
+**Decision:**
+
+1. **With both lanes active, the local badge reads `LOCAL n/m` only.** It is
+   right-aligned on line three in the 1.5 stencil.
+2. **Line three carries four runs:** bytes, percentage, rate, and `LOCAL n/m`.
+   The local filename is not drawn.
+3. **A solo local lane still takes the full dock.** Its own word, bar, bytes,
+   name, and terminal are unchanged; the badge is a two-lane rule only.
+
+**Consequences:** The five-run line is gone and the badge no longer competes
+with the network subject. R21's "three runs" is corrected to the settled four,
+because the byte count and percentage do not merge on the shipped dock.
+
+## D148. The TEXT EDITOR joins the pass as the ninth screen
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** The text editor merged to `main` before the UI-polish pass. It
+already owned a 700 px line list, a 212 px command rail, a 22 px line pitch, and
+its own header, so leaving it out would have shipped eight screens on the shared
+rhythm and one screen on a private one.
+
+**Decision:**
+
+1. **The line list draws no band.** The screen header above it is its heading;
+   rows start at the region top (76), keep the 22 px pitch, and drop from sixteen
+   visible lines to fifteen so the last row clears the 428 floor by 22 px.
+2. **The command rail takes the compact band.** `COMMANDS` draws at 744, 80,
+   the `C_RULE` closes at 104, and the six 30 px rows start at 105 on the 744
+   left edge.
+3. **The header uses the shared two-line grid.** The path and `UNSAVED` draw on
+   line one; `LINE n OF m` and `SESSION LOST` draw on line two; the right facts
+   end at 928.
+4. **Every editor legend key draws a keycap plate,** including `L/R` and
+   `STICK`; the labels stay `MATCH`/`PAGE` and `PAN`. The FIND, REPLACE, and
+   dirty-close cards inherit D143-D144 unchanged.
+5. **The 22 px line pitch, the 212 px rail, and the editing interaction stay
+   pinned.** `UI_TEXTEDITOR_LINES` and the two-slot window move together to
+   fifteen.
+
+**Consequences:** The editor is the ninth screen of the pass, not an exception.
+Its interaction, document ownership, reserve lane, and save rules are unchanged;
+only the visible window and the chrome move.
+
+## D149. Emission is one mask layer with a 0.18 coverage bound
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** The wordmark and the active pane had each approximated light with
+offset copies of the shape they lit, so the falloff depended on how many copies
+a site could afford and left visible steps. R36-R38 ask for one tinted mask
+drawn as a scaled quad, a falloff that reaches zero at its edge, and one
+luminance bound for every site.
+
+**Decision:**
+
+1. **Two generated masks own every falloff (KTD9).** A 64x64 radial mask whose
+   alpha is `(1 - r)^2` and an 8x64 vertical ramp whose alpha is `1 - t`, both
+   white with alpha, both linearly filtered, both created once in `draw_init`
+   and freed in `draw_shutdown`.
+2. **Two primitives cover the sites (KTD10).** `draw_glow(x, y, w, h, color,
+   alpha)` and `draw_fade(x, y, w, h, color, alpha_top, alpha_bottom)` each draw
+   one tinted scaled quad under additive blending; a site that needs a different
+   shape is a design change, not a new primitive.
+3. **The peak additive coverage stays at or below 0.18 (R37).** The wordmark
+   glow and the pane bloom draw at 0.12, with headroom for one evidence-based
+   move; a mask's alpha reaches zero at the quad's edge, so no glow shows a
+   rectangle boundary.
+4. **A missing mask degrades (R38).** `draw_glow` draws nothing and `draw_fade`
+   falls back to the mean flat wash; neither crashes, and no frame allocates a
+   texture.
+5. **The host preview samples the same masks (R39).** The shim draws textures
+   bilinearly and honours the tint, so the falloff judged at 2x on the Mac is
+   the falloff the console draws.
+
+**Consequences:** Every emission value lives in one layer with one budget. A
+future glow cannot reintroduce a stack of offset copies without contradicting
+R36, and both masks are released at shutdown. A missing mask costs the site its
+light, not the frame.
+
+## D150. Three sites draw with masks and the hard-offset copies are deleted
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** U11 replaced the three existing approximations. The wordmark drew
+four additive offset copies; the active pane drew two `pane_outline` passes at
+-2 and -1 in addition to its stroke; the band strip drew a flat 4 % white wash.
+The TEXT EDITOR's focused panel had no focus light. KTD12 says three sites and
+one reuse, and the definition of done says the copies are deleted, not disabled.
+
+**Decision:**
+
+1. **The wordmark draws one glow.** A single radial `C_YELLOW` glow at 0.12
+   pads the 284 x 28 stencil by 20 px on every side, ahead of the two chromatic
+   runs at ±2 and the solid `C_YELLOW` run. The four additive copies are gone.
+2. **The active pane draws one 12 px bloom.** The two offset outline passes are
+   deleted; a `draw_fade` spans the pane width, sits directly above the pane's
+   top edge, and runs from 0 at its top to 0.12 at its base. The pane keeps its
+   single 45 % cyan stroke and its focused `C_YELLOW` stroke.
+3. **The band strip draws one vertical fade.** It replaces the flat wash at
+   0.06 at the strip top to 0.02 at its bottom, keeping the retired 4 % mean,
+   and stays inset from the panel's chamfer.
+4. **The editor reuses the pane fade above its focused panel only.** The 700 px
+   line list or the 212 px command rail draws one `C_CYAN` fade at 0.12; the
+   unfocused panel draws none.
+5. **Every mask draws beneath the text it lights, and nothing else changes.**
+   No row, panel, dock, card, preview, or confirm surface joins the pass, and
+   the card shadow keeps its hard offset (R40, R41).
+
+**Consequences:** The three sites now share one falloff and one draw order, and
+the deleted copies cannot be re-enabled by a flag. The active pane's bloom is
+the gap between the header and the pane tops, so light cannot cross the header.
+The strip keeps its old mean tint while reading as light rather than a wash.
+
+## D151. MSAA and a vector drawing library are declined
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** Two routes could also have softened the emission sites: multisample
+anti-aliasing, or a vector drawing library that tessellates each shape with a
+gradient. Each was considered before the mask layer and declined, and the
+reason is recorded so the question is not reopened from memory.
+
+**Decision:**
+
+1. **MSAA is not adopted.** The shipped diagonals are the panel and pane
+   chamfers, one cursor triangle, and one diamond. Every other edge is
+   axis-aligned, which MSAA does not change, so the cost is paid for almost no
+   visible result. If diagonals become a problem, they get their own evidence
+   and decision.
+2. **A vector drawing library is not added.** It would add a dependency and a
+   build and notice surface for the sake of a falloff the two generated masks
+   already provide, and per-shape tessellation is the geometry route R36
+   rejects.
+3. **The mask route stays the only emission mechanism.** Reopening either
+   route requires a new decision with evidence the mask layer lacks.
+
+**Consequences:** The dependency set and the third-party notices do not move,
+and no frame pays for multisampling. A reviewer sees the arithmetic instead of
+reconstructing it.
+
+## D152. The TEXT EDITOR enters the emission pass and keeps its four local values
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** D135 makes the editor a ninth full-screen surface and D148 gives it
+the shared pass. U11 extends the active-pane fade to the focused editor panel,
+so the screen is named in the emission record rather than left as an implicit
+exception.
+
+**Decision:**
+
+1. **The editor is included in the emission pass.** Focus draws one `C_CYAN`
+   fade at 0.12 above the focused panel only: the 700 px line list when the
+   document is focused, the 212 px command rail when the rail is focused.
+2. **The rail keeps its compact band.** `COMMANDS` sits at 744, 80, the
+   `C_RULE` closes at 104, and the six 30 px rows start at 105.
+3. **The header keeps the shared two-line grid.** The path and `UNSAVED` draw on
+   line one, `LINE n OF m` and `SESSION LOST` on line two, and the right facts
+   end at 928.
+4. **The line list keeps fifteen 22 px lines and draws no band.** The screen
+   header is its heading; rows start at the region top at 76 and clear the 428
+   floor by 22 px.
+5. **The editor's interaction is untouched.** The 22 px pitch, the 212 px rail,
+   the document ownership, the reserve lane, and the save rules stay as
+   D130-D138 settled them.
+
+**Consequences:** The ninth screen reads as lit by the same layer as the
+workspace without gaining a fourth primitive. The four local values are the
+emission pass's editor footprint; the rest of the screen is unchanged.
+
+## D153. The EDIT row stays in the inspect class, immediately after PREVIEW
+
+**Date:** 2026-12-10
+**Status:** accepted.
+
+**Context:** R22 sorts the ledger by operation class and R25 counts ten visible
+rows. Adding EDIT to a text-file selection changes whether DELETE stays visible,
+so its position is not incidental.
+
+**Decision:**
+
+1. **EDIT is an inspect row.** It draws immediately after PREVIEW and before
+   EXTRACT and DELETE, in the class R22 defines.
+2. **EDIT appears only for a text file.** It is absent, not dimmed, on a folder,
+   `..`, a volume row, the ALL DRIVES root, a package, or an archive. A text
+   file that cannot be opened stays drawn and carries its reason: `READING`,
+   `UNSAFE NAME`, `PATH TOO LONG`, or the path refusal.
+3. **With ten rows visible, EDIT is row nine.** PREVIEW is row eight, EXTRACT is
+   row ten, and DELETE is row eleven, one step below the fold, so a text-file
+   selection reaches EDIT without scrolling.
+4. **The armed clipboard still takes the head.** PASTE, COPY, MOVE, and CLEAR
+   precede the tail, so the same order holds behind them (D145).
+
+**Consequences:** The inspect class reads PREVIEW, EDIT, EXTRACT on every text
+file, and the ten-row window keeps EDIT reachable while DELETE scrolls into
+view by one step.

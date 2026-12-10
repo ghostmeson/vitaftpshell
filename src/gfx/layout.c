@@ -52,7 +52,7 @@ static const LayoutRect ACTIONS[] = {
 };
 
 static const LayoutRect CONFIRM[] = {
-    {180, 122, 600, 300},
+    {180, 112, 600, 320},
 };
 
 /* The system IME owns the screen; the app draws no region for it. */

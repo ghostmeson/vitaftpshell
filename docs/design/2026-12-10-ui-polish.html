@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vitaFTPShell - UI polish</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: #060709; color: #b9bbc6;
+         font: 13.5px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         -webkit-font-smoothing: antialiased; }
+  .sheet { max-width: 1080px; margin: 0 auto; padding: 44px 32px 80px; }
+  .sheet-head { border-bottom: 1px solid #1b1c23; padding-bottom: 22px; margin-bottom: 32px; }
+  h1 { margin: 0 0 8px; font-size: 19px; font-weight: 600; color: #ededf0; }
+  h2 { margin: 38px 0 6px; font-size: 14px; font-weight: 600; color: #ededf0; }
+  h2 .count { color: #6e707e; font-weight: 400; }
+  p { margin: 0 0 12px; color: #838592; max-width: 76ch; }
+  table { border-collapse: collapse; margin: 10px 0 18px; font-size: 12.5px; }
+  th, td { border-bottom: 1px solid #1b1c23; padding: 6px 14px 6px 0; text-align: left; vertical-align: top; }
+  th { color: #a9abb6; font-weight: 500; }
+  code { color: #d7d9e0; font-family: "SFMono-Regular", Menlo, monospace; font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 22px; }
+  figure { margin: 0; }
+  figure img { width: 100%; height: auto; display: block; border: 1px solid #1c1d24; background: #000; }
+  figcaption { margin-top: 5px; color: #6e707e; font-size: 11.5px; }
+  .note { border-left: 2px solid #1c1d24; padding-left: 12px; color: #6e707e; }
+</style>
+</head>
+<body>
+<div class="sheet">
+<div class="sheet-head">
+<h1>vitaFTPShell - UI polish</h1>
+<p>One vertical rhythm, one heading role, one two-line header grid, and one 928 right edge across all nine screens, recorded at the end of U9 (D140-D148). The render set is the host preview at 2x through the software vita2d shim.</p>
+<div class="note"><p>Command: <code>./tools/preview/run.sh build/preview-u9-2x 2</code>. It wrote 91 states. The TEXT EDITOR contributes its seven states. The host suite, the docs guard, and the UI-string manifest are green; no console claim is made.</p></div>
+</div>
+<h2>Shared rhythm</h2>
+<table><tr><th>Token</th><th>Value</th><th>Use</th></tr><tr><td><code>LAYOUT_BAND_STRIP_H</code></td><td>22</td><td>tinted label strip</td></tr>
+<tr><td><code>LAYOUT_BAND_H</code></td><td>52</td><td>strip, subject, rule</td></tr>
+<tr><td><code>LAYOUT_BAND_COMPACT_H</code></td><td>29</td><td>strip, rule</td></tr>
+<tr><td><code>LAYOUT_ROW_H</code></td><td>32</td><td>panes, SITES, SITE EDITOR, preview entries</td></tr>
+<tr><td><code>LAYOUT_ACTIONS_ROW_H</code></td><td>30</td><td>one ACTIONS row</td></tr>
+<tr><td><code>LAYOUT_INSET</code></td><td>14</td><td>every run, rule, and body edge</td></tr>
+<tr><td><code>LAYOUT_RIGHT</code></td><td>928</td><td>the shared right edge</td></tr>
+<tr><td><code>LAYOUT_FLOOR_CLEARANCE</code></td><td>8</td><td>minimum list-to-floor gap</td></tr>
+<tr><td><code>LAYOUT_CARD_TITLE_H</code></td><td>34</td><td>card bar</td></tr>
+<tr><td><code>C_RULE</code></td><td>0x30333F</td><td>the one rule colour</td></tr>
+</table>
+<p>The band has two settled heights: the full 52 px band (22 px strip, subject, rule) and the compact 29 px band (22 px strip, rule). Every list clears its panel floor by at least 8 px. The named off-scale exceptions are the editor's 22 px line pitch, the preview's 26 px body pitch, the confirm's 28 px item pitch, and the 34 px card bar.</p>
+<h2>WORKSPACE <span class="count">- 16 states</span></h2>
+<p>Two panes, the dock, and the two-line header at the shared rhythm.</p>
+<div class="grid">
+<figure><img src="ui-polish/workspace-active.png" alt="workspace-active" loading="lazy"><figcaption>workspace-active</figcaption></figure>
+<figure><img src="ui-polish/workspace-done.png" alt="workspace-done" loading="lazy"><figcaption>workspace-done</figcaption></figure>
+<figure><img src="ui-polish/workspace-empty.png" alt="workspace-empty" loading="lazy"><figcaption>workspace-empty</figcaption></figure>
+<figure><img src="ui-polish/workspace-failed.png" alt="workspace-failed" loading="lazy"><figcaption>workspace-failed</figcaption></figure>
+<figure><img src="ui-polish/workspace-font-failure.png" alt="workspace-font-failure" loading="lazy"><figcaption>workspace-font-failure</figcaption></figure>
+<figure><img src="ui-polish/workspace-icons-drives.png" alt="workspace-icons-drives" loading="lazy"><figcaption>workspace-icons-drives</figcaption></figure>
+<figure><img src="ui-polish/workspace-icons-types.png" alt="workspace-icons-types" loading="lazy"><figcaption>workspace-icons-types</figcaption></figure>
+<figure><img src="ui-polish/workspace-idle.png" alt="workspace-idle" loading="lazy"><figcaption>workspace-idle</figcaption></figure>
+<figure><img src="ui-polish/workspace-kept.png" alt="workspace-kept" loading="lazy"><figcaption>workspace-kept</figcaption></figure>
+<figure><img src="ui-polish/workspace-local-local.png" alt="workspace-local-local" loading="lazy"><figcaption>workspace-local-local</figcaption></figure>
+<figure><img src="ui-polish/workspace-lost.png" alt="workspace-lost" loading="lazy"><figcaption>workspace-lost</figcaption></figure>
+<figure><img src="ui-polish/workspace-no-session.png" alt="workspace-no-session" loading="lazy"><figcaption>workspace-no-session</figcaption></figure>
+<figure><img src="ui-polish/workspace-reading-face.png" alt="workspace-reading-face" loading="lazy"><figcaption>workspace-reading-face</figcaption></figure>
+<figure><img src="ui-polish/workspace-reading.png" alt="workspace-reading" loading="lazy"><figcaption>workspace-reading</figcaption></figure>
+<figure><img src="ui-polish/workspace-two-lanes.png" alt="workspace-two-lanes" loading="lazy"><figcaption>workspace-two-lanes</figcaption></figure>
+<figure><img src="ui-polish/workspace-waiting.png" alt="workspace-waiting" loading="lazy"><figcaption>workspace-waiting</figcaption></figure>
+</div>
+<h2>SITES <span class="count">- 6 states</span></h2>
+<p>The selected-site hero card and the six-row table on the compact band.</p>
+<div class="grid">
+<figure><img src="ui-polish/sites-empty.png" alt="sites-empty" loading="lazy"><figcaption>sites-empty</figcaption></figure>
+<figure><img src="ui-polish/sites-first-run.png" alt="sites-first-run" loading="lazy"><figcaption>sites-first-run</figcaption></figure>
+<figure><img src="ui-polish/sites-login-failed.png" alt="sites-login-failed" loading="lazy"><figcaption>sites-login-failed</figcaption></figure>
+<figure><img src="ui-polish/sites-populated.png" alt="sites-populated" loading="lazy"><figcaption>sites-populated</figcaption></figure>
+<figure><img src="ui-polish/sites-save-unavailable.png" alt="sites-save-unavailable" loading="lazy"><figcaption>sites-save-unavailable</figcaption></figure>
+<figure><img src="ui-polish/sites-seven.png" alt="sites-seven" loading="lazy"><figcaption>sites-seven</figcaption></figure>
+</div>
+<h2>SITE EDITOR <span class="count">- 4 states</span></h2>
+<p>The site-preview hero card and six 32 px field rows; only the focused field is white.</p>
+<div class="grid">
+<figure><img src="ui-polish/editor-edit-clean.png" alt="editor-edit-clean" loading="lazy"><figcaption>editor-edit-clean</figcaption></figure>
+<figure><img src="ui-polish/editor-first-save.png" alt="editor-first-save" loading="lazy"><figcaption>editor-first-save</figcaption></figure>
+<figure><img src="ui-polish/editor-invalid.png" alt="editor-invalid" loading="lazy"><figcaption>editor-invalid</figcaption></figure>
+<figure><img src="ui-polish/editor-new-anonymous.png" alt="editor-new-anonymous" loading="lazy"><figcaption>editor-new-anonymous</figcaption></figure>
+</div>
+<h2>SERVER <span class="count">- 7 states</span></h2>
+<p>Readouts end at 556 and the idle client panel states its served mounts and listen address.</p>
+<div class="grid">
+<figure><img src="ui-polish/server-bind-failed-lower.png" alt="server-bind-failed-lower" loading="lazy"><figcaption>server-bind-failed-lower</figcaption></figure>
+<figure><img src="ui-polish/server-bind-failed.png" alt="server-bind-failed" loading="lazy"><figcaption>server-bind-failed</figcaption></figure>
+<figure><img src="ui-polish/server-no-network.png" alt="server-no-network" loading="lazy"><figcaption>server-no-network</figcaption></figure>
+<figure><img src="ui-polish/server-off.png" alt="server-off" loading="lazy"><figcaption>server-off</figcaption></figure>
+<figure><img src="ui-polish/server-on-client.png" alt="server-on-client" loading="lazy"><figcaption>server-on-client</figcaption></figure>
+<figure><img src="ui-polish/server-on-idle.png" alt="server-on-idle" loading="lazy"><figcaption>server-on-idle</figcaption></figure>
+<figure><img src="ui-polish/server-starting.png" alt="server-starting" loading="lazy"><figcaption>server-starting</figcaption></figure>
+</div>
+<h2>ACTIONS <span class="count">- 9 states</span></h2>
+<p>Single-line rows at 30 px, sorted by operation class, with ten visible.</p>
+<div class="grid">
+<figure><img src="ui-polish/actions-local-archive.png" alt="actions-local-archive" loading="lazy"><figcaption>actions-local-archive</figcaption></figure>
+<figure><img src="ui-polish/actions-local-compress.png" alt="actions-local-compress" loading="lazy"><figcaption>actions-local-compress</figcaption></figure>
+<figure><img src="ui-polish/actions-local-extract-marks.png" alt="actions-local-extract-marks" loading="lazy"><figcaption>actions-local-extract-marks</figcaption></figure>
+<figure><img src="ui-polish/actions-local-multi.png" alt="actions-local-multi" loading="lazy"><figcaption>actions-local-multi</figcaption></figure>
+<figure><img src="ui-polish/actions-local-right.png" alt="actions-local-right" loading="lazy"><figcaption>actions-local-right</figcaption></figure>
+<figure><img src="ui-polish/actions-local-single.png" alt="actions-local-single" loading="lazy"><figcaption>actions-local-single</figcaption></figure>
+<figure><img src="ui-polish/actions-protected.png" alt="actions-protected" loading="lazy"><figcaption>actions-protected</figcaption></figure>
+<figure><img src="ui-polish/actions-remote-armed.png" alt="actions-remote-armed" loading="lazy"><figcaption>actions-remote-armed</figcaption></figure>
+<figure><img src="ui-polish/actions-remote-single.png" alt="actions-remote-single" loading="lazy"><figcaption>actions-remote-single</figcaption></figure>
+</div>
+<h2>CONFIRM <span class="count">- 11 states</span></h2>
+<p>The 320 px card: the option row and focus ring stay inside the 255 px body.</p>
+<div class="grid">
+<figure><img src="ui-polish/confirm-archive-conflict.png" alt="confirm-archive-conflict" loading="lazy"><figcaption>confirm-archive-conflict</figcaption></figure>
+<figure><img src="ui-polish/confirm-archive-password.png" alt="confirm-archive-password" loading="lazy"><figcaption>confirm-archive-password</figcaption></figure>
+<figure><img src="ui-polish/confirm-archive-target.png" alt="confirm-archive-target" loading="lazy"><figcaption>confirm-archive-target</figcaption></figure>
+<figure><img src="ui-polish/confirm-cancel-lanes.png" alt="confirm-cancel-lanes" loading="lazy"><figcaption>confirm-cancel-lanes</figcaption></figure>
+<figure><img src="ui-polish/confirm-cancel-transfer.png" alt="confirm-cancel-transfer" loading="lazy"><figcaption>confirm-cancel-transfer</figcaption></figure>
+<figure><img src="ui-polish/confirm-conflict.png" alt="confirm-conflict" loading="lazy"><figcaption>confirm-conflict</figcaption></figure>
+<figure><img src="ui-polish/confirm-delete-site.png" alt="confirm-delete-site" loading="lazy"><figcaption>confirm-delete-site</figcaption></figure>
+<figure><img src="ui-polish/confirm-delete.png" alt="confirm-delete" loading="lazy"><figcaption>confirm-delete</figcaption></figure>
+<figure><img src="ui-polish/confirm-discard.png" alt="confirm-discard" loading="lazy"><figcaption>confirm-discard</figcaption></figure>
+<figure><img src="ui-polish/confirm-path-busy.png" alt="confirm-path-busy" loading="lazy"><figcaption>confirm-path-busy</figcaption></figure>
+<figure><img src="ui-polish/confirm-stop-server.png" alt="confirm-stop-server" loading="lazy"><figcaption>confirm-stop-server</figcaption></figure>
+</div>
+<h2>PASSWORD <span class="count">- 4 states</span></h2>
+<p>The one-field archive prompt at its settled 600 x 300 card.</p>
+<div class="grid">
+<figure><img src="ui-polish/password-ime-unavailable.png" alt="password-ime-unavailable" loading="lazy"><figcaption>password-ime-unavailable</figcaption></figure>
+<figure><img src="ui-polish/password-preview-required.png" alt="password-preview-required" loading="lazy"><figcaption>password-preview-required</figcaption></figure>
+<figure><img src="ui-polish/password-required.png" alt="password-required" loading="lazy"><figcaption>password-required</figcaption></figure>
+<figure><img src="ui-polish/password-wrong.png" alt="password-wrong" loading="lazy"><figcaption>password-wrong</figcaption></figure>
+</div>
+<h2>PREVIEW <span class="count">- 24 states</span></h2>
+<p>The floating preview card: 82 px band, 205 px body, seven 26 px lines.</p>
+<div class="grid">
+<figure><img src="ui-polish/preview-archive-empty.png" alt="preview-archive-empty" loading="lazy"><figcaption>preview-archive-empty</figcaption></figure>
+<figure><img src="ui-polish/preview-archive-entry.png" alt="preview-archive-entry" loading="lazy"><figcaption>preview-archive-entry</figcaption></figure>
+<figure><img src="ui-polish/preview-archive-remote.png" alt="preview-archive-remote" loading="lazy"><figcaption>preview-archive-remote</figcaption></figure>
+<figure><img src="ui-polish/preview-archive-root.png" alt="preview-archive-root" loading="lazy"><figcaption>preview-archive-root</figcaption></figure>
+<figure><img src="ui-polish/preview-archive-sub.png" alt="preview-archive-sub" loading="lazy"><figcaption>preview-archive-sub</figcaption></figure>
+<figure><img src="ui-polish/preview-decoding.png" alt="preview-decoding" loading="lazy"><figcaption>preview-decoding</figcaption></figure>
+<figure><img src="ui-polish/preview-empty-folder.png" alt="preview-empty-folder" loading="lazy"><figcaption>preview-empty-folder</figcaption></figure>
+<figure><img src="ui-polish/preview-empty.png" alt="preview-empty" loading="lazy"><figcaption>preview-empty</figcaption></figure>
+<figure><img src="ui-polish/preview-failure.png" alt="preview-failure" loading="lazy"><figcaption>preview-failure</figcaption></figure>
+<figure><img src="ui-polish/preview-fetching-image.png" alt="preview-fetching-image" loading="lazy"><figcaption>preview-fetching-image</figcaption></figure>
+<figure><img src="ui-polish/preview-fetching-text.png" alt="preview-fetching-text" loading="lazy"><figcaption>preview-fetching-text</figcaption></figure>
+<figure><img src="ui-polish/preview-folder.png" alt="preview-folder" loading="lazy"><figcaption>preview-folder</figcaption></figure>
+<figure><img src="ui-polish/preview-hex.png" alt="preview-hex" loading="lazy"><figcaption>preview-hex</figcaption></figure>
+<figure><img src="ui-polish/preview-image.png" alt="preview-image" loading="lazy"><figcaption>preview-image</figcaption></figure>
+<figure><img src="ui-polish/preview-long-name.png" alt="preview-long-name" loading="lazy"><figcaption>preview-long-name</figcaption></figure>
+<figure><img src="ui-polish/preview-package-unlistable.png" alt="preview-package-unlistable" loading="lazy"><figcaption>preview-package-unlistable</figcaption></figure>
+<figure><img src="ui-polish/preview-package.png" alt="preview-package" loading="lazy"><figcaption>preview-package</figcaption></figure>
+<figure><img src="ui-polish/preview-queued.png" alt="preview-queued" loading="lazy"><figcaption>preview-queued</figcaption></figure>
+<figure><img src="ui-polish/preview-reading.png" alt="preview-reading" loading="lazy"><figcaption>preview-reading</figcaption></figure>
+<figure><img src="ui-polish/preview-refused.png" alt="preview-refused" loading="lazy"><figcaption>preview-refused</figcaption></figure>
+<figure><img src="ui-polish/preview-text.png" alt="preview-text" loading="lazy"><figcaption>preview-text</figcaption></figure>
+<figure><img src="ui-polish/preview-truncated.png" alt="preview-truncated" loading="lazy"><figcaption>preview-truncated</figcaption></figure>
+<figure><img src="ui-polish/preview-unsafe.png" alt="preview-unsafe" loading="lazy"><figcaption>preview-unsafe</figcaption></figure>
+<figure><img src="ui-polish/preview-up.png" alt="preview-up" loading="lazy"><figcaption>preview-up</figcaption></figure>
+</div>
+<h2>TEXT ENTRY <span class="count">- 1 states</span></h2>
+<p>The system IME fallback notice.</p>
+<div class="grid">
+<figure><img src="ui-polish/text-entry-unavailable.png" alt="text-entry-unavailable" loading="lazy"><figcaption>text-entry-unavailable</figcaption></figure>
+</div>
+<h2>TEXT EDITOR <span class="count">- 7 states</span></h2>
+<p>The ninth screen: no list band, fifteen 22 px lines, the compact rail, and the two-line header.</p>
+<div class="grid">
+<figure><img src="ui-polish/text-editor-dirty.png" alt="text-editor-dirty" loading="lazy"><figcaption>text-editor-dirty</figcaption></figure>
+<figure><img src="ui-polish/text-editor-find.png" alt="text-editor-find" loading="lazy"><figcaption>text-editor-find</figcaption></figure>
+<figure><img src="ui-polish/text-editor-overlong.png" alt="text-editor-overlong" loading="lazy"><figcaption>text-editor-overlong</figcaption></figure>
+<figure><img src="ui-polish/text-editor-rail.png" alt="text-editor-rail" loading="lazy"><figcaption>text-editor-rail</figcaption></figure>
+<figure><img src="ui-polish/text-editor-replace.png" alt="text-editor-replace" loading="lazy"><figcaption>text-editor-replace</figcaption></figure>
+<figure><img src="ui-polish/text-editor-session.png" alt="text-editor-session" loading="lazy"><figcaption>text-editor-session</figcaption></figure>
+<figure><img src="ui-polish/text-editor.png" alt="text-editor" loading="lazy"><figcaption>text-editor</figcaption></figure>
+</div>
+<h2>CARD SHELL <span class="count">- 2 states</span></h2>
+<p>The shared shell drawn alone for the preview and confirm anatomy.</p>
+<div class="grid">
+<figure><img src="ui-polish/card-shell-confirm.png" alt="card-shell-confirm" loading="lazy"><figcaption>card-shell-confirm</figcaption></figure>
+<figure><img src="ui-polish/card-shell-preview.png" alt="card-shell-preview" loading="lazy"><figcaption>card-shell-preview</figcaption></figure>
+</div>
+</div>
+</body>
+</html>

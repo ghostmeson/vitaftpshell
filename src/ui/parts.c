@@ -6,9 +6,17 @@
 #include <string.h>
 
 #include "gfx/font.h"
+#include "gfx/layout.h"
 #include "gfx/theme.h"
 
 #define KEYCAP_TRAILING 18.0f
+#define KEYCAP_TEXT_PAD 8.0f
+#define BAND_TITLE_Y 4.0f
+#define BAND_METRIC_Y 4.0f
+#define BAND_SUBJECT_BASELINE 36.5f
+#define BAND_VALUE_Y 22.5f
+#define BAND_STRIP_ALPHA_TOP 0.06f
+#define BAND_STRIP_ALPHA_BOTTOM 0.02f
 
 void ui_panel_frame(Rect r, int hero, uint32_t accent)
 {
@@ -43,7 +51,81 @@ void ui_panel_frame(Rect r, int hero, uint32_t accent)
 
 void ui_hair(float x, float y, float w)
 {
-    draw_rect(x, y, w, 1.0f, C_HAIR);
+    draw_rect(x, y, w, 1.0f, C_RULE);
+}
+
+void ui_card_rows(Rect body, float *name_y, float *host_y, float *footer_y)
+{
+    float name = body.y + (float)LAYOUT_CARD_INSET;
+    float footer = body.y + body.h - (float)LAYOUT_CARD_INSET -
+                   font_height_role(TEXT_LABEL);
+
+    if (name_y != NULL)
+        *name_y = name;
+    if (host_y != NULL)
+        *host_y = name + (float)LAYOUT_CARD_ROW_H;
+    if (footer_y != NULL)
+        *footer_y = footer;
+}
+
+void ui_chamfer_cut(Rect r, float chamfer, uint32_t accent)
+{
+    draw_tri(r.x + r.w - chamfer, r.y, r.x + r.w, r.y + chamfer,
+             r.x + r.w, r.y, C_FIELD);
+    draw_line(r.x + r.w - chamfer, r.y, r.x + r.w, r.y + chamfer,
+              draw_dim(accent, 0.45f));
+}
+
+#define UI_FOCUS_GLOW_ALPHA 0.12f
+
+void ui_focus_bloom(float x, float y, float w, uint32_t color)
+{
+    draw_fade(x, y - (float)LAYOUT_GLOW_H, w, (float)LAYOUT_GLOW_H, color,
+              0.0f, UI_FOCUS_GLOW_ALPHA);
+}
+
+Rect ui_band(Rect r, const UiBand *band)
+{
+    float height = (band != NULL && band->full) ? (float)LAYOUT_BAND_H
+                                                : (float)LAYOUT_BAND_COMPACT_H;
+    float left = r.x + (float)LAYOUT_INSET;
+    float right = r.x + r.w - (float)LAYOUT_INSET;
+    float width = right - left;
+    Rect body = {r.x, r.y + height, r.w, r.h - height};
+
+    if (body.h < 0.0f)
+        body.h = 0.0f;
+
+    /* The strip is inset like the rule, so a panel's top-right chamfer keeps
+     * its cut. */
+    draw_fade(left, r.y, width, (float)LAYOUT_BAND_STRIP_H, C_WHITE,
+              BAND_STRIP_ALPHA_TOP, BAND_STRIP_ALPHA_BOTTOM);
+
+    if (band != NULL) {
+        if (band->title != NULL && band->title[0] != '\0')
+            font_text_role(TEXT_TITLE, band->title, left, r.y + BAND_TITLE_Y,
+                           band->title_color, TEXT_TRACK_TITLE);
+
+        if (band->metric != NULL && band->metric[0] != '\0')
+            font_text_role_right(TEXT_LABEL, band->metric, right,
+                                 r.y + BAND_METRIC_Y, band->metric_color,
+                                 TEXT_TRACK_NONE);
+
+        if (band->full) {
+            if (band->subject != NULL && band->subject[0] != '\0')
+                font_text_role_baseline(TEXT_READING, band->subject, left,
+                                        r.y + BAND_SUBJECT_BASELINE,
+                                        band->subject_color, TEXT_TRACK_NONE);
+
+            if (band->value != NULL && band->value[0] != '\0')
+                font_text_role_right(TEXT_READING, band->value, right,
+                                     r.y + BAND_VALUE_Y, band->value_color,
+                                     TEXT_TRACK_NONE);
+        }
+    }
+
+    ui_hair(left, r.y + height - 1.0f, width);
+    return body;
 }
 
 void ui_slab(TextRole role, float x, float y, float w, float h,
@@ -80,8 +162,7 @@ void ui_wash(float x, float y, float w, float h, float alpha)
         return;
     if (alpha > 1.0f)
         alpha = 1.0f;
-    uint32_t a = (uint32_t)(alpha * 255.0f + 0.5f);
-    draw_rect(x, y, w, h, (a << 24) | 0x00FFFFFFu);
+    draw_rect(x, y, w, h, draw_alpha(0x00FFFFFFu, alpha));
 }
 
 void ui_center(TextRole role, const char *s, float x, float w, float y,
@@ -93,31 +174,49 @@ void ui_center(TextRole role, const char *s, float x, float w, float y,
                    y, color, TEXT_TRACK_NONE);
 }
 
-static void keycap_shape(const char *glyph, float x, float y)
+float ui_keycap_plate_width(const char *glyph)
+{
+    float width;
+
+    if (glyph == NULL)
+        return UI_KEYCAP_SIZE;
+    if (strcmp(glyph, "SQUARE") == 0 || strcmp(glyph, "TRIANGLE") == 0)
+        return UI_KEYCAP_SIZE;
+
+    width = font_width_role(TEXT_SMALL, glyph, TEXT_TRACK_NONE) +
+            KEYCAP_TEXT_PAD;
+    return width > UI_KEYCAP_SIZE ? width : UI_KEYCAP_SIZE;
+}
+
+static void keycap_shape(const char *glyph, float x, float y, float width)
 {
     if (glyph == NULL)
         return;
 
     if (strcmp(glyph, "SQUARE") == 0) {
-        draw_rect(x + 5.0f, y + 5.0f, 8.0f, 8.0f, C_WHITE);
+        float cx = x + width * 0.5f;
+        draw_rect(cx - 4.0f, y + 5.0f, 8.0f, 8.0f, C_WHITE);
     } else if (strcmp(glyph, "TRIANGLE") == 0) {
-        draw_tri(x + 9.0f, y + 4.0f, x + 15.0f, y + 13.0f, x + 3.0f, y + 13.0f,
+        float cx = x + width * 0.5f;
+        draw_tri(cx, y + 4.0f, cx + 6.0f, y + 13.0f, cx - 6.0f, y + 13.0f,
                  C_WHITE);
     } else {
         float gw = font_width_role(TEXT_SMALL, glyph, TEXT_TRACK_NONE);
-        font_text_role(TEXT_SMALL, glyph, x + (UI_KEYCAP_SIZE - gw) * 0.5f,
-                       y + 2.0f, C_WHITE, TEXT_TRACK_NONE);
+        font_text_role(TEXT_SMALL, glyph, x + (width - gw) * 0.5f, y + 2.0f,
+                       C_WHITE, TEXT_TRACK_NONE);
     }
 }
 
 float ui_keycap(const char *glyph, const char *label, float x, float y)
 {
-    draw_rect(x, y, UI_KEYCAP_SIZE, UI_KEYCAP_SIZE, C_HAIR);
-    draw_rect(x + 1.0f, y + 1.0f, UI_KEYCAP_SIZE - 2.0f, UI_KEYCAP_SIZE - 2.0f,
-              C_FIELD);
-    keycap_shape(glyph, x, y);
+    float width = ui_keycap_plate_width(glyph);
+    float label_x = x + width + UI_KEYCAP_LABEL_GAP;
 
-    float label_x = x + UI_KEYCAP_LABEL_X;
+    draw_rect(x, y, width, UI_KEYCAP_SIZE, C_HAIR);
+    draw_rect(x + 1.0f, y + 1.0f, width - 2.0f, UI_KEYCAP_SIZE - 2.0f,
+              C_FIELD);
+    keycap_shape(glyph, x, y, width);
+
     font_text_role(TEXT_SMALL, label, label_x, y + 2.0f, C_DIM,
                    TEXT_TRACK_NONE);
     return label_x + font_width_role(TEXT_SMALL, label, TEXT_TRACK_NONE) +
@@ -128,23 +227,26 @@ float ui_keycap_right(const char *glyph, const char *label, float x_right,
                       float y, float min_x)
 {
     char fitted[64];
+    float plate;
     float label_max;
     float label_w;
     float x;
 
     if (glyph == NULL || glyph[0] == '\0' || label == NULL || label[0] == '\0')
         return x_right;
-    if (x_right - min_x < UI_KEYCAP_LABEL_X)
+
+    plate = ui_keycap_plate_width(glyph);
+    if (x_right - min_x < plate + UI_KEYCAP_LABEL_GAP)
         return x_right;
 
-    label_max = x_right - min_x - UI_KEYCAP_LABEL_X;
+    label_max = x_right - min_x - plate - UI_KEYCAP_LABEL_GAP;
     font_fit_role(TEXT_SMALL, label, label_max, fitted, sizeof(fitted),
                   TEXT_TRACK_NONE);
     if (fitted[0] == '\0')
         return x_right;
 
     label_w = font_width_role(TEXT_SMALL, fitted, TEXT_TRACK_NONE);
-    x = x_right - UI_KEYCAP_LABEL_X - label_w;
+    x = x_right - plate - UI_KEYCAP_LABEL_GAP - label_w;
     if (x < min_x)
         x = min_x;
     ui_keycap(glyph, fitted, x, y);
@@ -171,42 +273,39 @@ void ui_lines(TextRole role, const char *const *lines, int count, float x,
     }
 }
 
-void ui_header_identity(const char *host, int port, const char *state,
-                        int connected)
-{    const char *label = connected ? state : "NOT CONNECTED";
-    if (label == NULL || label[0] == '\0')
-        label = connected ? "CONNECTED" : "NOT CONNECTED";
+void ui_header_identity(const char *host, int port)
+{
+    char port_text[16];
+    char fitted[192];
+    float port_w;
+    float port_x;
+    float host_max;
+    float host_w;
 
-    float state_w = font_width_role(TEXT_SMALL, label, TEXT_TRACK_NONE);
-    float state_x = 942.0f - state_w;
-    font_text_role(TEXT_SMALL, label, state_x, 25.5f, connected ? C_GREEN : C_DIM,
-                   TEXT_TRACK_NONE);
-
-    if (!connected || host == NULL || host[0] == '\0')
+    if (host == NULL || host[0] == '\0')
         return;
 
-    char port_text[8];
     snprintf(port_text, sizeof(port_text), ":%d", port);
-    float port_w = font_width_role(TEXT_SMALL, port_text, TEXT_TRACK_NONE);
-    float port_x = state_x - 12.0f - port_w;
+    port_w = font_width_role(TEXT_SMALL, port_text, TEXT_TRACK_NONE);
+    port_x = (float)LAYOUT_RIGHT - port_w;
     font_text_role(TEXT_SMALL, port_text, port_x, 25.5f, C_CYAN_DIM,
                    TEXT_TRACK_NONE);
 
-    float host_max = port_x - 12.0f - 600.0f;
-    char fitted[160];
-    if (host_max > 24.0f)
-        font_fit_role(TEXT_READING, host, host_max, fitted, sizeof(fitted),
-                      TEXT_TRACK_NONE);
-    else
-        fitted[0] = '\0';
-    font_text_role(TEXT_READING, fitted, 600.0f, 22.0f, C_CYAN,
+    host_max = port_x - (float)LAYOUT_MARGIN;
+    if (host_max < 24.0f)
+        return;
+
+    font_fit_role(TEXT_READING, host, host_max, fitted, sizeof(fitted),
+                  TEXT_TRACK_NONE);
+    host_w = font_width_role(TEXT_READING, fitted, TEXT_TRACK_NONE);
+    font_text_role(TEXT_READING, fitted, port_x - host_w, 22.0f, C_CYAN,
                    TEXT_TRACK_NONE);
 }
 
-void ui_login_value(const char *username, int anonymous)
+void ui_login_value(const char *username, int anonymous, float y)
 {
     if (anonymous) {
-        font_text_role_right(TEXT_TITLE, "ANONYMOUS", 928.0f, 104.0f,
+        font_text_role_right(TEXT_TITLE, "ANONYMOUS", (float)LAYOUT_RIGHT, y,
                              C_WHITE, TEXT_TRACK_NONE);
         return;
     }
@@ -214,10 +313,10 @@ void ui_login_value(const char *username, int anonymous)
         char fitted[128];
         font_fit_role(TEXT_READING, username, 328.0f, fitted, sizeof(fitted),
                       TEXT_TRACK_NONE);
-        font_text_role_right(TEXT_READING, fitted, 928.0f, 104.0f, C_WHITE,
-                             TEXT_TRACK_NONE);
+        font_text_role_right(TEXT_READING, fitted, (float)LAYOUT_RIGHT, y,
+                             C_WHITE, TEXT_TRACK_NONE);
         return;
     }
-    font_text_role_right(TEXT_TITLE, "--", 928.0f, 104.0f, C_WHITE,
+    font_text_role_right(TEXT_TITLE, "--", (float)LAYOUT_RIGHT, y, C_WHITE,
                          TEXT_TRACK_NONE);
 }

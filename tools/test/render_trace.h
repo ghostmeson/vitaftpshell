@@ -27,6 +27,9 @@ typedef struct {
     FontFace face;
     int role;
     float track;
+    /* The number of geometry records already traced when this run was drawn.
+     * It orders text against rectangles without merging the two traces. */
+    int seq;
 } TraceText;
 
 static TraceText s_trace_text[TRACE_TEXT_MAX];
@@ -47,6 +50,7 @@ static __attribute__((unused)) void trace_text_hook(const char *text, float x,
     t->face = face;
     t->role = role;
     t->track = track;
+    t->seq = preview_trace_count();
 }
 
 static __attribute__((unused)) void trace_reset(void)

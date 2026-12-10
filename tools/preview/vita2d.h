@@ -20,12 +20,31 @@ void vita2d_set_blend_mode_add(int enable);
  * state renders as the image rather than a placeholder.
  */
 typedef struct vita2d_texture vita2d_texture;
+
+/* The SDK's filter enum, mirrored so gfx/draw.c compiles against the shim.
+ * The stand-in always samples bilinearly; the setter records nothing. */
+typedef enum {
+    SCE_GXM_TEXTURE_FILTER_POINT = 0,
+    SCE_GXM_TEXTURE_FILTER_LINEAR = 1
+} SceGxmTextureFilter;
+
 vita2d_texture *vita2d_create_empty_texture(unsigned int w, unsigned int h);
 void vita2d_free_texture(vita2d_texture *texture);
 unsigned int vita2d_texture_get_stride(const vita2d_texture *texture);
 void *vita2d_texture_get_datap(const vita2d_texture *texture);
+void vita2d_texture_set_filters(vita2d_texture *texture,
+                                SceGxmTextureFilter min_filter,
+                                SceGxmTextureFilter mag_filter);
 void vita2d_draw_texture_scale(const vita2d_texture *texture, float x,
                                float y, float x_scale, float y_scale);
+void vita2d_draw_texture_tint_scale(const vita2d_texture *texture, float x,
+                                    float y, float x_scale, float y_scale,
+                                    unsigned int color);
+void vita2d_draw_texture_tint_part_scale(const vita2d_texture *texture,
+                                         float x, float y, float tex_x,
+                                         float tex_y, float tex_w,
+                                         float tex_h, float x_scale,
+                                         float y_scale, unsigned int color);
 
 void vita2d_enable_clipping(void);
 void vita2d_disable_clipping(void);
@@ -92,5 +111,6 @@ const unsigned int *preview_pixels(void);
 int preview_width(void);
 int preview_height(void);
 int preview_draw_calls(void);
+int preview_live_textures(void);
 
 #endif

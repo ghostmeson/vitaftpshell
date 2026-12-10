@@ -115,6 +115,8 @@ struct vita2d_texture {
     unsigned char *data;
 };
 
+static int s_live_textures;
+
 vita2d_texture *vita2d_create_empty_texture(unsigned int w, unsigned int h)
 {
     vita2d_texture *texture;
@@ -132,6 +134,7 @@ vita2d_texture *vita2d_create_empty_texture(unsigned int w, unsigned int h)
         free(texture);
         return NULL;
     }
+    ++s_live_textures;
     return texture;
 }
 
@@ -141,6 +144,7 @@ void vita2d_free_texture(vita2d_texture *texture)
         return;
     free(texture->data);
     free(texture);
+    --s_live_textures;
 }
 
 unsigned int vita2d_texture_get_stride(const vita2d_texture *texture)
@@ -153,46 +157,175 @@ void *vita2d_texture_get_datap(const vita2d_texture *texture)
     return texture != NULL ? texture->data : NULL;
 }
 
-void vita2d_draw_texture_scale(const vita2d_texture *texture, float x,
-                               float y, float x_scale, float y_scale)
+void vita2d_texture_set_filters(vita2d_texture *texture,
+                                SceGxmTextureFilter min_filter,
+                                SceGxmTextureFilter mag_filter)
 {
-    float w;
-    float h;
+    /* The stand-in samples bilinearly, matching the linear filters the console
+     * sets on the masks (KTD9/KTD11). */
+    (void)texture;
+    (void)min_filter;
+    (void)mag_filter;
+}
+
+/*
+ * Bilinear sample at normalised (u, v), clamped at the edges. The console's
+ * masks are linear-filtered, so this is the sampling the falloff is judged by
+ * on the Mac (KTD11, R39).
+ */
+static void sample_texture(const vita2d_texture *texture, float u, float v,
+                           float rgba[4])
+{
+    float fx = u * (float)texture->w - 0.5f;
+    float fy = v * (float)texture->h - 0.5f;
+    int x0 = (int)floorf(fx);
+    int y0 = (int)floorf(fy);
+    float tx = fx - (float)x0;
+    float ty = fy - (float)y0;
+    int x1 = x0 + 1;
+    int y1 = y0 + 1;
+
+    if (x0 < 0) {
+        x0 = 0;
+        tx = 0.0f;
+    }
+    if (y0 < 0) {
+        y0 = 0;
+        ty = 0.0f;
+    }
+    if (x0 >= (int)texture->w) {
+        x0 = (int)texture->w - 1;
+        tx = 0.0f;
+    }
+    if (y0 >= (int)texture->h) {
+        y0 = (int)texture->h - 1;
+        ty = 0.0f;
+    }
+    if (x1 < 0)
+        x1 = 0;
+    if (y1 < 0)
+        y1 = 0;
+    if (x1 >= (int)texture->w) {
+        x1 = (int)texture->w - 1;
+        tx = 0.0f;
+    }
+    if (y1 >= (int)texture->h) {
+        y1 = (int)texture->h - 1;
+        ty = 0.0f;
+    }
+
+    for (int c = 0; c < 4; ++c) {
+        const unsigned char *p00 =
+            texture->data + (size_t)y0 * texture->stride + (size_t)x0 * 4;
+        const unsigned char *p10 =
+            texture->data + (size_t)y0 * texture->stride + (size_t)x1 * 4;
+        const unsigned char *p01 =
+            texture->data + (size_t)y1 * texture->stride + (size_t)x0 * 4;
+        const unsigned char *p11 =
+            texture->data + (size_t)y1 * texture->stride + (size_t)x1 * 4;
+        float top = (float)p00[c] * (1.0f - tx) + (float)p10[c] * tx;
+        float bottom = (float)p01[c] * (1.0f - tx) + (float)p11[c] * tx;
+
+        rgba[c] = top * (1.0f - ty) + bottom * ty;
+    }
+}
+
+/*
+ * One textured quad. A tint modulates the sampled RGBA; a non-tinted draw
+ * keeps the white sentinel (KTD11).
+ */
+static void draw_texture_quad(const vita2d_texture *texture, float x, float y,
+                              float w, float h, float tex_x, float tex_y,
+                              float tex_w, float tex_h, unsigned int tint,
+                              int tinted)
+{
     int x0;
     int y0;
     int dw;
     int dh;
 
-    if (texture == NULL || texture->data == NULL || x_scale <= 0.0f ||
-        y_scale <= 0.0f)
+    if (texture == NULL || texture->data == NULL || w <= 0.0f || h == 0.0f ||
+        tex_w == 0.0f || tex_h == 0.0f)
         return;
+
+    /*
+     * A negative height is a vertically flipped quad: normalise the
+     * destination and walk the source region upward. draw_fade's inverted
+     * ramp uses this so a bloom anchored at the bottom still samples the
+     * one-way ramp in its forward direction.
+     */
+    if (h < 0.0f) {
+        y += h;
+        h = -h;
+        tex_y += tex_h;
+        tex_h = -tex_h;
+    }
+
     ++s_draw_calls;
-    w = (float)texture->w * x_scale;
-    h = (float)texture->h * y_scale;
-    /* A texture draw is a rect in the trace; white marks the sentinel. */
-    trace_push(PREVIEW_TRACE_RECT, x, y, w, h, 0xFFFFFFFFu);
+    trace_push(PREVIEW_TRACE_RECT, x, y, w, h,
+               tinted ? tint : 0xFFFFFFFFu);
 
     x0 = (int)lroundf(x * (float)s_scale);
     y0 = (int)lroundf(y * (float)s_scale);
     dw = (int)lroundf((x + w) * (float)s_scale) - x0;
     dh = (int)lroundf((y + h) * (float)s_scale) - y0;
     for (int yy = 0; yy < dh; ++yy) {
-        int sy = (int)((long long)yy * texture->h / (unsigned)dh);
-        if (sy >= (int)texture->h)
-            sy = (int)texture->h - 1;
+        float v = (tex_y + ((float)yy + 0.5f) * tex_h / (float)dh) /
+                  (float)texture->h;
         for (int xx = 0; xx < dw; ++xx) {
-            int sx = (int)((long long)xx * texture->w / (unsigned)dw);
-            const unsigned char *src;
+            float u = (tex_x + ((float)xx + 0.5f) * tex_w / (float)dw) /
+                      (float)texture->w;
+            float rgba[4];
             uint32_t c;
 
-            if (sx >= (int)texture->w)
-                sx = (int)texture->w - 1;
-            src = texture->data + (size_t)sy * texture->stride + (size_t)sx * 4;
-            c = (uint32_t)src[0] | ((uint32_t)src[1] << 8) |
-                ((uint32_t)src[2] << 16) | ((uint32_t)src[3] << 24);
+            sample_texture(texture, u, v, rgba);
+            if (tinted) {
+                rgba[0] *= (float)(tint & 0xFFu) / 255.0f;
+                rgba[1] *= (float)((tint >> 8) & 0xFFu) / 255.0f;
+                rgba[2] *= (float)((tint >> 16) & 0xFFu) / 255.0f;
+                rgba[3] *= (float)((tint >> 24) & 0xFFu) / 255.0f;
+            }
+            c = ((uint32_t)(int)(rgba[0] + 0.5f)) |
+                ((uint32_t)(int)(rgba[1] + 0.5f) << 8) |
+                ((uint32_t)(int)(rgba[2] + 0.5f) << 16) |
+                ((uint32_t)(int)(rgba[3] + 0.5f) << 24);
             put(x0 + xx, y0 + yy, c);
         }
     }
+}
+
+void vita2d_draw_texture_scale(const vita2d_texture *texture, float x,
+                               float y, float x_scale, float y_scale)
+{
+    if (texture == NULL || x_scale <= 0.0f || y_scale <= 0.0f)
+        return;
+    draw_texture_quad(texture, x, y, (float)texture->w * x_scale,
+                      (float)texture->h * y_scale, 0.0f, 0.0f,
+                      (float)texture->w, (float)texture->h, 0xFFFFFFFFu, 0);
+}
+
+void vita2d_draw_texture_tint_scale(const vita2d_texture *texture, float x,
+                                    float y, float x_scale, float y_scale,
+                                    unsigned int color)
+{
+    if (texture == NULL || x_scale <= 0.0f || y_scale <= 0.0f)
+        return;
+    draw_texture_quad(texture, x, y, (float)texture->w * x_scale,
+                      (float)texture->h * y_scale, 0.0f, 0.0f,
+                      (float)texture->w, (float)texture->h, color, 1);
+}
+
+void vita2d_draw_texture_tint_part_scale(const vita2d_texture *texture,
+                                         float x, float y, float tex_x,
+                                         float tex_y, float tex_w,
+                                         float tex_h, float x_scale,
+                                         float y_scale, unsigned int color)
+{
+    if (texture == NULL || x_scale == 0.0f || y_scale == 0.0f ||
+        tex_w == 0.0f || tex_h == 0.0f)
+        return;
+    draw_texture_quad(texture, x, y, tex_w * x_scale, tex_h * y_scale, tex_x,
+                      tex_y, tex_w, tex_h, color, 1);
 }
 
 void vita2d_draw_rectangle(float x, float y, float w, float h,
@@ -332,6 +465,11 @@ void preview_set_scale(int scale)
 int preview_draw_calls(void)
 {
     return s_draw_calls;
+}
+
+int preview_live_textures(void)
+{
+    return s_live_textures;
 }
 
 const uint32_t *preview_pixels(void)

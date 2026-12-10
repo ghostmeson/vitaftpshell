@@ -1161,23 +1161,24 @@ static const UiRow *row_by_name(const UiRow *rows, int count, const char *name)
     return NULL;
 }
 
-/* KTD6: the ledger order is explicit, never the enum order. While a set is
- * armed the first four come from ARMED_ORDER (D111). COMPRESS sits beside
- * COPY and EDIT sits beside PREVIEW; all are local rows. The switch stays
- * last and only the right local view draws it. */
+/* U6/R22: the ledger order is explicit, never the enum order. Rows sort by
+ * operation class: transfer out, create, package, inspect, destructive,
+ * session, then view. While a set is armed the first four come from
+ * ARMED_ORDER (D111). EDIT sits immediately after PREVIEW and the switch stays
+ * last; only the right local view draws a switch. */
 static const UiAction LOCAL_ORDER[] = {
-    UI_ACTION_COPY,       UI_ACTION_COMPRESS, UI_ACTION_MOVE,
-    UI_ACTION_UPLOAD,     UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,
-    UI_ACTION_DELETE,     UI_ACTION_INSTALL, UI_ACTION_INSTALL_ALL,
-    UI_ACTION_PREVIEW,    UI_ACTION_EDIT_TEXT, UI_ACTION_EXTRACT,
+    UI_ACTION_COPY,       UI_ACTION_MOVE,       UI_ACTION_UPLOAD,
+    UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,     UI_ACTION_COMPRESS,
+    UI_ACTION_INSTALL,    UI_ACTION_INSTALL_ALL, UI_ACTION_PREVIEW,
+    UI_ACTION_EDIT_TEXT,  UI_ACTION_EXTRACT,    UI_ACTION_DELETE,
     UI_ACTION_SWITCH_REMOTE,
 };
 
 static const UiAction REMOTE_ORDER[] = {
-    UI_ACTION_DOWNLOAD, UI_ACTION_COPY,     UI_ACTION_MOVE,
-    UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME, UI_ACTION_DELETE,
-    UI_ACTION_REFRESH,  UI_ACTION_DISCONNECT, UI_ACTION_INSTALL,
-    UI_ACTION_PREVIEW,  UI_ACTION_EDIT_TEXT, UI_ACTION_SWITCH_LOCAL,
+    UI_ACTION_DOWNLOAD,   UI_ACTION_COPY,       UI_ACTION_MOVE,
+    UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,     UI_ACTION_INSTALL,
+    UI_ACTION_PREVIEW,    UI_ACTION_EDIT_TEXT,  UI_ACTION_DELETE,
+    UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
 };
 
 /* D111: the four rows that lead an armed ledger, in order. One table drives
@@ -4634,11 +4635,38 @@ static void prune_marks(UiPaneState *pane, int remote)
     recompute_marks(pane);
 }
 
+/*
+ * R13: the local root listing is the one place the UI sees the live mount set.
+ * Capture it when that listing lands so the SERVER idle panel can omit an
+ * absent mount. A folder listing never qualifies: the root is the only local
+ * view whose rows are all volume rows.
+ */
+static void capture_mounts(UiState *state, UiPane pane, const UiRow *rows,
+                           int count, int truncated)
+{
+    if (!ui_pane_is_local(pane) || count <= 0 || rows == NULL || truncated)
+        return;
+    if (strcmp(state->panes[pane].path, "*") != 0)
+        return;
+
+    uint32_t mounts = 0;
+    for (int i = 0; i < count; ++i) {
+        Volume volume;
+        if (rows[i].type != UI_ROW_VOLUME)
+            return;
+        if (path_volume(rows[i].name, &volume))
+            mounts |= 1u << (unsigned)volume;
+    }
+    state->mounts = mounts;
+    state->mounts_known = 1;
+}
+
 void ui_state_set_rows(UiState *state, UiPane pane, const UiRow *rows,
                        int count, int truncated)
 {
     if (state == NULL || pane >= UI_PANE_COUNT)
         return;
+    capture_mounts(state, pane, rows, count, truncated);
     UiPaneState *p = &state->panes[pane];
     int restored = -1;
     if (p->cursor_valid) {
