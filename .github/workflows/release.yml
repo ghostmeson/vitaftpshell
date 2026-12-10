@@ -237,7 +237,7 @@ jobs:
           installer.
 
           Version mapping: the tag names the release, and the app inside reports
-          version 01.01 because VITA_VERSION in CMakeLists.txt is 01.01, a
+          version 02.00 because VITA_VERSION in CMakeLists.txt is 02.00, a
           two-part value that cannot carry the tag's third part. The -b<number>
           in the filename is the CI build number: release builds run in the
           1000000 + workflow-run-number range, so a release asset never collides
@@ -246,6 +246,22 @@ jobs:
           hardware session.
 
           ## What is in this build
+
+          **UX and bug pass (v0.2.0).** Marks and the clipboard clear when
+          their job ends; a marked set also clears when the pane moves to
+          another folder, while a same-folder refresh keeps it. A lost remote
+          clears its listing and offers RECONNECT to the last path. L1/R1 name
+          a side absolutely, the d-pad enters and leaves folders, and each
+          folder remembers its cursor. The stick moves one row per tilt with
+          hold acceleration, the preview band is one line, and the editor rail
+          shows a triangle before COMMANDS. ZIP creation asks no password. The
+          app's own server completes the editor's save through its own target
+          hold and an aside fallback, and a symlink preview resolves the real
+          size. NEW TEXT FILE opens an untitled buffer and creates the file
+          only on its first save. A remote folder's write bits are probed
+          lazily, each write row is gated by its own bit, and a read-only
+          folder shows READ ONLY before a write. A busy server port keeps the
+          red error line with the port focused.
 
           **UI correction (v0.1.1).** The emission masks draw with alpha
           blending, so the wordmark, band strips, pane bloom, and editor focus
@@ -322,16 +338,15 @@ jobs:
 
           ## Verification status
 
-          The D95 console matrix passed on a PCH-1000 on 2026-12-10 against build
-          b135 (commit 5a562f4): all 87 rows pass, including the seven former PART
-          rows (M5, M10, M13, M14, M25, M26, M27). The UI regression fix row M88
-          then passed on build b136 (commit 7fae3fa): the corrected emission, one
-          pane stroke, the cursor-row OPEN/INSTALL, the port focus with EDIT PORT,
-          the singular count, the grammatical consequence, and the attached
-          host:port. M24's imc0: leg is N/A on the PCH-1000 (D154); the PCH-2000
-          row is future hardware. The release asset is a CI rebuild of the same
-          application source (src/ identical to 7fae3fa), with VITA_VERSION 01.01
-          and a CI-range build number.
+          The UX and bug pass was built as b142 from the application source
+          this release rebuilds. Its console rows are PENDING: the b142
+          handoff has not had a console pass, so this release does not claim
+          one. The last console-verified artifacts are b135 (the 87-row D95
+          matrix, commit 5a562f4) and b136 (the M88 UI regression row, commit
+          7fae3fa). M24's imc0: leg is N/A on the PCH-1000 (D154); the
+          PCH-2000 row is future hardware. The release asset is a CI rebuild
+          of the same application source as b142, with VITA_VERSION 02.00 and
+          a CI-range build number.
 
           The host suites also passed for this commit: ./tools/test/run.sh, the
           AddressSanitizer and ThreadSanitizer runs, and the preview render.
