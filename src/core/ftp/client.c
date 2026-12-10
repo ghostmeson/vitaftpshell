@@ -319,6 +319,7 @@ static void client_emit_op_done(FtpClient *client, int ok, FtpCause cause,
     event.cause = cause;
     event.operation = client->op;
     event.ok = ok;
+    event.reply_code = client->reply.code;
     event.detail = detail;
     event.file_kept = client->file_kept;
     if (client->op == FTP_CLIENT_OP_DOWNLOAD ||

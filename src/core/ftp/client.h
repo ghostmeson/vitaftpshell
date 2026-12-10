@@ -81,6 +81,10 @@ typedef struct {
     NetAddress peer; /* resolved address, valid from CONNECTING onward */
     FtpClientOperation operation;
     int ok;
+    /* U10: the final reply's code, so a refused write can be classified as a
+     * permission refusal (550-class) without parsing the detail text. 0 when
+     * no reply was read. */
+    int reply_code;
     const char *path;
     const char *detail;
     const ListingEntry *row;

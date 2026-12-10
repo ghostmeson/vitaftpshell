@@ -29,6 +29,8 @@ static const char *action_label(UiAction action)
         return "DOWNLOAD";
     case UI_ACTION_NEW_FOLDER:
         return "NEW FOLDER";
+    case UI_ACTION_NEW_TEXT:
+        return "NEW TEXT FILE";
     case UI_ACTION_RENAME:
         return "RENAME";
     case UI_ACTION_DELETE:

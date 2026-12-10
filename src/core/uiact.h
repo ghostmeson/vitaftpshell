@@ -52,6 +52,9 @@ typedef enum {
     UI_ACTION_UPLOAD,
     UI_ACTION_DOWNLOAD,
     UI_ACTION_NEW_FOLDER,
+    /* U9/R12: the editor-first new text file. The row sits after NEW FOLDER
+     * and opens an untitled buffer; nothing is created until a save. */
+    UI_ACTION_NEW_TEXT,
     UI_ACTION_RENAME,
     UI_ACTION_DELETE,
     UI_ACTION_REFRESH,
@@ -241,6 +244,9 @@ typedef enum {
      * REPLACE sends its term through FIND first, so no command needs two.
      * U6/R13 adds the match step: FIND with `index` 1 or -1 moves to the
      * next or previous match of the held term instead of searching again. */
+    /* U9/R12: open an empty untitled buffer. The name arrives on the first
+     * SAVE and carries no path. */
+    UI_CMD_TEXTEDIT_NEW,
     UI_CMD_TEXTEDIT_OPEN,
     UI_CMD_TEXTEDIT_EDIT,
     UI_CMD_TEXTEDIT_INSERT,

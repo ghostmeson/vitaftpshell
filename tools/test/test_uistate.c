@@ -2122,47 +2122,51 @@ static void test_archive_ledger_rows(void)
 {
     reset();
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 11);
     CHECK(s_state.actions.visible[0] == UI_ACTION_COPY);
     CHECK(s_state.actions.visible[1] == UI_ACTION_MOVE);
     CHECK(s_state.actions.visible[2] == UI_ACTION_UPLOAD);
     CHECK(s_state.actions.visible[3] == UI_ACTION_NEW_FOLDER);
-    CHECK(s_state.actions.visible[4] == UI_ACTION_RENAME);
-    CHECK(s_state.actions.visible[5] == UI_ACTION_COMPRESS);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_INSTALL);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[4] == UI_ACTION_NEW_TEXT);
+    CHECK(s_state.actions.visible[5] == UI_ACTION_RENAME);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_COMPRESS);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_INSTALL);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
     CHECK(s_state.actions.selected == UI_ACTION_COPY);
     CHECK(s_state.actions.first == 0);
 
     /* Ten rows fit, so the whole ledger moves without a scroll. */
     for (int i = 0; i < 9; ++i)
         send_key(UI_KEY_DOWN);
-    CHECK(s_state.actions.selected == UI_ACTION_DELETE);
+    CHECK(s_state.actions.selected == UI_ACTION_EXTRACT);
     CHECK(s_state.actions.first == 0);
+    send_key(UI_KEY_DOWN);
+    CHECK(s_state.actions.selected == UI_ACTION_DELETE);
+    CHECK(s_state.actions.first == 1);
 
-    for (int i = 0; i < 9; ++i)
+    for (int i = 0; i < 10; ++i)
         send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_COPY);
     CHECK(s_state.actions.first == 0);
 
-    /* A text file's eleventh row puts DELETE below the fold and scrolls. */
+    /* A text file's twelfth row puts DELETE below the fold and scrolls. */
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EDIT_TEXT);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
-    for (int i = 0; i < 10; ++i)
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EDIT_TEXT);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_DELETE);
+    for (int i = 0; i < 11; ++i)
         send_key(UI_KEY_DOWN);
     CHECK(s_state.actions.selected == UI_ACTION_DELETE);
-    CHECK(s_state.actions.first == 1);
+    CHECK(s_state.actions.first == 2);
 
     reset();
     send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible_count == 12);
     CHECK(!visible_has(UI_ACTION_EXTRACT));
     CHECK(!visible_has(UI_ACTION_COMPRESS));
 }
@@ -3809,11 +3813,11 @@ static void test_remote_read_only_actions(void)
 
 static void test_action_switch(void)
 {
-    /* The left pane keeps ten rows and never offers a switch. */
+    /* The left pane keeps eleven rows and never offers a switch. */
     reset();
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 11);
     CHECK(!visible_has(UI_ACTION_SWITCH_LOCAL));
     CHECK(!visible_has(UI_ACTION_SWITCH_REMOTE));
 
@@ -3822,9 +3826,9 @@ static void test_action_switch(void)
     send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_REMOTE);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
 
     /* The switch is reducer-only: no command, the new view is active, and
@@ -3840,11 +3844,11 @@ static void test_action_switch(void)
     /* The right local view adds SWITCH TO REMOTE last. */
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.actions.pane == UI_PANE_LOCAL_RIGHT);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_REMOTE);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_REMOTE] == 1);
     s_state.actions.selected = UI_ACTION_SWITCH_REMOTE;
     send_key(UI_KEY_CROSS);
@@ -3860,8 +3864,8 @@ static void test_action_switch(void)
     s_state.panes[UI_PANE_REMOTE].connected = 0;
     send_key(UI_KEY_TRIANGLE);
     CHECK(s_state.screen == UI_SCREEN_ACTIONS);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_SWITCH_LOCAL] == 1);
 
     /* U2/R4: a lost remote view offers recovery and the switch, nothing
@@ -4858,48 +4862,52 @@ static void test_remote_ledger_order_and_scroll(void)
     send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
     static const UiAction order[] = {
-        UI_ACTION_DOWNLOAD,   UI_ACTION_COPY,      UI_ACTION_MOVE,
-        UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,    UI_ACTION_INSTALL,
-        UI_ACTION_PREVIEW,    UI_ACTION_DELETE,    UI_ACTION_REFRESH,
-        UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
+        UI_ACTION_DOWNLOAD,   UI_ACTION_COPY,       UI_ACTION_MOVE,
+        UI_ACTION_NEW_FOLDER, UI_ACTION_NEW_TEXT,   UI_ACTION_RENAME,
+        UI_ACTION_INSTALL,    UI_ACTION_PREVIEW,    UI_ACTION_DELETE,
+        UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
     };
-    CHECK(s_state.actions.visible_count == 11);
-    for (int i = 0; i < 11; ++i)
+    CHECK(s_state.actions.visible_count == 12);
+    for (int i = 0; i < 12; ++i)
         CHECK(s_state.actions.visible[i] == (int)order[i]);
     CHECK(s_state.actions.first == 0);
 
     /* Ten rows draw; the switch is the one below the fold. */
     for (int i = 0; i < 9; ++i)
         send_key(UI_KEY_DOWN);
-    CHECK(s_state.actions.selected == UI_ACTION_DISCONNECT);
+    CHECK(s_state.actions.selected == UI_ACTION_REFRESH);
     CHECK(s_state.actions.first == 0);
     send_key(UI_KEY_DOWN);
-    CHECK(s_state.actions.selected == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.selected == UI_ACTION_DISCONNECT);
     CHECK(s_state.actions.first == 1);
+    send_key(UI_KEY_DOWN);
+    CHECK(s_state.actions.selected == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.first == 2);
 
     send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_DISCONNECT);
-    CHECK(s_state.actions.first == 1);
-    for (int i = 0; i < 9; ++i)
+    CHECK(s_state.actions.first == 2);
+    for (int i = 0; i < 10; ++i)
         send_key(UI_KEY_UP);
     CHECK(s_state.actions.selected == UI_ACTION_DOWNLOAD);
     CHECK(s_state.actions.first == 0);
 
-    /* The left local ledger is ten rows with no switch: transfer out, create,
-     * package, inspect, destructive. */
+    /* The left local ledger is eleven rows with no switch: transfer out,
+     * create, package, inspect, destructive. */
     reset();
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 11);
     CHECK(s_state.actions.visible[0] == UI_ACTION_COPY);
     CHECK(s_state.actions.visible[1] == UI_ACTION_MOVE);
     CHECK(s_state.actions.visible[2] == UI_ACTION_UPLOAD);
     CHECK(s_state.actions.visible[3] == UI_ACTION_NEW_FOLDER);
-    CHECK(s_state.actions.visible[4] == UI_ACTION_RENAME);
-    CHECK(s_state.actions.visible[5] == UI_ACTION_COMPRESS);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_INSTALL);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[4] == UI_ACTION_NEW_TEXT);
+    CHECK(s_state.actions.visible[5] == UI_ACTION_RENAME);
+    CHECK(s_state.actions.visible[6] == UI_ACTION_COMPRESS);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_INSTALL);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
     CHECK(!visible_has(UI_ACTION_SWITCH_LOCAL));
     CHECK(s_state.actions.first == 0);
 
@@ -4908,11 +4916,11 @@ static void test_remote_ledger_order_and_scroll(void)
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_DELETE);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_REMOTE);
 }
 
 /* D111: an armed set takes the first four rows on both panes, keeps COPY and
@@ -4931,12 +4939,13 @@ static void test_armed_ledger_orders(void)
         UI_ACTION_PASTE,           UI_ACTION_COPY,
         UI_ACTION_MOVE,            UI_ACTION_CLEAR_CLIPBOARD,
         UI_ACTION_UPLOAD,          UI_ACTION_NEW_FOLDER,
-        UI_ACTION_RENAME,          UI_ACTION_COMPRESS,
-        UI_ACTION_INSTALL,         UI_ACTION_PREVIEW,
-        UI_ACTION_EXTRACT,         UI_ACTION_DELETE,
+        UI_ACTION_NEW_TEXT,        UI_ACTION_RENAME,
+        UI_ACTION_COMPRESS,        UI_ACTION_INSTALL,
+        UI_ACTION_PREVIEW,         UI_ACTION_EXTRACT,
+        UI_ACTION_DELETE,
     };
-    CHECK(s_state.actions.visible_count == 12);
-    for (int i = 0; i < 12; ++i)
+    CHECK(s_state.actions.visible_count == 13);
+    for (int i = 0; i < 13; ++i)
         CHECK(s_state.actions.visible[i] == (int)left[i]);
     CHECK(s_state.actions.selected == UI_ACTION_PASTE);
 
@@ -4949,12 +4958,12 @@ static void test_armed_ledger_orders(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 13);
+    CHECK(s_state.actions.visible_count == 14);
     CHECK(s_state.actions.visible[0] == UI_ACTION_PASTE);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[11] == UI_ACTION_DELETE);
-    CHECK(s_state.actions.visible[12] == UI_ACTION_SWITCH_REMOTE);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[12] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible[13] == UI_ACTION_SWITCH_REMOTE);
 
     reset();
     s_state.clip_mode = UI_CLIP_COPY;
@@ -4967,20 +4976,21 @@ static void test_armed_ledger_orders(void)
     static const UiAction remote[] = {
         UI_ACTION_PASTE,      UI_ACTION_COPY,
         UI_ACTION_MOVE,       UI_ACTION_CLEAR_CLIPBOARD,
-        UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,
-        UI_ACTION_INSTALL,    UI_ACTION_PREVIEW,
-        UI_ACTION_DELETE,     UI_ACTION_REFRESH,
-        UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
+        UI_ACTION_NEW_FOLDER, UI_ACTION_NEW_TEXT,
+        UI_ACTION_RENAME,     UI_ACTION_INSTALL,
+        UI_ACTION_PREVIEW,    UI_ACTION_DELETE,
+        UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT,
+        UI_ACTION_SWITCH_LOCAL,
     };
-    CHECK(s_state.actions.visible_count == 12);
-    for (int i = 0; i < 12; ++i)
+    CHECK(s_state.actions.visible_count == 13);
+    for (int i = 0; i < 13; ++i)
         CHECK(s_state.actions.visible[i] == (int)remote[i]);
     CHECK(!visible_has(UI_ACTION_DOWNLOAD));
 
-    for (int i = 0; i < 11; ++i)
+    for (int i = 0; i < 12; ++i)
         send_key(UI_KEY_DOWN);
     CHECK(s_state.actions.selected == UI_ACTION_SWITCH_LOCAL);
-    CHECK(s_state.actions.first == 2);
+    CHECK(s_state.actions.first == 3);
 }
 
 /* R10/R12: the remote MOVE row is live for a file and a folder, reaches the
@@ -5047,7 +5057,7 @@ static void test_remote_paste_slot(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible_count == 13);
     CHECK(s_state.actions.visible[0] == UI_ACTION_PASTE);
     CHECK(!visible_has(UI_ACTION_DOWNLOAD));
     CHECK(s_state.actions.selected == UI_ACTION_PASTE);
@@ -6075,18 +6085,18 @@ static void test_edit_text_ledger(void)
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[8] == UI_ACTION_EDIT_TEXT);
-    CHECK(s_state.actions.visible[9] == UI_ACTION_EXTRACT);
-    CHECK(s_state.actions.visible[10] == UI_ACTION_DELETE);
+    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[9] == UI_ACTION_EDIT_TEXT);
+    CHECK(s_state.actions.visible[10] == UI_ACTION_EXTRACT);
+    CHECK(s_state.actions.visible[11] == UI_ACTION_DELETE);
     CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 1);
 
     /* A folder, `..`, a package, and an archive have no row at all. */
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 1;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 10);
+    CHECK(s_state.actions.visible_count == 11);
     CHECK(!visible_has(UI_ACTION_EDIT_TEXT));
 
     reset();
@@ -6181,10 +6191,10 @@ static void test_edit_text_ledger(void)
     send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 12);
-    CHECK(s_state.actions.visible[6] == UI_ACTION_PREVIEW);
-    CHECK(s_state.actions.visible[7] == UI_ACTION_EDIT_TEXT);
-    CHECK(s_state.actions.visible[11] == UI_ACTION_SWITCH_LOCAL);
+    CHECK(s_state.actions.visible_count == 13);
+    CHECK(s_state.actions.visible[7] == UI_ACTION_PREVIEW);
+    CHECK(s_state.actions.visible[8] == UI_ACTION_EDIT_TEXT);
+    CHECK(s_state.actions.visible[12] == UI_ACTION_SWITCH_LOCAL);
     CHECK(s_state.actions.enabled[UI_ACTION_EDIT_TEXT] == 1);
     s_state.panes[UI_PANE_REMOTE].perm_known = 1;
     s_state.panes[UI_PANE_REMOTE].perm_mask = 0;
@@ -6205,20 +6215,20 @@ static void test_edit_text_ledger_counts(void)
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible_count == 12);
 
     reset();
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
     s_state.active_pane = UI_PANE_LOCAL_RIGHT;
     s_state.panes[UI_PANE_LOCAL_RIGHT].selected = 2;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible_count == 13);
 
     reset();
     send_key(UI_KEY_R1);
     s_state.panes[UI_PANE_REMOTE].selected = 2;
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible_count == 13);
 
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
@@ -6228,7 +6238,7 @@ static void test_edit_text_ledger_counts(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 13);
+    CHECK(s_state.actions.visible_count == 14);
 
     reset();
     s_state.right_view = UI_PANE_LOCAL_RIGHT;
@@ -6240,7 +6250,7 @@ static void test_edit_text_ledger_counts(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 14);
+    CHECK(s_state.actions.visible_count == 15);
 
     reset();
     send_key(UI_KEY_R1);
@@ -6251,18 +6261,18 @@ static void test_edit_text_ledger_counts(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "/B.BIN");
     ui_actions_prepare(&s_state);
-    CHECK(s_state.actions.visible_count == 13);
+    CHECK(s_state.actions.visible_count == 14);
     CHECK(!visible_has(UI_ACTION_DOWNLOAD));
 
-    /* The multi-VPK INSTALL ALL variant adds its one row at rest (12 left,
-     * 13 right). An armed ledger keeps the row too, so it counts 14 and 15
-     * here; the plan's 12/13 armed variant line omits that row. */
+    /* The multi-VPK INSTALL ALL variant adds its one row at rest (13 left,
+     * 14 right). An armed ledger keeps the row too, so it counts 15 and 16
+     * here; the plan's armed variant line omits that row. */
     reset();
     s_state.panes[UI_PANE_LOCAL].selected = 2;
     set_local_marks("ux0:data/A.VPK", UI_ROW_FILE, 100, "ux0:data/B.VPK",
                     UI_ROW_FILE, 100);
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 12);
+    CHECK(s_state.actions.visible_count == 13);
     CHECK(visible_has(UI_ACTION_INSTALL_ALL));
 
     reset();
@@ -6280,7 +6290,7 @@ static void test_edit_text_ledger_counts(void)
     s_state.panes[UI_PANE_LOCAL_RIGHT].marked_bytes_known =
         s_state.panes[UI_PANE_LOCAL].marked_bytes_known;
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 13);
+    CHECK(s_state.actions.visible_count == 14);
     CHECK(visible_has(UI_ACTION_INSTALL_ALL));
 
     /* The remote ledger never carries INSTALL ALL, even with marked VPKs. */
@@ -6294,7 +6304,7 @@ static void test_edit_text_ledger_counts(void)
              "/B.VPK");
     send_key(UI_KEY_R1);
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 11);
+    CHECK(s_state.actions.visible_count == 12);
     CHECK(!visible_has(UI_ACTION_INSTALL_ALL));
 
     reset();
@@ -6307,7 +6317,7 @@ static void test_edit_text_ledger_counts(void)
     snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
              "ux0:data/A.TXT");
     send_key(UI_KEY_TRIANGLE);
-    CHECK(s_state.actions.visible_count == 14);
+    CHECK(s_state.actions.visible_count == 15);
 }
 
 static void test_edit_text_open(void)
@@ -6997,6 +7007,217 @@ static void test_texteditor_hold(void)
     CHECK(hold.value == 0);
 }
 
+/* U9/R12: the untitled buffer's view carries no path. */
+static void send_new_texteditor_view(UiTextEditorState state,
+                                     UiTextEditorSave save, int dirty,
+                                     uint32_t line_count, const char *message)
+{
+    UiTextEditorView view;
+
+    memset(&view, 0, sizeof(view));
+    view.generation = ++s_te_generation;
+    view.state = state;
+    view.save = save;
+    view.line_count = line_count;
+    view.dirty = dirty;
+    view.visible_lines = (int)(line_count < UI_TEXTEDITOR_LINES
+                                   ? line_count
+                                   : UI_TEXTEDITOR_LINES);
+    if (message != NULL)
+        snprintf(view.message, sizeof(view.message), "%s", message);
+    for (uint32_t i = 0; i < line_count && i < UI_TEXTEDITOR_LINES; ++i) {
+        snprintf(view.lines[i].text, sizeof(view.lines[i].text), "LINE %u",
+                 i + 1u);
+        view.lines[i].len = (uint16_t)strlen(view.lines[i].text);
+    }
+    ui_state_set_texteditor_view(&s_state, &view);
+    {
+        UiCommand hold;
+        (void)ui_state_texteditor_hold(&s_state, &hold);
+    }
+}
+
+static void test_new_text_ledger(void)
+{
+    /* The row sits immediately after NEW FOLDER in both orders. */
+    reset();
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(visible_has(UI_ACTION_NEW_TEXT));
+    CHECK(s_state.actions.visible[3] == UI_ACTION_NEW_FOLDER);
+    CHECK(s_state.actions.visible[4] == UI_ACTION_NEW_TEXT);
+    CHECK(s_state.actions.enabled[UI_ACTION_NEW_TEXT] == 1);
+
+    reset();
+    send_key(UI_KEY_R1);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(visible_has(UI_ACTION_NEW_TEXT));
+    CHECK(s_state.actions.visible[3] == UI_ACTION_NEW_FOLDER);
+    CHECK(s_state.actions.visible[4] == UI_ACTION_NEW_TEXT);
+
+    /* A read-only local mount dims with the mount reason. */
+    reset();
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "os0:");
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_readonly_rows, 2, 0);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(visible_has(UI_ACTION_NEW_TEXT));
+    CHECK(s_state.actions.enabled[UI_ACTION_NEW_TEXT] == 0);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_TEXT],
+                 "READ-ONLY MOUNT") == 0);
+
+    /* The ALL DRIVES root has no new-file row at all. */
+    reset();
+    snprintf(s_state.panes[UI_PANE_LOCAL].path,
+             sizeof(s_state.panes[UI_PANE_LOCAL].path), "*");
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_volume_rows, 2, 0);
+    send_key(UI_KEY_TRIANGLE);
+    CHECK(!visible_has(UI_ACTION_NEW_TEXT));
+
+    /* A remote pane dims while it reads, when it is disconnected, and when its
+     * permissions refuse every write. */
+    reset();
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_REMOTE].loading = 1;
+    ui_actions_prepare(&s_state);
+    CHECK(visible_has(UI_ACTION_NEW_TEXT));
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_TEXT], "READING") == 0);
+
+    s_state.panes[UI_PANE_REMOTE].loading = 0;
+    s_state.panes[UI_PANE_REMOTE].connected = 0;
+    ui_actions_prepare(&s_state);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_TEXT],
+                 "NOT CONNECTED") == 0);
+
+    s_state.panes[UI_PANE_REMOTE].connected = 1;
+    s_state.panes[UI_PANE_REMOTE].perm_known = 1;
+    s_state.panes[UI_PANE_REMOTE].perm_mask = 0;
+    ui_actions_prepare(&s_state);
+    CHECK(strcmp(s_state.actions.reason[UI_ACTION_NEW_TEXT], "READ ONLY") == 0);
+}
+
+static void test_new_text_open_and_save(void)
+{
+    /* The action opens an untitled buffer with no path. */
+    reset();
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_NEW_TEXT;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_WORKSPACE);
+    CHECK(s_state.texteditor.state == UI_TEXTEDITOR_OPENING);
+    CHECK(s_state.texteditor.new_file == 1);
+    CHECK(command(UI_CMD_TEXTEDIT_NEW) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_OPEN) == NULL);
+    if (command(UI_CMD_TEXTEDIT_NEW) != NULL)
+        CHECK(command(UI_CMD_TEXTEDIT_NEW)->pane == UI_PANE_LOCAL);
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 1,
+                             "");
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(s_state.texteditor.state == UI_TEXTEDITOR_OPEN);
+    CHECK(s_state.texteditor.new_file == 1);
+    CHECK(s_state.texteditor.path[0] == '\0');
+
+    /* An untouched buffer has nothing to save. */
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 1,
+                             "");
+    s_state.texteditor.rail_focus = 1;
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_SAVE;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 0);
+    CHECK(strcmp(s_state.texteditor.message, "NO CHANGES") == 0);
+
+    /* A dirty Save asks for the name first; the command carries the typed
+     * name and no close. */
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 1,
+                             "");
+    s_state.texteditor.rail_focus = 1;
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_SAVE;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_OPEN_IME) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE) == NULL);
+    CHECK(command(UI_CMD_OPEN_IME)->field == UI_FIELD_NAME);
+    CHECK(strcmp(command(UI_CMD_OPEN_IME)->title, "FILE NAME") == 0);
+    CHECK(s_state.text.open == 1);
+    ime_feed("notes");
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE) != NULL);
+    CHECK(strcmp(command(UI_CMD_TEXTEDIT_SAVE)->text, "notes") == 0);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE)->value == 0);
+    CHECK(strcmp(s_state.texteditor.new_name, "notes") == 0);
+    CHECK(s_state.texteditor.name_prompt == 0);
+
+    /* An existing target shows the overwrite card; CANCEL returns to the
+     * editor and sends the negative answer. */
+    {
+        UiStateEvent prompt;
+        memset(&prompt, 0, sizeof(prompt));
+        prompt.kind = UI_EVT_TEXTEDIT;
+        prompt.value = UI_TEXTEDITOR_PROMPT_FILE_CHANGED;
+        prompt.ok = 0;
+        snprintf(prompt.text, sizeof(prompt.text), "FILE CHANGED");
+        send_event(&prompt);
+    }
+    CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_FILE_CHANGED);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_OVERWRITE);
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE)->value == 0);
+    CHECK(s_state.texteditor.path[0] == '\0');
+
+    /* A failed first save keeps the name; the next Save seeds it. */
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_FAILED, 1,
+                             1, "SAVE FAILED");
+    CHECK(s_state.texteditor.path[0] == '\0');
+    CHECK(s_state.texteditor.new_file == 1);
+    s_state.texteditor.rail_focus = 1;
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_SAVE;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_OPEN_IME) != NULL);
+    CHECK(strcmp(command(UI_CMD_OPEN_IME)->text, "notes") == 0);
+
+    /* Back on an untouched buffer closes with no save and no name prompt. */
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 0, 1,
+                             "");
+    s_state.texteditor.rail_focus = 0;
+    s_command_count = send_key(UI_KEY_CIRCLE);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE)->value == 0);
+    CHECK(command(UI_CMD_OPEN_IME) == NULL);
+
+    /* Back with edits asks SAVE/DISCARD/CANCEL; SAVE asks the name and the
+     * answer carries the close-after flag. */
+    send_new_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 1,
+                             "");
+    s_state.texteditor.rail_focus = 0;
+    send_key(UI_KEY_CIRCLE);
+    CHECK(s_state.confirm.kind == UI_CONFIRM_TEXTEDIT_CLOSE);
+    CHECK(s_state.confirm.choices[0] == UI_CHOICE_CANCEL);
+    CHECK(s_state.confirm.choices[1] == UI_CHOICE_SAVE);
+    CHECK(s_state.confirm.choices[2] == UI_CHOICE_DISCARD);
+    send_key(UI_KEY_RIGHT);
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(command(UI_CMD_OPEN_IME) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_CLOSE) == NULL);
+    if (command(UI_CMD_OPEN_IME) != NULL)
+        CHECK(strcmp(command(UI_CMD_OPEN_IME)->text, "notes") == 0);
+    ime_feed("notes");
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE) != NULL);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE)->value == 1);
+
+    /* Once the worker publishes the created path, the buffer is no longer
+     * untitled and Save sends the save directly. */
+    send_texteditor_view(UI_TEXTEDITOR_OPEN, UI_TEXTEDITOR_SAVE_NONE, 1, 1, 0,
+                         "");
+    CHECK(s_state.texteditor.new_file == 0);
+    CHECK(strcmp(s_state.texteditor.path, "ux0:data/A.TXT") == 0);
+    s_state.texteditor.rail_focus = 1;
+    s_state.texteditor.rail_index = UI_TEXTEDITOR_ROW_SAVE;
+    s_command_count = send_key(UI_KEY_CROSS);
+    CHECK(command(UI_CMD_TEXTEDIT_SAVE) != NULL);
+    CHECK(command(UI_CMD_OPEN_IME) == NULL);
+}
+
 int main(void)
 {
     test_workspace_nav();
@@ -7104,6 +7325,8 @@ int main(void)
     test_password_screen();
     test_edit_text_ledger();
     test_edit_text_ledger_counts();
+    test_new_text_ledger();
+    test_new_text_open_and_save();
     test_edit_text_open();
     test_texteditor_keys();
     test_texteditor_close_paths();

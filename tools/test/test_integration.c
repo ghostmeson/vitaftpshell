@@ -624,7 +624,7 @@ static void test_local_rename_aside_notice(void)
     select_local_named(app, "OLD.TXT");
     fake_ime_queue_text("NEW.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -993,7 +993,7 @@ static void switch_right_view(App *app, int to_local)
     int want = (int)(to_local ? UI_ACTION_SWITCH_LOCAL
                               : UI_ACTION_SWITCH_REMOTE);
     for (int guard = 0;
-         guard < 12 && app_state(app)->actions.selected != want; ++guard)
+         guard < 16 && app_state(app)->actions.selected != want; ++guard)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == want);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1078,7 +1078,7 @@ static void test_local_file_actions(void)
     CHECK(app_state(app)->screen == UI_SCREEN_ACTIONS);
     CHECK(strcmp(app_state(app)->actions.path, "ux0:data/OLD.TXT") == 0);
     CHECK(app_state(app)->actions.enabled[UI_ACTION_DELETE] == 1);
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1105,7 +1105,7 @@ static void test_local_file_actions(void)
     select_local_named(app, "NEWDIR");
     fake_ime_queue_text("RENAMED");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1262,7 +1262,7 @@ static void test_delete_confirm_fresh(void)
     select_local_named(app, "A.TXT");
     press(app, INPUT_BIT(INPUT_SQUARE));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* COPY..DELETE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1279,7 +1279,7 @@ static void test_delete_confirm_fresh(void)
     /* The next delete must name B, never the removed A. */
     select_local_named(app, "B.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     CHECK(app_state(app)->screen == UI_SCREEN_CONFIRM);
@@ -1308,7 +1308,7 @@ static void test_delete_inside_tai_and_protected(void)
      * high-risk gate. */
     select_local_named(app, "x.suprx");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     CHECK(app_state(app)->screen == UI_SCREEN_CONFIRM);
@@ -1323,7 +1323,7 @@ static void test_delete_inside_tai_and_protected(void)
     /* Confirm it. */
     select_local_named(app, "x.suprx");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     press(app, INPUT_BIT(INPUT_RIGHT));
@@ -1334,7 +1334,7 @@ static void test_delete_inside_tai_and_protected(void)
     /* boot_config.txt is denied before a confirmation can open. */
     select_local_named(app, "boot_config.txt");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     CHECK(app_state(app)->confirm.kind == UI_CONFIRM_NONE);
@@ -1730,6 +1730,7 @@ static void test_remote_mutations(void)
     press(app, INPUT_BIT(INPUT_DOWN)); /* DOWNLOAD -> COPY */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> MOVE */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> NEW FOLDER */
+    press(app, INPUT_BIT(INPUT_DOWN)); /* -> NEW TEXT FILE */
     press(app, INPUT_BIT(INPUT_DOWN)); /* -> RENAME */
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1741,7 +1742,7 @@ static void test_remote_mutations(void)
     press(app, INPUT_BIT(INPUT_UP));
     press(app, INPUT_BIT(INPUT_UP));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 7; ++i)
+    for (int i = 0; i < 8; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* -> DELETE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1766,9 +1767,9 @@ static void test_remote_disconnect_and_reconnect(void)
     connect_site(app, peer);
     select_remote(app);
 
-    /* DISCONNECT is the eleventh remote action. */
+    /* DISCONNECT is the twelfth remote action. */
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DISCONNECT);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -1910,7 +1911,7 @@ static void test_remote_refresh(void)
     fake_peer_set_listing(peer, fresh);
 
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 9; ++i) /* DOWNLOAD, COPY, MOVE, ... -> REFRESH */
+    for (int i = 0; i < 10; ++i) /* DOWNLOAD, COPY, MOVE, ... -> REFRESH */
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_REFRESH);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3446,7 +3447,7 @@ static void test_deferred_worker_confirmation(void)
     enter_ux0_data(app);
     select_local_named(app, "DEL.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3495,7 +3496,7 @@ static void test_local_rename_conflict(void)
     select_local_named(app, "OLD.TXT");
     fake_ime_queue_text("NEW.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3514,7 +3515,7 @@ static void test_local_rename_conflict(void)
     select_local_named(app, "OLD.TXT");
     fake_ime_queue_text("NEW.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     press(app, INPUT_BIT(INPUT_CROSS));
     pump(app, NULL, 20);
@@ -3767,7 +3768,7 @@ static void test_cross_view_delete_reload(void)
     /* The left pane deletes A.TXT through ACTIONS. */
     select_view_named(app, UI_PANE_LOCAL, "A.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* COPY..DELETE */
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3813,7 +3814,7 @@ static void test_unaffected_local_view_stays(void)
 
     select_view_named(app, UI_PANE_LOCAL, "A.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 10; ++i)
+    for (int i = 0; i < 11; ++i)
         press(app, INPUT_BIT(INPUT_DOWN));
     CHECK(app_state(app)->actions.selected == UI_ACTION_DELETE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3956,7 +3957,7 @@ static void test_rename_reloads_parent(void)
     select_view_named(app, UI_PANE_LOCAL, "B.TXT");
     fake_ime_queue_text("C.TXT");
     press(app, INPUT_BIT(INPUT_TRIANGLE));
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
         press(app, INPUT_BIT(INPUT_DOWN)); /* COPY..RENAME */
     CHECK(app_state(app)->actions.selected == UI_ACTION_RENAME);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -9578,6 +9579,231 @@ static void test_texteditor_local(void)
     app_destroy(app);
 }
 
+/* U9/R12: the new-file flow at the worker boundary. Nothing exists until the
+ * first atomic save; the name normalization, overwrite question, failure
+ * return, and Back-with-edits close are the state changes. */
+static void test_texteditor_new_local(void)
+{
+    App *app = make_app_ex(NULL, NULL, "ux0:data", NULL, NULL);
+    CHECK(app != NULL);
+    if (app == NULL)
+        return;
+
+    HandoffTextEditor ed;
+
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+
+    /* Open an untitled buffer: one empty line, no path, no file. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.line_count == 1);
+    CHECK(ed.dirty == 0);
+    CHECK(!fake_fs_exists("ux0:data/notes.txt"));
+
+    /* The first save appends `.txt` and creates the file only then. */
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "hello");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    CHECK(ed.dirty == 1);
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(strcmp(ed.path, "ux0:data/notes.txt") == 0);
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ux0:data/notes.txt", body, sizeof(body));
+        CHECK(n == 5);
+        CHECK(memcmp(body, "hello", 5) == 0);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* The created file is in the folder listing the worker serves. */
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+    {
+        UiPaneState *pane = &app_state(app)->panes[UI_PANE_LOCAL];
+        int found = 0;
+        for (int i = 0; i < pane->row_count; ++i) {
+            if (strcmp(pane->rows[i].name, "notes.txt") == 0)
+                found = 1;
+        }
+        CHECK(found);
+    }
+
+    /* A typed `.txt` keeps its one suffix. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "two");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "plain.txt");
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(strcmp(ed.path, "ux0:data/plain.txt") == 0);
+    CHECK(fake_fs_exists("ux0:data/plain.txt"));
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* Another suffix gets `.txt` after it. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "md");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes.md");
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(strcmp(ed.path, "ux0:data/notes.md.txt") == 0);
+    CHECK(fake_fs_exists("ux0:data/notes.md.txt"));
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* An existing name asks before replacing it; CANCEL returns to the
+     * untitled buffer and the original bytes stay. */
+    fake_fs_seed_file("ux0:data/notes.txt", "original\n", 9);
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "changed");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(te_wait_prompt(app, UI_TEXTEDITOR_PROMPT_FILE_CHANGED, &ed, 60));
+    CHECK(ed.dirty == 1);
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ux0:data/notes.txt", body, sizeof(body));
+        CHECK(n == 9);
+        CHECK(memcmp(body, "original\n", 9) == 0);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.dirty == 1);
+
+    /* The retry asks again, and the accepted answer writes the new bytes. */
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(te_wait_prompt(app, UI_TEXTEDITOR_PROMPT_FILE_CHANGED, &ed, 60));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 1, NULL);
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(strcmp(ed.path, "ux0:data/notes.txt") == 0);
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ux0:data/notes.txt", body, sizeof(body));
+        CHECK(n == 7);
+        CHECK(memcmp(body, "changed", 7) == 0);
+    }
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* A failed first save returns to the untitled buffer; the same name works
+     * once the write succeeds. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "retry");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    fake_fs_fail_op(FAKE_FS_OP_WRITE, FS_IO);
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "retry");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 60));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.save == UI_TEXTEDITOR_SAVE_FAILED);
+    CHECK(ed.dirty == 1);
+    fake_fs_fail_op(FAKE_FS_OP_WRITE, FS_OK);
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "retry");
+    CHECK(te_wait_saved(app, &ed, 60));
+    CHECK(strcmp(ed.path, "ux0:data/retry.txt") == 0);
+    CHECK(fake_fs_exists("ux0:data/retry.txt"));
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+
+    /* Back on an untouched buffer closes and creates nothing. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 10));
+    CHECK(!fake_fs_exists("ux0:data/untitled.txt"));
+
+    /* A save from Back-with-edits carries the close flag and closes after the
+     * write. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "bye");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 1, "backed");
+    CHECK(te_wait(app, UI_TEXTEDITOR_CLOSED, &ed, 60));
+    {
+        char body[32];
+        size_t n = fake_fs_read_file("ux0:data/backed.txt", body, sizeof(body));
+        CHECK(n == 3);
+        CHECK(memcmp(body, "bye", 3) == 0);
+    }
+    CHECK(!worker_texteditor_active(app_worker(app)));
+
+    /* A name the path table refuses keeps the buffer and writes nothing. */
+    te_push(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    te_push(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "denied");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 10));
+    te_push(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "../escape");
+    CHECK(te_wait(app, UI_TEXTEDITOR_OPEN, &ed, 20));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.save == UI_TEXTEDITOR_SAVE_FAILED);
+    te_push(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    te_ticks(app, 3);
+
+    app_destroy(app);
+}
+
+/* U9/R12: the action reaches the untitled buffer through the app, the dirty
+ * Save asks for the name through the system dialog, and the created path keeps
+ * the editor open; a Back-with-edits save closes after its write. */
+static void test_texteditor_new_app(void)
+{
+    App *app = make_app_ex(NULL, NULL, "ux0:data", NULL, NULL);
+    CHECK(app != NULL);
+    if (app == NULL)
+        return;
+
+    open_view_path(app, UI_PANE_LOCAL, "ux0:data");
+    app_actions_choose(app, UI_ACTION_NEW_TEXT);
+    CHECK(app_wait_screen(app, UI_SCREEN_TEXT_EDITOR, 100));
+    CHECK(app_state(app)->texteditor.new_file == 1);
+    CHECK(app_state(app)->texteditor.view.path[0] == '\0');
+    CHECK(app_state(app)->texteditor.view.line_count == 1);
+
+    /* Type one line. */
+    fake_ime_queue_text("hello");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 30);
+    CHECK(app_state(app)->texteditor.dirty == 1);
+    CHECK(app_state(app)->texteditor.view.current_len == 5);
+
+    /* Save asks for the name; the answer creates `appnote.txt`. */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    press(app, INPUT_BIT(INPUT_DOWN));
+    press(app, INPUT_BIT(INPUT_DOWN));
+    fake_ime_queue_text("appnote");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 120);
+    CHECK(app_state(app)->screen == UI_SCREEN_TEXT_EDITOR);
+    CHECK(app_state(app)->texteditor.new_file == 0);
+    CHECK(strcmp(app_state(app)->texteditor.view.path,
+                 "ux0:data/appnote.txt") == 0);
+    CHECK(content_is("ux0:data/appnote.txt", "hello"));
+    CHECK(worker_texteditor_active(app_worker(app)) == 1);
+
+    /* Back with edits asks; SAVE writes the open path and closes. */
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    fake_ime_queue_text("changed");
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 30);
+    CHECK(app_state(app)->texteditor.dirty == 1);
+    press(app, INPUT_BIT(INPUT_CIRCLE));
+    CHECK(app_state(app)->confirm.kind == UI_CONFIRM_TEXTEDIT_CLOSE);
+    press(app, INPUT_BIT(INPUT_RIGHT));
+    press(app, INPUT_BIT(INPUT_CROSS));
+    pump(app, NULL, 120);
+    CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
+    CHECK(app_state(app)->texteditor.state == UI_TEXTEDITOR_CLOSED);
+    CHECK(worker_texteditor_active(app_worker(app)) == 0);
+    CHECK(content_is("ux0:data/appnote.txt", "changed"));
+
+    app_destroy(app);
+}
+
 /* U7: the app's editor lane, IME routing, and power hold through app_tick. */
 static void test_texteditor_app(void)
 {
@@ -9676,7 +9902,9 @@ int main(void)
     test_power_hold_shared();
     test_power_hold_install();
     test_texteditor_local();
+    test_texteditor_new_local();
     test_texteditor_app();
+    test_texteditor_new_app();
     test_pch1000_drive_list();
     test_right_local_listing_keeps_left();
     test_right_local_error_on_right();

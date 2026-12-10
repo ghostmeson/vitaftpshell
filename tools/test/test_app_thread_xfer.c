@@ -2505,6 +2505,94 @@ static void test_remote_editor(void)
     app_destroy(app);
 }
 
+/* U9/R12: a new remote text file uses the same editor-first flow; its first
+ * save joins the current remote folder, normalizes `.txt`, and creates the
+ * target through the temp-plus-rename. */
+static void test_remote_editor_new(void)
+{
+    App *app = make_app(NULL, NULL);
+    if (app == NULL)
+        return;
+
+    static const char *listing =
+        "type=file;size=12;modify=20240101000000; NOTES.TXT\r\n"
+        "type=file;size=9;modify=20240101000000; OTHER.TXT\r\n";
+    static const char *payload = "ALPHA\nBRAVO\n";
+    PeerThread script;
+    memset(&script, 0, sizeof(script));
+    script.peer = fake_peer_create();
+    CHECK(script.peer != NULL);
+    if (script.peer == NULL) {
+        app_destroy(app);
+        return;
+    }
+    fake_peer_set_listing(script.peer, listing);
+    fake_peer_set_payload(script.peer, payload);
+
+    pthread_t thread;
+    int peer_started = start_peer_thread(&script, &thread);
+    CHECK(peer_started);
+    connect_site(app);
+
+    HandoffTextEditor ed;
+
+    push_editor(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 6000));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.line_count == 1);
+    CHECK(ed.dirty == 0);
+
+    push_editor(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "hello");
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 1000));
+    CHECK(ed.dirty == 1);
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(wait_editor_saved(app, &ed, 6000));
+    CHECK(strcmp(ed.path, "/notes.txt") == 0);
+    CHECK(strcmp(fake_peer_last_stor(script.peer),
+                 "/notes.txt.vtps.part") == 0);
+    CHECK(fake_peer_rename_count(script.peer) >= 1);
+    {
+        char stored[64];
+        size_t n = fake_peer_stor_bytes(script.peer, stored, sizeof(stored));
+        CHECK(n == 5);
+        CHECK(memcmp(stored, "hello", 5) == 0);
+    }
+
+    /* An existing remote name asks before replacing it; CANCEL returns to the
+     * untitled buffer, and the accepted retry writes. */
+    fake_peer_set_exists_path(script.peer, "/notes.txt");
+    fake_peer_set_exists_size(script.peer, 5);
+    push_editor(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_CLOSED, &ed, 2000));
+    push_editor(app, UI_CMD_TEXTEDIT_NEW, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 6000));
+    push_editor(app, UI_CMD_TEXTEDIT_EDIT, NULL, 0, 0, "second");
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 1000));
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(wait_editor_prompt(app, UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED, &ed,
+                             6000));
+    CHECK(ed.dirty == 1);
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_OPEN, &ed, 2000));
+    CHECK(ed.path[0] == '\0');
+    CHECK(ed.dirty == 1);
+
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 0, "notes");
+    CHECK(wait_editor_prompt(app, UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED, &ed,
+                             6000));
+    push_editor(app, UI_CMD_TEXTEDIT_SAVE, NULL, 0, 1, NULL);
+    CHECK(wait_editor_saved(app, &ed, 6000));
+    CHECK(strcmp(ed.path, "/notes.txt") == 0);
+
+    push_editor(app, UI_CMD_TEXTEDIT_CLOSE, NULL, 0, 0, NULL);
+    CHECK(wait_editor_state(app, UI_TEXTEDITOR_CLOSED, &ed, 2000));
+
+    if (peer_started)
+        stop_peer_thread(&script, thread);
+    fake_peer_destroy(script.peer);
+    app_destroy(app);
+}
+
 int main(void)
 {
     test_download_completes();
@@ -2533,6 +2621,7 @@ int main(void)
     test_preview_keeps_batch_counter();
     test_remote_peek_lists();
     test_remote_editor();
+    test_remote_editor_new();
 
     if (s_failures != 0) {
         fprintf(stderr, "test_app_thread_xfer: %d failure(s)\n", s_failures);

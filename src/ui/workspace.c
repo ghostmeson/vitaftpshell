@@ -7,6 +7,7 @@
 
 #include "core/fmt.h"
 #include "core/fileicon.h"
+#include "core/listing.h"
 #include "gfx/file_icons.h"
 #include "gfx/font.h"
 #include "gfx/layout.h"
@@ -179,6 +180,19 @@ static Rect band(const UiState *state, UiPane pane, const LayoutRect *r)
                       sizeof(subject), TEXT_TRACK_NONE);
     } else {
         float text_max = width;
+
+        /* U10/R13: a folder whose known permissions grant no write bit says
+         * so in the value slot; the name and path are never hidden. Unknown
+         * permissions draw no badge. */
+        if (p->perm_known && (p->perm_mask & LISTING_PERM_WRITES) == 0) {
+            snprintf(value, sizeof(value), "READ ONLY");
+            value_color = C_RED;
+            text_max -= font_width_role(TEXT_READING, value,
+                                        TEXT_TRACK_NONE) +
+                        PANE_PATH_GAP;
+            if (text_max < 0.0f)
+                text_max = 0.0f;
+        }
 
         if (p->site[0] != '\0') {
             char host[128];

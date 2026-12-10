@@ -330,8 +330,8 @@ src/ui/texteditor.c	role	TEXT_LABEL	number	1
 src/ui/texteditor.c	role	TEXT_READING	display	1
 src/ui/texteditor.c	role	TEXT_READING	fitted	1
 src/ui/texteditor.c	role	TEXT_READING	fitted	2
-src/ui/texteditor.c	role	TEXT_READING	path	1
 src/ui/texteditor.c	role	TEXT_READING	prefix	1
+src/ui/texteditor.c	role	TEXT_READING	shown	1
 src/ui/texteditor.c	role	TEXT_READING	span	1
 src/ui/texteditor.c	role	TEXT_SMALL	"BACK"	1
 src/ui/texteditor.c	role	TEXT_SMALL	"CLOSE"	1
@@ -385,6 +385,7 @@ src/ui/workspace.c	role	TEXT_READING	separator	1
 src/ui/workspace.c	role	TEXT_READING	value	1
 src/ui/workspace.c	role	TEXT_READING	value	2
 src/ui/workspace.c	role	TEXT_READING	value	3
+src/ui/workspace.c	role	TEXT_READING	value	4
 src/ui/workspace.c	role	TEXT_SMALL	"ACTIONS"	1
 src/ui/workspace.c	role	TEXT_SMALL	"DISMISS"	1
 src/ui/workspace.c	role	TEXT_SMALL	"FONT FAILURE - NAMES UPPERCASE ONLY. NON-ASCII BOXED"	1

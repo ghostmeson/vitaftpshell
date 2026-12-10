@@ -553,6 +553,12 @@ typedef struct {
     int overlong;
     int queued_save;
     int hidden;
+    /* U9/R12: the untitled buffer waits for a name on its first save. The
+     * name is kept so a failed first save can be retried without retyping. */
+    int new_file;
+    int name_prompt;
+    int name_prompt_close;
+    char new_name[PATH_NAME_MAX];
     /* U7/R12: the last hold the worker was told about. True while the editor
      * is dirty or the system dialog is open. */
     int hold;

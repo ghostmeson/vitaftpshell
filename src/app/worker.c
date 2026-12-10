@@ -14244,6 +14244,9 @@ struct TextEditorJob {
     UiTextEditorPrompt save_prompt;
     UiTextEditorSave save;
     int close_after_save;
+    /* U9/R12: the buffer has no path until its first successful save. A failed
+     * first save returns the job to this state. */
+    int new_file;
     int hold;
     uint32_t first_line;
     uint32_t horizontal;
@@ -14284,6 +14287,14 @@ struct TextEditorJob {
 static void te_message(TextEditorJob *job, const char *text)
 {
     fmt_copy(job->message, sizeof(job->message), text != NULL ? text : "");
+}
+
+/* R12: a failed first save returns to the untitled buffer so the next Save
+ * asks for the name again. The reducer keeps the typed name. */
+static void te_untitle_new_file(TextEditorJob *job)
+{
+    if (job != NULL && job->new_file)
+        job->path[0] = '\0';
 }
 
 static UiTextEditorState te_state(const TextEditorJob *job)
@@ -14519,6 +14530,10 @@ static void te_save_failed(Worker *worker, TextEditorJob *job,
         ftp_temp_abort(worker->ports.fs, &job->temp);
         job->temp_open = 0;
     }
+    /* R12: a failed first save returns to the untitled buffer; the reducer
+     * keeps the name it prompted with. */
+    if (job->new_file)
+        job->path[0] = '\0';
     job->save = UI_TEXTEDITOR_SAVE_FAILED;
     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
     job->stage = TE_READY;
@@ -14569,12 +14584,97 @@ static void te_open_step(Worker *worker, TextEditorJob *job)
     }
 }
 
+/* R12: `notes` becomes `notes.txt`, while `notes.txt` keeps its one suffix.
+ * The comparison is folded because the exposed volumes are. */
+static int te_new_file_name(const char *typed, char *out, size_t cap)
+{
+    char name[PATH_NAME_MAX];
+    size_t len;
+
+    if (typed == NULL)
+        return 0;
+    len = strlen(typed);
+    if (len == 0 || len >= sizeof(name))
+        return 0;
+    memcpy(name, typed, len + 1u);
+    if (!path_ci_ends_with(name, ".txt")) {
+        if (len + 4u >= sizeof(name))
+            return 0;
+        memcpy(name + len, ".txt", 5u);
+    }
+    if (!path_name_is_safe(name) || strlen(name) >= cap)
+        return 0;
+    fmt_copy(out, cap, name);
+    return 1;
+}
+
+/*
+ * R12: build the first save's target from the typed name. The local side is a
+ * Vita path and passes path_check_write; the remote side joins the current
+ * remote folder and is checked against the server's own path rules.
+ */
+static int te_new_file_target(Worker *worker, TextEditorJob *job,
+                              const char *typed, char *why, size_t why_cap)
+{
+    char name[PATH_NAME_MAX];
+
+    if (why != NULL && why_cap > 0)
+        fmt_copy(why, why_cap, "INVALID NAME");
+    if (!te_new_file_name(typed, name, sizeof(name)))
+        return 0;
+
+    if (job->remote) {
+        const char *folder =
+            worker->remote_path[0] != '\0' ? worker->remote_path : "/";
+        size_t folder_len = strlen(folder);
+        int slash = folder_len > 0 && folder[folder_len - 1u] == '/';
+        int n = snprintf(job->path, sizeof(job->path), "%s%s%s", folder,
+                         slash ? "" : "/", name);
+        if (n <= 0 || (size_t)n >= sizeof(job->path)) {
+            if (why != NULL && why_cap > 0)
+                fmt_copy(why, why_cap, "PATH TOO LONG");
+            job->path[0] = '\0';
+            return 0;
+        }
+        return 1;
+    }
+
+    {
+        Path target;
+        PathRisk risk = PATH_RISK_NORMAL;
+        PathResult check;
+
+        if (path_join(worker->local_path[local_index((UiPane)job->pane)],
+                      name, &target) != PATH_OK) {
+            if (why != NULL && why_cap > 0)
+                fmt_copy(why, why_cap, "INVALID PATH");
+            return 0;
+        }
+        check = path_check_write(target.text, 0, &risk);
+        if (check != PATH_OK) {
+            if (why != NULL && why_cap > 0)
+                fmt_copy(why, why_cap,
+                         path_result_reason(check, target.text));
+            return 0;
+        }
+        if (strlen(target.text) >= sizeof(job->path)) {
+            if (why != NULL && why_cap > 0)
+                fmt_copy(why, why_cap, "PATH TOO LONG");
+            return 0;
+        }
+        fmt_copy(job->path, sizeof(job->path), target.text);
+    }
+    return 1;
+}
+
 static void te_begin_save(Worker *worker, TextEditorJob *job, int overwrite)
 {
     job->save_overwrite = overwrite;
     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
     job->save = UI_TEXTEDITOR_SAVE_RUNNING;
-    job->stage = TE_SAVE_CHECK;
+    /* R12: a new file has no original to compare, so the staleness check is
+     * skipped; the atomic temp-plus-rename still creates it. */
+    job->stage = job->new_file ? TE_SAVE_BACKUP : TE_SAVE_CHECK;
     job->check_offset = 0;
     te_message(job, "SAVING");
     te_publish(worker, job, UI_TEXTEDITOR_SAVING);
@@ -14726,6 +14826,7 @@ static void te_step_saving(Worker *worker, TextEditorJob *job)
             return;
         }
         textbuf_mark_saved_at(job->buf, job->save_generation);
+        job->new_file = 0;
         job->save = UI_TEXTEDITOR_SAVE_SAVED;
         te_message(job, "SAVED");
         te_transfer_done(worker, job, 1, "SAVED");
@@ -15057,6 +15158,7 @@ static void te_remote_save_begin(Worker *worker, TextEditorJob *job)
         const char *why = worker->connected ? "SITE CHANGED" : "SESSION LOST";
         job->remote_lost = 1;
         job->remote_stage = TE_REMOTE_NONE;
+        te_untitle_new_file(job);
         te_message(job, why);
         te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
         te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_RECONNECT, why);
@@ -15083,6 +15185,24 @@ static void te_remote_save_stat(Worker *worker, TextEditorJob *job,
     if (event->unsupported && !job->stat_retry_size) {
         job->stat_retry_size = 1;
         job->stat_started = 0;
+        return;
+    }
+
+    /* R12: a new file has no captured facts to compare. The stat only
+     * decides whether the name already exists; an unsupported answer cannot
+     * confirm it, so the atomic temp-plus-rename proceeds. */
+    if (job->new_file) {
+        if (!event->unsupported && event->exists && !job->save_overwrite_ok) {
+            job->remote_stage = TE_REMOTE_SAVE_ASK;
+            job->save_prompt = UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED;
+            job->save = UI_TEXTEDITOR_SAVE_NONE;
+            te_message(job, "REMOTE FILE EXISTS");
+            te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+            te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_REMOTE_CHANGED,
+                      "REMOTE FILE EXISTS");
+            return;
+        }
+        job->remote_stage = TE_REMOTE_SAVE_BACKUP;
         return;
     }
 
@@ -15158,6 +15278,7 @@ static void te_remote_write_backup(Worker *worker, TextEditorJob *job)
     if (!job->remote_backup_written) {
         if (!te_remote_backup_path(worker, job)) {
             job->remote_stage = TE_REMOTE_SAVE_ASK;
+            te_untitle_new_file(job);
             te_publish(worker, job, UI_TEXTEDITOR_OPEN);
             te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
                       job->message);
@@ -15169,6 +15290,7 @@ static void te_remote_write_backup(Worker *worker, TextEditorJob *job)
         if (r != FS_OK) {
             job->remote_stage = TE_REMOTE_SAVE_ASK;
             job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_untitle_new_file(job);
             te_message(job, "BACKUP FAILED");
             te_publish(worker, job, UI_TEXTEDITOR_OPEN);
             te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_BACKUP_FAILED,
@@ -15192,6 +15314,7 @@ static void te_remote_write_spool(Worker *worker, TextEditorJob *job)
     if (textbuf_prepare_save(job->buf) != TEXTBUF_OK) {
         job->remote_stage = TE_REMOTE_SAVE_ASK;
         job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_untitle_new_file(job);
         te_message(job, "FILE TOO LARGE");
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return;
@@ -15206,6 +15329,7 @@ static void te_remote_write_spool(Worker *worker, TextEditorJob *job)
         worker->ports.fs->remove(worker->ports.fs->ctx, save_path);
         job->remote_stage = TE_REMOTE_SAVE_ASK;
         job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_untitle_new_file(job);
         te_message(job, "SAVE FAILED");
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return;
@@ -15217,6 +15341,7 @@ static void te_remote_write_spool(Worker *worker, TextEditorJob *job)
                              sizeof(job->spool))) {
         job->remote_stage = TE_REMOTE_SAVE_ASK;
         job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_untitle_new_file(job);
         te_message(job, "NAME TOO LONG");
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return;
@@ -15246,6 +15371,7 @@ static void te_remote_probe(Worker *worker, TextEditorJob *job,
                                  sizeof(job->spool))) {
             job->remote_stage = TE_REMOTE_SAVE_ASK;
             job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_untitle_new_file(job);
             te_message(job, "NAME TOO LONG");
             te_publish(worker, job, UI_TEXTEDITOR_OPEN);
             return;
@@ -15269,6 +15395,7 @@ static void te_remote_upload_done(Worker *worker, TextEditorJob *job,
     if (event->total_known && event->total > 0 && event->bytes == event->total) {
         job->remote_stage = TE_REMOTE_NONE;
         job->save = UI_TEXTEDITOR_SAVE_UNCONFIRMED;
+        te_untitle_new_file(job);
         te_message(job, "SAVE UNCONFIRMED");
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         te_prompt(worker, job, UI_TEXTEDITOR_PROMPT_SAVE_UNCONFIRMED,
@@ -15295,12 +15422,14 @@ static void te_remote_rename_done(Worker *worker, TextEditorJob *job,
 
     if (textbuf_checkpoint_commit(job->buf) != TEXTBUF_OK) {
         job->save = UI_TEXTEDITOR_SAVE_FAILED;
+        te_untitle_new_file(job);
         te_message(job, "SAVE FAILED");
         job->remote_stage = TE_REMOTE_NONE;
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return;
     }
     textbuf_mark_saved_at(job->buf, job->save_generation);
+    job->new_file = 0;
     job->save_overwrite_ok = 0;
     job->remote_temp_valid = 0;
     job->remote_size = textbuf_serialized_size(job->buf);
@@ -15333,6 +15462,9 @@ static void te_remote_cleanup_done(Worker *worker, TextEditorJob *job,
     job->save_overwrite_ok = 0;
     if (event != NULL && event->ok)
         job->remote_temp_valid = 0;
+    /* R12: a failed first save returns to the untitled buffer. */
+    if (job->new_file)
+        job->path[0] = '\0';
     job->save = UI_TEXTEDITOR_SAVE_FAILED;
     te_message(job, job->remote_cleanup_fail ? "SERVER CANNOT REPLACE"
                                              : "SAVE FAILED");
@@ -15497,6 +15629,7 @@ static void __attribute__((noinline)) te_remote_pump(Worker *worker, TextEditorJ
             te_remote_send_stat(worker, job, job->path) < 0) {
             job->remote_stage = TE_REMOTE_SAVE_ASK;
             job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_untitle_new_file(job);
             te_message(job, "REMOTE STATUS FAILED");
             te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         }
@@ -15528,6 +15661,7 @@ static void __attribute__((noinline)) te_remote_pump(Worker *worker, TextEditorJ
             te_remote_send_stat(worker, job, job->spool) < 0) {
             job->remote_stage = TE_REMOTE_SAVE_ASK;
             job->save = UI_TEXTEDITOR_SAVE_FAILED;
+            te_untitle_new_file(job);
             te_message(job, "REMOTE STATUS FAILED");
             te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         }
@@ -15897,6 +16031,72 @@ int worker_texteditor_open(Worker *worker, const char *path, UiPane pane)
     return 1;
 }
 
+/* U9/R12: the untitled buffer. It touches no filesystem: the job opens with
+ * an empty one-line document and a NULL path, and the first save creates the
+ * target through the atomic temp-plus-rename. */
+static int worker_texteditor_new(Worker *worker, UiPane pane)
+{
+    TextEditorJob *job;
+    TextBufLimits limits;
+    const Site *site = NULL;
+    int remote = !ui_pane_is_local(pane);
+
+    if (worker == NULL)
+        return 0;
+    if (worker->texteditor != NULL) {
+        emit_error(worker, pane, "EDITOR BUSY", OP_CAUSE_APP, OP_STAGE_COMMAND);
+        return 0;
+    }
+    if (remote) {
+        if (!worker->connected) {
+            emit_error(worker, pane, "NOT CONNECTED", OP_CAUSE_APP,
+                       OP_STAGE_COMMAND);
+            return 0;
+        }
+        if (worker->connecting_valid)
+            site = &worker->connecting_site;
+        else if (worker->last_site_index >= 0)
+            site = site_book_at(&worker->book,
+                                (unsigned)worker->last_site_index);
+        if (site == NULL) {
+            emit_error(worker, pane, "SITE NOT FOUND", OP_CAUSE_APP,
+                       OP_STAGE_COMMAND);
+            return 0;
+        }
+    }
+
+    job = calloc(1, sizeof(*job));
+    if (job == NULL) {
+        emit_error(worker, pane, "NO MEMORY", OP_CAUSE_APP, OP_STAGE_COMMAND);
+        return 0;
+    }
+    job->io = malloc(64u * 1024u);
+    textbuf_limits_default(&limits, remote);
+    job->buf = textbuf_open_begin(&limits);
+    if (job->io == NULL || job->buf == NULL ||
+        textbuf_open_finish(job->buf) != TEXTBUF_OK) {
+        free(job->io);
+        if (job->buf != NULL)
+            textbuf_free(job->buf);
+        free(job);
+        emit_error(worker, pane, "NO MEMORY", OP_CAUSE_APP, OP_STAGE_COMMAND);
+        return 0;
+    }
+    job->stage = TE_READY;
+    job->pane = pane;
+    job->save = UI_TEXTEDITOR_SAVE_NONE;
+    job->new_file = 1;
+    if (remote) {
+        job->remote = 1;
+        job->site = *site;
+        editplan_claims_init(&job->claims);
+    }
+    worker->texteditor = job;
+    te_message(job, "");
+    te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+    return 1;
+}
+
 /* U6/R13: L and R step the held find without searching from a new term. The
  * scan restarts at line 0 so a previous match is reachable; the cursor is put
  * back when nothing lies in that direction. */
@@ -15956,6 +16156,8 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
 
     if (worker == NULL || command == NULL)
         return 0;
+    if (command->type == UI_CMD_TEXTEDIT_NEW)
+        return worker_texteditor_new(worker, (UiPane)command->pane);
     if (command->type == UI_CMD_TEXTEDIT_OPEN) {
         TextEditorJob *current = worker->texteditor;
         if (current != NULL && current->remote &&
@@ -16072,6 +16274,60 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
         return 1;
     }
     case UI_CMD_TEXTEDIT_SAVE:
+        /* R12: the first save of an untitled buffer carries the typed name in
+         * `text` and the close-after flag in `value`. The worker normalizes
+         * the `.txt` suffix, checks the target, and only then starts the
+         * atomic save. */
+        if (job->new_file && command->text[0] != '\0' &&
+            job->path[0] == '\0') {
+            char why[128];
+            job->close_after_save = command->value ? 1 : 0;
+            if (!te_new_file_target(worker, job, command->text, why,
+                                    sizeof(why))) {
+                job->save = UI_TEXTEDITOR_SAVE_FAILED;
+                job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
+                te_message(job, why);
+                te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+                return 1;
+            }
+            if (job->remote) {
+                if (job->remote_lost) {
+                    te_untitle_new_file(job);
+                    te_message(job, "SESSION LOST");
+                    te_publish(worker, job, UI_TEXTEDITOR_SESSION_LOST);
+                    return 1;
+                }
+                job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
+                job->stat_started = 0;
+                job->stat_retry_size = 0;
+                job->save = UI_TEXTEDITOR_SAVE_QUEUED;
+                job->remote_stage = TE_REMOTE_SAVE_STAT;
+                te_message(job, "SAVING");
+                te_publish(worker, job, UI_TEXTEDITOR_SAVING);
+                return 1;
+            }
+            {
+                FsEntry entry;
+                FsResult fr = worker->ports.fs->stat(worker->ports.fs->ctx,
+                                                     job->path, &entry);
+                if (fr == FS_OK) {
+                    job->save_prompt = UI_TEXTEDITOR_PROMPT_FILE_CHANGED;
+                    job->save = UI_TEXTEDITOR_SAVE_NONE;
+                    job->stage = TE_READY;
+                    te_message(job, "FILE EXISTS");
+                    te_publish(worker, job, UI_TEXTEDITOR_OPEN);
+                    te_prompt(worker, job,
+                              UI_TEXTEDITOR_PROMPT_FILE_CHANGED, "FILE EXISTS");
+                    return 1;
+                }
+                if (fr != FS_NOT_FOUND) {
+                    te_save_failed(worker, job, "SAVE FAILED");
+                    return 1;
+                }
+            }
+            te_begin_save(worker, job, 1);
+            return 1;
+        }
         if (job->remote) {
             if (job->remote_lost) {
                 te_message(job, "SESSION LOST");
@@ -16082,7 +16338,11 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                 if (command->value) {
                     job->save_overwrite_ok = 1;
                     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
-                    job->remote_stage = TE_REMOTE_START_REFRESH;
+                    /* R12: a new file skips the staleness walk; it has no
+                     * captured facts to compare. */
+                    job->remote_stage = job->new_file
+                                            ? TE_REMOTE_SAVE_BACKUP
+                                            : TE_REMOTE_START_REFRESH;
                     job->save = UI_TEXTEDITOR_SAVE_QUEUED;
                     te_message(job, "SAVING");
                     te_publish(worker, job, UI_TEXTEDITOR_SAVING);
@@ -16093,6 +16353,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
                     job->save = UI_TEXTEDITOR_SAVE_NONE;
                     job->close_after_save = 0;
+                    te_untitle_new_file(job);
                     te_message(job, "SAVE CANCELLED");
                     te_publish(worker, job, UI_TEXTEDITOR_OPEN);
                 }
@@ -16123,6 +16384,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                 } else {
                     job->save_prompt = UI_TEXTEDITOR_PROMPT_NONE;
                     job->close_after_save = 0;
+                    te_untitle_new_file(job);
                     te_message(job, "SAVE CANCELLED");
                     job->save = UI_TEXTEDITOR_SAVE_NONE;
                     te_publish(worker, job, UI_TEXTEDITOR_OPEN);
@@ -16221,6 +16483,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
                 job->save_overwrite_ok = 0;
                 job->save = UI_TEXTEDITOR_SAVE_NONE;
                 job->close_after_save = 0;
+                te_untitle_new_file(job);
                 te_message(job, "SAVE CANCELLED");
                 te_publish(worker, job, UI_TEXTEDITOR_OPEN);
                 return 1;
@@ -16246,6 +16509,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
         job->close_after_save = 0;
         job->save = UI_TEXTEDITOR_SAVE_NONE;
         job->stage = TE_READY;
+        te_untitle_new_file(job);
         te_message(job, "SAVE CANCELLED");
         te_publish(worker, job, UI_TEXTEDITOR_OPEN);
         return 1;
@@ -16298,7 +16562,7 @@ int worker_texteditor_command(Worker *worker, const UiCommand *command)
 
 static void handle_command(Worker *worker, const UiCommand *command)
 {
-    if (command->type >= UI_CMD_TEXTEDIT_OPEN &&
+    if (command->type >= UI_CMD_TEXTEDIT_NEW &&
         command->type <= UI_CMD_TEXTEDIT_RECONNECT) {
         (void)worker_texteditor_command(worker, command);
         return;

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "core/listing.h"
 #include "core/uistate.h"
 #include "gfx/font.h"
 #include "gfx/layout.h"
@@ -838,6 +839,27 @@ static void test_header(void)
     CHECK(header_identity_runs_disjoint());
 }
 
+/* U10/R13: the remote band says READ ONLY in red only when the known
+ * permissions grant no write bit; unknown or writable draws no badge. */
+static void test_remote_read_only_badge(void)
+{
+    setup();
+    s_state.panes[UI_PANE_REMOTE].perm_known = 1;
+    s_state.panes[UI_PANE_REMOTE].perm_mask = 0;
+    render();
+    CHECK(trace_has_text_color("READ ONLY", C_RED));
+
+    s_state.panes[UI_PANE_REMOTE].perm_known = 0;
+    s_state.panes[UI_PANE_REMOTE].perm_mask = 0;
+    render();
+    CHECK(!trace_has_text("READ ONLY"));
+
+    s_state.panes[UI_PANE_REMOTE].perm_known = 1;
+    s_state.panes[UI_PANE_REMOTE].perm_mask = LISTING_PERM_WRITES;
+    render();
+    CHECK(!trace_has_text("READ ONLY"));
+}
+
 static void test_regions(void)
 {
     setup();
@@ -1266,6 +1288,7 @@ int main(void)
     test_aside_notice_done();
     test_header();
     test_regions();
+    test_remote_read_only_badge();
     test_pane_band();
     test_session_lost();
 

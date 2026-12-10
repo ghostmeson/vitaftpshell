@@ -1212,17 +1212,18 @@ static void cursor_mem_clear(UiPaneState *pane)
  * last; only the right local view draws a switch. */
 static const UiAction LOCAL_ORDER[] = {
     UI_ACTION_COPY,       UI_ACTION_MOVE,       UI_ACTION_UPLOAD,
-    UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,     UI_ACTION_COMPRESS,
-    UI_ACTION_INSTALL,    UI_ACTION_INSTALL_ALL, UI_ACTION_PREVIEW,
-    UI_ACTION_EDIT_TEXT,  UI_ACTION_EXTRACT,    UI_ACTION_DELETE,
-    UI_ACTION_SWITCH_REMOTE,
+    UI_ACTION_NEW_FOLDER, UI_ACTION_NEW_TEXT,   UI_ACTION_RENAME,
+    UI_ACTION_COMPRESS,   UI_ACTION_INSTALL,    UI_ACTION_INSTALL_ALL,
+    UI_ACTION_PREVIEW,    UI_ACTION_EDIT_TEXT,  UI_ACTION_EXTRACT,
+    UI_ACTION_DELETE,     UI_ACTION_SWITCH_REMOTE,
 };
 
 static const UiAction REMOTE_ORDER[] = {
     UI_ACTION_DOWNLOAD,   UI_ACTION_COPY,       UI_ACTION_MOVE,
-    UI_ACTION_NEW_FOLDER, UI_ACTION_RENAME,     UI_ACTION_INSTALL,
-    UI_ACTION_PREVIEW,    UI_ACTION_EDIT_TEXT,  UI_ACTION_DELETE,
-    UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT, UI_ACTION_SWITCH_LOCAL,
+    UI_ACTION_NEW_FOLDER, UI_ACTION_NEW_TEXT,   UI_ACTION_RENAME,
+    UI_ACTION_INSTALL,    UI_ACTION_PREVIEW,    UI_ACTION_EDIT_TEXT,
+    UI_ACTION_DELETE,     UI_ACTION_REFRESH,    UI_ACTION_DISCONNECT,
+    UI_ACTION_SWITCH_LOCAL,
 };
 
 /* D111: the four rows that lead an armed ledger, in order. One table drives
@@ -1249,6 +1250,7 @@ static int action_is_write(UiAction action)
     case UI_ACTION_UPLOAD:
     case UI_ACTION_DOWNLOAD:
     case UI_ACTION_NEW_FOLDER:
+    case UI_ACTION_NEW_TEXT:
     case UI_ACTION_RENAME:
     case UI_ACTION_DELETE:
     case UI_ACTION_EXTRACT:
@@ -1285,10 +1287,11 @@ static int action_for_pane(UiPane pane, UiAction action, UiClipMode clip)
     if (action == UI_ACTION_DOWNLOAD)
         return clip == UI_CLIP_NONE;
     return action == UI_ACTION_COPY || action == UI_ACTION_MOVE ||
-           action == UI_ACTION_NEW_FOLDER || action == UI_ACTION_RENAME ||
-           action == UI_ACTION_DELETE || action == UI_ACTION_REFRESH ||
-           action == UI_ACTION_DISCONNECT || action == UI_ACTION_INSTALL ||
-           action == UI_ACTION_PREVIEW || action == UI_ACTION_EDIT_TEXT;
+           action == UI_ACTION_NEW_FOLDER || action == UI_ACTION_NEW_TEXT ||
+           action == UI_ACTION_RENAME || action == UI_ACTION_DELETE ||
+           action == UI_ACTION_REFRESH || action == UI_ACTION_DISCONNECT ||
+           action == UI_ACTION_INSTALL || action == UI_ACTION_PREVIEW ||
+           action == UI_ACTION_EDIT_TEXT;
 }
 
 static void append_action(UiActions *actions, UiAction action, UiPane pane,
@@ -1802,9 +1805,13 @@ void ui_actions_prepare(UiState *state)
         if (dest_read_only) {
             disable(actions, UI_ACTION_PASTE, "READ-ONLY MOUNT");
             disable(actions, UI_ACTION_NEW_FOLDER, "READ-ONLY MOUNT");
+            disable(actions, UI_ACTION_NEW_TEXT, "READ-ONLY MOUNT");
         }
-        if (virtual_root)
+        if (virtual_root) {
             disable(actions, UI_ACTION_NEW_FOLDER, "ROOT");
+            /* R12: a new text file has no destination at the drive list. */
+            remove_visible(actions, UI_ACTION_NEW_TEXT);
+        }
         if (pane->mark_count > 1)
             disable(actions, UI_ACTION_RENAME, "ONE ITEM ONLY");
         if (state->clip_mode != UI_CLIP_NONE) {
@@ -1835,6 +1842,7 @@ void ui_actions_prepare(UiState *state)
             disable(actions, UI_ACTION_MOVE, "NOT CONNECTED");
             disable(actions, UI_ACTION_PASTE, "NOT CONNECTED");
             disable(actions, UI_ACTION_NEW_FOLDER, "NOT CONNECTED");
+            disable(actions, UI_ACTION_NEW_TEXT, "NOT CONNECTED");
             disable(actions, UI_ACTION_RENAME, "NOT CONNECTED");
             disable(actions, UI_ACTION_DELETE, "NOT CONNECTED");
             disable(actions, UI_ACTION_REFRESH, "NOT CONNECTED");
@@ -1847,6 +1855,7 @@ void ui_actions_prepare(UiState *state)
             disable(actions, UI_ACTION_MOVE, "READING");
             disable(actions, UI_ACTION_PASTE, "READING");
             disable(actions, UI_ACTION_NEW_FOLDER, "READING");
+            disable(actions, UI_ACTION_NEW_TEXT, "READING");
             disable(actions, UI_ACTION_RENAME, "READING");
             disable(actions, UI_ACTION_DELETE, "READING");
             disable(actions, UI_ACTION_REFRESH, "READING");
@@ -1889,6 +1898,7 @@ void ui_actions_prepare(UiState *state)
             disable(actions, UI_ACTION_PASTE, "READ ONLY");
             disable(actions, UI_ACTION_MOVE, "READ ONLY");
             disable(actions, UI_ACTION_NEW_FOLDER, "READ ONLY");
+            disable(actions, UI_ACTION_NEW_TEXT, "READ ONLY");
             disable(actions, UI_ACTION_RENAME, "READ ONLY");
             disable(actions, UI_ACTION_DELETE, "READ ONLY");
         }
@@ -1901,6 +1911,7 @@ void ui_actions_prepare(UiState *state)
             disable(actions, UI_ACTION_MOVE, "TRANSFER IN PROGRESS");
             disable(actions, UI_ACTION_PASTE, "TRANSFER IN PROGRESS");
             disable(actions, UI_ACTION_NEW_FOLDER, "TRANSFER IN PROGRESS");
+            disable(actions, UI_ACTION_NEW_TEXT, "TRANSFER IN PROGRESS");
             disable(actions, UI_ACTION_RENAME, "TRANSFER IN PROGRESS");
             disable(actions, UI_ACTION_DELETE, "TRANSFER IN PROGRESS");
             disable(actions, UI_ACTION_REFRESH, "TRANSFER IN PROGRESS");
@@ -2055,6 +2066,70 @@ static void texteditor_begin_open(UiState *state, UiPane pane,
         set_status(state, "WAITING FOR NETWORK LANE");
 }
 
+/*
+ * R12/KTD9: the new-file entry opens an empty buffer with no path. Nothing is
+ * written and nothing is stat'd; the worker publishes OPEN at once, and the
+ * name arrives only when the first save needs a target.
+ */
+static void texteditor_begin_new(UiState *state, UiPane pane, UiCommand *out,
+                                 int max, int *count)
+{
+    UiTextEditor *editor = &state->texteditor;
+    UiCommand *c;
+
+    texteditor_reset(editor);
+    editor->state = UI_TEXTEDITOR_OPENING;
+    editor->pane = pane;
+    editor->origin_screen = UI_SCREEN_WORKSPACE;
+    editor->new_file = 1;
+    editor->rail_index = UI_TEXTEDITOR_ROW_FIND;
+    editor->match_case = 0;
+    editor->cursor_line = 0;
+    editor->cursor_column = 0;
+    editor->first_line = 0;
+    editor->horizontal = 0;
+
+    c = emit(out, max, count, UI_CMD_TEXTEDIT_NEW);
+    if (c != NULL)
+        c->pane = pane;
+}
+
+/* R12: the untitled buffer has no path until its first save. */
+static int texteditor_needs_name(const UiTextEditor *editor)
+{
+    return editor->new_file && editor->path[0] == '\0';
+}
+
+/*
+ * R12: the system dialog collects the file name. A failed first save keeps the
+ * last name so the prompt seeds it; `close_after` is set only by the
+ * Back-with-edits SAVE answer.
+ */
+static void texteditor_ask_name(UiState *state, UiCommand *out, int max,
+                                int *count, int close_after)
+{
+    UiTextEditor *editor = &state->texteditor;
+    UiCommand *c = emit(out, max, count, UI_CMD_OPEN_IME);
+
+    if (c == NULL)
+        return;
+    c->field = UI_FIELD_NAME;
+    c->value = PATH_NAME_MAX - 1;
+    c->index = 0;
+    fmt_copy(c->title, sizeof(c->title), "FILE NAME");
+    fmt_copy(c->text, sizeof(c->text), editor->new_name);
+
+    state->text.open = 1;
+    state->text.field = UI_FIELD_NAME;
+    state->text.masked = 0;
+    state->text.max = PATH_NAME_MAX - 1;
+    fmt_copy(state->text.title, sizeof(state->text.title), "FILE NAME");
+    fmt_copy(state->text.value, sizeof(state->text.value), editor->new_name);
+
+    editor->name_prompt = 1;
+    editor->name_prompt_close = close_after;
+}
+
 /* R1/R4: the window follows the cursor in whole rows. */
 static void texteditor_reveal(UiTextEditor *editor)
 {
@@ -2181,6 +2256,10 @@ static void texteditor_run_rail(UiState *state, UiCommand *out, int max,
         }
         if (!editor->dirty) {
             texteditor_message(editor, "NO CHANGES");
+            return;
+        }
+        if (texteditor_needs_name(editor)) {
+            texteditor_ask_name(state, out, max, count, 0);
             return;
         }
         {
@@ -2601,6 +2680,13 @@ static void texteditor_confirm_choice(UiState *state, UiConfirmKind kind,
             if (texteditor_save_running(editor)) {
                 snprintf(c->warning, sizeof(c->warning),
                          "SAVE IN PROGRESS.");
+                return;
+            }
+            if (texteditor_needs_name(editor)) {
+                /* R12: Back-with-edits SAVE asks the name; the answer saves
+                 * and then closes. */
+                close_confirm(state, 0);
+                texteditor_ask_name(state, out, max, count, 1);
                 return;
             }
             cmd = emit(out, max, count, UI_CMD_TEXTEDIT_CLOSE);
@@ -3894,6 +3980,19 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
+        /* U9/R12: NEW TEXT FILE opens the untitled editor. The reducer has
+         * already removed the row where it cannot apply; a stale ledger that
+         * still names it must not create anything. */
+        if (action == UI_ACTION_NEW_TEXT) {
+            if (!ui_state_writes_allowed(state)) {
+                set_status(state, "FONT UNAVAILABLE");
+                return;
+            }
+            leave_screen(state);
+            texteditor_begin_new(state, state->active_pane, out, max, count);
+            return;
+        }
+
         /* R1/R10: EXTRACT is the cursor archive, whole. It never reads the
          * marks; the worker reopens the file and owns the authoritative
          * non-archive and read-only refusals. */
@@ -4206,7 +4305,8 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             return;
         }
 
-        if (!state->actions.has_selection && action != UI_ACTION_NEW_FOLDER) {
+        if (!state->actions.has_selection && action != UI_ACTION_NEW_FOLDER &&
+            action != UI_ACTION_NEW_TEXT) {
             set_status(state, "NO SELECTION");
             return;
         }
@@ -5000,6 +5100,12 @@ void ui_state_set_texteditor_view(UiState *state, const UiTextEditorView *view)
         editor->cursor_column = view->cursor_column;
         editor->first_line = view->first_line;
         editor->horizontal = view->horizontal;
+        /* R12: the first save publishes its new path; from then on the buffer
+         * is an ordinary file and Save no longer asks for a name. */
+        if (view->path[0] != '\0') {
+            fmt_copy(editor->path, sizeof(editor->path), view->path);
+            editor->new_file = 0;
+        }
         /* R13: a find that found nothing is not an active find. */
         if (strcmp(view->message, "NOT FOUND") == 0)
             editor->find_active = 0;
@@ -5791,6 +5897,45 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
              * wrong value reopens it with WRONG PASSWORD. */
             secret_zero(state->text.value, sizeof(state->text.value));
             ui_state_password_close(state);
+            break;
+        }
+        /* R12: the untitled buffer's name prompt answers the editor, not the
+         * site book. The typed name travels raw; the worker normalizes the
+         * `.txt` suffix and checks the target. */
+        if (state->texteditor.name_prompt &&
+            state->text.field == UI_FIELD_NAME &&
+            state->screen == UI_SCREEN_TEXT_EDITOR) {
+            UiTextEditor *editor = &state->texteditor;
+            int close_after = editor->name_prompt_close;
+            const char *text =
+                event->ime_text != NULL ? event->ime_text : event->text;
+            size_t len = event->ime_text != NULL ? event->ime_len
+                                                 : strlen(event->text);
+
+            state->text.open = 0;
+            editor->name_prompt = 0;
+            editor->name_prompt_close = 0;
+            if (!event->ok)
+                break;
+            if (event->truncated) {
+                texteditor_message(editor, "NAME TRUNCATED");
+                break;
+            }
+            if (len == 0) {
+                texteditor_message(editor, "NAME REQUIRED");
+                break;
+            }
+            if (len > PATH_NAME_MAX - 1u)
+                len = PATH_NAME_MAX - 1u;
+            memcpy(editor->new_name, text, len);
+            editor->new_name[len] = '\0';
+            {
+                UiCommand *cmd = emit(out, max, &count, UI_CMD_TEXTEDIT_SAVE);
+                if (cmd != NULL) {
+                    fmt_copy(cmd->text, sizeof(cmd->text), editor->new_name);
+                    cmd->value = close_after ? 1 : 0;
+                }
+            }
             break;
         }
         /* U6/R7: the editor's three field ids copy the transient result into

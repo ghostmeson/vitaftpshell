@@ -86,13 +86,15 @@ static void header_draw(const UiState *state, const LayoutRect *r)
     const UiTextEditor *editor = &state->texteditor;
     const UiTextEditorView *view = &editor->view;
     const char *path = view->path[0] != '\0' ? view->path : editor->path;
+    /* R12: an untitled buffer has no path until its first save. */
+    const char *shown = path[0] != '\0' ? path : "UNTITLED";
     char fitted[PATH_MAX_LEN + 4];
     char line[32];
 
     float path_max =
         (float)LAYOUT_RIGHT - ((float)r->x + (float)LAYOUT_MARGIN) -
         font_width_role(TEXT_TITLE, "UNSAVED", TEXT_TRACK_TITLE) - 12.0f;
-    font_fit_role(TEXT_READING, path, path_max, fitted, sizeof(fitted),
+    font_fit_role(TEXT_READING, shown, path_max, fitted, sizeof(fitted),
                   TEXT_TRACK_NONE);
     font_text_role(TEXT_READING, fitted, (float)r->x + (float)LAYOUT_MARGIN,
                    EDITOR_HEADER_PATH_Y, C_CYAN, TEXT_TRACK_NONE);
