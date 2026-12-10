@@ -1660,15 +1660,9 @@ static void test_preview_queues_behind_transfer(void)
     cancel.type = UI_CMD_CANCEL_NETWORK;
     CHECK(handoff_command_push(app_handoff(app), &cancel) == 1);
 
-    int started = 0;
-    for (int i = 0; i < TICK_LIMIT && !started; ++i) {
-        (void)app_tick(app);
-        if (app_state(app)->preview.state != UI_PREVIEW_QUEUED &&
-            app_state(app)->preview.state != UI_PREVIEW_DECODING)
-            started = 1;
-    }
-    CHECK(started);
-    CHECK(app_state(app)->preview.state == UI_PREVIEW_TEXT);
+    /* The preview passes through READING/FETCHING_TEXT before TEXT; wait for
+     * the terminal text state instead of the first non-queued state. */
+    CHECK(wait_preview_state(app, UI_PREVIEW_TEXT));
     CHECK(app_state(app)->preview.payload.data != NULL);
     CHECK(strstr((const char *)app_state(app)->preview.payload.data,
                  "BRAVO") != NULL);

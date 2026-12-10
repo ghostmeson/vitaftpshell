@@ -8,7 +8,7 @@ This file is an **index**, not the full evidence record:
 - [`VERIFICATION.md`](VERIFICATION.md) owns the hardware matrix, the logs, the
   core-dump analysis, and the host-test evidence.
 - [`DECISIONS.md`](DECISIONS.md) owns the numbered product and architecture
-  choices (D53–D153 for this period).
+  choices (D53–D154 for this period).
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) owns the layering and port rules.
 - [`DESIGN.md`](DESIGN.md) owns the settled layout, states, and input.
 
@@ -27,12 +27,12 @@ passes.
 
 ## Current state
 
-- **Current product artifact:** `vitaftpshell-v01.00-b133.vpk`, 1,674,046
+- **Current product artifact:** `vitaftpshell-v01.00-b135.vpk`, 1,675,946
   bytes, SHA-256
-  `037f36338c93a6746a17a7ec86830249b74e8e9367385785370054180647613c`.
-  It adds the text editor (D130-D137), the simplification pass, the code-review
-  fixes (D138), and the horizontal-pan fix on b125's power tick; M74-M87 are
-  PENDING.
+  `91c91e23442020ef121ff466b946f881b899b822b1152c7edaf3684219310cde`.
+  It adds the UI polish (D140-D153) and its review fixes on the b133 editor;
+  the D95 console pass on 2026-12-10 made all 87 matrix rows PASS, so the
+  project is `verified` (D154 records M24's PCH-1000 `imc0:` leg as N/A).
 - **Previous product artifact:** `vitaftpshell-v01.00-b132.vpk`, 1,674,445
   bytes, SHA-256
   `1f61e4ab5de9e1443170cb2ef7b69f12ecde8b2cbbc51db8a617431b0aed1b16`;
@@ -94,11 +94,22 @@ passes.
   M27's site-book wrap, dock entry, and clamping remain unobserved. The feature
   rows M28-M32 (b85), the clipboard row M35, and the type rows M36-M38 (b112
   host) are PENDING. The launcher and LiveArea rows M33-M34 are PENDING; the
-  art has not been seen on a console. M5 remains
+  art has not been seen on a console. M5 remained
   PART only for a FileZilla rename/delete and the full three-volume browse;
-  M10, M13, M14, M25, M26, and M27 are partly observed; every other row awaits
-  the code-freeze pass (D95). The matrix is 87 rows: 80 PENDING and 7 PART; the
-  text-editor rows M74-M87 are PENDING.
+  M10, M13, M14, M25, M26, and M27 were partly observed. The b135 pass on
+  2026-12-10 completed them and every other row: 87 PASS, 0 PENDING, 0 PART,
+  with M24's `imc0:` leg N/A on the PCH-1000 (D154).
+
+## Host test flake (b135, host)
+
+**Symptom:** `test_app_thread_xfer` failed at the preview-queue case under the
+full ASan run (`preview.state == UI_PREVIEW_TEXT`) while passing standalone.
+The test stopped at the first state that was neither `QUEUED` nor `DECODING`,
+which can be `READING` or `FETCHING_TEXT`, then asserted `TEXT` immediately.
+
+**Fix:** wait for `UI_PREVIEW_TEXT` through the existing `wait_preview_state`
+helper instead of the first non-queued state. Test-only; no app behavior
+change. Host suite, ASan, and TSan pass.
 
 ## Text editor (b133, host)
 
