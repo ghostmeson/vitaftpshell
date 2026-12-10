@@ -153,11 +153,21 @@ int input_repeat_poll(InputRepeat *repeat, const InputState *state,
     int stick_y = stick_step(stick_choose(state->stick_y, state->right_stick_y));
 
     if ((stick_x != 0 || stick_y != 0) && now_ms >= repeat->next_stick_ms) {
+        if (!repeat->stick_held) {
+            repeat->stick_held = 1;
+            repeat->stick_start_ms = now_ms;
+        }
         push(out, max, &count, UI_INPUT_STICK, UI_KEY_NONE, 0, stick_x,
              stick_y);
-        repeat->next_stick_ms = now_ms + INPUT_STICK_REPEAT_MS;
+        uint64_t interval =
+            now_ms - repeat->stick_start_ms >= INPUT_STICK_ACCEL_MS
+                ? INPUT_STICK_FAST_MS
+                : INPUT_STICK_REPEAT_MS;
+        repeat->next_stick_ms = now_ms + interval;
     } else if (stick_x == 0 && stick_y == 0) {
         repeat->next_stick_ms = 0;
+        repeat->stick_held = 0;
+        repeat->stick_start_ms = 0;
     }
 
     return count;

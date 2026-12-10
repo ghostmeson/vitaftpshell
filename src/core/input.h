@@ -18,7 +18,12 @@
 #define INPUT_STICK_FULL 127
 #define INPUT_STICK_STEP_MIN 1
 #define INPUT_STICK_STEP_MAX 5
-#define INPUT_STICK_REPEAT_MS 100
+/* U4/KTD3: the list stick repeats at 140 ms, accelerating to 50 ms after
+ * 600 ms held. The step magnitude stays in the event for the editor pan and
+ * the preview scroll; the list screens clamp it to one row. */
+#define INPUT_STICK_REPEAT_MS 140
+#define INPUT_STICK_FAST_MS 50
+#define INPUT_STICK_ACCEL_MS 600
 
 typedef enum {
     UI_KEY_NONE = 0,
@@ -55,6 +60,9 @@ typedef struct {
     UiKey held;
     uint64_t next_repeat_ms;
     uint64_t next_stick_ms;
+    /* U4/KTD3: the deflection's start, for the acceleration interval. */
+    uint64_t stick_start_ms;
+    int stick_held;
 } InputRepeat;
 
 void input_repeat_init(InputRepeat *repeat);

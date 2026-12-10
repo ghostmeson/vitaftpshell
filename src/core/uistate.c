@@ -3351,15 +3351,21 @@ static void set_site_failure(UiState *state, const char *text)
 /* The site book is a wrapping list too. A wrap starts a fresh window instead
  * of leaving the old offset behind: down shows the top, up shows the last
  * window (R24, AE11). */
-static void move_site_selection(UiState *state, int delta)
+static void move_site_selection(UiState *state, int delta, int wrap)
 {
     UiSiteList *sites = &state->sites;
     if (sites->count <= 0)
         return;
 
     int raw = sites->selected + delta;
-    int next = ((raw % sites->count) + sites->count) % sites->count;
-    int wrapped = raw < 0 || raw >= sites->count;
+    int next;
+    int wrapped = 0;
+    if (wrap) {
+        next = ((raw % sites->count) + sites->count) % sites->count;
+        wrapped = raw < 0 || raw >= sites->count;
+    } else {
+        next = raw < 0 ? 0 : raw >= sites->count ? sites->count - 1 : raw;
+    }
     sites->selected = next;
 
     if (wrapped) {
@@ -3378,10 +3384,10 @@ static void handle_sites_key(UiState *state, const UiStateEvent *event,
 {
     switch (event->key) {
     case UI_KEY_UP:
-        move_site_selection(state, -1);
+        move_site_selection(state, -1, 1);
         return;
     case UI_KEY_DOWN:
-        move_site_selection(state, 1);
+        move_site_selection(state, 1, 1);
         return;
     case UI_KEY_CROSS: {
         if (state->sites.count <= 0) {
@@ -5144,13 +5150,14 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         }
         if (state->screen == UI_SCREEN_WORKSPACE &&
             state->focus == UI_FOCUS_LIST) {
-            /* The stick moves the cursor like a list control: the step is the
-             * deflection and the view follows, never a detached scroll. */
-            move_selection(&state->panes[state->active_pane], event->stick_y,
-                           1);
+            /* U4/KTD3: one row per tilt on the lists, clamped at the ends;
+             * the deflection's magnitude belongs to the editor and the card
+             * scroll. */
+            move_selection(&state->panes[state->active_pane],
+                           event->stick_y > 0 ? 1 : -1, 0);
         } else if (state->screen == UI_SCREEN_SITES &&
                    state->focus == UI_FOCUS_SITES) {
-            move_site_selection(state, event->stick_y);
+            move_site_selection(state, event->stick_y > 0 ? 1 : -1, 0);
         }
         break;
     case UI_EVT_LISTING_BEGIN: {

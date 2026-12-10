@@ -278,29 +278,25 @@ static void test_stick_selection(void)
         snprintf(s_many_rows[i].name, sizeof(s_many_rows[i].name), "F%02d", i);
     ui_state_set_rows(&s_state, UI_PANE_LOCAL, s_many_rows, 15, 0);
 
+    /* U4/R7: one row per tilt, whatever the deflection. */
     send_stick(1);
     CHECK(s_state.panes[UI_PANE_LOCAL].selected == 1);
     CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 0);
 
     send_stick(5);
-    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 6);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 2);
     CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 0);
 
     send_stick(5);
-    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 11);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 3);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 3);
+    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 0);
 
     send_stick(-5);
-    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 6);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 3);
-
-    /* A step above the window moves the view back with the cursor. */
-    send_stick(-5);
-    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 1);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 1);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 2);
+    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 0);
 }
 
-static void test_stick_wrap(void)
+static void test_stick_clamp(void)
 {
     reset();
     for (int i = 0; i < 40; ++i)
@@ -310,14 +306,18 @@ static void test_stick_wrap(void)
     s_state.panes[UI_PANE_LOCAL].selected = 38;
     s_state.panes[UI_PANE_LOCAL].scroll = 29;
 
-    /* A full deflection from row 38 of 40 lands on row 3. */
+    /* The list clamps at the ends; only the d-pad wraps. */
     send_stick(5);
-    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 3);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 3);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 39);
+    send_stick(5);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 39);
 
     send_stick(-5);
     CHECK(s_state.panes[UI_PANE_LOCAL].selected == 38);
-    CHECK(s_state.panes[UI_PANE_LOCAL].scroll == 30);
+    s_state.panes[UI_PANE_LOCAL].selected = 0;
+    s_state.panes[UI_PANE_LOCAL].scroll = 0;
+    send_stick(-5);
+    CHECK(s_state.panes[UI_PANE_LOCAL].selected == 0);
 
     /* Up on the first row wraps to the last; Down on the last wraps back. */
     s_state.panes[UI_PANE_LOCAL].selected = 0;
@@ -3078,26 +3078,26 @@ static void test_sites_stick(void)
     CHECK(s_state.sites.selected == 7);
     CHECK(s_state.sites.first == 2);
 
-    /* The stick moves by its step, wraps, and resets the window. */
+    /* U4/R7: one row per tilt, clamped; the d-pad wraps. */
     send_stick(1);
-    CHECK(s_state.sites.selected == 0);
-    CHECK(s_state.sites.first == 0);
+    CHECK(s_state.sites.selected == 7);
+    CHECK(s_state.sites.first == 2);
 
     send_stick(-1);
-    CHECK(s_state.sites.selected == 7);
-    CHECK(s_state.sites.first == 2);
+    CHECK(s_state.sites.selected == 6);
 
     send_stick(-5);
-    CHECK(s_state.sites.selected == 2);
-    CHECK(s_state.sites.first == 2);
+    CHECK(s_state.sites.selected == 5);
 
     send_stick(5);
+    CHECK(s_state.sites.selected == 6);
+
+    s_state.sites.selected = 0;
+    send_stick(-5);
+    CHECK(s_state.sites.selected == 0);
+
+    send_key(UI_KEY_UP);
     CHECK(s_state.sites.selected == 7);
-    CHECK(s_state.sites.first == 2);
-
-    send_stick(5);
-    CHECK(s_state.sites.selected == 4);
-    CHECK(s_state.sites.first == 0);
 }
 
 /* R25: only the workspace lists and the site book wrap. ACTIONS, CONFIRM, and
@@ -7039,7 +7039,7 @@ int main(void)
     test_transfer_targets();
     test_session_loss_only_remote();
     test_stick_selection();
-    test_stick_wrap();
+    test_stick_clamp();
     test_dock_entry();
     test_marks();
     test_clear_at_terminal();
