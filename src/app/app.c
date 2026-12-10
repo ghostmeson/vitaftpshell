@@ -416,6 +416,7 @@ static void drain_events(App *app)
             ui.elapsed_known = event.elapsed_known;
             ui.item_index = event.item_index;
             ui.item_total = event.item_total;
+            ui.batch_id = event.batch_id;
             ui.file_kept = event.file_kept;
             ui.notice = event.notice;
             ui.phase = (int)event.phase;
@@ -441,6 +442,7 @@ static void drain_events(App *app)
             ui.move = event.move;
             ui.item_index = event.item_index;
             ui.item_total = event.item_total;
+            ui.batch_id = event.batch_id;
             fmt_copy(ui.text, sizeof(ui.text), event.detail);
             feed(app, &ui);
             break;
@@ -475,6 +477,7 @@ static void drain_events(App *app)
             ui.total_known = event.total_known;
             ui.item_index = event.item_index;
             ui.item_total = event.item_total;
+            ui.batch_id = event.batch_id;
             ui.batch_skipped = event.batch_skipped;
             ui.batch_failed = event.batch_failed;
             ui.batch_cancelled = event.batch_cancelled;

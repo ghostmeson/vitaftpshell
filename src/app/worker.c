@@ -1013,6 +1013,7 @@ static void local_batch_emit_done(Worker *worker)
     done.direction = batch->direction;
     done.item_index = batch->done;
     done.item_total = batch->total;
+    done.batch_id = batch->id;
     done.batch_skipped = batch->skipped;
     done.batch_failed = batch->failed;
     done.batch_cancelled = batch->cancelled;
@@ -1564,6 +1565,7 @@ static void emit_transfer_done(Worker *worker, XferDirection direction,
     event.stage = stage;
     event.item_index = worker->batch_done > 0 ? worker->batch_done : 1;
     event.item_total = worker->batch_total > 0 ? worker->batch_total : 1;
+    event.batch_id = worker->transfer_batch_id;
     event.rate_known = 0;
     if (start_ms != 0) {
         uint64_t elapsed = now_ms(worker) - start_ms;
@@ -5035,6 +5037,7 @@ static void finish_local_run(Worker *worker, FsOpRunResult result)
     done.stage = progress.stage;
     done.item_index = item_index;
     done.item_total = item_total;
+    done.batch_id = batch->id;
     done.direction = direction;
     fmt_copy(done.path, sizeof(done.path), command.path);
     if (progress.notice[0] != '\0') {
@@ -5666,6 +5669,7 @@ static void archive_job_terminal(Worker *worker, ArchiveJob *job, int ok,
     done.stage = stage;
     done.item_index = job->attempted;
     done.item_total = job->total;
+    done.batch_id = 0; /* extraction reads the cursor archive, not marks */
     done.bytes = job->bytes_done;
     done.total = job->bytes_total;
     done.total_known = job->bytes_known;
@@ -7236,6 +7240,9 @@ struct CreateJob {
     CreateStage stage;
     FsPort *fs;
     UiPane pane;
+    /* U1/KTD1: the command batch this job belongs to, echoed at its
+     * terminal so the reducer clears only this operation's state. */
+    unsigned batch_id;
     char folder[PATH_MAX_LEN];
     char target[PATH_MAX_LEN];
     char *passphrase;
@@ -7372,6 +7379,7 @@ static void create_job_terminal(Worker *worker, CreateJob *job, int ok,
     done.stage = stage;
     done.item_index = job->attempted;
     done.item_total = job->total;
+    done.batch_id = job->batch_id;
     done.bytes = job->bytes_done;
     done.total = job->bytes_total;
     done.total_known = job->bytes_known;
@@ -8474,6 +8482,8 @@ struct InstallJob {
     InstallStage stage;
     FsPort *fs;
     UiPane pane;
+    /* U1/KTD1: the command batch this job belongs to (see CreateJob). */
+    unsigned batch_id;
     int batch;
     int count;
     int index;
@@ -9134,6 +9144,7 @@ static void install_job_terminal(Worker *worker, InstallJob *job, int ok,
     done.stage = stage;
     done.item_index = job->index + 1;
     done.item_total = job->count;
+    done.batch_id = job->batch_id;
     done.bytes = job->bytes_done;
     done.total = job->bytes_total;
     done.total_known = job->bytes_known;
@@ -10371,6 +10382,8 @@ static void handle_install(Worker *worker, const UiCommand *command)
     request.paths = paths;
     request.confirmed = worker->install_confirm;
     (void)worker_install_begin(worker, &request);
+    if (worker->install_job != NULL)
+        worker->install_job->batch_id = command->batch_id;
     worker->install_confirm_count = 0;
     worker->install_card_count = 0;
 }
@@ -10407,6 +10420,8 @@ static void handle_archive_compress(Worker *worker, const UiCommand *command)
     worker->compress_count = 0;
     worker->compress_batch_id = 0;
     (void)worker_archive_compress_begin(worker, &request);
+    if (worker->create_job != NULL)
+        worker->create_job->batch_id = command->batch_id;
 }
 
 static void handle_action(Worker *worker, const UiCommand *command)
@@ -11562,6 +11577,7 @@ static void client_operation_done(Worker *worker, const FtpClientEvent *event)
         event_init(&cancelled_event, HANDOFF_EVT_TRANSFER_CANCELLED);
         cancelled_event.direction = finished.direction;
         cancelled_event.direction_known = 1;
+        cancelled_event.batch_id = worker->transfer_batch_id;
         emit(worker, &cancelled_event);
     } else if (ok) {
         emit_transfer_done(worker, finished.direction, finished.source.text, 1, 0,
@@ -14198,6 +14214,7 @@ static void cancel_network_transfer(Worker *worker)
         batch_finish(worker);
         HandoffEvent cancelled;
         event_init(&cancelled, HANDOFF_EVT_TRANSFER_CANCELLED);
+        cancelled.batch_id = worker->transfer_batch_id;
         emit(worker, &cancelled);
         pump_queue(worker);
     }
@@ -16613,6 +16630,7 @@ static void handle_command(Worker *worker, const UiCommand *command)
                     batch_reset(worker);
                     HandoffEvent cancelled;
                     event_init(&cancelled, HANDOFF_EVT_TRANSFER_CANCELLED);
+                    cancelled.batch_id = worker->transfer_batch_id;
                     emit(worker, &cancelled);
                 } else if (command->choice == UI_CHOICE_OVERWRITE) {
                     worker->batch_conflict_decided = 1;
@@ -16686,6 +16704,7 @@ static void handle_command(Worker *worker, const UiCommand *command)
                     event_init(&cancelled, HANDOFF_EVT_TRANSFER_CANCELLED);
                     cancelled.direction = item.direction;
                     cancelled.direction_known = 1;
+                    cancelled.batch_id = worker->transfer_batch_id;
                     emit(worker, &cancelled);
                 }
                 }

@@ -3124,6 +3124,45 @@ static void clip_clear(UiState *state)
     state->clip_mode = UI_CLIP_NONE;
     state->clip_origin = UI_CLIP_ORIGIN_LOCAL;
     state->clip_count = 0;
+    /* U1/KTD1: a newer clipboard invalidates a running paste's right to clear
+     * it at its terminal. */
+    state->clip_gen++;
+}
+
+/* U1/KTD1: a terminal ends only the operation it belongs to. Marks clear when
+ * the terminal's batch is the one that consumed them; the clipboard clears
+ * when the paste's generation is still the current one. */
+static void clear_at_terminal(UiState *state, const UiStateEvent *event)
+{
+    unsigned id = event->batch_id;
+    if (id == 0)
+        return;
+    int terminal = 0;
+    switch (event->kind) {
+    case UI_EVT_BATCH_DONE:
+    case UI_EVT_TRANSFER_CANCELLED:
+        terminal = 1;
+        break;
+    case UI_EVT_TRANSFER_DONE:
+    case UI_EVT_TRANSFER_FAILED:
+        terminal = event->item_total <= 0 ||
+                   event->item_index >= event->item_total;
+        break;
+    default:
+        break;
+    }
+    if (!terminal)
+        return;
+    if (state->marks_batch == id) {
+        for (int i = 0; i < UI_PANE_COUNT; ++i)
+            clear_marks(&state->panes[i]);
+        state->marks_batch = 0;
+    }
+    if (state->clip_batch == id) {
+        if (state->clip_gen == state->clip_paste_gen)
+            clip_clear(state);
+        state->clip_batch = 0;
+    }
 }
 
 static void clear_remote_session(UiState *state)
@@ -3664,6 +3703,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 return;
             }
             state->batch_seq++;
+            state->marks_batch = state->batch_seq;
             int index = 0;
             for (int i = 0; i < pane->mark_count && index < total; ++i) {
                 const char *name = pane->marks[i].path.text;
@@ -3803,6 +3843,8 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             }
 
             state->batch_seq++;
+            if (pane->mark_count > 0)
+                state->marks_batch = state->batch_seq;
             for (int i = 0; i < source_count; ++i) {
                 UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
                 if (c == NULL) {
@@ -3851,6 +3893,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 state->clip_sizes[0] = state->actions.source_size;
                 state->clip_size_known[0] =
                     (uint8_t)state->actions.source_size_known;
+                state->clip_gen++;
                 leave_screen(state);
                 return;
             }
@@ -3868,6 +3911,7 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                 state->clip_sizes[i] = pane->marks[i].size;
                 state->clip_size_known[i] = (uint8_t)pane->marks[i].size_known;
             }
+            state->clip_gen++;
             leave_screen(state);
             return;
         }
@@ -3961,6 +4005,10 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
             state->confirm_from_worker = 0;
 
             state->batch_seq++;
+            /* U1/KTD1: the paste consumes the clipboard set it captured; the
+             * terminal clears it only while that generation is current. */
+            state->clip_batch = state->batch_seq;
+            state->clip_paste_gen = state->clip_gen;
             int index = 0;
             for (int i = 0; i < state->clip_count; ++i) {
                 if (!keep[i])
@@ -3990,8 +4038,6 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
                          state->clip_paths[i].text);
                 fmt_copy(c->path2, sizeof(c->path2), destination);
             }
-            if (state->clip_mode == UI_CLIP_MOVE)
-                clip_clear(state);
             leave_screen(state);
             return;
         }
@@ -4150,6 +4196,8 @@ static void handle_actions_key(UiState *state, const UiStateEvent *event,
         if (action == UI_ACTION_UPLOAD || action == UI_ACTION_DOWNLOAD ||
             remote_move) {
             state->batch_seq++;
+            if (use_marks)
+                state->marks_batch = state->batch_seq;
             for (int i = 0; i < source_count; ++i) {
                 UiCommand *c = emit(out, max, count, UI_CMD_RUN_ACTION);
                 if (c == NULL) {
@@ -4331,6 +4379,7 @@ static void handle_confirm_key(UiState *state, const UiStateEvent *event,
                      state->pending_action == UI_ACTION_DOWNLOAD) &&
                     pending->mark_count > 0) {
                     state->batch_seq++;
+                    state->marks_batch = state->batch_seq;
                     for (int i = 0; i < pending->mark_count; ++i) {
                         UiCommand *run = emit(out, max, count,
                                               UI_CMD_RUN_ACTION);
@@ -5263,6 +5312,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     }
     case UI_EVT_TRANSFER_DONE: {
+        clear_at_terminal(state, event);
         UiDock *lane = lane_for(state, event);
         lane->active = 0;
         if (lane == &state->dock && lane->focused)
@@ -5293,6 +5343,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     }
     case UI_EVT_TRANSFER_CANCELLED: {
+        clear_at_terminal(state, event);
         UiDock *lane = event->direction_known ? lane_for(state, event)
                                               : &state->dock;
         lane->active = 0;
@@ -5329,6 +5380,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     }
     case UI_EVT_TRANSFER_FAILED: {
+        clear_at_terminal(state, event);
         UiDock *lane = lane_for(state, event);
         lane->active = 0;
         if (lane == &state->dock && lane->focused)
@@ -5353,6 +5405,7 @@ int ui_state_handle(UiState *state, const UiStateEvent *event, UiCommand *out,
         break;
     }
     case UI_EVT_BATCH_DONE: {
+        clear_at_terminal(state, event);
         UiDock *lane = &state->local_dock;
         lane->active = 0;
         lane->queued = 0;

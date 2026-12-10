@@ -579,6 +579,156 @@ static void test_marks(void)
     CHECK(s_state.panes[UI_PANE_REMOTE].session_lost == 0);
 }
 
+/* U1/R1-R3: a batch terminal clears the marks of the operation that used
+ * them and the clipboard set a paste consumed, and nothing else. The
+ * terminal carries its batch id, so a newer batch on the same lane is
+ * untouched. */
+static void test_clear_at_terminal(void)
+{
+    UiStateEvent event;
+
+    /* A marked upload clears both panes' marks only on the last item. */
+    reset();
+    send_key(UI_KEY_DOWN); /* folder */
+    send_key(UI_KEY_SQUARE);
+    send_key(UI_KEY_DOWN); /* A.TXT */
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_LOCAL) == 2);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_UPLOAD;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 2);
+    unsigned upload_id = s_commands[0].batch_id;
+    CHECK(upload_id != 0);
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = upload_id;
+    event.item_index = 1;
+    event.item_total = 2;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 2);
+
+    event.item_index = 2;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
+    CHECK(mark_count(UI_PANE_REMOTE) == 0);
+
+    /* A local batch terminal is the other lane's spelling of the same
+     * clear. */
+    reset();
+    set_local_marks("ux0:data/A.TXT", UI_ROW_FILE, 10, "ux0:data/folder",
+                    UI_ROW_DIR, 0);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_COMPRESS;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 2);
+    unsigned compress_id = s_commands[0].batch_id;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_BATCH_DONE;
+    event.batch_id = compress_id;
+    event.item_index = 2;
+    event.item_total = 2;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_LOCAL) == 0);
+
+    /* A single-row upload never used the marked set on the other pane. */
+    reset();
+    send_key(UI_KEY_L1);
+    s_state.panes[UI_PANE_REMOTE].selected = 2; /* B.BIN */
+    send_key(UI_KEY_SQUARE);
+    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_UPLOAD;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 1);
+    unsigned single_id = s_commands[0].batch_id;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = single_id;
+    event.item_index = 1;
+    event.item_total = 1;
+    send_event(&event);
+    CHECK(mark_count(UI_PANE_REMOTE) == 1);
+
+    /* A paste clears its own set at the terminal, not at the emit. */
+    reset();
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_COPY;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.clip_mode == UI_CLIP_COPY);
+    send_key(UI_KEY_L1);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PASTE;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 1);
+    unsigned paste_id = s_commands[0].batch_id;
+    CHECK(paste_id != 0);
+    CHECK(s_state.clip_mode == UI_CLIP_COPY);
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = paste_id;
+    event.item_index = 1;
+    event.item_total = 1;
+    send_event(&event);
+    CHECK(s_state.clip_mode == UI_CLIP_NONE);
+    CHECK(s_state.clip_count == 0);
+
+    /* A cancelled paste clears too. */
+    reset();
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "ux0:data/A.TXT");
+    send_key(UI_KEY_L1);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PASTE;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 1);
+    unsigned cancel_id = s_commands[0].batch_id;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_CANCELLED;
+    event.batch_id = cancel_id;
+    send_event(&event);
+    CHECK(s_state.clip_mode == UI_CLIP_NONE);
+
+    /* A COPY armed while the paste runs is a newer generation and stays. */
+    reset();
+    s_state.clip_mode = UI_CLIP_COPY;
+    s_state.clip_origin = UI_CLIP_ORIGIN_LOCAL;
+    s_state.clip_count = 1;
+    snprintf(s_state.clip_paths[0].text, sizeof(s_state.clip_paths[0].text),
+             "ux0:data/A.TXT");
+    send_key(UI_KEY_L1);
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_PASTE;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_command_count == 1);
+    unsigned running_id = s_commands[0].batch_id;
+    send_key(UI_KEY_R1);
+    s_state.panes[UI_PANE_LOCAL].selected = 1; /* folder */
+    send_key(UI_KEY_TRIANGLE);
+    s_state.actions.selected = UI_ACTION_COPY;
+    send_key(UI_KEY_CROSS);
+    CHECK(s_state.clip_mode == UI_CLIP_COPY);
+    CHECK(strcmp(s_state.clip_paths[0].text, "ux0:data/folder") == 0);
+
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = running_id;
+    event.item_index = 1;
+    event.item_total = 1;
+    send_event(&event);
+    CHECK(s_state.clip_mode == UI_CLIP_COPY);
+    CHECK(s_state.clip_count == 1);
+    CHECK(strcmp(s_state.clip_paths[0].text, "ux0:data/folder") == 0);
+}
+
 static void test_open_and_parent(void)
 {
     reset();
@@ -4785,8 +4935,8 @@ static void test_remote_paste_slot(void)
 }
 
 /* R11: a remote paste emits one command per clipboard path into the current
- * remote folder, with the clipboard's intent; a MOVE set disarms after it
- * while a COPY set stays armed (D109). */
+ * remote folder, with the clipboard's intent; the set disarms at its
+ * terminal, not at the emit (U1/KD2). */
 static void test_remote_paste_emits(void)
 {
     reset();
@@ -4812,6 +4962,17 @@ static void test_remote_paste_emits(void)
     }
     CHECK(strcmp(s_commands[0].path, "ux0:data/A.TXT") == 0);
     CHECK(strcmp(s_commands[1].path, "ux0:data/folder") == 0);
+    CHECK(s_state.clip_mode == UI_CLIP_MOVE);
+    CHECK(s_state.clip_count == 2);
+
+    /* The terminal consumes the set it captured. */
+    UiStateEvent event;
+    memset(&event, 0, sizeof(event));
+    event.kind = UI_EVT_TRANSFER_DONE;
+    event.batch_id = s_commands[0].batch_id;
+    event.item_index = 2;
+    event.item_total = 2;
+    send_event(&event);
     CHECK(s_state.clip_mode == UI_CLIP_NONE);
     CHECK(s_state.clip_count == 0);
 }
@@ -6704,6 +6865,7 @@ int main(void)
     test_stick_wrap();
     test_dock_entry();
     test_marks();
+    test_clear_at_terminal();
     test_open_and_parent();
     test_preview_open_and_close();
     test_preview_size_confirm();

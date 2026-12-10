@@ -655,6 +655,13 @@ typedef struct {
     int local_shown;
     UiDockLane dock_primary;
     unsigned batch_seq;
+    /* U1/KTD1: the batch whose terminal clears the marks it consumed, and the
+     * paste batch with the clipboard generation it captured. A terminal whose
+     * id does not match leaves the newer operation's state alone. */
+    unsigned marks_batch;
+    unsigned clip_batch;
+    unsigned clip_gen;
+    unsigned clip_paste_gen;
     UiConfirm confirm;
     UiSiteList sites;
     UiEditor editor;
@@ -783,6 +790,9 @@ typedef struct {
     /* The dock's item count, or a confirm request's true item count when its
      * visible list is capped. */
     int item_total;
+    /* U1/KTD1: the batch whose terminal this event is, echoed from the
+     * command. 0 when the event is not a batch terminal. */
+    unsigned batch_id;
     uint64_t elapsed_ms;
     int elapsed_known;
     uint64_t rate;

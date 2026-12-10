@@ -1144,10 +1144,9 @@ static void test_clipboard_copy(void)
     pump(app, NULL, 20);
 
     CHECK(app_state(app)->screen == UI_SCREEN_WORKSPACE);
-    /* D109: a COPY set survives its paste, so one clip can feed several
-     * destinations. The MOVE test still asserts the clear. */
-    CHECK(app_state(app)->clip_mode == UI_CLIP_COPY);
-    CHECK(app_state(app)->clip_count == 1);
+    /* U1/KD2: the paste terminal consumes the set; one job, one clip. */
+    CHECK(app_state(app)->clip_mode == UI_CLIP_NONE);
+    CHECK(app_state(app)->clip_count == 0);
     CHECK(fake_fs_exists("ux0:data/DEST/SRC.TXT"));
     CHECK(fake_fs_exists("ux0:data/SRC.TXT"));
     CHECK(content_is("ux0:data/DEST/SRC.TXT", "HELLO"));
@@ -3122,8 +3121,14 @@ static void test_local_duplicate_prompt(void)
     CHECK(!fake_fs_exists("ux0:data/A copy.TXT"));
     CHECK(content_is("ux0:data/A.TXT", "A"));
 
-    /* D109: the COPY set survived the cancelled paste, so PASTE is still the
-     * first row. SAVE DUPLICATES takes A copy.TXT and leaves the original. */
+    /* U1/KD2: the cancelled paste consumed the set too. Re-arm the COPY,
+     * then SAVE DUPLICATES takes A copy.TXT and leaves the original. */
+    CHECK(app_state(app)->clip_mode == UI_CLIP_NONE);
+    CHECK(app_state(app)->clip_count == 0);
+    select_local_named(app, "A.TXT");
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    app_state(app)->actions.selected = UI_ACTION_COPY;
+    press(app, INPUT_BIT(INPUT_CROSS));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
     press(app, INPUT_BIT(INPUT_CROSS));
@@ -3141,7 +3146,12 @@ static void test_local_duplicate_prompt(void)
     CHECK(app_state(app)->local_dock.skipped == 0);
     CHECK(app_state(app)->local_dock.failed == 0);
 
-    /* A second run takes the next free name (AE4), still without a re-arm. */
+    /* A second run takes the next free name (AE4) from a fresh COPY. */
+    CHECK(app_state(app)->clip_mode == UI_CLIP_NONE);
+    select_local_named(app, "A.TXT");
+    press(app, INPUT_BIT(INPUT_TRIANGLE));
+    app_state(app)->actions.selected = UI_ACTION_COPY;
+    press(app, INPUT_BIT(INPUT_CROSS));
     press(app, INPUT_BIT(INPUT_TRIANGLE));
     CHECK(app_state(app)->actions.selected == UI_ACTION_PASTE);
     press(app, INPUT_BIT(INPUT_CROSS));
