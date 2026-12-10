@@ -160,13 +160,13 @@ legend while it is open. The sheets still read `[X] OPEN/SEND` and
 | 2026-12-10 | [Emission before — editor](2026-12-10-emission-before-editor.png) | Pre-polish 2×: no focus bloom and an unbanded rail heading |
 | 2026-12-10 | [Emission after — editor](2026-12-10-emission-after-editor.png) | Post-polish 2×: one cyan focus fade, the rail's compact band, and the two-line header |
 
-**2026-12-03 README renders (host renders, source `a6716ef` plus the four
-install/drive/dock preview states):** fourteen 1920×1088 renders from
-`tools/preview/run.sh <dir> 2` for the public README. They are host renders
+**2026-12-03 README renders (host renders, source `5a562f4`, regenerated
+2026-12-10 from the UI-polish review-fix tree):** fourteen 1920×1088 renders
+from `tools/preview/run.sh <dir> 2` for the public README. They are host renders
 through the preview shim — the reading-zone type is the Spleen stand-in, not
 the shipped PVF raster — and are not hardware screenshots. Re-render from the
-released commit before tagging a release (see `../RELEASING.md`); the UI polish
-pass regenerates this set.
+released commit before tagging a release (see `../RELEASING.md`); this set was
+regenerated after the UI polish merge.
 
 | 2026-12-03 | [README workspace active](2026-12-03-readme-workspace-active.png) | Host render: workspace with an active transfer dock |
 | 2026-12-03 | [README workspace two lanes](2026-12-03-readme-workspace-two-lanes.png) | Host render: both transfer lanes running |
