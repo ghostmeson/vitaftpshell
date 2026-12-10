@@ -853,6 +853,9 @@ int ui_state_is_marked(const UiState *state, UiPane pane, const char *path);
  * destination rules differ from a local set's. */
 int ui_state_clip_is_remote(const UiState *state);
 const UiRow *ui_state_selected_row(const UiState *state, UiPane pane);
+/* U3: a `.vpk` file row is the one package Cross installs; the legend and dock
+ * name INSTALL for it and OPEN for every other row. */
+int ui_state_row_is_vpk(const UiRow *row);
 
 /* Recompute which actions apply to the active pane and why a disabled one is
  * disabled. The reducer calls this when ACTIONS opens; tests may call it

@@ -851,9 +851,15 @@ static void test_regions(void)
     CHECK(trace_has_rect(18.0f, 76.0f, 456.0f, 352.0f, C_PANEL));
 }
 
-/* R27: the Cross key names the state's single verb, never OPEN/SEND. */
+/* R6: the Cross key names the reducer's action for the cursor row. Cross
+ * opens a folder or file, installs a VPK, and never sends; a mark does not
+ * change the verb. */
 static void test_open_verb(void)
 {
+    UiStateEvent ev;
+    UiCommand cmd;
+    int n;
+
     setup();
     s_state.right_view = UI_PANE_REMOTE;
     s_state.active_pane = UI_PANE_REMOTE;
@@ -861,21 +867,58 @@ static void test_open_verb(void)
     s_state.panes[UI_PANE_REMOTE].selected = 1; /* a folder */
     render();
     CHECK(trace_text_at("OPEN", 40.0f, 512.0f));
+    CHECK(trace_has_text("X TO OPEN"));
     CHECK(!trace_has_text("SEND"));
 
-    s_state.panes[UI_PANE_REMOTE].selected = 2; /* a file */
+    s_state.panes[UI_PANE_REMOTE].selected = 2; /* a non-VPK file */
     render();
-    CHECK(trace_text_at("SEND", 40.0f, 512.0f));
-    CHECK(!trace_has_text("OPEN/SEND"));
+    CHECK(trace_text_at("OPEN", 40.0f, 512.0f));
+    CHECK(trace_has_text("X TO OPEN"));
+    CHECK(!trace_has_text("SEND"));
 
-    /* An armed marked set is a send even when the cursor is on a folder. */
+    /* A local file opens too: Cross is the preview card, not a send. */
+    s_state.active_pane = UI_PANE_LOCAL;
+    s_state.panes[UI_PANE_LOCAL].selected = 2; /* A.TXT */
+    render();
+    CHECK(trace_text_at("OPEN", 40.0f, 512.0f));
+    CHECK(trace_has_text("X TO OPEN"));
+    CHECK(!trace_has_text("SEND"));
+
+    /* A remote VPK installs through the gated download-and-preflight. */
+    row_init(3, "GAME.VPK", UI_ROW_FILE, 1024, 1, 0);
+    ui_state_set_rows(&s_state, UI_PANE_REMOTE, s_rows, 12, 0);
+    s_state.active_pane = UI_PANE_REMOTE;
+    s_state.panes[UI_PANE_REMOTE].selected = 3;
+    render();
+    CHECK(trace_text_at("INSTALL", 40.0f, 512.0f));
+    CHECK(trace_has_text("X TO INSTALL"));
+
+    memset(&ev, 0, sizeof(ev));
+    ev.kind = UI_EVT_KEY;
+    ev.key = UI_KEY_CROSS;
+    n = ui_state_handle(&s_state, &ev, &cmd, 1);
+    CHECK(n == 1);
+    CHECK(cmd.type == UI_CMD_RUN_ACTION);
+    CHECK(cmd.action == UI_ACTION_DOWNLOAD);
+    CHECK(cmd.install_intent == 1);
+
+    /* The mark does not change the verb: a marked set over a folder stays
+     * OPEN, and over a VPK it stays INSTALL. */
     s_state.panes[UI_PANE_REMOTE].selected = 1;
     s_state.panes[UI_PANE_REMOTE].marks = s_remote_marks;
     s_state.panes[UI_PANE_REMOTE].mark_count = 1;
     snprintf(s_remote_marks[0].path.text, sizeof(s_remote_marks[0].path.text),
              "/FILE.BIN");
     render();
-    CHECK(trace_text_at("SEND", 40.0f, 512.0f));
+    CHECK(trace_text_at("OPEN", 40.0f, 512.0f));
+    CHECK(trace_has_text("X TO OPEN"));
+    CHECK(!trace_has_text_prefix("X TO SEND"));
+
+    s_state.panes[UI_PANE_REMOTE].selected = 3;
+    render();
+    CHECK(trace_text_at("INSTALL", 40.0f, 512.0f));
+    CHECK(trace_has_text("X TO INSTALL"));
+    CHECK(!trace_has_text_prefix("X TO SEND"));
 }
 
 /* R20/R29: every workspace key draws the same keycap plate and its label. */
@@ -1063,6 +1106,14 @@ static void test_both_local_hint(void)
     CHECK(trace_text_at("NO REMOTE VIEW", 32.0f, 483.0f));
     CHECK(!trace_has_text("X TO OPEN"));
     CHECK(trace_text_at("OPEN", 40.0f, 512.0f));
+
+    /* A VPK installs in both-local mode too: Cross is not a transfer. */
+    row_init(3, "GAME.VPK", UI_ROW_FILE, 1024, 1, 0);
+    ui_state_set_rows(&s_state, UI_PANE_LOCAL_RIGHT, s_rows, 12, 0);
+    right->selected = 3;
+    render();
+    CHECK(trace_text_at("X TO INSTALL", 32.0f, 483.0f));
+    CHECK(trace_text_at("INSTALL", 40.0f, 512.0f));
 
     static const UiRow volume_rows[] = {
         {.name = "ux0:", .type = UI_ROW_VOLUME},

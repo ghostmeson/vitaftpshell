@@ -346,10 +346,12 @@ static void idle_dock(const UiState *state, DockPanel *p)
     } else if (both_local) {
         /* A file or marked set has no remote destination, so the hint names
          * the reason instead of promising an upload (R12). A folder or volume
-         * still opens with Cross. */
+         * still opens with Cross, and a VPK installs. */
         const UiRow *row = ui_state_selected_row(state, state->active_pane);
-        if (pane->mark_count > 0 ||
-            (row != NULL && row->type == UI_ROW_FILE)) {
+        if (ui_state_row_is_vpk(row)) {
+            p->left = "X TO INSTALL";
+        } else if (pane->mark_count > 0 ||
+                   (row != NULL && row->type == UI_ROW_FILE)) {
             p->left = "NO REMOTE VIEW";
             p->left_color = C_YELLOW;
         } else {
@@ -357,18 +359,10 @@ static void idle_dock(const UiState *state, DockPanel *p)
         }
     } else if (no_session) {
         p->left = "NO SELECTION";
-    } else if (pane->mark_count > 0) {
-        snprintf(left, sizeof(left), "X TO SEND %d ITEM%s",
-                 pane->mark_count, pane->mark_count == 1 ? "" : "S");
-        p->left = left;
     } else {
+        /* R6: Cross follows the cursor row; a marked set never changes it. */
         const UiRow *row = ui_state_selected_row(state, state->active_pane);
-        if (row != NULL && row->type == UI_ROW_FILE) {
-            snprintf(left, sizeof(left), "X TO SEND");
-        } else {
-            snprintf(left, sizeof(left), "X TO OPEN");
-        }
-        p->left = left;
+        p->left = ui_state_row_is_vpk(row) ? "X TO INSTALL" : "X TO OPEN";
     }
 }
 

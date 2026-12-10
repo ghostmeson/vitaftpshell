@@ -1339,6 +1339,11 @@ static int name_is_vpk(const char *name)
     return name_extension_is(name, "vpk");
 }
 
+int ui_state_row_is_vpk(const UiRow *row)
+{
+    return row != NULL && row->type == UI_ROW_FILE && name_is_vpk(row->name);
+}
+
 static int install_mark_count(const UiPaneState *pane)
 {
     if (pane == NULL)

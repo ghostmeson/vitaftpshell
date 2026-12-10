@@ -430,18 +430,13 @@ static void pane_draw(const UiState *state, UiPane pane, const LayoutRect *r)
     }
 }
 
-static const char *open_verb(const UiState *state, int both_local)
+static const char *open_verb(const UiState *state)
 {
-    const UiPaneState *pane;
-    const UiRow *row;
+    const UiRow *row = ui_state_selected_row(state, state->active_pane);
 
-    if (both_local)
-        return "OPEN";
-    pane = &state->panes[state->active_pane];
-    if (pane->mark_count > 0)
-        return "SEND";
-    row = ui_state_selected_row(state, state->active_pane);
-    return row != NULL && row->type == UI_ROW_FILE ? "SEND" : "OPEN";
+    /* R6: the legend names the reducer's Cross action for the cursor row. A
+     * mark never changes it; Cross always acts on the row under the cursor. */
+    return ui_state_row_is_vpk(row) ? "INSTALL" : "OPEN";
 }
 
 static float legend_static_keys(float x)
@@ -452,12 +447,11 @@ static float legend_static_keys(float x)
     return x;
 }
 
-static void legend_standard(const UiState *state, int both_local)
+static void legend_standard(const UiState *state)
 {
     float x = (float)LAYOUT_MARGIN;
 
-    x = ui_keycap("X", open_verb(state, both_local), x,
-                  (float)LAYOUT_LEGEND_Y);
+    x = ui_keycap("X", open_verb(state), x, (float)LAYOUT_LEGEND_Y);
     x = ui_keycap("O", "UP", x, (float)LAYOUT_LEGEND_Y);
     x = ui_keycap("SQUARE", "MARK", x, (float)LAYOUT_LEGEND_Y);
     x = ui_keycap("TRIANGLE", "ACTIONS", x, (float)LAYOUT_LEGEND_Y);
@@ -508,5 +502,5 @@ void workspace_draw(const UiState *state)
     else if (state->panes[state->active_pane].session_lost)
         legend_reconnect();
     else
-        legend_standard(state, state->right_view != ui_pane_remote_view());
+        legend_standard(state);
 }
